@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #import "servers/display/display_server.hh"
 
@@ -50,8 +51,6 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #include <sys/sysctl.h>
-
-#include <iterator>
 
 #if defined(RD_ENABLED)
 #include "servers/display/display_server.hh"
@@ -521,7 +520,7 @@ String OS_AppleEmbedded::get_processor_name() {
 #else
 	if (data && data->apple_embedded) {
 		String model = data->apple_embedded->get_model();
-		for (unsigned int i = 0; i < std::size(_models); i++) {
+		for (unsigned int i = 0; i < std_size(_models); i++) {
 			for (const String &m : _models[i].first) {
 				if (model.contains(m)) {
 					return _models[i].second;

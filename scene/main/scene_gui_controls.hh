@@ -978,7 +978,7 @@ class MenuBar : public Control
 	String language;
 	TextDirection text_direction = TEXT_DIRECTION_AUTO;
 
-	using Menu = std::tuple<String, String, Ref<TextLine>, bool, bool, RID, NativeMenu::SystemMenus>;
+	using Menu = FlatTuple<String, String, Ref<TextLine>, bool, bool, RID, NativeMenu::SystemMenus>;
 	static inline Menu make_menu(const String& p_name = String())
 	{
 		Ref<TextLine> tb;
@@ -2071,7 +2071,7 @@ public:
 
 class LineEdit;
 
-using DialogChrome = std::tuple<
+using DialogChrome = FlatTuple<
 	Window*, Panel*, Label*, Control*, Button*, Button*,
 	bool, bool, String, String, bool, bool,
 	Ref<StyleBox>, int, int, int>;
@@ -2085,7 +2085,7 @@ inline DialogChrome make_dialog_chrome(bool p_with_cancel = false)
 void dlg_chrome_init_controls(DialogChrome& r_c, Window* p_owner);
 bool dlg_chrome_handle_escape_input(const DialogChrome& r_c, const InputEvent& p_event);
 bool dlg_chrome_should_cancel_on_parent_focus(const DialogChrome& r_c, const Window* p_owner);
-inline void dlg_chrome_post_popup(DialogChrome& r_c) { std::get<7>(r_c) = true; }
+inline void dlg_chrome_post_popup(DialogChrome& r_c) { tuple_get<7>(r_c) = true; }
 void dlg_chrome_update_child_rects(DialogChrome& r_c, Window* p_owner);
 void dlg_chrome_update_ok_text(DialogChrome& r_c, Window* p_owner);
 void dlg_chrome_set_default_ok_text(DialogChrome& r_c, Window* p_owner, const String& p_text);
@@ -2116,13 +2116,13 @@ protected:
 	VOLTAIRE_NOTIFICATION(Dialog, Window)
 
 public:
-	Label* get_label() { return std::get<2>(chrome); }
+	Label* get_label() { return tuple_get<2>(chrome); }
 
-	Button* get_ok_button() { return std::get<4>(chrome); }
-	Button* get_cancel_button() { return std::get<5>(chrome); }
+	Button* get_ok_button() { return tuple_get<4>(chrome); }
+	Button* get_cancel_button() { return tuple_get<5>(chrome); }
 
-	void set_cancel_button_enabled(bool p_enabled) { std::get<6>(chrome) = p_enabled; }
-	bool is_cancel_button_enabled() const { return std::get<6>(chrome); }
+	void set_cancel_button_enabled(bool p_enabled) { tuple_get<6>(chrome) = p_enabled; }
+	bool is_cancel_button_enabled() const { return tuple_get<6>(chrome); }
 
 	void set_cancel_button_text(String p_cancel_button_text)
 	{
@@ -2132,11 +2132,11 @@ public:
 
 	static void set_swap_cancel_ok(bool p_swap);
 
-	void set_hide_on_ok(bool p_hide) { std::get<10>(chrome) = p_hide; }
-	bool get_hide_on_ok() const { return std::get<10>(chrome); }
+	void set_hide_on_ok(bool p_hide) { tuple_get<10>(chrome) = p_hide; }
+	bool get_hide_on_ok() const { return tuple_get<10>(chrome); }
 
-	void set_close_on_escape(bool p_enable) { std::get<11>(chrome) = p_enable; }
-	bool get_close_on_escape() const { return std::get<11>(chrome); }
+	void set_close_on_escape(bool p_enable) { tuple_get<11>(chrome) = p_enable; }
+	bool get_close_on_escape() const { return tuple_get<11>(chrome); }
 
 	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
 	String get_text() const { return dlg_chrome_get_text(chrome); }
@@ -2148,7 +2148,7 @@ public:
 	{
 		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
 	}
-	String get_ok_button_text() const { return std::get<8>(chrome); }
+	String get_ok_button_text() const { return tuple_get<8>(chrome); }
 
 	Dialog(bool p_with_cancel = false);
 	~Dialog() = default;
@@ -2479,15 +2479,15 @@ protected:
 #endif
 
 public:
-	Label* get_label() { return std::get<2>(chrome); }
-	Button* get_ok_button() { return std::get<4>(chrome); }
-	Button* get_cancel_button() { return std::get<5>(chrome); }
+	Label* get_label() { return tuple_get<2>(chrome); }
+	Button* get_ok_button() { return tuple_get<4>(chrome); }
+	Button* get_cancel_button() { return tuple_get<5>(chrome); }
 
 	void set_ok_button_text(String p_ok_button_text)
 	{
 		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
 	}
-	String get_ok_button_text() const { return std::get<8>(chrome); }
+	String get_ok_button_text() const { return tuple_get<8>(chrome); }
 
 	void set_cancel_button_text(String p_cancel_button_text)
 	{
@@ -2495,11 +2495,11 @@ public:
 	}
 	String get_cancel_button_text() const { return dlg_chrome_get_cancel_button_text(chrome); }
 
-	void set_hide_on_ok(bool p_hide) { std::get<10>(chrome) = p_hide; }
-	bool get_hide_on_ok() const { return std::get<10>(chrome); }
+	void set_hide_on_ok(bool p_hide) { tuple_get<10>(chrome) = p_hide; }
+	bool get_hide_on_ok() const { return tuple_get<10>(chrome); }
 
-	void set_close_on_escape(bool p_enable) { std::get<11>(chrome) = p_enable; }
-	bool get_close_on_escape() const { return std::get<11>(chrome); }
+	void set_close_on_escape(bool p_enable) { tuple_get<11>(chrome) = p_enable; }
+	bool get_close_on_escape() const { return tuple_get<11>(chrome); }
 
 	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
 	String get_text() const { return dlg_chrome_get_text(chrome); }
@@ -2602,7 +2602,7 @@ public:
 	};
 
 private:
-	using Slot = std::tuple<bool, int, Color, Ref<Texture2D>, bool, int, Color, Ref<Texture2D>, bool>;
+	using Slot = FlatTuple<bool, int, Color, Ref<Texture2D>, bool, int, Color, Ref<Texture2D>, bool>;
 	static inline Slot make_slot()
 	{
 		return Slot(false, 0, Color(1, 1, 1, 1), Ref<Texture2D>(), false, 0, Color(1, 1, 1, 1), Ref<Texture2D>(), true);
@@ -4224,9 +4224,9 @@ private:
 		bool cell = false;
 
 		LocalVector<Line> lines;
-		std::atomic<int> first_invalid_line;
-		std::atomic<int> first_invalid_font_line;
-		std::atomic<int> first_resized_line;
+		Atomic<int> first_invalid_line;
+		Atomic<int> first_invalid_font_line;
+		Atomic<int> first_resized_line;
 
 		Item* parent_frame = nullptr;
 
@@ -4247,18 +4247,18 @@ private:
 
 
 	using ImageData = Pair<Pair<Pair<Ref<Texture2D>, String>, Pair<Pair<InlineAlignment, bool>, Pair<ImageUnit, ImageUnit>>>, Pair<Pair<Rect2, Pair<Size2, Size2>>, Pair<Color, String>>>;
-	using TableColumn = Pair<Pair<String, Pair<bool, bool>>, std::array<int, 4>>;
-	using TableData = Pair<Pair<LocalVector<TableColumn>, Pair<LocalVector<float>, LocalVector<float>>>, Pair<String, Pair<std::array<int, 4>, InlineAlignment>>>;
+	using TableColumn = Pair<Pair<String, Pair<bool, bool>>, FixedArray<int, 4>>;
+	using TableData = Pair<Pair<LocalVector<TableColumn>, Pair<LocalVector<float>, LocalVector<float>>>, Pair<String, Pair<FixedArray<int, 4>, InlineAlignment>>>;
 
-	using FXData = std::tuple<double, bool, int, float, uint64_t, uint64_t, Vector2, float, float, float, float, float, float, Color, float>;
+	using FXData = FlatTuple<double, bool, int, float, uint64_t, uint64_t, Vector2, float, float, float, float, float, float, Color, float>;
 	static inline FXData make_fx_data()
 	{
 		return FXData(0.0, true, 0, 0.0f, 0, 0, Vector2(), 1.0f, 1.0f, 1.0f, 0.9f, 1.0f, 1.0f, Color(1.0, 1.0, 1.0, 0.25), -2.0f);
 	}
 	static inline void _fx_reroll_random(FXData& p_fx)
 	{
-		std::get<5>(p_fx) = std::get<4>(p_fx);
-		std::get<4>(p_fx) = Math::rand();
+		tuple_get<5>(p_fx) = tuple_get<4>(p_fx);
+		tuple_get<4>(p_fx) = Math::rand();
 	}
 
 	struct Item
@@ -4326,11 +4326,11 @@ private:
 
 	Mutex data_mutex;
 	bool threaded = false;
-	std::atomic<bool> stop_thread;
-	std::atomic<bool> updating;
-	std::atomic<bool> validating;
-	std::atomic<double> loaded;
-	std::atomic<bool> parsing_bbcode;
+	AtomicBool stop_thread;
+	AtomicBool updating;
+	AtomicBool validating;
+	Atomic<double> loaded;
+	AtomicBool parsing_bbcode;
 
 	uint64_t loading_started = 0;
 	int progress_delay = 1000;
@@ -5284,17 +5284,17 @@ protected:
 public:
 	NumericRange range = make_numeric_range();
 
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
+	double get_value() const { return tuple_get<0>(range); }
+	double get_min() const { return tuple_get<1>(range); }
+	double get_max() const { return tuple_get<2>(range); }
+	double get_step() const { return tuple_get<3>(range); }
+	double get_page() const { return tuple_get<4>(range); }
 	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
 		if (num_range_set_value(range, p_val)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -5303,7 +5303,7 @@ public:
 	void set_value_no_signal(double p_val)
 	{
 		if (num_range_set_value(range, p_val)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 		}
 	}
@@ -5311,7 +5311,7 @@ public:
 	void set_min(double p_min)
 	{
 		if (num_range_set_min(range, p_min)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -5320,7 +5320,7 @@ public:
 	void set_max(double p_max)
 	{
 		if (num_range_set_max(range, p_max)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -5336,7 +5336,7 @@ public:
 	void set_page(double p_page)
 	{
 		if (num_range_set_page(range, p_page)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -5345,19 +5345,19 @@ public:
 	void set_as_ratio(double p_value)
 	{
 		if (num_range_set_as_ratio(range, p_value)) {
-			_value_changed(std::get<0>(range));
+			_value_changed(tuple_get<0>(range));
 			queue_redraw();
 		}
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
-	bool is_greater_allowed() const { return std::get<6>(range); }
-	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
-	bool is_lesser_allowed() const { return std::get<7>(range); }
-	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
-	bool is_using_rounded_values() const { return std::get<8>(range); }
-	bool is_ratio_exp() const { return std::get<5>(range); }
+	void set_allow_greater(bool p_allow) { tuple_get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return tuple_get<6>(range); }
+	void set_allow_lesser(bool p_allow) { tuple_get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return tuple_get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { tuple_get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return tuple_get<8>(range); }
+	bool is_ratio_exp() const { return tuple_get<5>(range); }
 
 	LineEdit* get_line_edit();
 
@@ -5582,7 +5582,7 @@ public:
 	};
 
 private:
-	using GutterInfo = Pair<Pair<GutterType, String>, Pair<int, std::array<bool, 3>>>;
+	using GutterInfo = Pair<Pair<GutterType, String>, Pair<int, FixedArray<bool, 3>>>;
 	static GutterInfo _make_default_gutter_info() { return GutterInfo({GutterType::GUTTER_TYPE_STRING, String()}, {24, {true, false, false}}); }
 
 	class Text
@@ -5835,7 +5835,7 @@ private:
 	void _generate_context_menu();
 
 	/* Versioning */
-	using Caret = std::tuple<bool, int, int, int, int, int, Point2, bool, int, int, int>;
+	using Caret = FlatTuple<bool, int, int, int, int, int, Point2, bool, int, int, int>;
 
 	enum TextOperationType
 	{
@@ -5844,7 +5844,7 @@ private:
 		TEXT_OP_REMOVE
 	};
 
-	using TextOperation = std::tuple<Vector<Caret>, Vector<Caret>, TextOperationType, int, int, int, int, String, uint32_t, uint32_t, bool, bool>;
+	using TextOperation = FlatTuple<Vector<Caret>, Vector<Caret>, TextOperationType, int, int, int, int, String, uint32_t, uint32_t, bool, bool>;
 
 	bool undo_enabled = true;
 	int undo_stack_max_size = 50;
@@ -7037,7 +7037,7 @@ private:
 
 		String tooltip;
 
-		using Button = std::tuple<RID, int, bool, Ref<Texture2D>, Color, String, String>;
+		using Button = FlatTuple<RID, int, bool, Ref<Texture2D>, Color, String, String>;
 
 		Vector<Button> buttons;
 
@@ -7115,10 +7115,10 @@ private:
 				cell.accessibility_cell_element = RID();
 			}
 			for (Cell::Button& btn : cell.buttons) {
-				if (std::get<0>(btn).is_valid()) {
+				if (tuple_get<0>(btn).is_valid()) {
 					AccessibilityServer::free_element(
-						std::get<0>(btn));
-					std::get<0>(btn) = RID();
+						tuple_get<0>(btn));
+					tuple_get<0>(btn) = RID();
 				}
 			}
 		}
@@ -7423,7 +7423,7 @@ private:
 	int drop_mode_flags = 0;
 	static constexpr int COLUMN_NOT_FOUND = -100;
 
-	using ColumnInfo = std::tuple<RID, int, int, bool, bool, String, String, String, HorizontalAlignment, Ref<TextParagraph>, String, Control::TextDirection, int, bool>;
+	using ColumnInfo = FlatTuple<RID, int, int, bool, bool, String, String, String, HorizontalAlignment, Ref<TextParagraph>, String, Control::TextDirection, int, bool>;
 	static inline ColumnInfo make_column_info()
 	{
 		Ref<TextParagraph> tb;
@@ -8379,15 +8379,15 @@ class Node;
 #include "core/io/ip.hh"
 #include "core/string/ustring.hh"
 
-using CSGBrushFace = std::tuple<std::array<Vector3, 3>, std::array<Vector2, 3>, AABB, bool, bool, int>;
+using CSGBrushFace = FlatTuple<FixedArray<Vector3, 3>, FixedArray<Vector2, 3>, AABB, bool, bool, int>;
 using CSGBrush = Pair<Vector<CSGBrushFace>, Vector<Ref<Material>>>;
 inline void csg_brush_regen_face_aabbs(CSGBrush& r_b)
 {
 	for (int i = 0; i < r_b.first.size(); i++) {
-		std::get<2>(r_b.first.write[i]) = AABB();
-		std::get<2>(r_b.first.write[i]).position = std::get<0>(r_b.first[i])[0];
-		std::get<2>(r_b.first.write[i]).expand_to(std::get<0>(r_b.first[i])[1]);
-		std::get<2>(r_b.first.write[i]).expand_to(std::get<0>(r_b.first[i])[2]);
+		tuple_get<2>(r_b.first.write[i]) = AABB();
+		tuple_get<2>(r_b.first.write[i]).position = tuple_get<0>(r_b.first[i])[0];
+		tuple_get<2>(r_b.first.write[i]).expand_to(tuple_get<0>(r_b.first[i])[1]);
+		tuple_get<2>(r_b.first.write[i]).expand_to(tuple_get<0>(r_b.first[i])[2]);
 	}
 }
 void csg_brush_build_from_faces(CSGBrush& r_b, const Vector<Vector3>& p_vertices, const Vector<Vector2>& p_uvs,
@@ -8755,7 +8755,7 @@ class GridMap : public Node3D
 	};
 
 	using Cell = uint32_t;
-	using Octant = std::tuple<HashSet<IndexKey>, RID, RID, RID, Ref<ArrayMesh>, bool, RID>;
+	using Octant = FlatTuple<HashSet<IndexKey>, RID, RID, RID, Ref<ArrayMesh>, bool, RID>;
 
 	union OctantKey
 	{

@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
 
@@ -218,7 +219,7 @@ using namespace winrt::Windows::UI::ViewManagement::Core;
 
 DispatcherQueueController controller{ nullptr };
 
-using WinRTWindowDataImpl = std::tuple<int64_t, bool, DisplayInformation, Callable, winrt::event_token>;
+using WinRTWindowDataImpl = FlatTuple<int64_t, bool, DisplayInformation, Callable, winrt::event_token>;
 static inline WinRTWindowDataImpl make_winrt_window_data() {
 	return WinRTWindowDataImpl(0, false, DisplayInformation{ nullptr }, Callable(), winrt::event_token{});
 }
@@ -269,7 +270,7 @@ bool WinRTUtils::try_show_onecore_emoji_picker() {
 
 bool WinRTUtils::window_has_display_info(const WinRTWindowData *p_data) {
 	if (p_data) {
-		return std::get<1>(*static_cast<const WinRTWindowDataImpl *>(p_data));
+		return tuple_get<1>(*static_cast<const WinRTWindowDataImpl *>(p_data));
 	} else {
 		return false;
 	}
@@ -277,8 +278,8 @@ bool WinRTUtils::window_has_display_info(const WinRTWindowData *p_data) {
 
 void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level) {
 	const WinRTWindowDataImpl *wd = static_cast<const WinRTWindowDataImpl *>(p_data);
-	if (wd && std::get<1>(*wd)) {
-		AdvancedColorInfo adv_info = std::get<2>(*wd).GetAdvancedColorInfo();
+	if (wd && tuple_get<1>(*wd)) {
+		AdvancedColorInfo adv_info = tuple_get<2>(*wd).GetAdvancedColorInfo();
 
 		r_hdr_supported = (adv_info.CurrentAdvancedColorKind() == AdvancedColorKind::HighDynamicRange);
 		r_min_luminance = adv_info.MinLuminanceInNits();
@@ -291,15 +292,15 @@ void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, b
 WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id) {
 	WinRTWindowDataImpl *wd = memnew(WinRTWindowDataImpl(make_winrt_window_data()));
 
-	std::get<0>(*wd) = p_window_id;
-	std::get<3>(*wd) = p_color_cb;
+	tuple_get<0>(*wd) = p_window_id;
+	tuple_get<3>(*wd) = p_color_cb;
 	if (ApiInformation::IsApiContractPresent(L"Windows.Foundation.UniversalApiContract", 6)) {
 		try {
-			HRESULT res = winrt::get_activation_factory<DisplayInformation, IDisplayInformationStaticsInterop>()->GetForWindow(p_window, winrt::guid_of<DisplayInformation>(), winrt::put_abi(std::get<2>(*wd)));
-			if (res == S_OK && std::get<2>(*wd)) {
-				std::get<1>(*wd) = true;
-				std::get<4>(*wd) = std::get<2>(*wd).AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
-					std::get<3>(*wd).call_deferred(std::get<0>(*wd));
+			HRESULT res = winrt::get_activation_factory<DisplayInformation, IDisplayInformationStaticsInterop>()->GetForWindow(p_window, winrt::guid_of<DisplayInformation>(), winrt::put_abi(tuple_get<2>(*wd)));
+			if (res == S_OK && tuple_get<2>(*wd)) {
+				tuple_get<1>(*wd) = true;
+				tuple_get<4>(*wd) = tuple_get<2>(*wd).AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
+					tuple_get<3>(*wd).call_deferred(tuple_get<0>(*wd));
 				});
 			}
 		} catch (...) {
@@ -314,10 +315,10 @@ WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb
 void WinRTUtils::destroy_wd(WinRTWindowData *p_data) {
 	WinRTWindowDataImpl *wd = static_cast<WinRTWindowDataImpl *>(p_data);
 	if (wd) {
-		if (std::get<4>(*wd)) {
-			std::get<2>(*wd).AdvancedColorInfoChanged(std::get<4>(*wd));
+		if (tuple_get<4>(*wd)) {
+			tuple_get<2>(*wd).AdvancedColorInfoChanged(tuple_get<4>(*wd));
 		}
-		std::get<2>(*wd) = nullptr;
+		tuple_get<2>(*wd) = nullptr;
 
 		memdelete(wd);
 	}

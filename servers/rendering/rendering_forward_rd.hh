@@ -264,7 +264,7 @@ private:
 	using RenderElementInfo = uint64_t;
 	static constexpr uint32_t MAX_ELEMENT_REPEATS = (1u << 20) - 1u;
 
-	using RenderListParameters = std::tuple<GeometryInstanceSurfaceDataCache**, RenderElementInfo*, int, bool, PassMode, uint32_t, bool, uint32_t, RID, bool, Vector2, float, float, RD::FramebufferFormatID, uint32_t, bool, SceneShaderForwardClustered::ShaderSpecialization>;
+	using RenderListParameters = FlatTuple<GeometryInstanceSurfaceDataCache**, RenderElementInfo*, int, bool, PassMode, uint32_t, bool, uint32_t, RID, bool, Vector2, float, float, RD::FramebufferFormatID, uint32_t, bool, SceneShaderForwardClustered::ShaderSpecialization>;
 	static inline RenderListParameters make_render_list_params(GeometryInstanceSurfaceDataCache** p_elements,
 		RenderElementInfo* p_element_info, int p_element_count, bool p_reverse_cull,
 		PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi,
@@ -876,8 +876,6 @@ public:
 #endif // !VOLTAIRE_GAME_MODULE
 #ifndef VOLTAIRE_GAME_MODULE
 
-#include "main/splash.gen.h"
-
 #include "core/io/ip.hh"
 
 namespace RendererSceneRenderImplementation
@@ -1046,7 +1044,7 @@ public:
 		RID version;
 
 		static const uint32_t VERTEX_INPUT_MASKS_SIZE = SHADER_VERSION_MAX * 2;
-		std::atomic<uint64_t> vertex_input_masks[VERTEX_INPUT_MASKS_SIZE] = {};
+		Atomic<uint64_t> vertex_input_masks[VERTEX_INPUT_MASKS_SIZE] = {};
 
 		Vector<ShaderCompiler::GeneratedCodeTexture> texture_uniforms;
 
@@ -1312,7 +1310,7 @@ private:
 
 	using RenderElementInfo = uint32_t;
 
-	using RenderListParameters = std::tuple<GeometryInstanceSurfaceDataCache**, RenderElementInfo*, int, bool, PassMode, uint32_t, RID, bool, Vector2, SceneShaderForwardMobile::ShaderSpecialization, float, float, RD::FramebufferFormatID, uint32_t, uint32_t>;
+	using RenderListParameters = FlatTuple<GeometryInstanceSurfaceDataCache**, RenderElementInfo*, int, bool, PassMode, uint32_t, RID, bool, Vector2, SceneShaderForwardMobile::ShaderSpecialization, float, float, RD::FramebufferFormatID, uint32_t, uint32_t>;
 	static inline RenderListParameters make_render_list_params(GeometryInstanceSurfaceDataCache** p_elements,
 		RenderElementInfo* p_element_info, int p_element_count, bool p_reverse_cull,
 		PassMode p_pass_mode, RID p_render_pass_uniform_set,
@@ -1879,8 +1877,6 @@ public:
 };
 } // namespace RendererSceneRenderImplementation
 
-#include "main/splash.gen.h"
-
 typedef uint64_t PolygonID;
 
 namespace RendererRD
@@ -1938,7 +1934,7 @@ struct CanvasShaderData : public RendererRD::MaterialStorage::ShaderData
 		pipeline_hash_map;
 
 	static inline const uint32_t VERTEX_INPUT_MASKS_SIZE = SHADER_VARIANT_MAX * 2;
-	std::atomic<uint64_t> vertex_input_masks[VERTEX_INPUT_MASKS_SIZE] = {};
+	Atomic<uint64_t> vertex_input_masks[VERTEX_INPUT_MASKS_SIZE] = {};
 
 	bool uses_screen_texture = false;
 	bool uses_screen_texture_mipmaps = false;
@@ -2034,7 +2030,7 @@ struct TextureState
 	}
 };
 
-using TextureInfo = std::tuple<TextureState, RID, RID, RID, RID, Vector2, uint32_t, uint32_t>;
+using TextureInfo = FlatTuple<TextureState, RID, RID, RID, RID, Vector2, uint32_t, uint32_t>;
 
 struct InstanceData
 {
@@ -2067,7 +2063,7 @@ struct InstanceData
 	uint32_t lights[4];
 };
 
-using PolygonBuffers = std::tuple<RD::VertexFormatID, RID, RID, RID, RID, uint32_t>;
+using PolygonBuffers = FlatTuple<RD::VertexFormatID, RID, RID, RID, RID, uint32_t>;
 
 struct PushConstant
 {
@@ -2140,14 +2136,14 @@ struct Batch
 	_FORCE_INLINE_ PushConstant push_constant() const
 	{
 		PushConstant pc;
-		pc.specular_shininess = std::get<6>(*tex_info);
-		pc.batch_flags = std::get<7>(*tex_info) | flags;
+		pc.specular_shininess = tuple_get<6>(*tex_info);
+		pc.batch_flags = tuple_get<7>(*tex_info) | flags;
 		pc.pad0 = 0;
 
 		pc.msdf[0] = msdf_pix_range;
 		pc.msdf[1] = msdf_outline;
-		pc.color_texture_pixel_size[0] = std::get<5>(*tex_info).x;
-		pc.color_texture_pixel_size[1] = std::get<5>(*tex_info).y;
+		pc.color_texture_pixel_size[0] = tuple_get<5>(*tex_info).x;
+		pc.color_texture_pixel_size[1] = tuple_get<5>(*tex_info).y;
 		return pc;
 	}
 
@@ -2246,7 +2242,7 @@ static inline Mutex shader_mutex;
 
 };
 
-using RendererCanvasLight = std::tuple<RID, bool, float, float, Transform2D>;
+using RendererCanvasLight = FlatTuple<RID, bool, float, float, Transform2D>;
 
 class RendererCanvasRenderRD : public RendererCanvasRender
 {
@@ -2516,12 +2512,8 @@ public:
 	~RendererCanvasRenderRD();
 };
 
-#include "main/splash.gen.h"
-
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
-
-#include "main/splash.gen.h"
 
 namespace RendererRD
 {
@@ -2597,7 +2589,7 @@ private:
 			RID index_array;
 			uint32_t index_count = 0;
 
-			using LOD = std::tuple<float, uint32_t, RID, uint32_t, RID>;
+			using LOD = FlatTuple<float, uint32_t, RID, uint32_t, RID>;
 
 			LOD* lods = nullptr;
 			uint32_t lod_count = 0;
@@ -2947,7 +2939,7 @@ public:
 		int32_t current_lod = -1;
 		r_index_count = s->index_count;
 		for (uint32_t i = 0; i < s->lod_count; i++) {
-			float screen_size = std::get<0>(s->lods[i]) * p_model_scale / p_distance_threshold;
+			float screen_size = tuple_get<0>(s->lods[i]) * p_model_scale / p_distance_threshold;
 			if (screen_size > p_mesh_lod_threshold) {
 				break;
 			}
@@ -2957,7 +2949,7 @@ public:
 			return 0;
 		}
 		else {
-			r_index_count = std::get<1>(s->lods[current_lod]);
+			r_index_count = tuple_get<1>(s->lods[current_lod]);
 			return current_lod + 1;
 		}
 	}
@@ -2970,7 +2962,7 @@ public:
 			return s->index_array;
 		}
 		else {
-			return std::get<4>(s->lods[p_lod - 1]);
+			return tuple_get<4>(s->lods[p_lod - 1]);
 		}
 	}
 
@@ -3326,8 +3318,6 @@ public:
 
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
-
-#include "main/splash.gen.h"
 
 namespace RendererRD
 {
@@ -3986,7 +3976,7 @@ namespace RendererCompositorRD
 		uint32_t pad[2];
 	};
 
-	using BlitPipelines = std::array<RID, BLIT_MODE_MAX>;
+	using BlitPipelines = FixedArray<RID, BLIT_MODE_MAX>;
 
 	struct Blit
 	{
@@ -4396,9 +4386,9 @@ public:
 namespace OpenXRInteractionProfileMetadata
 {
 
-	using TopLevelPath = std::array<String, 3>;
+	using TopLevelPath = FixedArray<String, 3>;
 
-	using IOPath = Pair<std::array<String, 4>, OpenXRAction::ActionType>;
+	using IOPath = Pair<FixedArray<String, 4>, OpenXRAction::ActionType>;
 
 	struct InteractionProfile
 	{
@@ -4437,7 +4427,7 @@ namespace OpenXRInteractionProfileMetadata
 		const String& p_openxr_extension_names, OpenXRAction::ActionType p_action_type);
 	const IOPath* get_io_path(const String& p_interaction_profile, const String& p_io_path);
 
-	using Data = std::tuple<HashMap<String, String>, HashMap<String, String>, Vector<TopLevelPath>, Vector<InteractionProfile>>;
+	using Data = FlatTuple<HashMap<String, String>, HashMap<String, String>, Vector<TopLevelPath>, Vector<InteractionProfile>>;
 
 	inline Data* data = nullptr;
 
@@ -5464,8 +5454,17 @@ public:
 #endif // GLES3_ENABLED
 
 #ifdef GLES3_ENABLED
+#ifndef MAIN_SPLASH_GEN_H
+#define MAIN_SPLASH_GEN_H
+#define _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
+#endif
 #define DEFINE_GLES3_SHADERS_GEN
 #include "main/splash.gen.h"
+#undef DEFINE_GLES3_SHADERS_GEN
+#ifdef _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
+#undef MAIN_SPLASH_GEN_H
+#undef _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
+#endif
 #endif // GLES3_ENABLED
 
 #ifdef EGL_ENABLED
@@ -5833,7 +5832,7 @@ public:
 	GLuint color_type = GL_UNSIGNED_BYTE;
 	uint32_t color_format_size = 4;
 
-	using FBDEF = std::array<GLuint, 3>;
+	using FBDEF = FixedArray<GLuint, 3>;
 
 	RSE::ViewportMSAA rt_msaa3d_mode = RSE::VIEWPORT_MSAA_DISABLED;
 	bool rt_msaa3d_needs_resolve = false;
@@ -5967,7 +5966,7 @@ using VisibilityNotifier = RendererVisibilityNotifier;
 
 #define MAX_QUERIES 256
 
-using Frame = std::tuple<std::array<GLuint, MAX_QUERIES>, TightLocalVector<String>, TightLocalVector<uint64_t>, uint32_t, TightLocalVector<String>, TightLocalVector<uint64_t>, TightLocalVector<uint64_t>, uint32_t, uint64_t>;
+using Frame = FlatTuple<FixedArray<GLuint, MAX_QUERIES>, TightLocalVector<String>, TightLocalVector<uint64_t>, uint32_t, TightLocalVector<String>, TightLocalVector<uint64_t>, TightLocalVector<uint64_t>, uint32_t, uint64_t>;
 
 class Utilities final
 {
@@ -6368,7 +6367,7 @@ struct RenderTarget
 	GLuint sdf_texture_process[2] = {0, 0};
 	GLuint sdf_texture_write_fb = 0;
 
-	using FBOCacheEntry = std::tuple<GLuint, GLuint, GLuint, bool, Size2i, LocalVector<GLuint>>;
+	using FBOCacheEntry = FlatTuple<GLuint, GLuint, GLuint, bool, Size2i, LocalVector<GLuint>>;
 
 	RID overridden_color;
 	RID overridden_depth;
@@ -7113,7 +7112,7 @@ private:
 
 struct Material;
 
-using Shader = std::tuple<ShaderData*, String, String, RSE::ShaderMode, HashMap<String, HashMap<int, RID>>, HashSet<Material*>>;
+using Shader = FlatTuple<ShaderData*, String, String, RSE::ShaderMode, HashMap<String, HashMap<int, RID>>, HashSet<Material*>>;
 
 struct MaterialData
 {
@@ -7194,7 +7193,7 @@ private:
 	static inline HashSet<RID> dummy_embedded_set;
 
 public:
-	using Shaders = std::tuple<CanvasShaderGLES3, SkyShaderGLES3, SceneShaderGLES3, ParticlesShaderGLES3, TexBlitShaderGLES3, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler>;
+	using Shaders = FlatTuple<CanvasShaderGLES3, SkyShaderGLES3, SceneShaderGLES3, ParticlesShaderGLES3, TexBlitShaderGLES3, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler>;
 
 	static inline Shaders* shaders = nullptr;
 
@@ -7365,7 +7364,7 @@ struct Mesh
 {
 	struct Surface
 	{
-		using Attrib = std::tuple<bool, bool, GLint, GLenum, GLboolean, GLsizei, uint32_t>;
+		using Attrib = FlatTuple<bool, bool, GLint, GLenum, GLboolean, GLsizei, uint32_t>;
 
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_POINTS;
 		uint64_t format = 0;
@@ -7398,7 +7397,7 @@ struct Mesh
 		uint32_t index_count = 0;
 		uint32_t index_buffer_size = 0;
 
-		using Wireframe = std::array<uint32_t, 3>;
+		using Wireframe = FixedArray<uint32_t, 3>;
 
 		Wireframe* wireframe = nullptr;
 

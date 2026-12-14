@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
 #include "core/io/ip.hh"
@@ -55,7 +56,7 @@ void OS_Web::initialize_core() {
 
 	godot_js_pwa_cb(&OS_Web::update_pwa_state_callback);
 
-	std::get<2>(*data) = godot_js_os_fs_is_persistent();
+	tuple_get<2>(*data) = godot_js_os_fs_is_persistent();
 
 	OS_Unix::initialize_core();
 	FileAccessUnix::close_notification_func = file_access_close_callback;
@@ -68,10 +69,10 @@ void OS_Web::initialize() {
 	}
 
 	if (AudioDriverWeb::is_available()) {
-		std::get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_WORKLET)));
-		std::get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_SCRIPT_PROCESSOR)));
+		tuple_get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_WORKLET)));
+		tuple_get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_SCRIPT_PROCESSOR)));
 	}
-	for (AudioDriverWeb *audio_driver : std::get<0>(*data)) {
+	for (AudioDriverWeb *audio_driver : tuple_get<0>(*data)) {
 		AudioDriverManager::add_driver(audio_driver);
 	}
 
@@ -88,16 +89,16 @@ void OS_Web::resume_audio() {
 
 void OS_Web::fs_sync_callback() {
 	if (data) {
-		std::get<1>(*data) = false;
+		tuple_get<1>(*data) = false;
 	}
 }
 
 bool OS_Web::main_loop_iterate() {
 	GodotProfileFrameMark;
 	GodotProfileZone("OS_Web::main_loop_iterate");
-	if (data && is_userfs_persistent() && std::get<3>(*data) && !std::get<1>(*data)) {
-		std::get<1>(*data) = true;
-		std::get<3>(*data) = false;
+	if (data && is_userfs_persistent() && tuple_get<3>(*data) && !tuple_get<1>(*data)) {
+		tuple_get<1>(*data) = true;
+		tuple_get<3>(*data) = false;
 		godot_js_os_fs_sync(&fs_sync_callback);
 	}
 
@@ -115,10 +116,10 @@ void OS_Web::finalize() {
 	MIDIDriver::finalize();
 	MIDIDriver::reset_backend();
 	if (data) {
-		for (AudioDriverWeb *driver : std::get<0>(*data)) {
+		for (AudioDriverWeb *driver : tuple_get<0>(*data)) {
 			memdelete(driver);
 		}
-		std::get<0>(*data).clear();
+		tuple_get<0>(*data).clear();
 		memdelete(data);
 		data = nullptr;
 	}
@@ -257,7 +258,7 @@ void OS_Web::file_access_close_callback(const String &p_file, int p_flags) {
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif
 	if (is_file_persistent) {
-		std::get<3>(*data) = true;
+		tuple_get<3>(*data) = true;
 	}
 }
 
@@ -271,19 +272,19 @@ void OS_Web::dir_access_remove_callback(const String &p_file) {
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif
 	if (is_file_persistent) {
-		std::get<3>(*data) = true;
+		tuple_get<3>(*data) = true;
 	}
 }
 
 void OS_Web::update_pwa_state_callback() {
 	if (data) {
-		std::get<4>(*data) = true;
+		tuple_get<4>(*data) = true;
 	}
 }
 
 void OS_Web::force_fs_sync() {
 	if (data && is_userfs_persistent()) {
-		std::get<3>(*data) = true;
+		tuple_get<3>(*data) = true;
 	}
 }
 
@@ -292,7 +293,7 @@ Error OS_Web::pwa_update() {
 }
 
 bool OS_Web::is_userfs_persistent() {
-	return data && std::get<2>(*data);
+	return data && tuple_get<2>(*data);
 }
 
 Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {

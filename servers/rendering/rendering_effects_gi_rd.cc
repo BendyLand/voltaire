@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -54,6 +55,7 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+#include "main/splash.gen.h"
 
 
 // ---------------------------------------------------------------------------
@@ -112,7 +114,7 @@ RID PipelineCacheRD::_generate_version(RD::VertexFormatID p_vertex_format_id,
 	uint32_t p_bool_specializations)
 {
 	RDC::PipelineMultisampleState multisample_state_version = multisample_state;
-	std::get<0>(multisample_state_version) =
+	tuple_get<0>(multisample_state_version) =
 		RD::framebuffer_format_get_texture_samples(p_framebuffer_format_id, p_render_pass);
 
 	bool wireframe = p_wireframe;
@@ -146,8 +148,8 @@ RID PipelineCacheRD::_generate_version(RD::VertexFormatID p_vertex_format_id,
 void PipelineCacheRD::_clear()
 {
 	for (uint32_t i = 0; i < versions.size(); i++) {
-		if (RD::render_pipeline_is_valid(std::get<5>(versions[i]))) {
-			RD::free_rid(std::get<5>(versions[i]));
+		if (RD::render_pipeline_is_valid(tuple_get<5>(versions[i]))) {
+			RD::free_rid(tuple_get<5>(versions[i]));
 		}
 	}
 	versions.clear();
@@ -1383,49 +1385,49 @@ void SkyRD::init()
 
 	ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-	std::get<0>(actions)["COLOR"] = "color";
-	std::get<0>(actions)["ALPHA"] = "alpha";
-	std::get<0>(actions)["EYEDIR"] = "eye_dir";
-	std::get<0>(actions)["POSITION"] = "position";
-	std::get<0>(actions)["TIME"] = "time";
-	std::get<0>(actions)["PI"] = "3.14159265358979323846";
-	std::get<0>(actions)["TAU"] = "6.28318530717958647692";
-	std::get<0>(actions)["E"] = "2.71828182845904523536";
-	std::get<0>(actions)["HALF_RES_COLOR"] = "half_res_color";
-	std::get<0>(actions)["QUARTER_RES_COLOR"] = "quarter_res_color";
-	std::get<0>(actions)["RADIANCE"] = "radiance";
-	std::get<0>(actions)["FOG"] = "custom_fog";
-	std::get<0>(actions)["SKY_COORDS"] = "sky_coords";
-	std::get<0>(actions)["SCREEN_UV"] = "screen_uv";
+	tuple_get<0>(actions)["COLOR"] = "color";
+	tuple_get<0>(actions)["ALPHA"] = "alpha";
+	tuple_get<0>(actions)["EYEDIR"] = "eye_dir";
+	tuple_get<0>(actions)["POSITION"] = "position";
+	tuple_get<0>(actions)["TIME"] = "time";
+	tuple_get<0>(actions)["PI"] = "3.14159265358979323846";
+	tuple_get<0>(actions)["TAU"] = "6.28318530717958647692";
+	tuple_get<0>(actions)["E"] = "2.71828182845904523536";
+	tuple_get<0>(actions)["HALF_RES_COLOR"] = "half_res_color";
+	tuple_get<0>(actions)["QUARTER_RES_COLOR"] = "quarter_res_color";
+	tuple_get<0>(actions)["RADIANCE"] = "radiance";
+	tuple_get<0>(actions)["FOG"] = "custom_fog";
+	tuple_get<0>(actions)["SKY_COORDS"] = "sky_coords";
+	tuple_get<0>(actions)["SCREEN_UV"] = "screen_uv";
 
-	std::get<0>(actions)["LIGHT0_DIRECTION"] = "light_directional_data[0].direction";
-	std::get<0>(actions)["LIGHT0_COLOR"] = "light_directional_data[0].color";
-	std::get<0>(actions)["LIGHT0_ENERGY"] = "light_directional_data[0].energy";
-	std::get<0>(actions)["LIGHT0_SIZE"] = "light_directional_data[0].size";
-	std::get<0>(actions)["LIGHT0_ENABLED"] = "light_directional_data[0].enabled";
+	tuple_get<0>(actions)["LIGHT0_DIRECTION"] = "light_directional_data[0].direction";
+	tuple_get<0>(actions)["LIGHT0_COLOR"] = "light_directional_data[0].color";
+	tuple_get<0>(actions)["LIGHT0_ENERGY"] = "light_directional_data[0].energy";
+	tuple_get<0>(actions)["LIGHT0_SIZE"] = "light_directional_data[0].size";
+	tuple_get<0>(actions)["LIGHT0_ENABLED"] = "light_directional_data[0].enabled";
 
-	std::get<0>(actions)["LIGHT1_DIRECTION"] = "light_directional_data[1].direction";
-	std::get<0>(actions)["LIGHT1_COLOR"] = "light_directional_data[1].color";
-	std::get<0>(actions)["LIGHT1_ENERGY"] = "light_directional_data[1].energy";
-	std::get<0>(actions)["LIGHT1_SIZE"] = "light_directional_data[1].size";
-	std::get<0>(actions)["LIGHT1_ENABLED"] = "light_directional_data[1].enabled";
+	tuple_get<0>(actions)["LIGHT1_DIRECTION"] = "light_directional_data[1].direction";
+	tuple_get<0>(actions)["LIGHT1_COLOR"] = "light_directional_data[1].color";
+	tuple_get<0>(actions)["LIGHT1_ENERGY"] = "light_directional_data[1].energy";
+	tuple_get<0>(actions)["LIGHT1_SIZE"] = "light_directional_data[1].size";
+	tuple_get<0>(actions)["LIGHT1_ENABLED"] = "light_directional_data[1].enabled";
 
-	std::get<0>(actions)["LIGHT2_DIRECTION"] = "light_directional_data[2].direction";
-	std::get<0>(actions)["LIGHT2_COLOR"] = "light_directional_data[2].color";
-	std::get<0>(actions)["LIGHT2_ENERGY"] = "light_directional_data[2].energy";
-	std::get<0>(actions)["LIGHT2_SIZE"] = "light_directional_data[2].size";
-	std::get<0>(actions)["LIGHT2_ENABLED"] = "light_directional_data[2].enabled";
+	tuple_get<0>(actions)["LIGHT2_DIRECTION"] = "light_directional_data[2].direction";
+	tuple_get<0>(actions)["LIGHT2_COLOR"] = "light_directional_data[2].color";
+	tuple_get<0>(actions)["LIGHT2_ENERGY"] = "light_directional_data[2].energy";
+	tuple_get<0>(actions)["LIGHT2_SIZE"] = "light_directional_data[2].size";
+	tuple_get<0>(actions)["LIGHT2_ENABLED"] = "light_directional_data[2].enabled";
 
-	std::get<0>(actions)["LIGHT3_DIRECTION"] = "light_directional_data[3].direction";
-	std::get<0>(actions)["LIGHT3_COLOR"] = "light_directional_data[3].color";
-	std::get<0>(actions)["LIGHT3_ENERGY"] = "light_directional_data[3].energy";
-	std::get<0>(actions)["LIGHT3_SIZE"] = "light_directional_data[3].size";
-	std::get<0>(actions)["LIGHT3_ENABLED"] = "light_directional_data[3].enabled";
+	tuple_get<0>(actions)["LIGHT3_DIRECTION"] = "light_directional_data[3].direction";
+	tuple_get<0>(actions)["LIGHT3_COLOR"] = "light_directional_data[3].color";
+	tuple_get<0>(actions)["LIGHT3_ENERGY"] = "light_directional_data[3].energy";
+	tuple_get<0>(actions)["LIGHT3_SIZE"] = "light_directional_data[3].size";
+	tuple_get<0>(actions)["LIGHT3_ENABLED"] = "light_directional_data[3].enabled";
 
-	std::get<1>(actions)["use_half_res"] = "#define USE_HALF_RES\n";
-	std::get<1>(actions)["use_quarter_res"] = "#define USE_QUARTER_RES\n";
-	std::get<1>(actions)["disable_fog"] = "#define DISABLE_FOG\n";
-	std::get<1>(actions)["use_debanding"] = "#define USE_DEBANDING\n";
+	tuple_get<1>(actions)["use_half_res"] = "#define USE_HALF_RES\n";
+	tuple_get<1>(actions)["use_quarter_res"] = "#define USE_QUARTER_RES\n";
+	tuple_get<1>(actions)["disable_fog"] = "#define DISABLE_FOG\n";
+	tuple_get<1>(actions)["use_debanding"] = "#define USE_DEBANDING\n";
 
 	sky_shader_compiler.initialize(actions);
 
@@ -1797,11 +1799,11 @@ void GI::SDFGI::pre_process_gi(const Transform3D& p_transform, RenderDataRD* p_r
 
 		uint32_t idx = 0;
 		for (uint32_t j = 0;
-			 j < (uint32_t)std::get<4>(*(p_render_data->sdfgi_update_data))->size(); j++) {
+			 j < (uint32_t)tuple_get<4>(*(p_render_data->sdfgi_update_data))->size(); j++) {
 			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
 				break;
 			}
-			RID light_instance = std::get<4>(*(p_render_data->sdfgi_update_data))->get(j);
+			RID light_instance = tuple_get<4>(*(p_render_data->sdfgi_update_data))->get(j);
 			ERR_CONTINUE(!RendererRD::LightStorage::owns_light_instance(light_instance));
 			RID light = RendererRD::LightStorage::light_instance_get_base_light(light_instance);
 			if (RendererLightStorage::light_directional_get_sky_mode(light) ==
@@ -1817,11 +1819,11 @@ void GI::SDFGI::pre_process_gi(const Transform3D& p_transform, RenderDataRD* p_r
 			cascade.cell_size;
 		cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
 
-		for (uint32_t j = 0; j < std::get<6>(*(p_render_data->sdfgi_update_data)); j++) {
+		for (uint32_t j = 0; j < tuple_get<6>(*(p_render_data->sdfgi_update_data)); j++) {
 			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
 				break;
 			}
-			RID light_instance = std::get<5>(*(p_render_data->sdfgi_update_data))[j];
+			RID light_instance = tuple_get<5>(*(p_render_data->sdfgi_update_data))[j];
 			ERR_CONTINUE(!RendererRD::LightStorage::owns_light_instance(light_instance));
 			RID light = RendererRD::LightStorage::light_instance_get_base_light(light_instance);
 			AABB light_aabb =
@@ -3330,15 +3332,6 @@ MotionVectorsStore::MotionVectorsStore()
 
 MotionVectorsStore::~MotionVectorsStore() { motion_shader.version_free(shader_version); }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
-
-#ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
-#endif // XR_DISABLED
-
 using namespace RendererRD;
 
 /* BokehDOF */
@@ -3416,64 +3409,64 @@ void RendererRD::ToneMapper::tonemapper(
 	memset(&pc, 0, sizeof(pc));
 
 	uint32_t flags = 0;
-	if (std::get<18>(p_settings)) {
+	if (tuple_get<18>(p_settings)) {
 		flags |= TONEMAP_FLAG_USE_BCS;
 	}
-	pc.f32[0] = std::get<19>(p_settings);
-	pc.f32[1] = std::get<20>(p_settings);
-	pc.f32[2] = std::get<21>(p_settings);
+	pc.f32[0] = tuple_get<19>(p_settings);
+	pc.f32[1] = tuple_get<20>(p_settings);
+	pc.f32[2] = tuple_get<21>(p_settings);
 
-	if (std::get<0>(p_settings)) {
+	if (tuple_get<0>(p_settings)) {
 		flags |= TONEMAP_FLAG_USE_GLOW;
 	}
-	pc.f32[10] = std::get<2>(p_settings);
-	pc.f32[11] = std::get<3>(p_settings);
+	pc.f32[10] = tuple_get<2>(p_settings);
+	pc.f32[11] = tuple_get<3>(p_settings);
 	for (int i = 0; i < 7; i++) {
-		pc.f32[13 + i] = std::get<4>(p_settings)[i];
+		pc.f32[13 + i] = tuple_get<4>(p_settings)[i];
 	}
-	pc.u32[8] = uint32_t(std::get<5>(p_settings).x);
-	pc.u32[9] = uint32_t(std::get<5>(p_settings).y);
-	pc.u32[12] = uint32_t(std::get<1>(p_settings));
+	pc.u32[8] = uint32_t(tuple_get<5>(p_settings).x);
+	pc.u32[9] = uint32_t(tuple_get<5>(p_settings).y);
+	pc.u32[12] = uint32_t(tuple_get<1>(p_settings));
 
 	int mode =
-		std::get<6>(p_settings) ? TONEMAP_MODE_BICUBIC_GLOW_FILTER : TONEMAP_MODE_NORMAL;
-	if (std::get<23>(p_settings)) {
+		tuple_get<6>(p_settings) ? TONEMAP_MODE_BICUBIC_GLOW_FILTER : TONEMAP_MODE_NORMAL;
+	if (tuple_get<23>(p_settings)) {
 		mode += 2;
 	}
 
-	pc.u32[6] = uint32_t(std::get<9>(p_settings));
-	pc.f32[24] = std::get<10>(p_settings)[0];
-	pc.f32[25] = std::get<10>(p_settings)[1];
-	pc.f32[26] = std::get<10>(p_settings)[2];
-	pc.f32[27] = std::get<10>(p_settings)[3];
+	pc.u32[6] = uint32_t(tuple_get<9>(p_settings));
+	pc.f32[24] = tuple_get<10>(p_settings)[0];
+	pc.f32[25] = tuple_get<10>(p_settings)[1];
+	pc.f32[26] = tuple_get<10>(p_settings)[2];
+	pc.f32[27] = tuple_get<10>(p_settings)[3];
 
-	if (std::get<14>(p_settings)) {
+	if (tuple_get<14>(p_settings)) {
 		flags |= TONEMAP_FLAG_USE_AUTO_EXPOSURE;
 	}
-	pc.f32[20] = std::get<11>(p_settings);
-	pc.f32[21] = std::get<12>(p_settings);
-	pc.f32[22] = std::get<15>(p_settings);
-	pc.f32[23] = std::get<17>(p_settings);
-	pc.f32[7] = MAX(std::get<13>(p_settings), 1.0f);
+	pc.f32[20] = tuple_get<11>(p_settings);
+	pc.f32[21] = tuple_get<12>(p_settings);
+	pc.f32[22] = tuple_get<15>(p_settings);
+	pc.f32[23] = tuple_get<17>(p_settings);
+	pc.f32[7] = MAX(tuple_get<13>(p_settings), 1.0f);
 
-	if (std::get<22>(p_settings)) {
+	if (tuple_get<22>(p_settings)) {
 		flags |= TONEMAP_FLAG_USE_COLOR_CORRECTION;
 	}
-	if (std::get<25>(p_settings)) {
+	if (tuple_get<25>(p_settings)) {
 		flags |= TONEMAP_FLAG_USE_FXAA;
 	}
-	if (std::get<26>(p_settings) == DEBANDING_MODE_8_BIT) {
+	if (tuple_get<26>(p_settings) == DEBANDING_MODE_8_BIT) {
 		flags |= TONEMAP_FLAG_USE_8_BIT_DEBANDING;
 	}
-	pc.f32[4] = 1.0f / float(MAX(1, std::get<27>(p_settings).x));
-	pc.f32[5] = 1.0f / float(MAX(1, std::get<27>(p_settings).y));
+	pc.f32[4] = 1.0f / float(MAX(1, tuple_get<27>(p_settings).x));
+	pc.f32[5] = 1.0f / float(MAX(1, tuple_get<27>(p_settings).y));
 
-	if (std::get<31>(p_settings)) {
+	if (tuple_get<31>(p_settings)) {
 		flags |= TONEMAP_FLAG_CONVERT_TO_SRGB;
 	}
 	pc.u32[3] = flags;
 
-	if (std::get<29>(p_settings) > 1) {
+	if (tuple_get<29>(p_settings) > 1) {
 		mode += 4;
 	}
 
@@ -3487,14 +3480,14 @@ void RendererRD::ToneMapper::tonemapper(
 	RID white_tex = RendererRD::TextureStorage::texture_rd_get_default(
 		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 	RID black_tex = RendererRD::TextureStorage::texture_rd_get_default(
-		std::get<29>(p_settings) > 1
+		tuple_get<29>(p_settings) > 1
 			? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK
 			: RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
 	RID white_3d_tex = RendererRD::TextureStorage::texture_rd_get_default(
 		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
 
 	RD::Uniform u_source_color(RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0,
-		Vector<RID>({std::get<30>(p_settings) ? default_sampler : nearest_sampler,
+		Vector<RID>({tuple_get<30>(p_settings) ? default_sampler : nearest_sampler,
 			p_source_color}));
 
 	RD::Uniform u_exposure_texture;
@@ -3502,30 +3495,30 @@ void RendererRD::ToneMapper::tonemapper(
 	u_exposure_texture.binding = 0;
 	u_exposure_texture.append_id(default_sampler);
 	u_exposure_texture.append_id(
-		std::get<16>(p_settings).is_valid() ? std::get<16>(p_settings) : white_tex);
+		tuple_get<16>(p_settings).is_valid() ? tuple_get<16>(p_settings) : white_tex);
 
 	RD::Uniform u_glow_texture;
 	u_glow_texture.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
 	u_glow_texture.binding = 0;
 	u_glow_texture.append_id(default_mipmap_sampler);
 	u_glow_texture.append_id(
-		std::get<7>(p_settings).is_valid() ? std::get<7>(p_settings) : black_tex);
+		tuple_get<7>(p_settings).is_valid() ? tuple_get<7>(p_settings) : black_tex);
 
 	RD::Uniform u_glow_map;
 	u_glow_map.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
 	u_glow_map.binding = 1;
 	u_glow_map.append_id(default_mipmap_sampler);
 	u_glow_map.append_id(
-		std::get<8>(p_settings).is_valid() ? std::get<8>(p_settings) : white_tex);
+		tuple_get<8>(p_settings).is_valid() ? tuple_get<8>(p_settings) : white_tex);
 
 	RD::Uniform u_color_correction_texture;
 	u_color_correction_texture.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
 	u_color_correction_texture.binding = 0;
 	u_color_correction_texture.append_id(default_sampler);
 	u_color_correction_texture.append_id(
-		std::get<24>(p_settings).is_valid()
-			? std::get<24>(p_settings)
-			: (std::get<23>(p_settings) ? white_tex : white_3d_tex));
+		tuple_get<24>(p_settings).is_valid()
+			? tuple_get<24>(p_settings)
+			: (tuple_get<23>(p_settings) ? white_tex : white_3d_tex));
 
 	RID shader = tonemap_shader.version_get_shader(tonemap_shader_version, mode);
 	ERR_FAIL_COND(shader.is_null());
@@ -4743,20 +4736,20 @@ void MFXTemporalEffect::process(
 	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
 {
 	CallbackArgs* userdata = args_allocator.alloc(this, p_ctx,
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<0>(p_params))),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<1>(p_params))),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<2>(p_params))),
-		std::get<3>(p_params).is_valid()
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<0>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<1>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<2>(p_params))),
+		tuple_get<3>(p_params).is_valid()
 			? RDD::TextureID(
-				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<3>(p_params)))
+				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<3>(p_params)))
 			: RDD::TextureID(),
-		std::get<5>(p_params),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<4>(p_params))),
-		std::get<6>(p_params));
+		tuple_get<5>(p_params),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<4>(p_params))),
+		tuple_get<6>(p_params));
 	RD::CallbackResource res[3] = {
-		RD::CallbackResource(std::get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(std::get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(std::get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
+		RD::CallbackResource(tuple_get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(tuple_get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(tuple_get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
 	};
 	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
 		VectorView<RD::CallbackResource>(res, 3));
@@ -4768,21 +4761,21 @@ void MFXTemporalEffect::callback(
 	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
 	obj->end();
 
-	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(std::get<2>(*p_userdata).id);
-	MTL::Texture* depth = reinterpret_cast<MTL::Texture*>(std::get<3>(*p_userdata).id);
-	MTL::Texture* motion = reinterpret_cast<MTL::Texture*>(std::get<4>(*p_userdata).id);
-	MTL::Texture* exposure = reinterpret_cast<MTL::Texture*>(std::get<5>(*p_userdata).id);
+	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(tuple_get<2>(*p_userdata).id);
+	MTL::Texture* depth = reinterpret_cast<MTL::Texture*>(tuple_get<3>(*p_userdata).id);
+	MTL::Texture* motion = reinterpret_cast<MTL::Texture*>(tuple_get<4>(*p_userdata).id);
+	MTL::Texture* exposure = reinterpret_cast<MTL::Texture*>(tuple_get<5>(*p_userdata).id);
 
-	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(std::get<7>(*p_userdata).id);
+	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(tuple_get<7>(*p_userdata).id);
 
-	MTLFX::TemporalScalerBase* scaler = std::get<1>(*p_userdata);
-	scaler->setReset(std::get<8>(*p_userdata));
+	MTLFX::TemporalScalerBase* scaler = tuple_get<1>(*p_userdata);
+	scaler->setReset(tuple_get<8>(*p_userdata));
 	scaler->setColorTexture(src_texture);
 	scaler->setDepthTexture(depth);
 	scaler->setMotionTexture(motion);
 	scaler->setExposureTexture(exposure);
-	scaler->setJitterOffsetX(std::get<6>(*p_userdata).x);
-	scaler->setJitterOffsetY(std::get<6>(*p_userdata).y);
+	scaler->setJitterOffsetX(tuple_get<6>(*p_userdata).x);
+	scaler->setJitterOffsetY(tuple_get<6>(*p_userdata).y);
 	scaler->setOutputTexture(dst_texture);
 	MTLFX::TemporalScaler* s = static_cast<MTLFX::TemporalScaler*>(scaler);
 	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
@@ -5204,12 +5197,12 @@ FSR2Effect::FSR2Effect()
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_DEPTH_CLIP];
-		std::get<0>(pass) = &shader_depth_clip;
-		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
+		tuple_get<0>(pass) = &shader_depth_clip;
+		tuple_get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		std::get<3>(pass) = {
+		tuple_get<3>(pass) = {
 			FfxResourceBinding{0, 0, L"r_reconstructed_previous_nearest_depth"},
 			FfxResourceBinding{1, 0, L"r_dilated_motion_vectors"},
 			FfxResourceBinding{2, 0, L"r_dilatedDepth"},
@@ -5221,27 +5214,27 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{9, 0, L"r_input_depth"},
 			FfxResourceBinding{10, 0, L"r_input_exposure"}};
 
-		std::get<4>(pass) = {// FSR2_BIND_UAV_DEPTH_CLIP (11) does not point to anything.
+		tuple_get<4>(pass) = {// FSR2_BIND_UAV_DEPTH_CLIP (11) does not point to anything.
 			FfxResourceBinding{12, 0, L"rw_dilated_reactive_masks"},
 			FfxResourceBinding{13, 0, L"rw_prepared_input_color"}};
 
-		std::get<5>(pass) = {FfxResourceBinding{14, 0, L"cbFSR2"}};
+		tuple_get<5>(pass) = {FfxResourceBinding{14, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_RECONSTRUCT_PREVIOUS_DEPTH];
-		std::get<0>(pass) = &shader_reconstruct_previous_depth;
-		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
+		tuple_get<0>(pass) = &shader_reconstruct_previous_depth;
+		tuple_get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_motion_vectors"},
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{1, 0, L"r_input_depth"},
 			FfxResourceBinding{2, 0, L"r_input_color_jittered"},
 			FfxResourceBinding{3, 0, L"r_input_exposure"},
 			FfxResourceBinding{4, 0, L"r_luma_history"}};
 
-		std::get<4>(pass) = {
+		tuple_get<4>(pass) = {
 			FfxResourceBinding{5, 0, L"rw_reconstructed_previous_nearest_depth"},
 			FfxResourceBinding{6, 0, L"rw_dilated_motion_vectors"},
 			FfxResourceBinding{7, 0, L"rw_dilatedDepth"},
@@ -5250,22 +5243,22 @@ FSR2Effect::FSR2Effect()
 			// FSR2_BIND_UAV_LUMA_INSTABILITY (10) does not point to anything.
 			FfxResourceBinding{11, 0, L"rw_lock_input_luma"}};
 
-		std::get<5>(pass) = {FfxResourceBinding{12, 0, L"cbFSR2"}};
+		tuple_get<5>(pass) = {FfxResourceBinding{12, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_LOCK];
-		std::get<0>(pass) = &shader_lock;
-		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
+		tuple_get<0>(pass) = &shader_lock;
+		tuple_get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_lock_input_luma"}};
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_lock_input_luma"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_new_locks"},
+		tuple_get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_new_locks"},
 			FfxResourceBinding{2, 0, L"rw_reconstructed_previous_nearest_depth"}};
 
-		std::get<5>(pass) = {FfxResourceBinding{3, 0, L"cbFSR2"}};
+		tuple_get<5>(pass) = {FfxResourceBinding{3, 0, L"cbFSR2"}};
 	}
 
 	{
@@ -5280,12 +5273,12 @@ FSR2Effect::FSR2Effect()
 		// and high VRAM throughput.
 		const bool fp16_path_supported = RD::get_device_vendor_name() != "NVIDIA";
 		Pass& pass = passes[FFX_FSR2_PASS_ACCUMULATE];
-		std::get<0>(pass) = &shader_accumulate;
-		std::get<0>(pass)->initialize(accumulate_modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported && fp16_path_supported ? 2 : 0;
+		tuple_get<0>(pass) = &shader_accumulate;
+		tuple_get<0>(pass)->initialize(accumulate_modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported && fp16_path_supported ? 2 : 0;
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
 			FfxResourceBinding{1, 0, L"r_dilated_reactive_masks"},
 			FfxResourceBinding{2, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{3, 0, L"r_internal_upscaled_color"},
@@ -5297,76 +5290,76 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{10, 0, L"r_imgMips"}, FfxResourceBinding{11, 0, L"r_auto_exposure"},
 			FfxResourceBinding{12, 0, L"r_luma_history"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{13, 0, L"rw_internal_upscaled_color"},
+		tuple_get<4>(pass) = {FfxResourceBinding{13, 0, L"rw_internal_upscaled_color"},
 			FfxResourceBinding{14, 0, L"rw_lock_status"},
 			FfxResourceBinding{15, 0, L"rw_upscaled_output"},
 			FfxResourceBinding{16, 0, L"rw_new_locks"},
 			FfxResourceBinding{17, 0, L"rw_luma_history"}};
 
-		std::get<5>(pass) = {FfxResourceBinding{18, 0, L"cbFSR2"}};
+		tuple_get<5>(pass) = {FfxResourceBinding{18, 0, L"cbFSR2"}};
 
 		// Sharpen pass is a clone of the accumulate pass with the sharpening variant.
 		Pass& sharpen_pass = passes[FFX_FSR2_PASS_ACCUMULATE_SHARPEN];
 		sharpen_pass = pass;
-		std::get<2>(sharpen_pass) = std::get<2>(pass) + 1;
+		tuple_get<2>(sharpen_pass) = tuple_get<2>(pass) + 1;
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_RCAS];
-		std::get<0>(pass) = &shader_rcas;
-		std::get<0>(pass)->initialize(modes_single, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		tuple_get<0>(pass) = &shader_rcas;
+		tuple_get<0>(pass)->initialize(modes_single, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
 			FfxResourceBinding{1, 0, L"r_rcas_input"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_upscaled_output"}};
+		tuple_get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_upscaled_output"}};
 
-		std::get<5>(pass) = {
+		tuple_get<5>(pass) = {
 			FfxResourceBinding{3, 0, L"cbFSR2"}, FfxResourceBinding{4, 0, L"cbRCAS"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_COMPUTE_LUMINANCE_PYRAMID];
-		std::get<0>(pass) = &shader_compute_luminance_pyramid;
-		std::get<0>(pass)->initialize(modes_single, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		tuple_get<0>(pass) = &shader_compute_luminance_pyramid;
+		tuple_get<0>(pass)->initialize(modes_single, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_color_jittered"}};
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_color_jittered"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_spd_global_atomic"},
+		tuple_get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_spd_global_atomic"},
 			FfxResourceBinding{2, 0, L"rw_img_mip_shading_change"},
 			FfxResourceBinding{3, 0, L"rw_img_mip_5"},
 			FfxResourceBinding{4, 0, L"rw_auto_exposure"}};
 
-		std::get<5>(pass) = {
+		tuple_get<5>(pass) = {
 			FfxResourceBinding{5, 0, L"cbFSR2"}, FfxResourceBinding{6, 0, L"cbSPD"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_GENERATE_REACTIVE];
-		std::get<0>(pass) = &shader_autogen_reactive;
-		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
+		tuple_get<0>(pass) = &shader_autogen_reactive;
+		tuple_get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
 			FfxResourceBinding{1, 0, L"r_input_color_jittered"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_output_autoreactive"}};
+		tuple_get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_output_autoreactive"}};
 
-		std::get<5>(pass) = {
+		tuple_get<5>(pass) = {
 			FfxResourceBinding{3, 0, L"cbGenerateReactive"}, FfxResourceBinding{4, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_TCR_AUTOGENERATE];
-		std::get<0>(pass) = &shader_tcr_autogen;
-		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
-		std::get<1>(pass) = std::get<0>(pass)->version_create();
-		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
+		tuple_get<0>(pass) = &shader_tcr_autogen;
+		tuple_get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		tuple_get<1>(pass) = tuple_get<0>(pass)->version_create();
+		tuple_get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
+		tuple_get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
 			FfxResourceBinding{1, 0, L"r_input_color_jittered"},
 			FfxResourceBinding{2, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{3, 0, L"r_input_prev_color_pre_alpha"},
@@ -5375,12 +5368,12 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{6, 0, L"r_transparency_and_composition_mask"},
 			FfxResourceBinding{13, 0, L"r_input_depth"}};
 
-		std::get<4>(pass) = {FfxResourceBinding{7, 0, L"rw_output_autoreactive"},
+		tuple_get<4>(pass) = {FfxResourceBinding{7, 0, L"rw_output_autoreactive"},
 			FfxResourceBinding{8, 0, L"rw_output_autocomposition"},
 			FfxResourceBinding{9, 0, L"rw_output_prev_color_pre_alpha"},
 			FfxResourceBinding{10, 0, L"rw_output_prev_color_post_alpha"}};
 
-		std::get<5>(pass) = {
+		tuple_get<5>(pass) = {
 			FfxResourceBinding{11, 0, L"cbFSR2"}, FfxResourceBinding{12, 0, L"cbGenerateReactive"}};
 	}
 
@@ -5408,7 +5401,7 @@ FSR2Effect::~FSR2Effect()
 	RD::free_rid(linear_clamp_sampler);
 
 	for (uint32_t i = 0; i < FFX_FSR2_PASS_COUNT; i++) {
-		std::get<0>(passes[i])->version_free(std::get<1>(passes[i]));
+		tuple_get<0>(passes[i])->version_free(tuple_get<1>(passes[i]));
 	}
 }
 
@@ -5450,12 +5443,12 @@ void FSR2Effect::upscale(const Parameters& p_params)
 {
 	// TODO: Transparency & Composition mask is not implemented.
 	FfxFsr2DispatchDescription dispatch_desc = {};
-	RID color = std::get<2>(p_params);
-	RID depth = std::get<3>(p_params);
-	RID velocity = std::get<4>(p_params);
-	RID reactive = std::get<5>(p_params);
-	RID exposure = std::get<6>(p_params);
-	RID output = std::get<7>(p_params);
+	RID color = tuple_get<2>(p_params);
+	RID depth = tuple_get<3>(p_params);
+	RID velocity = tuple_get<4>(p_params);
+	RID reactive = tuple_get<5>(p_params);
+	RID exposure = tuple_get<6>(p_params);
+	RID output = tuple_get<7>(p_params);
 	dispatch_desc.commandList = nullptr;
 	dispatch_desc.color = get_resource_rd(&color, L"color");
 	dispatch_desc.depth = get_resource_rd(&depth, L"depth");
@@ -5465,20 +5458,20 @@ void FSR2Effect::upscale(const Parameters& p_params)
 	dispatch_desc.transparencyAndComposition = {};
 	dispatch_desc.output = get_resource_rd(&output, L"output");
 	dispatch_desc.colorOpaqueOnly = {};
-	dispatch_desc.jitterOffset.x = std::get<11>(p_params).x;
-	dispatch_desc.jitterOffset.y = std::get<11>(p_params).y;
-	dispatch_desc.motionVectorScale.x = float(std::get<1>(p_params).width);
-	dispatch_desc.motionVectorScale.y = float(std::get<1>(p_params).height);
-	dispatch_desc.reset = std::get<14>(p_params);
-	dispatch_desc.renderSize.width = std::get<1>(p_params).width;
-	dispatch_desc.renderSize.height = std::get<1>(p_params).height;
-	dispatch_desc.enableSharpening = (std::get<13>(p_params) > 1e-6f);
-	dispatch_desc.sharpness = std::get<13>(p_params);
-	dispatch_desc.frameTimeDelta = std::get<12>(p_params);
+	dispatch_desc.jitterOffset.x = tuple_get<11>(p_params).x;
+	dispatch_desc.jitterOffset.y = tuple_get<11>(p_params).y;
+	dispatch_desc.motionVectorScale.x = float(tuple_get<1>(p_params).width);
+	dispatch_desc.motionVectorScale.y = float(tuple_get<1>(p_params).height);
+	dispatch_desc.reset = tuple_get<14>(p_params);
+	dispatch_desc.renderSize.width = tuple_get<1>(p_params).width;
+	dispatch_desc.renderSize.height = tuple_get<1>(p_params).height;
+	dispatch_desc.enableSharpening = (tuple_get<13>(p_params) > 1e-6f);
+	dispatch_desc.sharpness = tuple_get<13>(p_params);
+	dispatch_desc.frameTimeDelta = tuple_get<12>(p_params);
 	dispatch_desc.preExposure = 1.0f;
-	dispatch_desc.cameraNear = std::get<8>(p_params);
-	dispatch_desc.cameraFar = std::get<9>(p_params);
-	dispatch_desc.cameraFovAngleVertical = std::get<10>(p_params);
+	dispatch_desc.cameraNear = tuple_get<8>(p_params);
+	dispatch_desc.cameraFar = tuple_get<9>(p_params);
+	dispatch_desc.cameraFovAngleVertical = tuple_get<10>(p_params);
 	dispatch_desc.viewSpaceToMetersFactor = 1.0f;
 	dispatch_desc.enableAutoReactive = false;
 	dispatch_desc.autoTcThreshold = 1.0f;
@@ -5487,9 +5480,9 @@ void FSR2Effect::upscale(const Parameters& p_params)
 	dispatch_desc.autoReactiveMax = 1.0f;
 
 	RendererRD::MaterialStorage::store_camera(
-		std::get<15>(p_params), dispatch_desc.reprojectionMatrix);
+		tuple_get<15>(p_params), dispatch_desc.reprojectionMatrix);
 
-	FfxErrorCode result = ffxFsr2ContextDispatch(&std::get<0>(p_params)->fsr_context, &dispatch_desc);
+	FfxErrorCode result = ffxFsr2ContextDispatch(&tuple_get<0>(p_params)->fsr_context, &dispatch_desc);
 	ERR_FAIL_COND(result != FFX_OK);
 }
 
@@ -6108,16 +6101,16 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 		RendererRD::BokehDOF::BokehBuffers buffers;
 
 		// Textures we use
-		std::get<0>(buffers) = color_size;
-		std::get<3>(buffers) = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 0);
-		std::get<4>(buffers)[0] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0, 0);
-		std::get<4>(buffers)[1] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 1);
+		tuple_get<0>(buffers) = color_size;
+		tuple_get<3>(buffers) = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 0);
+		tuple_get<4>(buffers)[0] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0, 0);
+		tuple_get<4>(buffers)[1] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 1);
 
 		if (can_use_storage) {
 			for (uint32_t i = 0; i < rb->get_view_count(); i++) {
-				std::get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
+				tuple_get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
 															: rb->get_internal_texture(i);
-				std::get<2>(buffers) = rb->get_depth_texture(i);
+				tuple_get<2>(buffers) = rb->get_depth_texture(i);
 
 				// In stereo p_render_data->z_near and p_render_data->z_far can be offset for our
 				// combined frustum.
@@ -6129,25 +6122,25 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 		}
 		else {
 			// Set framebuffers.
-			std::get<6>(buffers) = rb->weight_buffers[1].second;
-			std::get<7>(buffers)[0] = rb->weight_buffers[2].second;
-			std::get<7>(buffers)[1] = rb->weight_buffers[3].second;
-			std::get<9>(buffers)[0] = rb->weight_buffers[0].first;
-			std::get<9>(buffers)[1] = rb->weight_buffers[1].first;
-			std::get<9>(buffers)[2] = rb->weight_buffers[2].first;
-			std::get<9>(buffers)[3] = rb->weight_buffers[3].first;
+			tuple_get<6>(buffers) = rb->weight_buffers[1].second;
+			tuple_get<7>(buffers)[0] = rb->weight_buffers[2].second;
+			tuple_get<7>(buffers)[1] = rb->weight_buffers[3].second;
+			tuple_get<9>(buffers)[0] = rb->weight_buffers[0].first;
+			tuple_get<9>(buffers)[1] = rb->weight_buffers[1].first;
+			tuple_get<9>(buffers)[2] = rb->weight_buffers[2].first;
+			tuple_get<9>(buffers)[3] = rb->weight_buffers[3].first;
 
 			// Set weight buffers.
-			std::get<8>(buffers) = rb->weight_buffers[0].second;
+			tuple_get<8>(buffers) = rb->weight_buffers[0].second;
 
 			for (uint32_t i = 0; i < rb->get_view_count(); i++) {
-				std::get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
+				tuple_get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
 															: rb->get_internal_texture(i);
-				std::get<2>(buffers) =
+				tuple_get<2>(buffers) =
 					p_use_msaa ? rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BACK_DEPTH, i, 0)
 							   : rb->get_depth_texture(i);
-				std::get<5>(buffers) = FramebufferCacheRD::get_cache(
-					std::get<1>(buffers)); // TODO move this into bokeh_dof_raster, we can do this
+				tuple_get<5>(buffers) = FramebufferCacheRD::get_cache(
+					tuple_get<1>(buffers)); // TODO move this into bokeh_dof_raster, we can do this
 										   // internally
 
 				// In stereo p_render_data->z_near and p_render_data->z_far can be offset for our
@@ -6339,68 +6332,68 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 
 		bool using_hdr = RendererRD::TextureStorage::render_target_is_using_hdr(render_target);
 
-		std::get<16>(tonemap) = data->luminance->get_current_luminance_buffer(rb);
+		tuple_get<16>(tonemap) = data->luminance->get_current_luminance_buffer(rb);
 		if (can_use_effects &&
 			RendererCameraAttributes::camera_attributes_uses_auto_exposure(
 				p_render_data->camera_attributes) &&
-			std::get<16>(tonemap).is_valid()) {
-			std::get<14>(tonemap) = true;
-			std::get<15>(tonemap) = auto_exposure_scale;
+			tuple_get<16>(tonemap).is_valid()) {
+			tuple_get<14>(tonemap) = true;
+			tuple_get<15>(tonemap) = auto_exposure_scale;
 		}
 		else {
-			std::get<16>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+			tuple_get<16>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 				RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 		}
 
 		if (can_use_effects && p_render_data->environment.is_valid() &&
 			RendererSceneRender::environment_get_glow_enabled(p_render_data->environment)) {
-			std::get<0>(tonemap) = true;
-			std::get<1>(tonemap) = RendererSceneRender::environment_get_glow_blend_mode(p_render_data->environment);
-			std::get<2>(tonemap) =
-				std::get<1>(tonemap) == RSE::ENV_GLOW_BLEND_MODE_MIX
+			tuple_get<0>(tonemap) = true;
+			tuple_get<1>(tonemap) = RendererSceneRender::environment_get_glow_blend_mode(p_render_data->environment);
+			tuple_get<2>(tonemap) =
+				tuple_get<1>(tonemap) == RSE::ENV_GLOW_BLEND_MODE_MIX
 					? RendererSceneRender::environment_get_glow_mix(p_render_data->environment)
 					: RendererSceneRender::environment_get_glow_intensity(p_render_data->environment);
 			for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
-				std::get<4>(tonemap)[i] = RendererSceneRender::environment_get_glow_levels(p_render_data->environment)[i];
+				tuple_get<4>(tonemap)[i] = RendererSceneRender::environment_get_glow_levels(p_render_data->environment)[i];
 			}
 
 			Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
-			std::get<5>(tonemap).x = msize.width;
-			std::get<5>(tonemap).y = msize.height;
-			std::get<6>(tonemap) = data->glow_bicubic_upscale;
+			tuple_get<5>(tonemap).x = msize.width;
+			tuple_get<5>(tonemap).y = msize.height;
+			tuple_get<6>(tonemap) = data->glow_bicubic_upscale;
 
 			if (can_use_storage) {
-				std::get<7>(tonemap) = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
+				tuple_get<7>(tonemap) = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
 			}
 			else {
-				std::get<7>(tonemap) = rb->get_texture_slice(
+				tuple_get<7>(tonemap) = rb->get_texture_slice(
 					RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 2, rb->get_view_count());
 			}
 
 			if (RendererSceneRender::environment_get_glow_map(p_render_data->environment).is_valid()) {
-				std::get<3>(tonemap) =
+				tuple_get<3>(tonemap) =
 					RendererSceneRender::environment_get_glow_map_strength(p_render_data->environment);
-				std::get<8>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
+				tuple_get<8>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
 					RendererSceneRender::environment_get_glow_map(p_render_data->environment));
 			}
 			else {
-				std::get<3>(tonemap) = 0.0f;
-				std::get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+				tuple_get<3>(tonemap) = 0.0f;
+				tuple_get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 					RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 			}
 
 		}
 		else {
-			std::get<7>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+			tuple_get<7>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 				rb->get_view_count() > 1
 					? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK
 					: RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-			std::get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+			tuple_get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 				RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 		}
 
-		std::get<25>(tonemap) = use_fxaa;
-		std::get<27>(tonemap) = Vector2i(color_size.x, color_size.y);
+		tuple_get<25>(tonemap) = use_fxaa;
+		tuple_get<27>(tonemap) = Vector2i(color_size.x, color_size.y);
 
 		if (p_render_data->environment.is_valid()) {
 			// When we are using RGB10A2 render buffer format, our scene
@@ -6415,44 +6408,44 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 			// we need to use SDR range with a max value of 1.0.
 			float max_value = using_hdr ? p_render_data->window_output_max_value : 1.0;
 
-			std::get<9>(tonemap) = RendererSceneRender::environment_get_tone_mapper(p_render_data->environment);
+			tuple_get<9>(tonemap) = RendererSceneRender::environment_get_tone_mapper(p_render_data->environment);
 			RendererEnvironmentStorage::TonemapParameters params =
 				RendererSceneRender::environment_get_tonemap_parameters(
 					p_render_data->environment, limit_agx_white, max_value);
-			std::get<10>(tonemap)[0] = params[0];
-			std::get<10>(tonemap)[1] = params[1];
-			std::get<10>(tonemap)[2] = params[2];
-			std::get<10>(tonemap)[3] = params[3];
-			std::get<12>(tonemap) =
+			tuple_get<10>(tonemap)[0] = params[0];
+			tuple_get<10>(tonemap)[1] = params[1];
+			tuple_get<10>(tonemap)[2] = params[2];
+			tuple_get<10>(tonemap)[3] = params[3];
+			tuple_get<12>(tonemap) =
 				RendererSceneRender::environment_get_white(p_render_data->environment, limit_agx_white, max_value);
-			std::get<11>(tonemap) = RendererSceneRender::environment_get_exposure(p_render_data->environment);
-			std::get<13>(tonemap) = max_value;
+			tuple_get<11>(tonemap) = RendererSceneRender::environment_get_exposure(p_render_data->environment);
+			tuple_get<13>(tonemap) = max_value;
 		}
 
-		std::get<22>(tonemap) = false;
-		std::get<23>(tonemap) = false;
-		std::get<24>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+		tuple_get<22>(tonemap) = false;
+		tuple_get<23>(tonemap) = false;
+		tuple_get<24>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 			RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
-		std::get<31>(tonemap) = !using_hdr;
+		tuple_get<31>(tonemap) = !using_hdr;
 
 		if (can_use_effects && p_render_data->environment.is_valid()) {
-			std::get<18>(tonemap) = RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment);
-			std::get<19>(tonemap) = RendererSceneRender::environment_get_adjustments_brightness(p_render_data->environment);
-			std::get<20>(tonemap) = RendererSceneRender::environment_get_adjustments_contrast(p_render_data->environment);
-			std::get<21>(tonemap) = RendererSceneRender::environment_get_adjustments_saturation(p_render_data->environment);
+			tuple_get<18>(tonemap) = RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment);
+			tuple_get<19>(tonemap) = RendererSceneRender::environment_get_adjustments_brightness(p_render_data->environment);
+			tuple_get<20>(tonemap) = RendererSceneRender::environment_get_adjustments_contrast(p_render_data->environment);
+			tuple_get<21>(tonemap) = RendererSceneRender::environment_get_adjustments_saturation(p_render_data->environment);
 			if (RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment) &&
 				RendererSceneRender::environment_get_color_correction(p_render_data->environment).is_valid()) {
-				std::get<22>(tonemap) = true;
-				std::get<23>(tonemap) =
+				tuple_get<22>(tonemap) = true;
+				tuple_get<23>(tonemap) =
 					RendererSceneRender::environment_get_use_1d_color_correction(p_render_data->environment);
-				std::get<24>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
+				tuple_get<24>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
 					RendererSceneRender::environment_get_color_correction(p_render_data->environment),
-					!std::get<31>(tonemap));
+					!tuple_get<31>(tonemap));
 			}
 		}
 
-		std::get<17>(tonemap) = rb->get_luminance_multiplier();
-		std::get<29>(tonemap) = rb->get_view_count();
+		tuple_get<17>(tonemap) = rb->get_luminance_multiplier();
+		tuple_get<29>(tonemap) = rb->get_view_count();
 
 		RID dest_fb;
 		RDC::DataFormat dest_fb_format;
@@ -6467,7 +6460,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 						RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT,
 					RDC::TEXTURE_SAMPLES_1, color_size, 0, 1, true, true);
 			dest_fb = FramebufferCacheRD::get_cache(dest_texture);
-			std::get<28>(tonemap) = color_size;
+			tuple_get<28>(tonemap) = color_size;
 		}
 		else {
 			// If we do a nearest or bilinear upscale, we just render into our render target and our
@@ -6484,11 +6477,11 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 				dest_fb = RendererRD::TextureStorage::render_target_get_rd_framebuffer(render_target);
 			}
 
-			std::get<28>(tonemap) = RendererRD::TextureStorage::render_target_get_size(render_target);
-			std::get<30>(tonemap) = scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST;
+			tuple_get<28>(tonemap) = RendererRD::TextureStorage::render_target_get_size(render_target);
+			tuple_get<30>(tonemap) = scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST;
 		}
 
-		std::get<26>(tonemap) =
+		tuple_get<26>(tonemap) =
 			RendererRD::ToneMapper::DEBANDING_MODE_DISABLED;
 		if (rb->get_use_debanding() && !using_hdr) {
 			if (use_smaa) {
@@ -6497,13 +6490,13 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 					// When can_use_storage is false, the intermediate destination buffer will be 10
 					// bit, so additional tonemap debanding is needed. This stage of debanding is
 					// especially needed for glow effects.
-					std::get<26>(tonemap) = RendererRD::ToneMapper::DEBANDING_MODE_10_BIT;
+					tuple_get<26>(tonemap) = RendererRD::ToneMapper::DEBANDING_MODE_10_BIT;
 				}
 			}
 			else {
 				// The final destination buffer of this viewport will be 8-bit integer, so match
 				// that format.
-				std::get<26>(tonemap) =
+				tuple_get<26>(tonemap) =
 					RendererRD::ToneMapper::DEBANDING_MODE_8_BIT;
 			}
 		}
@@ -6659,17 +6652,17 @@ void RendererSceneRenderRD::_post_process_subpass(
 		// we need to use SDR range with a max value of 1.0.
 		float max_value = using_hdr ? p_render_data->window_output_max_value : 1.0;
 
-		std::get<9>(tonemap) = RendererSceneRender::environment_get_tone_mapper(p_render_data->environment);
+		tuple_get<9>(tonemap) = RendererSceneRender::environment_get_tone_mapper(p_render_data->environment);
 		RendererEnvironmentStorage::TonemapParameters params = RendererSceneRender::environment_get_tonemap_parameters(
 			p_render_data->environment, limit_agx_white, max_value);
-		std::get<10>(tonemap)[0] = params[0];
-		std::get<10>(tonemap)[1] = params[1];
-		std::get<10>(tonemap)[2] = params[2];
-		std::get<10>(tonemap)[3] = params[3];
-		std::get<11>(tonemap) = RendererSceneRender::environment_get_exposure(p_render_data->environment);
-		std::get<12>(tonemap) =
+		tuple_get<10>(tonemap)[0] = params[0];
+		tuple_get<10>(tonemap)[1] = params[1];
+		tuple_get<10>(tonemap)[2] = params[2];
+		tuple_get<10>(tonemap)[3] = params[3];
+		tuple_get<11>(tonemap) = RendererSceneRender::environment_get_exposure(p_render_data->environment);
+		tuple_get<12>(tonemap) =
 			RendererSceneRender::environment_get_white(p_render_data->environment, limit_agx_white, max_value);
-		std::get<13>(tonemap) = max_value;
+		tuple_get<13>(tonemap) = max_value;
 	}
 
 	// We don't support glow or auto exposure here, if they are needed, don't use subpasses!
@@ -6685,49 +6678,49 @@ void RendererSceneRenderRD::_post_process_subpass(
 		ERR_FAIL_MSG("Auto Exposure is not supported when using subpasses.");
 	}
 
-	std::get<0>(tonemap) = false;
-	std::get<7>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+	tuple_get<0>(tonemap) = false;
+	tuple_get<7>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 		rb->get_view_count() > 1 ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK
 								 : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-	std::get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+	tuple_get<8>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
-	std::get<14>(tonemap) = false;
-	std::get<16>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+	tuple_get<14>(tonemap) = false;
+	tuple_get<16>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 
-	std::get<22>(tonemap) = false;
-	std::get<23>(tonemap) = false;
-	std::get<24>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
+	tuple_get<22>(tonemap) = false;
+	tuple_get<23>(tonemap) = false;
+	tuple_get<24>(tonemap) = RendererRD::TextureStorage::texture_rd_get_default(
 		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
-	std::get<31>(tonemap) = !using_hdr;
+	tuple_get<31>(tonemap) = !using_hdr;
 
 	if (can_use_effects && p_render_data->environment.is_valid()) {
-		std::get<18>(tonemap) = RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment);
-		std::get<19>(tonemap) = RendererSceneRender::environment_get_adjustments_brightness(p_render_data->environment);
-		std::get<20>(tonemap) = RendererSceneRender::environment_get_adjustments_contrast(p_render_data->environment);
-		std::get<21>(tonemap) = RendererSceneRender::environment_get_adjustments_saturation(p_render_data->environment);
+		tuple_get<18>(tonemap) = RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment);
+		tuple_get<19>(tonemap) = RendererSceneRender::environment_get_adjustments_brightness(p_render_data->environment);
+		tuple_get<20>(tonemap) = RendererSceneRender::environment_get_adjustments_contrast(p_render_data->environment);
+		tuple_get<21>(tonemap) = RendererSceneRender::environment_get_adjustments_saturation(p_render_data->environment);
 		if (RendererSceneRender::environment_get_adjustments_enabled(p_render_data->environment) &&
 			RendererSceneRender::environment_get_color_correction(p_render_data->environment).is_valid()) {
-			std::get<22>(tonemap) = true;
-			std::get<23>(tonemap) =
+			tuple_get<22>(tonemap) = true;
+			tuple_get<23>(tonemap) =
 				RendererSceneRender::environment_get_use_1d_color_correction(p_render_data->environment);
-			std::get<24>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
+			tuple_get<24>(tonemap) = RendererRD::TextureStorage::texture_get_rd_texture(
 				RendererSceneRender::environment_get_color_correction(p_render_data->environment),
-				!std::get<31>(tonemap));
+				!tuple_get<31>(tonemap));
 		}
 	}
 
-	std::get<27>(tonemap) = Vector2i(target_size.x, target_size.y);
+	tuple_get<27>(tonemap) = Vector2i(target_size.x, target_size.y);
 
-	std::get<17>(tonemap) = rb->get_luminance_multiplier();
-	std::get<29>(tonemap) = rb->get_view_count();
+	tuple_get<17>(tonemap) = rb->get_luminance_multiplier();
+	tuple_get<29>(tonemap) = rb->get_view_count();
 
 	if (rb->get_use_debanding() && !using_hdr) {
-		std::get<26>(tonemap) =
+		tuple_get<26>(tonemap) =
 			RendererRD::ToneMapper::DEBANDING_MODE_8_BIT;
 	}
 	else {
-		std::get<26>(tonemap) =
+		tuple_get<26>(tonemap) =
 			RendererRD::ToneMapper::DEBANDING_MODE_DISABLED;
 	}
 
@@ -7639,7 +7632,7 @@ ClusterBuilderSharedDataRD::ClusterBuilderSharedDataRD()
 		RDC::PipelineRasterizationState rasterization_state;
 		RDC::PipelineMultisampleState ms;
 		rasterization_state.enable_depth_clamp = true;
-		std::get<0>(ms) = RDC::TEXTURE_SAMPLES_4;
+		tuple_get<0>(ms) = RDC::TEXTURE_SAMPLES_4;
 
 		Vector<String> variants;
 		variants.push_back("");

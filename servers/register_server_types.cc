@@ -28,7 +28,9 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
+#include <cerrno>
 #include <cfloat>
 #include <climits>
 #include <cmath>
@@ -5588,7 +5590,7 @@ Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_sta
 	glslang::TShader shader(stages[p_stage]);
 	CharString cs = p_source_code.utf8();
 	const char* cs_strings = cs.get_data();
-	std::string preamble = "";
+	CharString preamble;
 
 	shader.setStrings(&cs_strings, 1);
 	shader.setEnvInput(glslang::EShSourceGlsl, stages[p_stage], glslang::EShClientVulkan,
@@ -5596,8 +5598,8 @@ Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_sta
 	shader.setEnvClient(glslang::EShClientVulkan, ClientVersion);
 	shader.setEnvTarget(glslang::EShTargetSpv, TargetVersion);
 
-	if (!preamble.empty()) {
-		shader.setPreamble(preamble.c_str());
+	if (preamble.length() > 0) {
+		shader.setPreamble(preamble.get_data());
 	}
 
 	bool generate_spirv_debug_info = Engine::is_generate_spirv_debug_info_enabled();
@@ -6455,12 +6457,12 @@ void CameraFeed::PlatformData::_add_format(v4l2_fmtdesc p_description, v4l2_frms
 	int p_frame_numerator, int p_frame_denominator)
 {
 	FeedFormat feed_format;
-	std::get<0>(feed_format) = p_size.width;
-	std::get<1>(feed_format) = p_size.height;
-	std::get<2>(feed_format) = String((char*)p_description.description);
-	std::get<3>(feed_format) = p_frame_numerator;
-	std::get<4>(feed_format) = p_frame_denominator;
-	std::get<5>(feed_format) = p_description.pixelformat;
+	tuple_get<0>(feed_format) = p_size.width;
+	tuple_get<1>(feed_format) = p_size.height;
+	tuple_get<2>(feed_format) = String((char*)p_description.description);
+	tuple_get<3>(feed_format) = p_frame_numerator;
+	tuple_get<4>(feed_format) = p_frame_denominator;
+	tuple_get<5>(feed_format) = p_description.pixelformat;
 	print_verbose(vformat("%s %dx%d@%d/%dfps", (char*)p_description.description, p_size.width,
 		p_size.height, p_frame_denominator, p_frame_numerator));
 	owner->formats.push_back(feed_format);
@@ -6788,10 +6790,10 @@ void CameraFeed::PlatformData::_add_formats() {
 					format == AIMAGE_FORMAT_RGBA_8888 ||
 					format == AIMAGE_FORMAT_RGB_888) {
 				CameraFeed::FeedFormat feed_format;
-				std::get<0>(feed_format) = owner->formats.data.i32[f + 1];
-				std::get<1>(feed_format) = owner->formats.data.i32[f + 2];
-				std::get<2>(feed_format) = GetFormatName(format);
-				std::get<5>(feed_format) = format;
+				tuple_get<0>(feed_format) = owner->formats.data.i32[f + 1];
+				tuple_get<1>(feed_format) = owner->formats.data.i32[f + 2];
+				tuple_get<2>(feed_format) = GetFormatName(format);
+				tuple_get<5>(feed_format) = format;
 				this->formats.append(feed_format);
 			}
 		}
@@ -6830,7 +6832,7 @@ bool CameraFeed::PlatformData::activate() {
 
 	// Create image reader
 	const FeedFormat &feed_format = owner->formats[owner->selected_format];
-	media_status_t m_status = AImageReader_new(std::get<0>(feed_format), std::get<1>(feed_format), std::get<5>(feed_format), 1, &reader);
+	media_status_t m_status = AImageReader_new(tuple_get<0>(feed_format), tuple_get<1>(feed_format), tuple_get<5>(feed_format), 1, &reader);
 	if (m_status != AMEDIA_OK) {
 		print_error(vformat("Camera %s: Failed to create image reader (status: %d)", camera_id, m_status));
 		owner->deactivate_feed();
@@ -7019,10 +7021,10 @@ void CameraFeed::PlatformData::onImage(void *context, AImageReader *p_reader) {
 	int len = 0;
 	int32_t pixel_stride, row_stride;
 	FeedFormat format = feed->get_format();
-	int width = std::get<0>(format);
-	int height = std::get<1>(format);
+	int width = tuple_get<0>(format);
+	int height = tuple_get<1>(format);
 
-	switch (std::get<5>(format)) {
+	switch (tuple_get<5>(format)) {
 		case AIMAGE_FORMAT_YUV_420_888: {
 			int32_t y_row_stride;
 			AImage_getPlaneRowStride(image, 0, &y_row_stride);

@@ -1769,8 +1769,8 @@ void AnimationNode::blend_animation(ProcessState& p_process_state,
 	AnimationNodeInstance& p_instance, const String& p_animation,
 	AnimationMixer::PlaybackInfo& p_playback_info)
 {
-	std::get<8>(p_playback_info) = &p_instance.track_weights;
-	std::get<0>(p_process_state)->make_animation_instance(p_animation, p_playback_info);
+	tuple_get<8>(p_playback_info) = &p_instance.track_weights;
+	tuple_get<0>(p_process_state)->make_animation_instance(p_animation, p_playback_info);
 }
 
 void AnimationNode::add_validation_error(const AnimationTree* p_tree, const String& p_path,
@@ -1782,16 +1782,16 @@ void AnimationNode::add_validation_error(const AnimationTree* p_tree, const Stri
 void AnimationNode::make_invalid(
 	ProcessState& p_process_state, AnimationNodeInstance& p_instance, const String& p_reason)
 {
-	std::get<4>(p_process_state) = false;
+	tuple_get<4>(p_process_state) = false;
 
 	// TODO:
 	// Currently, if the AnimationTree stops due to an error as valid state at runtime, there is no
 	// way for the user to be aware of the error. I assume we should output an error when there is a
-	// change in std::get<4>(p_process_state) between frames. Caching invalid_instance and checking the
+	// change in tuple_get<4>(p_process_state) between frames. Caching invalid_instance and checking the
 	// difference every frame is accurate, but it is somewhat costly and therefore likely not
 	// preferred. If we were to implement it, we should add an option in the project settings'
 	// animation tab, like `enum PrintErrorMode: {NONE, LOOSE, STRICT}`.
-	InvalidInstance& invalid_instance = std::get<5>(p_process_state)[p_instance.path];
+	InvalidInstance& invalid_instance = tuple_get<5>(p_process_state)[p_instance.path];
 	invalid_instance.first.push_back(p_reason);
 }
 
@@ -1821,7 +1821,7 @@ AnimationNode::NodeTimeInfo AnimationNode::blend_input(ProcessState& p_process_s
 
 #ifdef ENABLE_ACTIVITY_TRACKING
 	LocalVector<AnimationNodeInstance::Activity>& input_activity = p_instance.input_activity;
-	input_activity[p_input].first = std::get<6>(p_process_state);
+	input_activity[p_input].first = tuple_get<6>(p_process_state);
 	input_activity[p_input].second = activity;
 #endif
 
@@ -1873,7 +1873,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 					continue;
 				}
 
-				blendw[i] = blendr[i] * std::get<7>(p_playback_info);
+				blendw[i] = blendr[i] * tuple_get<7>(p_playback_info);
 				if (!Math::is_zero_approx(blendw[i])) {
 					any_valid = true;
 				}
@@ -1888,7 +1888,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 					continue;
 				}
 
-				blendw[i] = blendr[i] * std::get<7>(p_playback_info);
+				blendw[i] = blendr[i] * tuple_get<7>(p_playback_info);
 				if (!Math::is_zero_approx(blendw[i])) {
 					any_valid = true;
 				}
@@ -1900,7 +1900,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 
 			for (int i = 0; i < blend_count; i++) {
 				if (blendw[i] == 1.0) {
-					blendw[i] = blendr[i] * std::get<7>(p_playback_info); // Filtered, blend.
+					blendw[i] = blendr[i] * tuple_get<7>(p_playback_info); // Filtered, blend.
 				}
 				else {
 					blendw[i] = blendr[i]; // Not filtered, do not blend.
@@ -1917,7 +1917,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 	else {
 		for (int i = 0; i < blend_count; i++) {
 			// Regular blend.
-			blendw[i] = blendr[i] * std::get<7>(p_playback_info);
+			blendw[i] = blendr[i] * tuple_get<7>(p_playback_info);
 			if (!Math::is_zero_approx(blendw[i])) {
 				any_valid = true;
 			}
@@ -1935,8 +1935,8 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 
 	// This process, which depends on p_sync is needed to process sync correctly in the case of
 	// that a synced AnimationNode exists under an un-synced AnimationNode.
-	if (!std::get<4>(p_playback_info) && !p_sync && !any_valid) {
-		std::get<1>(p_playback_info) = 0.0;
+	if (!tuple_get<4>(p_playback_info) && !p_sync && !any_valid) {
+		tuple_get<1>(p_playback_info) = 0.0;
 	}
 	p_other.blended = any_valid;
 	return p_other.resource->_pre_process(p_process_state, p_other, p_playback_info, p_test_only);
@@ -2109,7 +2109,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_process(ProcessState& p_process_stat
 	case KIND_BLEND_NODE: {
 		if (blend_data && blend_data->node_type == NODE_OUTPUT) {
 			AnimationMixer::PlaybackInfo pi = p_playback_info;
-			std::get<7>(pi) = 1.0;
+			tuple_get<7>(pi) = 1.0;
 			return blend_input(
 				p_process_state, p_instance, 0, pi, FILTER_IGNORE, true, p_test_only);
 		}
@@ -2123,7 +2123,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_process(ProcessState& p_process_stat
 			NodeTimeInfo());
 
 		AnimationMixer::PlaybackInfo pi = p_playback_info;
-		std::get<7>(pi) = 1.0;
+		tuple_get<7>(pi) = 1.0;
 
 		AnimationNodeInstance& output_instance =
 			p_instance.get_child_instance_by_path(SceneString(output));
@@ -2138,7 +2138,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_process(ProcessState& p_process_stat
 		break;
 	}
 	NodeTimeInfo nti;
-	std::get<2>(nti) = 0.0;
+	tuple_get<2>(nti) = 0.0;
 	return nti;
 }
 
@@ -2177,7 +2177,7 @@ bool AnimationNode::is_deletable() const { return closable; }
 bool AnimationNode::is_process_testing() const
 {
 	ERR_FAIL_NULL_V(tls_process_state, false);
-	return std::get<3>(*(tls_process_state));
+	return tuple_get<3>(*(tls_process_state));
 }
 
 bool AnimationNode::is_path_filtered(const NodePath& p_path) const { return filter.has(p_path); }
@@ -2186,7 +2186,7 @@ void AnimationNode::_update_filter_cache(
 	const ProcessState& p_process_state, const AnimationNodeInstance& p_instance)
 {
 	bool filters_dirty = p_instance.filters_version != filters_version;
-	if (!std::get<2>(p_process_state) && !filters_dirty) {
+	if (!tuple_get<2>(p_process_state) && !filters_dirty) {
 		return; // Cache is valid.
 	}
 
@@ -2196,7 +2196,7 @@ void AnimationNode::_update_filter_cache(
 	}
 
 	for (const NodePath& path : filter) {
-		if (const int* p = std::get<1>(p_process_state)->getptr(path)) {
+		if (const int* p = tuple_get<1>(p_process_state)->getptr(path)) {
 			p_instance.filtered_track_indices_cache.push_back(*p);
 		}
 	}
@@ -2223,12 +2223,12 @@ void AnimationNode::blend_animation_ex(const String& p_animation, double p_time,
 	ERR_FAIL_NULL(current_instance);
 
 	AnimationMixer::PlaybackInfo info;
-	std::get<0>(info) = p_time;
-	std::get<1>(info) = p_delta;
-	std::get<4>(info) = p_seeked;
-	std::get<5>(info) = p_is_external_seeking;
-	std::get<7>(info) = p_blend;
-	std::get<6>(info) = p_looped_flag;
+	tuple_get<0>(info) = p_time;
+	tuple_get<1>(info) = p_delta;
+	tuple_get<4>(info) = p_seeked;
+	tuple_get<5>(info) = p_is_external_seeking;
+	tuple_get<7>(info) = p_blend;
+	tuple_get<6>(info) = p_looped_flag;
 
 	blend_animation(*tls_process_state, *current_instance, p_animation, info);
 }
@@ -2247,14 +2247,14 @@ double AnimationNode::blend_node_ex(const String& p_sub_path, const Ref<Animatio
 			String(p_sub_path)));
 
 	AnimationMixer::PlaybackInfo info;
-	std::get<0>(info) = p_time;
-	std::get<4>(info) = p_seek;
-	std::get<5>(info) = p_is_external_seeking;
-	std::get<7>(info) = p_blend;
+	tuple_get<0>(info) = p_time;
+	tuple_get<4>(info) = p_seek;
+	tuple_get<5>(info) = p_is_external_seeking;
+	tuple_get<7>(info) = p_blend;
 
 	NodeTimeInfo nti = blend_node(
 		*tls_process_state, *current_instance, other_instance, info, p_filter, p_sync, p_test_only);
-	return std::get<0>(nti) - std::get<1>(nti);
+	return tuple_get<0>(nti) - tuple_get<1>(nti);
 }
 
 double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
@@ -2265,14 +2265,14 @@ double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
 	ERR_FAIL_NULL_V(current_instance, 0.0);
 
 	AnimationMixer::PlaybackInfo info;
-	std::get<0>(info) = p_time;
-	std::get<4>(info) = p_seek;
-	std::get<5>(info) = p_is_external_seeking;
-	std::get<7>(info) = p_blend;
+	tuple_get<0>(info) = p_time;
+	tuple_get<4>(info) = p_seek;
+	tuple_get<5>(info) = p_is_external_seeking;
+	tuple_get<7>(info) = p_blend;
 
 	NodeTimeInfo nti = blend_input(
 		*tls_process_state, *current_instance, p_input, info, p_filter, p_sync, p_test_only);
-	return std::get<0>(nti) - std::get<1>(nti);
+	return tuple_get<0>(nti) - tuple_get<1>(nti);
 }
 
 #ifdef TOOLS_ENABLED
@@ -2590,7 +2590,7 @@ void AnimationNodeStateMachinePlayback::_set_current(AnimationNode::ProcessState
 		return;
 	}
 
-	AnimationTree* tree = std::get<0>(p_process_state);
+	AnimationTree* tree = tuple_get<0>(p_process_state);
 	Ref<AnimationNodeStateMachine> anodesm = p_state_machine->find_node_by_path(current);
 	if (anodesm.is_null() || anodesm->get_kind() != AnimationNode::KIND_STATE_MACHINE) {
 		group_start_transition = Ref<AnimationNodeStateMachineTransition>();
@@ -2739,19 +2739,19 @@ Vector<String> AnimationNodeStateMachinePlayback::get_travel_path() const { retu
 
 float AnimationNodeStateMachinePlayback::get_current_play_pos() const
 {
-	return std::get<1>(current_nti);
+	return tuple_get<1>(current_nti);
 }
 
-float AnimationNodeStateMachinePlayback::get_current_length() const { return std::get<0>(current_nti); }
+float AnimationNodeStateMachinePlayback::get_current_length() const { return tuple_get<0>(current_nti); }
 
 float AnimationNodeStateMachinePlayback::get_fading_from_play_pos() const
 {
-	return std::get<1>(fadeing_from_nti);
+	return tuple_get<1>(fadeing_from_nti);
 }
 
 float AnimationNodeStateMachinePlayback::get_fading_from_length() const
 {
-	return std::get<0>(fadeing_from_nti);
+	return tuple_get<0>(fadeing_from_nti);
 }
 
 float AnimationNodeStateMachinePlayback::get_fading_time() const { return fading_time; }
@@ -2762,7 +2762,7 @@ void AnimationNodeStateMachinePlayback::_clear_fading(AnimationNode::ProcessStat
 	AnimationNodeStateMachine* p_state_machine, const String& p_state)
 {
 	if (!p_state.is_empty() && !_is_grouped_state_machine(p_state_machine->get_node(p_state))) {
-		_signal_state_change(std::get<0>(p_process_state), p_state, false);
+		_signal_state_change(tuple_get<0>(p_process_state), p_state, false);
 	}
 	fading_from = String();
 	fadeing_from_nti = AnimationNode::NodeTimeInfo();
@@ -2830,12 +2830,12 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	AnimationNodeStateMachine* p_state_machine, const AnimationMixer::PlaybackInfo p_playback_info,
 	bool p_test_only)
 {
-	AnimationTree* tree = std::get<0>(p_process_state);
+	AnimationTree* tree = tuple_get<0>(p_process_state);
 
-	double p_time = std::get<0>(p_playback_info);
-	double p_delta = std::get<1>(p_playback_info);
-	bool p_seek = std::get<4>(p_playback_info);
-	bool p_is_external_seeking = std::get<5>(p_playback_info);
+	double p_time = tuple_get<0>(p_playback_info);
+	double p_delta = tuple_get<1>(p_playback_info);
+	bool p_seek = tuple_get<4>(p_playback_info);
+	bool p_is_external_seeking = tuple_get<5>(p_playback_info);
 
 	// Check seek to 0 (means reset) by parent AnimationNode.
 	if (Math::is_zero_approx(p_time) && p_seek && !p_is_external_seeking) {
@@ -2940,10 +2940,10 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		fadeing_from_nti = AnimationNode::NodeTimeInfo();
 		fading_pos = 0;
 		// Init current length.
-		std::get<0>(pi) = 0;
-		std::get<4>(pi) = true;
-		std::get<5>(pi) = false;
-		std::get<7>(pi) = 0;
+		tuple_get<0>(pi) = 0;
+		tuple_get<4>(pi) = true;
+		tuple_get<5>(pi) = false;
+		tuple_get<7>(pi) = 0;
 		AnimationNodeInstance* other_instance =
 			p_instance.get_child_instance_by_path_or_null(current);
 		current_nti = p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -2997,11 +2997,11 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 
 	// Main process.
 	pi = p_playback_info;
-	std::get<7>(pi) = fade_blend;
+	tuple_get<7>(pi) = fade_blend;
 	if (reset_request) {
 		reset_request = false;
-		std::get<0>(pi) = 0;
-		std::get<4>(pi) = true;
+		tuple_get<0>(pi) = 0;
+		tuple_get<4>(pi) = true;
 	}
 	AnimationNodeInstance* other_instance = p_instance.get_child_instance_by_path_or_null(current);
 	current_nti = p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -3021,11 +3021,11 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		}
 
 		pi = p_playback_info;
-		std::get<7>(pi) = fade_blend_inv;
+		tuple_get<7>(pi) = fade_blend_inv;
 		if (_reset_request_for_fading_from) {
 			_reset_request_for_fading_from = false;
-			std::get<0>(pi) = 0;
-			std::get<4>(pi) = true;
+			tuple_get<0>(pi) = 0;
+			tuple_get<4>(pi) = true;
 		}
 		AnimationNodeInstance* fading_from_instance =
 			p_instance.get_child_instance_by_path_or_null(fading_from);
@@ -3060,7 +3060,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	}
 
 	if (!is_end()) {
-		std::get<5>(current_nti) = true;
+		tuple_get<5>(current_nti) = true;
 	}
 
 	return current_nti;
@@ -3077,12 +3077,12 @@ bool AnimationNodeStateMachinePlayback::_transition_to_next_recursive(
 		return false;
 	}
 	AnimationMixer::PlaybackInfo pi;
-	std::get<1>(pi) = p_delta;
+	tuple_get<1>(pi) = p_delta;
 	if (reset_request) {
-		std::get<0>(pi) = 0;
-		std::get<4>(pi) = true;
-		std::get<5>(pi) = false;
-		std::get<7>(pi) = 0;
+		tuple_get<0>(pi) = 0;
+		tuple_get<4>(pi) = true;
+		tuple_get<5>(pi) = false;
+		tuple_get<7>(pi) = 0;
 		AnimationNodeInstance* other_instance =
 			p_instance.get_child_instance_by_path_or_null(current);
 		p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -3100,10 +3100,10 @@ bool AnimationNodeStateMachinePlayback::_transition_to_next_recursive(
 	reset_request = false;
 	fadeing_from_nti = current_nti;
 	AnimationNodeInstance* other_instance = p_instance.get_child_instance_by_path_or_null(current);
-	std::get<0>(pi) = 0;
-	std::get<5>(pi) = false;
-	std::get<7>(pi) = 0;
-	std::get<4>(pi) = false;
+	tuple_get<0>(pi) = 0;
+	tuple_get<5>(pi) = false;
+	tuple_get<7>(pi) = 0;
+	tuple_get<4>(pi) = false;
 	current_nti = p_state_machine->blend_node(
 		p_process_state, p_instance, other_instance, pi, AnimationNode::FILTER_IGNORE, true, true);
 	return false;
@@ -3472,12 +3472,12 @@ void AnimationMixer::_blend_calc_total_weight()
 {
 	for (const AnimationInstance& ai : animation_instances) {
 		const Ref<Animation>& a = ai.first;
-		real_t weight = std::get<7>(ai.second);
+		real_t weight = tuple_get<7>(ai.second);
 		if (Math::is_zero_approx(weight)) {
 			continue;
 		}
-		Span<real_t> track_weights = std::get<8>(ai.second) != nullptr
-										 ? *std::get<8>(ai.second)
+		Span<real_t> track_weights = tuple_get<8>(ai.second) != nullptr
+										 ? *tuple_get<8>(ai.second)
 										 : Span<real_t>();
 
 		LocalVector<TrackCache*>* t_cache = animation_track_num_to_track_cache.getptr(a);
@@ -3827,28 +3827,28 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 
 	PlaybackInfo pi;
 	if (p_started) {
-		std::get<0>(pi) = prev_pos;
-		std::get<1>(pi) = 0;
-		std::get<2>(pi) = start;
-		std::get<3>(pi) = end;
-		std::get<4>(pi) = true;
+		tuple_get<0>(pi) = prev_pos;
+		tuple_get<1>(pi) = 0;
+		tuple_get<2>(pi) = start;
+		tuple_get<3>(pi) = end;
+		tuple_get<4>(pi) = true;
 	}
 	else {
-		std::get<0>(pi) = next_pos;
-		std::get<1>(pi) = delta;
-		std::get<2>(pi) = start;
-		std::get<3>(pi) = end;
-		std::get<4>(pi) = p_seeked;
+		tuple_get<0>(pi) = next_pos;
+		tuple_get<1>(pi) = delta;
+		tuple_get<2>(pi) = start;
+		tuple_get<3>(pi) = end;
+		tuple_get<4>(pi) = p_seeked;
 	}
-	if (Math::is_zero_approx(std::get<1>(pi)) && backwards) {
-		std::get<1>(pi) = -0.0; // Sign is needed to handle converted Continuous track from Discrete track
+	if (Math::is_zero_approx(tuple_get<1>(pi)) && backwards) {
+		tuple_get<1>(pi) = -0.0; // Sign is needed to handle converted Continuous track from Discrete track
 						 // correctly.
 	}
 	// Immediately after playback, discrete keys should be retrieved with EXACT mode since behind
 	// keys must be ignored at that time.
-	std::get<5>(pi) = !p_internal_seeked && !p_started;
-	std::get<6>(pi) = looped_flag;
-	std::get<7>(pi) = p_blend;
+	tuple_get<5>(pi) = !p_internal_seeked && !p_started;
+	tuple_get<6>(pi) = looped_flag;
+	tuple_get<7>(pi) = p_blend;
 	make_animation_instance(pb_animation_name, pi);
 }
 
@@ -4444,13 +4444,13 @@ bool AnimationTree::_blend_pre_process(
 
 		// Init process state.
 		process_state = AnimationNode::ProcessState();
-		std::get<0>(process_state) = this;
-		std::get<4>(process_state) = true;
-		std::get<5>(process_state).clear();
-		std::get<6>(process_state) = process_pass;
-		std::get<1>(process_state) = &p_track_map;
-		std::get<2>(process_state) = track_map_version != last_track_map_version;
-		std::get<3>(process_state) = false;
+		tuple_get<0>(process_state) = this;
+		tuple_get<4>(process_state) = true;
+		tuple_get<5>(process_state).clear();
+		tuple_get<6>(process_state) = process_pass;
+		tuple_get<1>(process_state) = &p_track_map;
+		tuple_get<2>(process_state) = track_map_version != last_track_map_version;
+		tuple_get<3>(process_state) = false;
 
 		last_track_map_version = track_map_version;
 
@@ -4467,15 +4467,15 @@ bool AnimationTree::_blend_pre_process(
 	// Process.
 	{
 		PlaybackInfo pi;
-		std::get<1>(pi) = p_delta;
+		tuple_get<1>(pi) = p_delta;
 
 		if (started) {
 			started = false;
 			// If started, seek.
-			std::get<4>(pi) = true;
+			tuple_get<4>(pi) = true;
 		}
 		else {
-			std::get<4>(pi) = false;
+			tuple_get<4>(pi) = false;
 		}
 
 		AnimationNode::tls_process_state = &process_state;
@@ -4483,7 +4483,7 @@ bool AnimationTree::_blend_pre_process(
 		AnimationNode::tls_process_state = nullptr;
 	}
 
-	if (!std::get<4>(process_state)) {
+	if (!tuple_get<4>(process_state)) {
 		return false; // State is not valid, abort process.
 	}
 
@@ -4506,12 +4506,12 @@ NodePath AnimationTree::get_advance_expression_base_node() const
 	return advance_expression_base_node;
 }
 
-bool AnimationTree::is_state_invalid() const { return !std::get<4>(process_state); }
+bool AnimationTree::is_state_invalid() const { return !tuple_get<4>(process_state); }
 
 const AHashMap<String, AnimationNode::InvalidInstance>&
 AnimationTree::get_invalid_instances() const
 {
-	return std::get<5>(process_state);
+	return tuple_get<5>(process_state);
 }
 
 PackedStringArray AnimationTree::get_configuration_warnings() const
@@ -4526,7 +4526,7 @@ PackedStringArray AnimationTree::get_configuration_warnings() const
 void AnimationTree::_add_validation_error(
 	const String& p_path, const String& p_error, int p_input_index) const
 {
-	AnimationNode::InvalidInstance& invalid_instance = const_cast<AHashMap<String, AnimationNode::InvalidInstance>&>(std::get<5>(process_state))[p_path];
+	AnimationNode::InvalidInstance& invalid_instance = const_cast<AHashMap<String, AnimationNode::InvalidInstance>&>(tuple_get<5>(process_state))[p_path];
 
 	if (p_input_index == -1) {
 		if (invalid_instance.first.find(p_error) == -1) {
@@ -6482,7 +6482,7 @@ void GraphNode::draw_port(int p_slot_index, Point2i p_pos, bool p_left, const Co
 		return;
 	}
 	Slot slot = slot_table.has(p_slot_index) ? slot_table[p_slot_index] : make_slot();
-	Ref<Texture2D> port_icon = p_left ? std::get<3>(slot) : std::get<7>(slot);
+	Ref<Texture2D> port_icon = p_left ? tuple_get<3>(slot) : tuple_get<7>(slot);
 
 	if (port_icon.is_null()) {
 		port_icon = tc_port;
@@ -6510,15 +6510,15 @@ void GraphNode::set_slot(int p_slot_index, bool p_enable_left, int p_type_left,
 	}
 
 	Slot s = make_slot();
-	std::get<0>(s) = p_enable_left;
-	std::get<1>(s) = p_type_left;
-	std::get<2>(s) = p_color_left;
-	std::get<3>(s) = p_custom_left;
-	std::get<4>(s) = p_enable_right;
-	std::get<5>(s) = p_type_right;
-	std::get<6>(s) = p_color_right;
-	std::get<7>(s) = p_custom_right;
-	std::get<8>(s) = p_draw_stylebox;
+	tuple_get<0>(s) = p_enable_left;
+	tuple_get<1>(s) = p_type_left;
+	tuple_get<2>(s) = p_color_left;
+	tuple_get<3>(s) = p_custom_left;
+	tuple_get<4>(s) = p_enable_right;
+	tuple_get<5>(s) = p_type_right;
+	tuple_get<6>(s) = p_color_right;
+	tuple_get<7>(s) = p_custom_right;
+	tuple_get<8>(s) = p_draw_stylebox;
 	slot_table[p_slot_index] = s;
 	port_pos_dirty = true;
 	queue_redraw();
@@ -6543,7 +6543,7 @@ bool GraphNode::is_slot_enabled_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return std::get<0>(slot_table[p_slot_index]);
+	return tuple_get<0>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_enabled_left(int p_slot_index, bool p_enable)
@@ -6551,7 +6551,7 @@ void GraphNode::set_slot_enabled_left(int p_slot_index, bool p_enable)
 	ERR_FAIL_COND_MSG(
 		p_slot_index < 0, vformat("Cannot set enable_left for the slot (%d).", p_slot_index));
 	if (!slot_table.has(p_slot_index)) { slot_table[p_slot_index] = make_slot(); }
-	std::get<0>(slot_table[p_slot_index]) = p_enable;
+	tuple_get<0>(slot_table[p_slot_index]) = p_enable;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6559,7 +6559,7 @@ void GraphNode::set_slot_enabled_left(int p_slot_index, bool p_enable)
 void GraphNode::set_slot_type_left(int p_slot_index, int p_type)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<1>(slot_table[p_slot_index]) = p_type;
+	tuple_get<1>(slot_table[p_slot_index]) = p_type;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6569,13 +6569,13 @@ int GraphNode::get_slot_type_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return 0;
 	}
-	return std::get<1>(slot_table[p_slot_index]);
+	return tuple_get<1>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_color_left(int p_slot_index, const Color& p_color)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<2>(slot_table[p_slot_index]) = p_color;
+	tuple_get<2>(slot_table[p_slot_index]) = p_color;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6585,13 +6585,13 @@ Color GraphNode::get_slot_color_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Color(1, 1, 1, 1);
 	}
-	return std::get<2>(slot_table[p_slot_index]);
+	return tuple_get<2>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_custom_icon_left(int p_slot_index, const Ref<Texture2D>& p_custom_icon)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<3>(slot_table[p_slot_index]) = p_custom_icon;
+	tuple_get<3>(slot_table[p_slot_index]) = p_custom_icon;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6601,7 +6601,7 @@ Ref<Texture2D> GraphNode::get_slot_custom_icon_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Ref<Texture2D>();
 	}
-	return std::get<3>(slot_table[p_slot_index]);
+	return tuple_get<3>(slot_table[p_slot_index]);
 }
 
 bool GraphNode::is_slot_enabled_right(int p_slot_index) const
@@ -6609,7 +6609,7 @@ bool GraphNode::is_slot_enabled_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return std::get<4>(slot_table[p_slot_index]);
+	return tuple_get<4>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_enabled_right(int p_slot_index, bool p_enable)
@@ -6617,7 +6617,7 @@ void GraphNode::set_slot_enabled_right(int p_slot_index, bool p_enable)
 	ERR_FAIL_COND_MSG(
 		p_slot_index < 0, vformat("Cannot set enable_right for the slot (%d).", p_slot_index));
 	if (!slot_table.has(p_slot_index)) { slot_table[p_slot_index] = make_slot(); }
-	std::get<4>(slot_table[p_slot_index]) = p_enable;
+	tuple_get<4>(slot_table[p_slot_index]) = p_enable;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6625,7 +6625,7 @@ void GraphNode::set_slot_enabled_right(int p_slot_index, bool p_enable)
 void GraphNode::set_slot_type_right(int p_slot_index, int p_type)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<5>(slot_table[p_slot_index]) = p_type;
+	tuple_get<5>(slot_table[p_slot_index]) = p_type;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6635,13 +6635,13 @@ int GraphNode::get_slot_type_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return 0;
 	}
-	return std::get<5>(slot_table[p_slot_index]);
+	return tuple_get<5>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_color_right(int p_slot_index, const Color& p_color)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<6>(slot_table[p_slot_index]) = p_color;
+	tuple_get<6>(slot_table[p_slot_index]) = p_color;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6651,13 +6651,13 @@ Color GraphNode::get_slot_color_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Color(1, 1, 1, 1);
 	}
-	return std::get<6>(slot_table[p_slot_index]);
+	return tuple_get<6>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_custom_icon_right(int p_slot_index, const Ref<Texture2D>& p_custom_icon)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<7>(slot_table[p_slot_index]) = p_custom_icon;
+	tuple_get<7>(slot_table[p_slot_index]) = p_custom_icon;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -6667,7 +6667,7 @@ Ref<Texture2D> GraphNode::get_slot_custom_icon_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Ref<Texture2D>();
 	}
-	return std::get<7>(slot_table[p_slot_index]);
+	return tuple_get<7>(slot_table[p_slot_index]);
 }
 
 bool GraphNode::is_slot_draw_stylebox(int p_slot_index) const
@@ -6675,13 +6675,13 @@ bool GraphNode::is_slot_draw_stylebox(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return std::get<8>(slot_table[p_slot_index]);
+	return tuple_get<8>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_draw_stylebox(int p_slot_index, bool p_enable)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	std::get<8>(slot_table[p_slot_index]) = p_enable;
+	tuple_get<8>(slot_table[p_slot_index]) = p_enable;
 	queue_redraw();
 }
 

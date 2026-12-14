@@ -63,15 +63,15 @@ AtlasTexture::AnimData* AtlasTexture::_ensure_anim()
 {
 	if (!anim) {
 		anim = memnew(AnimData);
-		std::get<4>(*anim) = 1;
-		std::get<8>(*anim) = 1.0f;
-		std::get<3>(*anim).resize(MAX_FRAMES);
+		tuple_get<4>(*anim) = 1;
+		tuple_get<8>(*anim) = 1.0f;
+		tuple_get<3>(*anim).resize(MAX_FRAMES);
 		for (uint32_t i = 0; i < MAX_FRAMES; i++) {
-			std::get<3>(*anim)[i].second = 1.0f;
+			tuple_get<3>(*anim)[i].second = 1.0f;
 		}
 		if (Renderer::is_initialized()) {
-			std::get<1>(*anim) = Renderer::texture_2d_placeholder_create();
-			std::get<2>(*anim) = Renderer::texture_proxy_create(std::get<1>(*anim));
+			tuple_get<1>(*anim) = Renderer::texture_2d_placeholder_create();
+			tuple_get<2>(*anim) = Renderer::texture_proxy_create(tuple_get<1>(*anim));
 		}
 	}
 	return anim;
@@ -83,56 +83,56 @@ void AtlasTexture::_update_proxy() const
 		return;
 	}
 
-	RWLockWrite w(std::get<0>(*anim));
+	RWLockWrite w(tuple_get<0>(*anim));
 
-	if (std::get<2>(*anim).is_null() && Renderer::is_initialized()) {
-		std::get<1>(*anim) = Renderer::texture_2d_placeholder_create();
-		std::get<2>(*anim) = Renderer::texture_proxy_create(std::get<1>(*anim));
+	if (tuple_get<2>(*anim).is_null() && Renderer::is_initialized()) {
+		tuple_get<1>(*anim) = Renderer::texture_2d_placeholder_create();
+		tuple_get<2>(*anim) = Renderer::texture_proxy_create(tuple_get<1>(*anim));
 	}
 
 	float delta;
-	if (std::get<10>(*anim) == 0) {
+	if (tuple_get<10>(*anim) == 0) {
 		delta = 0;
-		std::get<10>(*anim) = OS::get_ticks_usec();
+		tuple_get<10>(*anim) = OS::get_ticks_usec();
 	}
 	else {
 		uint64_t ticks = OS::get_ticks_usec();
-		delta = float(double(ticks - std::get<10>(*anim)) / 1000000.0);
-		std::get<10>(*anim) = ticks;
+		delta = float(double(ticks - tuple_get<10>(*anim)) / 1000000.0);
+		tuple_get<10>(*anim) = ticks;
 	}
 
-	std::get<9>(*anim) += delta;
+	tuple_get<9>(*anim) += delta;
 
-	float speed = std::get<8>(*anim) == 0 ? 0 : std::abs(1.0f / std::get<8>(*anim));
+	float speed = tuple_get<8>(*anim) == 0 ? 0 : std::abs(1.0f / tuple_get<8>(*anim));
 
-	int iter_max = std::get<4>(*anim);
-	while (iter_max && !std::get<6>(*anim)) {
-		float frame_limit = std::get<3>(*anim)[std::get<5>(*anim)].second * speed;
+	int iter_max = tuple_get<4>(*anim);
+	while (iter_max && !tuple_get<6>(*anim)) {
+		float frame_limit = tuple_get<3>(*anim)[tuple_get<5>(*anim)].second * speed;
 
-		if (std::get<9>(*anim) > frame_limit) {
-			if (std::get<8>(*anim) > 0.0f) {
-				std::get<5>(*anim)++;
+		if (tuple_get<9>(*anim) > frame_limit) {
+			if (tuple_get<8>(*anim) > 0.0f) {
+				tuple_get<5>(*anim)++;
 			}
 			else {
-				std::get<5>(*anim)--;
+				tuple_get<5>(*anim)--;
 			}
-			if (std::get<5>(*anim) >= std::get<4>(*anim)) {
-				if (std::get<7>(*anim)) {
-					std::get<5>(*anim) = std::get<4>(*anim) - 1;
+			if (tuple_get<5>(*anim) >= tuple_get<4>(*anim)) {
+				if (tuple_get<7>(*anim)) {
+					tuple_get<5>(*anim) = tuple_get<4>(*anim) - 1;
 				}
 				else {
-					std::get<5>(*anim) = 0;
+					tuple_get<5>(*anim) = 0;
 				}
 			}
-			else if (std::get<5>(*anim) < 0) {
-				if (std::get<7>(*anim)) {
-					std::get<5>(*anim) = 0;
+			else if (tuple_get<5>(*anim) < 0) {
+				if (tuple_get<7>(*anim)) {
+					tuple_get<5>(*anim) = 0;
 				}
 				else {
-					std::get<5>(*anim) = std::get<4>(*anim) - 1;
+					tuple_get<5>(*anim) = tuple_get<4>(*anim) - 1;
 				}
 			}
-			std::get<9>(*anim) -= frame_limit;
+			tuple_get<9>(*anim) -= frame_limit;
 		}
 		else {
 			break;
@@ -140,9 +140,9 @@ void AtlasTexture::_update_proxy() const
 		iter_max--;
 	}
 
-	if (std::get<2>(*anim).is_valid() && std::get<3>(*anim)[std::get<5>(*anim)].first.is_valid()) {
+	if (tuple_get<2>(*anim).is_valid() && tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_valid()) {
 		Renderer::texture_proxy_update(
-			std::get<2>(*anim), std::get<3>(*anim)[std::get<5>(*anim)].first->get_rid());
+			tuple_get<2>(*anim), tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_rid());
 	}
 }
 
@@ -150,51 +150,51 @@ void AtlasTexture::set_frames(int p_frames)
 {
 	ERR_FAIL_COND(p_frames < 1 || p_frames > MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<4>(*ad) = p_frames;
-	if (std::get<5>(*ad) >= std::get<4>(*ad)) {
-		std::get<5>(*ad) = std::get<4>(*ad) - 1;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<4>(*ad) = p_frames;
+	if (tuple_get<5>(*ad) >= tuple_get<4>(*ad)) {
+		tuple_get<5>(*ad) = tuple_get<4>(*ad) - 1;
 	}
 }
 
-int AtlasTexture::get_frames() const { return anim ? std::get<4>(*anim) : 0; }
+int AtlasTexture::get_frames() const { return anim ? tuple_get<4>(*anim) : 0; }
 
 void AtlasTexture::set_current_frame(int p_frame)
 {
 	AnimData* ad = _ensure_anim();
-	ERR_FAIL_COND(p_frame < 0 || p_frame >= std::get<4>(*ad));
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<5>(*ad) = p_frame;
-	std::get<9>(*ad) = 0;
+	ERR_FAIL_COND(p_frame < 0 || p_frame >= tuple_get<4>(*ad));
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<5>(*ad) = p_frame;
+	tuple_get<9>(*ad) = 0;
 }
 
-int AtlasTexture::get_current_frame() const { return anim ? std::get<5>(*anim) : 0; }
+int AtlasTexture::get_current_frame() const { return anim ? tuple_get<5>(*anim) : 0; }
 
 void AtlasTexture::set_pause(bool p_pause)
 {
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<6>(*ad) = p_pause;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<6>(*ad) = p_pause;
 }
 
-bool AtlasTexture::get_pause() const { return anim ? std::get<6>(*anim) : false; }
+bool AtlasTexture::get_pause() const { return anim ? tuple_get<6>(*anim) : false; }
 
 void AtlasTexture::set_one_shot(bool p_one_shot)
 {
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<7>(*ad) = p_one_shot;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<7>(*ad) = p_one_shot;
 }
 
-bool AtlasTexture::get_one_shot() const { return anim ? std::get<7>(*anim) : false; }
+bool AtlasTexture::get_one_shot() const { return anim ? tuple_get<7>(*anim) : false; }
 
 void AtlasTexture::set_frame_texture(int p_frame, const Ref<Texture2D>& p_texture)
 {
 	ERR_FAIL_COND(p_texture == this);
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<3>(*ad)[p_frame].first = p_texture;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<3>(*ad)[p_frame].first = p_texture;
 }
 
 Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
@@ -203,16 +203,16 @@ Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
 	if (!anim) {
 		return Ref<Texture2D>();
 	}
-	RWLockRead r(std::get<0>(*anim));
-	return std::get<3>(*anim)[p_frame].first;
+	RWLockRead r(tuple_get<0>(*anim));
+	return tuple_get<3>(*anim)[p_frame].first;
 }
 
 void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
 {
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<3>(*ad)[p_frame].second = p_duration;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<3>(*ad)[p_frame].second = p_duration;
 }
 
 float AtlasTexture::get_frame_duration(int p_frame) const
@@ -221,28 +221,28 @@ float AtlasTexture::get_frame_duration(int p_frame) const
 	if (!anim) {
 		return 0;
 	}
-	RWLockRead r(std::get<0>(*anim));
-	return std::get<3>(*anim)[p_frame].second;
+	RWLockRead r(tuple_get<0>(*anim));
+	return tuple_get<3>(*anim)[p_frame].second;
 }
 
 void AtlasTexture::set_speed_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale < -1000 || p_scale >= 1000);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(std::get<0>(*ad));
-	std::get<8>(*ad) = p_scale;
+	RWLockWrite w(tuple_get<0>(*ad));
+	tuple_get<8>(*ad) = p_scale;
 }
 
-float AtlasTexture::get_speed_scale() const { return anim ? std::get<8>(*anim) : 1.0f; }
+float AtlasTexture::get_speed_scale() const { return anim ? tuple_get<8>(*anim) : 1.0f; }
 
 int AtlasTexture::get_width() const
 {
 	if (anim) {
-		RWLockRead r(std::get<0>(*anim));
-		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
+		RWLockRead r(tuple_get<0>(*anim));
+		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
 			return 1;
 		}
-		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_width();
+		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_width();
 	}
 
 	if (rounded_region.size.width == 0) {
@@ -259,11 +259,11 @@ int AtlasTexture::get_width() const
 int AtlasTexture::get_height() const
 {
 	if (anim) {
-		RWLockRead r(std::get<0>(*anim));
-		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
+		RWLockRead r(tuple_get<0>(*anim));
+		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
 			return 1;
 		}
-		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_height();
+		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_height();
 	}
 
 	if (rounded_region.size.height == 0) {
@@ -281,7 +281,7 @@ RID AtlasTexture::get_rid() const
 {
 	if (anim) {
 		_update_proxy();
-		return std::get<2>(*anim);
+		return tuple_get<2>(*anim);
 	}
 
 	if (atlas.is_valid()) {
@@ -294,11 +294,11 @@ RID AtlasTexture::get_rid() const
 bool AtlasTexture::has_alpha() const
 {
 	if (anim) {
-		RWLockRead r(std::get<0>(*anim));
-		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
+		RWLockRead r(tuple_get<0>(*anim));
+		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
 			return false;
 		}
-		return std::get<3>(*anim)[std::get<5>(*anim)].first->has_alpha();
+		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->has_alpha();
 	}
 
 	if (atlas.is_valid()) {
@@ -464,9 +464,9 @@ bool AtlasTexture::get_rect_region(
 bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
 {
 	if (anim) {
-		RWLockRead r(std::get<0>(*anim));
-		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_valid()) {
-			return std::get<3>(*anim)[std::get<5>(*anim)].first->is_pixel_opaque(p_x, p_y);
+		RWLockRead r(tuple_get<0>(*anim));
+		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_valid()) {
+			return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->is_pixel_opaque(p_x, p_y);
 		}
 		return true;
 	}
@@ -492,11 +492,11 @@ bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
 Ref<Image> AtlasTexture::get_image() const
 {
 	if (anim) {
-		RWLockRead r(std::get<0>(*anim));
-		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
+		RWLockRead r(tuple_get<0>(*anim));
+		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
 			return Ref<Image>();
 		}
-		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_image();
+		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_image();
 	}
 
 	if (atlas.is_null()) {
@@ -515,11 +515,11 @@ AtlasTexture::~AtlasTexture()
 {
 	if (anim) {
 		if (Renderer::data) {
-			if (std::get<2>(*anim).is_valid()) {
-				Renderer::free_rid(std::get<2>(*anim));
+			if (tuple_get<2>(*anim).is_valid()) {
+				Renderer::free_rid(tuple_get<2>(*anim));
 			}
-			if (std::get<1>(*anim).is_valid()) {
-				Renderer::free_rid(std::get<1>(*anim));
+			if (tuple_get<1>(*anim).is_valid()) {
+				Renderer::free_rid(tuple_get<1>(*anim));
 			}
 		}
 		memdelete(anim);
@@ -580,8 +580,8 @@ ImageTexture::SVGData* ImageTexture::_ensure_svg_data()
 {
 	if (!svg_data) {
 		svg_data = memnew(SVGData);
-		std::get<1>(*svg_data) = 1.0f;
-		std::get<2>(*svg_data) = 1.0f;
+		tuple_get<1>(*svg_data) = 1.0f;
+		tuple_get<2>(*svg_data) = 1.0f;
 	}
 	return svg_data;
 }
@@ -592,12 +592,12 @@ void ImageTexture::_svg_remove_scale(double p_scale)
 		return;
 	}
 
-	RID* rid = std::get<6>(*svg_data).getptr(p_scale);
+	RID* rid = tuple_get<6>(*svg_data).getptr(p_scale);
 	if (rid) {
 		if (rid->is_valid()) {
 			Renderer::free_rid(*rid);
 		}
-		std::get<6>(*svg_data).erase(p_scale);
+		tuple_get<6>(*svg_data).erase(p_scale);
 	}
 }
 
@@ -609,14 +609,14 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 
 	uint32_t oversampling = CLAMP(p_scale, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
-		if (std::get<5>(*svg_data).is_null()) {
-			std::get<5>(*svg_data) = _svg_load_at_scale(p_scale, true);
+		if (tuple_get<5>(*svg_data).is_null()) {
+			tuple_get<5>(*svg_data) = _svg_load_at_scale(p_scale, true);
 		}
-		return std::get<5>(*svg_data);
+		return tuple_get<5>(*svg_data);
 	}
 	double scale = double(oversampling) / 64.0;
 
-	RID* rid = std::get<6>(*svg_data).getptr(scale);
+	RID* rid = tuple_get<6>(*svg_data).getptr(scale);
 	if (rid) {
 		return *rid;
 	}
@@ -627,7 +627,7 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 	sl->first.insert(const_cast<ImageTexture*>(this));
 
 	RID new_rid = _svg_load_at_scale(scale, false);
-	std::get<6>(*svg_data)[scale] = new_rid;
+	tuple_get<6>(*svg_data)[scale] = new_rid;
 	return new_rid;
 }
 
@@ -641,42 +641,42 @@ RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
 	img.instantiate();
 #ifdef MODULE_SVG_ENABLED
 	const bool upsample = !Math::is_equal_approx(
-		Math::round(p_scale * std::get<1>(*svg_data)), p_scale * std::get<1>(*svg_data));
+		Math::round(p_scale * tuple_get<1>(*svg_data)), p_scale * tuple_get<1>(*svg_data));
 
 	Error err = ImageLoader::create_image_from_string(
-		img, std::get<0>(*svg_data), p_scale * std::get<1>(*svg_data), upsample, std::get<7>(*svg_data));
+		img, tuple_get<0>(*svg_data), p_scale * tuple_get<1>(*svg_data), upsample, tuple_get<7>(*svg_data));
 	if (err != OK) {
 		return RID();
 	}
 #else
-	img = Image::create_empty(Math::round(16 * p_scale * std::get<1>(*svg_data)),
-		Math::round(16 * p_scale * std::get<1>(*svg_data)), false, Image::FORMAT_RGBA8);
+	img = Image::create_empty(Math::round(16 * p_scale * tuple_get<1>(*svg_data)),
+		Math::round(16 * p_scale * tuple_get<1>(*svg_data)), false, Image::FORMAT_RGBA8);
 #endif
-	if (std::get<2>(*svg_data) != 1.0f) {
-		img->adjust_bcs(1.0, 1.0, std::get<2>(*svg_data));
+	if (tuple_get<2>(*svg_data) != 1.0f) {
+		img->adjust_bcs(1.0, 1.0, tuple_get<2>(*svg_data));
 	}
 
-	if (std::get<3>(*svg_data)) {
+	if (tuple_get<3>(*svg_data)) {
 		img->fix_alpha_edges();
 	}
 
-	if (std::get<4>(*svg_data)) {
+	if (tuple_get<4>(*svg_data)) {
 		img->premultiply_alpha();
 	}
 
-	Size2 current_size = std::get<9>(*svg_data);
-	if (p_set_size || std::get<9>(*svg_data).is_zero_approx()) {
-		std::get<9>(*svg_data).x = img->get_width() / p_scale;
-		std::get<8>(*svg_data).x = std::get<9>(*svg_data).x;
+	Size2 current_size = tuple_get<9>(*svg_data);
+	if (p_set_size || tuple_get<9>(*svg_data).is_zero_approx()) {
+		tuple_get<9>(*svg_data).x = img->get_width() / p_scale;
+		tuple_get<8>(*svg_data).x = tuple_get<9>(*svg_data).x;
 		if (size_override.x != 0) {
-			std::get<9>(*svg_data).x = size_override.x;
+			tuple_get<9>(*svg_data).x = size_override.x;
 		}
-		std::get<9>(*svg_data).y = img->get_height() / p_scale;
-		std::get<8>(*svg_data).y = std::get<9>(*svg_data).y;
+		tuple_get<9>(*svg_data).y = img->get_height() / p_scale;
+		tuple_get<8>(*svg_data).y = tuple_get<9>(*svg_data).y;
 		if (size_override.y != 0) {
-			std::get<9>(*svg_data).y = size_override.y;
+			tuple_get<9>(*svg_data).y = size_override.y;
 		}
-		current_size = std::get<9>(*svg_data);
+		current_size = tuple_get<9>(*svg_data);
 	}
 	if (current_size.is_zero_approx()) {
 		current_size.x = img->get_width();
@@ -693,16 +693,16 @@ void ImageTexture::_svg_clear()
 	if (!svg_data) {
 		return;
 	}
-	for (KeyValue<double, RID>& tx : std::get<6>(*svg_data)) {
+	for (KeyValue<double, RID>& tx : tuple_get<6>(*svg_data)) {
 		if (tx.value.is_valid()) {
 			Renderer::free_rid(tx.value);
 		}
 	}
-	std::get<6>(*svg_data).clear();
-	if (std::get<5>(*svg_data).is_valid()) {
-		Renderer::free_rid(std::get<5>(*svg_data));
+	tuple_get<6>(*svg_data).clear();
+	if (tuple_get<5>(*svg_data).is_valid()) {
+		Renderer::free_rid(tuple_get<5>(*svg_data));
 	}
-	std::get<5>(*svg_data) = RID();
+	tuple_get<5>(*svg_data) = RID();
 	alpha_cache.unref();
 }
 
@@ -731,78 +731,78 @@ void ImageTexture::_svg_update_texture()
 void ImageTexture::set_source(const String& p_source)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (std::get<0>(*sd) == p_source) {
+	if (tuple_get<0>(*sd) == p_source) {
 		return;
 	}
-	std::get<0>(*sd) = p_source;
+	tuple_get<0>(*sd) = p_source;
 	_svg_update_texture();
 }
 
-String ImageTexture::get_source() const { return svg_data ? std::get<0>(*svg_data) : String(); }
+String ImageTexture::get_source() const { return svg_data ? tuple_get<0>(*svg_data) : String(); }
 
 void ImageTexture::set_fix_alpha_border(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (std::get<3>(*sd) == p_enabled) {
+	if (tuple_get<3>(*sd) == p_enabled) {
 		return;
 	}
-	std::get<3>(*sd) = p_enabled;
+	tuple_get<3>(*sd) = p_enabled;
 	_svg_update_texture();
 }
 
 bool ImageTexture::get_fix_alpha_border() const
 {
-	return svg_data ? std::get<3>(*svg_data) : false;
+	return svg_data ? tuple_get<3>(*svg_data) : false;
 }
 
 void ImageTexture::set_premult_alpha(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (std::get<4>(*sd) == p_enabled) {
+	if (tuple_get<4>(*sd) == p_enabled) {
 		return;
 	}
-	std::get<4>(*sd) = p_enabled;
+	tuple_get<4>(*sd) = p_enabled;
 	_svg_update_texture();
 }
 
-bool ImageTexture::get_premult_alpha() const { return svg_data ? std::get<4>(*svg_data) : false; }
+bool ImageTexture::get_premult_alpha() const { return svg_data ? tuple_get<4>(*svg_data) : false; }
 
 void ImageTexture::set_base_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale <= 0.0f);
 	SVGData* sd = _ensure_svg_data();
-	if (std::get<1>(*sd) == p_scale) {
+	if (tuple_get<1>(*sd) == p_scale) {
 		return;
 	}
-	std::get<1>(*sd) = p_scale;
+	tuple_get<1>(*sd) = p_scale;
 	_svg_update_texture();
 }
 
-float ImageTexture::get_base_scale() const { return svg_data ? std::get<1>(*svg_data) : 1.0f; }
+float ImageTexture::get_base_scale() const { return svg_data ? tuple_get<1>(*svg_data) : 1.0f; }
 
 void ImageTexture::set_saturation(float p_saturation)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (std::get<2>(*sd) == p_saturation) {
+	if (tuple_get<2>(*sd) == p_saturation) {
 		return;
 	}
-	std::get<2>(*sd) = p_saturation;
+	tuple_get<2>(*sd) = p_saturation;
 	_svg_update_texture();
 }
 
-float ImageTexture::get_saturation() const { return svg_data ? std::get<2>(*svg_data) : 1.0f; }
+float ImageTexture::get_saturation() const { return svg_data ? tuple_get<2>(*svg_data) : 1.0f; }
 
 void ImageTexture::set_color_map(const HashMap<Color, Color>& p_color_map)
 {
 	SVGData* sd = _ensure_svg_data();
-	std::get<7>(*sd) = p_color_map;
+	tuple_get<7>(*sd) = p_color_map;
 	_svg_update_texture();
 }
 
 HashMap<Color, Color> ImageTexture::get_color_map() const
 {
 	if (svg_data) {
-		return HashMap<Color, Color>(std::get<7>(*svg_data));
+		return HashMap<Color, Color>(tuple_get<7>(*svg_data));
 	}
 	return HashMap<Color, Color>();
 }
@@ -829,10 +829,10 @@ Ref<ImageTexture> ImageTexture::create_from_string(const String& p_source, float
 	Ref<ImageTexture> image_texture;
 	image_texture.instantiate();
 	SVGData* sd = image_texture->_ensure_svg_data();
-	std::get<0>(*sd) = p_source;
-	std::get<1>(*sd) = p_scale;
-	std::get<2>(*sd) = p_saturation;
-	std::get<7>(*sd) = p_color_map;
+	tuple_get<0>(*sd) = p_source;
+	tuple_get<1>(*sd) = p_scale;
+	tuple_get<2>(*sd) = p_saturation;
+	tuple_get<7>(*sd) = p_color_map;
 	image_texture->_svg_update_texture();
 	return image_texture;
 }
@@ -886,7 +886,7 @@ int ImageTexture::get_width() const
 {
 	if (svg_data) {
 		_svg_ensure_scale(1.0);
-		return std::get<9>(*svg_data).x;
+		return tuple_get<9>(*svg_data).x;
 	}
 	return w;
 }
@@ -895,7 +895,7 @@ int ImageTexture::get_height() const
 {
 	if (svg_data) {
 		_svg_ensure_scale(1.0);
-		return std::get<9>(*svg_data).y;
+		return tuple_get<9>(*svg_data).y;
 	}
 	return h;
 }
@@ -939,7 +939,7 @@ void ImageTexture::draw(
 	if (svg_data) {
 		RID rid = get_scaled_rid();
 		Renderer::canvas_item_add_texture_rect(
-			p_canvas_item, Rect2(p_pos, std::get<9>(*svg_data)), rid, false, p_modulate, p_transpose);
+			p_canvas_item, Rect2(p_pos, tuple_get<9>(*svg_data)), rid, false, p_modulate, p_transpose);
 		return;
 	}
 
@@ -1026,8 +1026,8 @@ bool ImageTexture::is_pixel_opaque(int p_x, int p_y) const
 			return true;
 		}
 
-		int tw = svg_data ? int(std::get<9>(*svg_data).x) : w;
-		int th = svg_data ? int(std::get<9>(*svg_data).y) : h;
+		int tw = svg_data ? int(tuple_get<9>(*svg_data).x) : w;
+		int th = svg_data ? int(tuple_get<9>(*svg_data).y) : h;
 		if (tw == 0 || th == 0) {
 			return true;
 		}
@@ -1053,22 +1053,22 @@ void ImageTexture::set_size_override(const Size2i& p_size)
 		size_override = p_size;
 		if (size_override.x == 0 || size_override.y == 0) {
 			_svg_ensure_scale(1.0);
-			std::get<9>(*svg_data) = std::get<8>(*svg_data);
+			tuple_get<9>(*svg_data) = tuple_get<8>(*svg_data);
 		}
 		if (size_override.x != 0) {
-			std::get<9>(*svg_data).x = size_override.x;
+			tuple_get<9>(*svg_data).x = size_override.x;
 		}
 		if (size_override.y != 0) {
-			std::get<9>(*svg_data).y = size_override.y;
+			tuple_get<9>(*svg_data).y = size_override.y;
 		}
-		for (KeyValue<double, RID>& tx : std::get<6>(*svg_data)) {
+		for (KeyValue<double, RID>& tx : tuple_get<6>(*svg_data)) {
 			if (tx.value.is_valid()) {
-				Renderer::texture_set_size_override(tx.value, std::get<9>(*svg_data).x, std::get<9>(*svg_data).y);
+				Renderer::texture_set_size_override(tx.value, tuple_get<9>(*svg_data).x, tuple_get<9>(*svg_data).y);
 			}
 		}
-		if (std::get<5>(*svg_data).is_valid()) {
+		if (tuple_get<5>(*svg_data).is_valid()) {
 			Renderer::texture_set_size_override(
-				std::get<5>(*svg_data), std::get<9>(*svg_data).x, std::get<9>(*svg_data).y);
+				tuple_get<5>(*svg_data), tuple_get<9>(*svg_data).x, tuple_get<9>(*svg_data).y);
 		}
 		emit_changed();
 		return;

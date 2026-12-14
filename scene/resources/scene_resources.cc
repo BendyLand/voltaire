@@ -6066,7 +6066,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_ccdik();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
+					_resolve_bone_2d(tuple_get<1>(d->chain[i]), tuple_get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -6074,7 +6074,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_fabrik();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
+					_resolve_bone_2d(tuple_get<1>(d->chain[i]), tuple_get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -6082,12 +6082,12 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_jiggle();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					Bone2D *bone_node = _resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
+					Bone2D *bone_node = _resolve_bone_2d(tuple_get<1>(d->chain[i]), tuple_get<0>(d->chain.write[i]));
 					if (bone_node) {
 						Vector2 pos = bone_node->get_global_position();
-						std::get<22>(d->chain.write[i]) = pos;
-						std::get<21>(d->chain.write[i]) = pos;
-						std::get<23>(d->chain.write[i]) = pos;
+						tuple_get<22>(d->chain.write[i]) = pos;
+						tuple_get<21>(d->chain.write[i]) = pos;
+						tuple_get<23>(d->chain.write[i]) = pos;
 					}
 				}
 			}
@@ -6103,7 +6103,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_physicalbones();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(std::get<2>(d->chain[i]), std::get<0>(d->chain.write[i]));
+					_resolve_bone_2d(tuple_get<2>(d->chain[i]), tuple_get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -6139,11 +6139,11 @@ void SkeletonModification2D::_draw_editor_gizmo() {
 			const SkeletonModification2D *d = _get_ccdik();
 			if (d) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					if (!std::get<9>(d->chain[i]) || std::get<0>(d->chain[i]) < 0 || std::get<0>(d->chain[i]) >= stack->skeleton->get_bone_count()) {
+					if (!tuple_get<9>(d->chain[i]) || tuple_get<0>(d->chain[i]) < 0 || tuple_get<0>(d->chain[i]) >= stack->skeleton->get_bone_count()) {
 						continue;
 					}
-					Bone2D *operation_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
-					editor_draw_angle_constraints(operation_bone, std::get<5>(d->chain[i]), std::get<6>(d->chain[i]), std::get<4>(d->chain[i]), std::get<8>(d->chain[i]), std::get<7>(d->chain[i]));
+					Bone2D *operation_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[i]));
+					editor_draw_angle_constraints(operation_bone, tuple_get<5>(d->chain[i]), tuple_get<6>(d->chain[i]), tuple_get<4>(d->chain[i]), tuple_get<8>(d->chain[i]), tuple_get<7>(d->chain[i]));
 				}
 			}
 		} break;
@@ -6259,13 +6259,13 @@ void SkeletonModification2D::_execute_ccdik_joint(int p_joint_idx, Node2D *p_tar
 		return;
 	}
 	JointData &j = d->chain.write[p_joint_idx];
-	Bone2D *operation_bone = _resolve_bone_2d(std::get<1>(j), std::get<0>(j));
+	Bone2D *operation_bone = _resolve_bone_2d(tuple_get<1>(j), tuple_get<0>(j));
 	if (!operation_bone) {
 		return;
 	}
 
 	Transform2D prev_global = operation_bone->get_global_transform();
-	if (std::get<3>(j)) {
+	if (tuple_get<3>(j)) {
 		operation_bone->look_at(p_target->get_global_position());
 		operation_bone->set_rotation(operation_bone->get_rotation() - operation_bone->get_bone_angle());
 	} else {
@@ -6275,17 +6275,17 @@ void SkeletonModification2D::_execute_ccdik_joint(int p_joint_idx, Node2D *p_tar
 		operation_bone->set_global_rotation(operation_bone->get_global_rotation() + (target_angle - tip_angle));
 	}
 
-	if (std::get<4>(j)) {
-		if (std::get<8>(j)) {
-			operation_bone->set_rotation(clamp_angle(operation_bone->get_rotation(), std::get<5>(j), std::get<6>(j), std::get<7>(j)));
+	if (tuple_get<4>(j)) {
+		if (tuple_get<8>(j)) {
+			operation_bone->set_rotation(clamp_angle(operation_bone->get_rotation(), tuple_get<5>(j), tuple_get<6>(j), tuple_get<7>(j)));
 		} else {
-			operation_bone->set_global_rotation(clamp_angle(operation_bone->get_global_rotation(), std::get<5>(j), std::get<6>(j), std::get<7>(j)));
+			operation_bone->set_global_rotation(clamp_angle(operation_bone->get_global_rotation(), tuple_get<5>(j), tuple_get<6>(j), tuple_get<7>(j)));
 		}
 	}
 
 	Transform2D solved_local = operation_bone->get_transform();
 	operation_bone->set_global_transform(prev_global.interpolate_with(operation_bone->get_global_transform(), stack->strength));
-	stack->skeleton->set_bone_local_pose_override(std::get<0>(j), solved_local, stack->strength, false);
+	stack->skeleton->set_bone_local_pose_override(tuple_get<0>(j), solved_local, stack->strength, false);
 }
 
 void SkeletonModification2D::_execute_fabrik(float p_delta) {
@@ -6301,7 +6301,7 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	const int chain_len = d->chain.size();
 	d->transform_chain.resize(chain_len);
 	for (int i = 0; i < chain_len; i++) {
-		Bone2D *b = _resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
+		Bone2D *b = _resolve_bone_2d(tuple_get<1>(d->chain[i]), tuple_get<0>(d->chain.write[i]));
 		if (!b) {
 			return;
 		}
@@ -6311,7 +6311,7 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	d->origin_global_pose = d->transform_chain[0];
 	d->target_global_pose = target->get_global_transform();
 
-	Bone2D *final_bone = stack->skeleton->get_bone(std::get<0>(d->chain[chain_len - 1]));
+	Bone2D *final_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[chain_len - 1]));
 	float final_length = final_bone->get_length();
 	float final_angle = d->transform_chain[chain_len - 1].get_rotation() + final_bone->get_bone_angle();
 	Vector2 final_tip = d->transform_chain[chain_len - 1].get_origin() + Vector2(Math::cos(final_angle), Math::sin(final_angle)) * final_length;
@@ -6326,29 +6326,29 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	}
 
 	for (int i = 0; i < chain_len; i++) {
-		Bone2D *b = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
+		Bone2D *b = stack->skeleton->get_bone(tuple_get<0>(d->chain[i]));
 		Transform2D prev_global = b->get_global_transform();
 		Transform2D next_global = d->transform_chain[i];
-		if (i == chain_len - 1 && std::get<11>(d->chain[i])) {
+		if (i == chain_len - 1 && tuple_get<11>(d->chain[i])) {
 			next_global.set_rotation(d->target_global_pose.get_rotation());
 		}
 		b->set_global_transform(prev_global.interpolate_with(next_global, stack->strength));
-		stack->skeleton->set_bone_local_pose_override(std::get<0>(d->chain[i]), b->get_transform(), stack->strength, false);
+		stack->skeleton->set_bone_local_pose_override(tuple_get<0>(d->chain[i]), b->get_transform(), stack->strength, false);
 	}
 }
 
 void SkeletonModification2D::_fabrik_chain_backwards() {
 	SkeletonModification2D *d = _get_fabrik();
 	const int last_idx = d->chain.size() - 1;
-	Bone2D *last_bone = stack->skeleton->get_bone(std::get<0>(d->chain[last_idx]));
+	Bone2D *last_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[last_idx]));
 	float last_angle = d->transform_chain[last_idx].get_rotation() + last_bone->get_bone_angle();
 	Vector2 dir = Vector2(Math::cos(last_angle), Math::sin(last_angle));
 	d->transform_chain.write[last_idx].set_origin(d->target_global_pose.get_origin() - dir * last_bone->get_length());
 
 	for (int i = last_idx; i >= 1; i--) {
 		Vector2 next_origin = d->transform_chain[i].get_origin();
-		Vector2 curr_origin = d->transform_chain[i - 1].get_origin() + std::get<10>(d->chain[i - 1]);
-		Bone2D *prev_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i - 1]));
+		Vector2 curr_origin = d->transform_chain[i - 1].get_origin() + tuple_get<10>(d->chain[i - 1]);
+		Bone2D *prev_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[i - 1]));
 		Vector2 to_prev = (curr_origin - next_origin).normalized();
 		d->transform_chain.write[i - 1].set_origin(next_origin + to_prev * prev_bone->get_length());
 	}
@@ -6360,7 +6360,7 @@ void SkeletonModification2D::_fabrik_chain_forwards() {
 	const int chain_len = d->chain.size();
 
 	for (int i = 0; i < chain_len - 1; i++) {
-		Bone2D *curr_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
+		Bone2D *curr_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[i]));
 		Vector2 curr_origin = d->transform_chain[i].get_origin();
 		Vector2 next_origin = d->transform_chain[i + 1].get_origin();
 		float angle = curr_origin.angle_to_point(next_origin);
@@ -6368,7 +6368,7 @@ void SkeletonModification2D::_fabrik_chain_forwards() {
 		d->transform_chain.write[i + 1].set_origin(curr_origin + Vector2(Math::cos(angle), Math::sin(angle)) * curr_bone->get_length());
 	}
 
-	Bone2D *last_bone = stack->skeleton->get_bone(std::get<0>(d->chain[chain_len - 1]));
+	Bone2D *last_bone = stack->skeleton->get_bone(tuple_get<0>(d->chain[chain_len - 1]));
 	Vector2 last_origin = d->transform_chain[chain_len - 1].get_origin();
 	float target_angle = last_origin.angle_to_point(d->target_global_pose.get_origin());
 	d->transform_chain.write[chain_len - 1].set_rotation(target_angle - last_bone->get_bone_angle());
@@ -6394,29 +6394,29 @@ void SkeletonModification2D::_execute_jiggle_joint(int p_joint_idx, Node2D *p_ta
 		return;
 	}
 	JointData &j = d->chain.write[p_joint_idx];
-	Bone2D *operation_bone = _resolve_bone_2d(std::get<1>(j), std::get<0>(j));
+	Bone2D *operation_bone = _resolve_bone_2d(tuple_get<1>(j), tuple_get<0>(j));
 	if (!operation_bone) {
 		return;
 	}
 
 	Vector2 target_pos = p_target->get_global_position();
-	float eff_mass = MAX(std::get<14>(j), CMP_EPSILON);
-	std::get<18>(j) = (target_pos - std::get<22>(j)) * std::get<13>(j) * p_delta;
-	if (std::get<16>(j)) {
-		std::get<18>(j) += std::get<17>(j) * p_delta;
+	float eff_mass = MAX(tuple_get<14>(j), CMP_EPSILON);
+	tuple_get<18>(j) = (target_pos - tuple_get<22>(j)) * tuple_get<13>(j) * p_delta;
+	if (tuple_get<16>(j)) {
+		tuple_get<18>(j) += tuple_get<17>(j) * p_delta;
 	}
-	std::get<19>(j) = std::get<18>(j) / eff_mass;
-	std::get<20>(j) += std::get<19>(j) * (1.0f - std::get<15>(j));
-	std::get<22>(j) += std::get<20>(j) + std::get<18>(j);
-	std::get<22>(j) = std::get<22>(j) - std::get<21>(j) + operation_bone->get_global_position();
-	std::get<21>(j) = operation_bone->get_global_position();
+	tuple_get<19>(j) = tuple_get<18>(j) / eff_mass;
+	tuple_get<20>(j) += tuple_get<19>(j) * (1.0f - tuple_get<15>(j));
+	tuple_get<22>(j) += tuple_get<20>(j) + tuple_get<18>(j);
+	tuple_get<22>(j) = tuple_get<22>(j) - tuple_get<21>(j) + operation_bone->get_global_position();
+	tuple_get<21>(j) = operation_bone->get_global_position();
 
 	Transform2D prev_global = operation_bone->get_global_transform();
-	operation_bone->look_at(std::get<22>(j));
+	operation_bone->look_at(tuple_get<22>(j));
 	operation_bone->set_rotation(operation_bone->get_rotation() - operation_bone->get_bone_angle());
 	Transform2D solved_local = operation_bone->get_transform();
 	operation_bone->set_global_transform(prev_global.interpolate_with(operation_bone->get_global_transform(), stack->strength));
-	stack->skeleton->set_bone_local_pose_override(std::get<0>(j), solved_local, stack->strength, false);
+	stack->skeleton->set_bone_local_pose_override(tuple_get<0>(j), solved_local, stack->strength, false);
 }
 
 void SkeletonModification2D::_execute_twoboneik(float p_delta) {
@@ -6483,20 +6483,20 @@ void SkeletonModification2D::_execute_physicalbones(float p_delta) {
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
 		JointData &j = d->chain.write[i];
-		if (!std::get<24>(j)) {
+		if (!tuple_get<24>(j)) {
 			continue;
 		}
-		Node2D *phys_node = _resolve_node_2d(std::get<2>(j));
-		if (!phys_node || std::get<0>(j) < 0 || std::get<0>(j) >= stack->skeleton->get_bone_count()) {
+		Node2D *phys_node = _resolve_node_2d(tuple_get<2>(j));
+		if (!phys_node || tuple_get<0>(j) < 0 || tuple_get<0>(j) >= stack->skeleton->get_bone_count()) {
 			continue;
 		}
-		Bone2D *bone_node = stack->skeleton->get_bone(std::get<0>(j));
+		Bone2D *bone_node = stack->skeleton->get_bone(tuple_get<0>(j));
 		if (!bone_node) {
 			continue;
 		}
 		Transform2D prev_global = bone_node->get_global_transform();
 		bone_node->set_global_transform(prev_global.interpolate_with(phys_node->get_global_transform(), stack->strength));
-		stack->skeleton->set_bone_local_pose_override(std::get<0>(j), bone_node->get_transform(), stack->strength, false);
+		stack->skeleton->set_bone_local_pose_override(tuple_get<0>(j), bone_node->get_transform(), stack->strength, false);
 	}
 }
 
@@ -6684,9 +6684,9 @@ void SkeletonModification2D::set_ccdik_joint_bone2d_node(int p_joint_idx, const 
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
+	tuple_get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
+		_resolve_bone_2d(p_target_node, tuple_get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -6694,18 +6694,18 @@ NodePath SkeletonModification2D::get_ccdik_joint_bone2d_node(int p_joint_idx) co
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "CCDIK joint out of range!");
-	return std::get<1>(d->chain[p_joint_idx]);
+	return tuple_get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
+	tuple_get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
+			tuple_get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -6714,28 +6714,28 @@ int SkeletonModification2D::get_ccdik_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "CCDIK joint out of range!");
-	return std::get<0>(d->chain[p_joint_idx]);
+	return tuple_get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_rotate_from_joint(int p_joint_idx, bool p_rotate_from_joint) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<3>(d->chain.write[p_joint_idx]) = p_rotate_from_joint;
+	tuple_get<3>(d->chain.write[p_joint_idx]) = p_rotate_from_joint;
 }
 
 bool SkeletonModification2D::get_ccdik_joint_rotate_from_joint(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return std::get<3>(d->chain[p_joint_idx]);
+	return tuple_get<3>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_enable_constraint(int p_joint_idx, bool p_constraint) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<4>(d->chain.write[p_joint_idx]) = p_constraint;
+	tuple_get<4>(d->chain.write[p_joint_idx]) = p_constraint;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6747,14 +6747,14 @@ bool SkeletonModification2D::get_ccdik_joint_enable_constraint(int p_joint_idx) 
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return std::get<4>(d->chain[p_joint_idx]);
+	return tuple_get<4>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_min(int p_joint_idx, float p_angle_min) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<5>(d->chain.write[p_joint_idx]) = p_angle_min;
+	tuple_get<5>(d->chain.write[p_joint_idx]) = p_angle_min;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6766,14 +6766,14 @@ float SkeletonModification2D::get_ccdik_joint_constraint_angle_min(int p_joint_i
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, 0.0f);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), 0.0f, "CCDIK joint out of range!");
-	return std::get<5>(d->chain[p_joint_idx]);
+	return tuple_get<5>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_max(int p_joint_idx, float p_angle_max) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<6>(d->chain.write[p_joint_idx]) = p_angle_max;
+	tuple_get<6>(d->chain.write[p_joint_idx]) = p_angle_max;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6785,14 +6785,14 @@ float SkeletonModification2D::get_ccdik_joint_constraint_angle_max(int p_joint_i
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, 0.0f);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), 0.0f, "CCDIK joint out of range!");
-	return std::get<6>(d->chain[p_joint_idx]);
+	return tuple_get<6>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_invert(int p_joint_idx, bool p_invert) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<7>(d->chain.write[p_joint_idx]) = p_invert;
+	tuple_get<7>(d->chain.write[p_joint_idx]) = p_invert;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6804,14 +6804,14 @@ bool SkeletonModification2D::get_ccdik_joint_constraint_angle_invert(int p_joint
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return std::get<7>(d->chain[p_joint_idx]);
+	return tuple_get<7>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_in_localspace(int p_joint_idx, bool p_constraint_in_localspace) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<8>(d->chain.write[p_joint_idx]) = p_constraint_in_localspace;
+	tuple_get<8>(d->chain.write[p_joint_idx]) = p_constraint_in_localspace;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6823,14 +6823,14 @@ bool SkeletonModification2D::get_ccdik_joint_constraint_in_localspace(int p_join
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return std::get<8>(d->chain[p_joint_idx]);
+	return tuple_get<8>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_editor_draw_gizmo(int p_joint_idx, bool p_draw_gizmo) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	std::get<9>(d->chain.write[p_joint_idx]) = p_draw_gizmo;
+	tuple_get<9>(d->chain.write[p_joint_idx]) = p_draw_gizmo;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -6842,7 +6842,7 @@ bool SkeletonModification2D::get_ccdik_joint_editor_draw_gizmo(int p_joint_idx) 
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return std::get<9>(d->chain[p_joint_idx]);
+	return tuple_get<9>(d->chain[p_joint_idx]);
 }
 
 // FABRIK accessors.
@@ -6868,9 +6868,9 @@ void SkeletonModification2D::set_fabrik_joint_bone2d_node(int p_joint_idx, const
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
+	tuple_get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
+		_resolve_bone_2d(p_target_node, tuple_get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -6878,18 +6878,18 @@ NodePath SkeletonModification2D::get_fabrik_joint_bone2d_node(int p_joint_idx) c
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "FABRIK joint out of range!");
-	return std::get<1>(d->chain[p_joint_idx]);
+	return tuple_get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
+	tuple_get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
+			tuple_get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -6898,35 +6898,35 @@ int SkeletonModification2D::get_fabrik_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "FABRIK joint out of range!");
-	return std::get<0>(d->chain[p_joint_idx]);
+	return tuple_get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_magnet_position(int p_joint_idx, Vector2 p_magnet_position) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	std::get<10>(d->chain.write[p_joint_idx]) = p_magnet_position;
+	tuple_get<10>(d->chain.write[p_joint_idx]) = p_magnet_position;
 }
 
 Vector2 SkeletonModification2D::get_fabrik_joint_magnet_position(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, Vector2());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), Vector2(), "FABRIK joint out of range!");
-	return std::get<10>(d->chain[p_joint_idx]);
+	return tuple_get<10>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_use_target_rotation(int p_joint_idx, bool p_use_target_rotation) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	std::get<11>(d->chain.write[p_joint_idx]) = p_use_target_rotation;
+	tuple_get<11>(d->chain.write[p_joint_idx]) = p_use_target_rotation;
 }
 
 bool SkeletonModification2D::get_fabrik_joint_use_target_rotation(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "FABRIK joint out of range!");
-	return std::get<11>(d->chain[p_joint_idx]);
+	return tuple_get<11>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_chain_tolerance(float p_tolerance) {
@@ -6963,12 +6963,12 @@ void SkeletonModification2D::_update_jiggle_joint_data() {
 		return;
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
-		if (!std::get<12>(d->chain[i])) {
-			std::get<13>(d->chain.write[i]) = d->stiffness;
-			std::get<14>(d->chain.write[i]) = d->mass;
-			std::get<15>(d->chain.write[i]) = d->damping;
-			std::get<16>(d->chain.write[i]) = d->use_gravity;
-			std::get<17>(d->chain.write[i]) = d->gravity;
+		if (!tuple_get<12>(d->chain[i])) {
+			tuple_get<13>(d->chain.write[i]) = d->stiffness;
+			tuple_get<14>(d->chain.write[i]) = d->mass;
+			tuple_get<15>(d->chain.write[i]) = d->damping;
+			tuple_get<16>(d->chain.write[i]) = d->use_gravity;
+			tuple_get<17>(d->chain.write[i]) = d->gravity;
 		}
 	}
 }
@@ -6979,19 +6979,19 @@ void SkeletonModification2D::reset() {
 		return;
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
-		const int b_idx = std::get<0>(d->chain[i]);
+		const int b_idx = tuple_get<0>(d->chain[i]);
 		if (b_idx < 0 || b_idx >= stack->skeleton->get_bone_count()) {
 			continue;
 		}
 		Bone2D *b = stack->skeleton->get_bone(b_idx);
 		if (b) {
 			Vector2 bone_pos = b->get_global_position();
-			std::get<22>(d->chain.write[i]) = bone_pos;
-			std::get<21>(d->chain.write[i]) = bone_pos;
-			std::get<23>(d->chain.write[i]) = bone_pos;
-			std::get<20>(d->chain.write[i]) = Vector2(0, 0);
-			std::get<19>(d->chain.write[i]) = Vector2(0, 0);
-			std::get<18>(d->chain.write[i]) = Vector2(0, 0);
+			tuple_get<22>(d->chain.write[i]) = bone_pos;
+			tuple_get<21>(d->chain.write[i]) = bone_pos;
+			tuple_get<23>(d->chain.write[i]) = bone_pos;
+			tuple_get<20>(d->chain.write[i]) = Vector2(0, 0);
+			tuple_get<19>(d->chain.write[i]) = Vector2(0, 0);
+			tuple_get<18>(d->chain.write[i]) = Vector2(0, 0);
 		}
 	}
 }
@@ -7111,9 +7111,9 @@ void SkeletonModification2D::set_jiggle_joint_bone2d_node(int p_joint_idx, const
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Jiggle joint out of range!");
-	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
+	tuple_get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
+		_resolve_bone_2d(p_target_node, tuple_get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -7121,18 +7121,18 @@ NodePath SkeletonModification2D::get_jiggle_joint_bone2d_node(int p_joint_idx) c
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "Jiggle joint out of range!");
-	return std::get<1>(d->chain[p_joint_idx]);
+	return tuple_get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Jiggle joint out of range!");
-	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
+	tuple_get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
+			tuple_get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -7141,14 +7141,14 @@ int SkeletonModification2D::get_jiggle_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "Jiggle joint out of range!");
-	return std::get<0>(d->chain[p_joint_idx]);
+	return tuple_get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_override(int p_joint_idx, bool p_override) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<12>(d->chain.write[p_joint_idx]) = p_override;
+	tuple_get<12>(d->chain.write[p_joint_idx]) = p_override;
 	_update_jiggle_joint_data();
 }
 
@@ -7156,7 +7156,7 @@ bool SkeletonModification2D::get_jiggle_joint_override(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), false);
-	return std::get<12>(d->chain[p_joint_idx]);
+	return tuple_get<12>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_stiffness(int p_joint_idx, float p_stiffness) {
@@ -7164,14 +7164,14 @@ void SkeletonModification2D::set_jiggle_joint_stiffness(int p_joint_idx, float p
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<13>(d->chain.write[p_joint_idx]) = p_stiffness;
+	tuple_get<13>(d->chain.write[p_joint_idx]) = p_stiffness;
 }
 
 float SkeletonModification2D::get_jiggle_joint_stiffness(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return std::get<13>(d->chain[p_joint_idx]);
+	return tuple_get<13>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_mass(int p_joint_idx, float p_mass) {
@@ -7179,14 +7179,14 @@ void SkeletonModification2D::set_jiggle_joint_mass(int p_joint_idx, float p_mass
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<14>(d->chain.write[p_joint_idx]) = p_mass;
+	tuple_get<14>(d->chain.write[p_joint_idx]) = p_mass;
 }
 
 float SkeletonModification2D::get_jiggle_joint_mass(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return std::get<14>(d->chain[p_joint_idx]);
+	return tuple_get<14>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_damping(int p_joint_idx, float p_damping) {
@@ -7195,42 +7195,42 @@ void SkeletonModification2D::set_jiggle_joint_damping(int p_joint_idx, float p_d
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<15>(d->chain.write[p_joint_idx]) = p_damping;
+	tuple_get<15>(d->chain.write[p_joint_idx]) = p_damping;
 }
 
 float SkeletonModification2D::get_jiggle_joint_damping(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return std::get<15>(d->chain[p_joint_idx]);
+	return tuple_get<15>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_use_gravity(int p_joint_idx, bool p_use_gravity) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<16>(d->chain.write[p_joint_idx]) = p_use_gravity;
+	tuple_get<16>(d->chain.write[p_joint_idx]) = p_use_gravity;
 }
 
 bool SkeletonModification2D::get_jiggle_joint_use_gravity(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), false);
-	return std::get<16>(d->chain[p_joint_idx]);
+	return tuple_get<16>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_gravity(int p_joint_idx, Vector2 p_gravity) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	std::get<17>(d->chain.write[p_joint_idx]) = p_gravity;
+	tuple_get<17>(d->chain.write[p_joint_idx]) = p_gravity;
 }
 
 Vector2 SkeletonModification2D::get_jiggle_joint_gravity(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, Vector2(0, 0));
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), Vector2(0, 0));
-	return std::get<17>(d->chain[p_joint_idx]);
+	return tuple_get<17>(d->chain[p_joint_idx]);
 }
 
 // TwoBoneIK accessors.
@@ -7384,9 +7384,9 @@ void SkeletonModification2D::set_physical_bone_node(int p_joint_idx, const NodeP
 	SkeletonModification2D *d = _get_physicalbones();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Joint index out of range!");
-	std::get<2>(d->chain.write[p_joint_idx]) = p_nodepath;
+	tuple_get<2>(d->chain.write[p_joint_idx]) = p_nodepath;
 	if (is_setup) {
-		_resolve_bone_2d(p_nodepath, std::get<0>(d->chain.write[p_joint_idx]));
+		_resolve_bone_2d(p_nodepath, tuple_get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -7394,7 +7394,7 @@ NodePath SkeletonModification2D::get_physical_bone_node(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_physicalbones();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "Joint index out of range!");
-	return std::get<2>(d->chain[p_joint_idx]);
+	return tuple_get<2>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::fetch_physical_bones() {
@@ -7410,8 +7410,8 @@ void SkeletonModification2D::fetch_physical_bones() {
 			continue;
 		}
 		JointData jd = make_joint_data();
-		std::get<2>(jd) = stack->skeleton->get_path_to(b);
-		std::get<0>(jd) = i;
+		tuple_get<2>(jd) = stack->skeleton->get_path_to(b);
+		tuple_get<0>(jd) = i;
 		d->chain.push_back(jd);
 	}
 }
@@ -7423,10 +7423,10 @@ void SkeletonModification2D::start_simulation(const Vector<String> &p_bones) {
 	d->simulation_active = true;
 	for (int i = 0; i < d->chain.size(); i++) {
 		if (p_bones.is_empty()) {
-			std::get<24>(d->chain.write[i]) = true;
+			tuple_get<24>(d->chain.write[i]) = true;
 		} else {
-			Node2D *n = _resolve_node_2d(std::get<2>(d->chain[i]));
-			std::get<24>(d->chain.write[i]) = (n && p_bones.has(n->get_name()));
+			Node2D *n = _resolve_node_2d(tuple_get<2>(d->chain[i]));
+			tuple_get<24>(d->chain.write[i]) = (n && p_bones.has(n->get_name()));
 		}
 	}
 }
@@ -7439,17 +7439,17 @@ void SkeletonModification2D::stop_simulation(const Vector<String> &p_bones) {
 	if (p_bones.is_empty()) {
 		d->simulation_active = false;
 		for (int i = 0; i < d->chain.size(); i++) {
-			std::get<24>(d->chain.write[i]) = false;
+			tuple_get<24>(d->chain.write[i]) = false;
 		}
 		return;
 	}
 	bool any_active = false;
 	for (int i = 0; i < d->chain.size(); i++) {
-		Node2D *n = _resolve_node_2d(std::get<2>(d->chain[i]));
+		Node2D *n = _resolve_node_2d(tuple_get<2>(d->chain[i]));
 		if (n && p_bones.has(n->get_name())) {
-			std::get<24>(d->chain.write[i]) = false;
+			tuple_get<24>(d->chain.write[i]) = false;
 		}
-		if (std::get<24>(d->chain[i])) {
+		if (tuple_get<24>(d->chain[i])) {
 			any_active = true;
 		}
 	}

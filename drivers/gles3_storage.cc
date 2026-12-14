@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -490,14 +491,14 @@ void GLES3::LightStorage::light_instance_free(RID p_light_instance)
 	// Remove from shadow atlases.
 	for (const RID& E : light_instance->shadow_atlases) {
 		ShadowAtlas* shadow_atlas = shadow_atlas_owner.get_or_null(E);
-		ERR_CONTINUE(!std::get<9>(*shadow_atlas).has(p_light_instance));
-		uint32_t key = std::get<9>(*shadow_atlas)[p_light_instance];
+		ERR_CONTINUE(!tuple_get<9>(*shadow_atlas).has(p_light_instance));
+		uint32_t key = tuple_get<9>(*shadow_atlas)[p_light_instance];
 		uint32_t q = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t s = key & SHADOW_INDEX_MASK;
 
-		std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[q]).write[s]) = RID();
+		tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[q]).write[s]) = RID();
 
-		std::get<9>(*shadow_atlas).erase(p_light_instance);
+		tuple_get<9>(*shadow_atlas).erase(p_light_instance);
 	}
 
 	light_instance_owner.free(p_light_instance);
@@ -530,14 +531,14 @@ void GLES3::LightStorage::light_instance_set_shadow_transform(RID p_light_instan
 
 	ERR_FAIL_INDEX(p_pass, 6);
 
-	std::get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
-	std::get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
-	std::get<2>(light_instance->shadow_transform[p_pass]) = p_far;
-	std::get<3>(light_instance->shadow_transform[p_pass]) = p_split;
-	std::get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
-	std::get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
-	std::get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
-	std::get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
+	tuple_get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
+	tuple_get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
+	tuple_get<2>(light_instance->shadow_transform[p_pass]) = p_far;
+	tuple_get<3>(light_instance->shadow_transform[p_pass]) = p_split;
+	tuple_get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
+	tuple_get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
+	tuple_get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
+	tuple_get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
 }
 
 void GLES3::LightStorage::light_instance_mark_visible(RID p_light_instance)
@@ -814,7 +815,7 @@ int GLES3::LightStorage::reflection_atlas_get_size(RID p_ref_atlas)
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
 	ERR_FAIL_NULL_V(ra, 0);
 
-	return std::get<1>(*ra);
+	return tuple_get<1>(*ra);
 }
 
 void GLES3::LightStorage::reflection_atlas_set_size(
@@ -823,44 +824,44 @@ void GLES3::LightStorage::reflection_atlas_set_size(
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
 	ERR_FAIL_NULL(ra);
 
-	if (std::get<1>(*ra) == p_reflection_size && std::get<0>(*ra) == p_reflection_count) {
+	if (tuple_get<1>(*ra) == p_reflection_size && tuple_get<0>(*ra) == p_reflection_count) {
 		return; // no changes
 	}
 
-	std::get<1>(*ra) = p_reflection_size;
-	std::get<0>(*ra) = p_reflection_count;
+	tuple_get<1>(*ra) = p_reflection_size;
+	tuple_get<0>(*ra) = p_reflection_count;
 
-	if (std::get<4>(*ra) != 0) {
+	if (tuple_get<4>(*ra) != 0) {
 		// clear and invalidate everything
-		for (int i = 0; i < std::get<5>(*ra).size(); i++) {
+		for (int i = 0; i < tuple_get<5>(*ra).size(); i++) {
 			for (int j = 0; j < 7; j++) {
-				if (std::get<5>(*ra)[i].second[j] != 0) {
-					glDeleteFramebuffers(1, &std::get<5>(*ra)[i].second[j]);
-					std::get<5>(*ra).write[i].second[j] = 0;
+				if (tuple_get<5>(*ra)[i].second[j] != 0) {
+					glDeleteFramebuffers(1, &tuple_get<5>(*ra)[i].second[j]);
+					tuple_get<5>(*ra).write[i].second[j] = 0;
 				}
 			}
 
-			GLES3::Utilities::texture_free_data(std::get<5>(*ra)[i].first.second.first);
-			std::get<5>(*ra).write[i].first.second.first = 0;
+			GLES3::Utilities::texture_free_data(tuple_get<5>(*ra)[i].first.second.first);
+			tuple_get<5>(*ra).write[i].first.second.first = 0;
 
-			GLES3::Utilities::texture_free_data(std::get<5>(*ra)[i].first.second.second);
-			std::get<5>(*ra).write[i].first.second.second = 0;
+			GLES3::Utilities::texture_free_data(tuple_get<5>(*ra)[i].first.second.second);
+			tuple_get<5>(*ra).write[i].first.second.second = 0;
 
-			if (std::get<5>(*ra)[i].first.first.is_null()) {
+			if (tuple_get<5>(*ra)[i].first.first.is_null()) {
 				continue;
 			}
-			reflection_probe_release_atlas_index(std::get<5>(*ra)[i].first.first);
+			reflection_probe_release_atlas_index(tuple_get<5>(*ra)[i].first.first);
 			// rp->atlasindex clear
 		}
 
-		std::get<5>(*ra).clear();
+		tuple_get<5>(*ra).clear();
 
-		GLES3::Utilities::texture_free_data(std::get<4>(*ra));
-		std::get<4>(*ra) = 0;
+		GLES3::Utilities::texture_free_data(tuple_get<4>(*ra));
+		tuple_get<4>(*ra) = 0;
 	}
 
-	if (std::get<6>(*ra).is_valid()) {
-		std::get<6>(*ra)->free_render_buffer_data();
+	if (tuple_get<6>(*ra).is_valid()) {
+		tuple_get<6>(*ra)->free_render_buffer_data();
 	}
 }
 
@@ -869,7 +870,7 @@ void GLES3::LightStorage::reflection_atlas_set_size(
 RID GLES3::LightStorage::reflection_probe_instance_create(RID p_probe)
 {
 	ReflectionProbeInstance rpi = make_reflection_probe_instance();
-	std::get<0>(rpi) = p_probe;
+	tuple_get<0>(rpi) = p_probe;
 
 	return reflection_probe_instance_owner.make_rid(rpi);
 }
@@ -886,8 +887,8 @@ void GLES3::LightStorage::reflection_probe_instance_set_transform(
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	std::get<9>(*rpi) = p_transform;
-	std::get<3>(*rpi) = true;
+	tuple_get<9>(*rpi) = p_transform;
+	tuple_get<3>(*rpi) = true;
 }
 
 bool GLES3::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
@@ -895,11 +896,11 @@ bool GLES3::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<2>(*rpi).is_null()) {
+	if (tuple_get<2>(*rpi).is_null()) {
 		return false;
 	}
 
-	return std::get<1>(*rpi) >= 0;
+	return tuple_get<1>(*rpi) >= 0;
 }
 
 void GLES3::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
@@ -907,24 +908,24 @@ void GLES3::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	if (std::get<2>(*rpi).is_null()) {
+	if (tuple_get<2>(*rpi).is_null()) {
 		return; // nothing to release
 	}
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL(atlas);
 
-	ERR_FAIL_INDEX(std::get<1>(*rpi), std::get<5>(*atlas).size());
-	std::get<5>(*atlas).write[std::get<1>(*rpi)].first.first = RID();
+	ERR_FAIL_INDEX(tuple_get<1>(*rpi), tuple_get<5>(*atlas).size());
+	tuple_get<5>(*atlas).write[tuple_get<1>(*rpi)].first.first = RID();
 
-	if (std::get<4>(*rpi)) {
+	if (tuple_get<4>(*rpi)) {
 		// We were cancelled mid rendering, trigger refresh.
-		std::get<4>(*rpi) = false;
-		std::get<3>(*rpi) = true;
-		std::get<5>(*rpi) = 0;
+		tuple_get<4>(*rpi) = false;
+		tuple_get<3>(*rpi) = true;
+		tuple_get<5>(*rpi) = 0;
 	}
 
-	std::get<1>(*rpi) = -1;
-	std::get<2>(*rpi) = RID();
+	tuple_get<1>(*rpi) = -1;
+	tuple_get<2>(*rpi) = RID();
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
@@ -932,19 +933,19 @@ bool GLES3::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<4>(*rpi)) {
+	if (tuple_get<4>(*rpi)) {
 		return false;
 	}
 
-	if (std::get<3>(*rpi)) {
+	if (tuple_get<3>(*rpi)) {
 		return true;
 	}
 
-	if (reflection_probe_get_update_mode(std::get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
+	if (reflection_probe_get_update_mode(tuple_get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		return true;
 	}
 
-	return std::get<1>(*rpi) == -1;
+	return tuple_get<1>(*rpi) == -1;
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_has_reflection(RID p_instance)
@@ -952,7 +953,7 @@ bool GLES3::LightStorage::reflection_probe_instance_has_reflection(RID p_instanc
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	return std::get<2>(*rpi).is_valid();
+	return tuple_get<2>(*rpi).is_valid();
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_begin_render(
@@ -963,16 +964,16 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 	ERR_FAIL_NULL_V(atlas, false);
 
 	ERR_FAIL_COND_V_MSG(
-		std::get<1>(*atlas) < 4, false, "Attempted to render to a reflection atlas of invalid resolution.");
+		tuple_get<1>(*atlas) < 4, false, "Attempted to render to a reflection atlas of invalid resolution.");
 	ERR_FAIL_COND_V_MSG(
-		std::get<0>(*atlas) < 1, false, "Attempted to render to a reflection atlas of size < 1.");
+		tuple_get<0>(*atlas) < 1, false, "Attempted to render to a reflection atlas of size < 1.");
 
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<6>(*atlas).is_null()) {
-		std::get<6>(*atlas).instantiate();
-		std::get<6>(*atlas)->configure_for_probe(Size2i(std::get<1>(*atlas), std::get<1>(*atlas)));
+	if (tuple_get<6>(*atlas).is_null()) {
+		tuple_get<6>(*atlas).instantiate();
+		tuple_get<6>(*atlas)->configure_for_probe(Size2i(tuple_get<1>(*atlas), tuple_get<1>(*atlas)));
 	}
 
 	// First we check if our atlas is initialized.
@@ -980,49 +981,49 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 	// Not making an exception for update_mode = REFLECTION_PROBE_UPDATE_ALWAYS, we are using
 	// the same render techniques regardless of realtime or update once (for now).
 
-	if (std::get<4>(*atlas) == 0) {
+	if (tuple_get<4>(*atlas) == 0) {
 		// We need to create our textures
-		std::get<2>(*atlas) =
-			Image::get_image_required_mipmaps(std::get<1>(*atlas), std::get<1>(*atlas), Image::FORMAT_RGBAH) - 1;
-		std::get<2>(*atlas) = MIN(std::get<2>(*atlas), 8); // No more than 8 please..
+		tuple_get<2>(*atlas) =
+			Image::get_image_required_mipmaps(tuple_get<1>(*atlas), tuple_get<1>(*atlas), Image::FORMAT_RGBAH) - 1;
+		tuple_get<2>(*atlas) = MIN(tuple_get<2>(*atlas), 8); // No more than 8 please..
 
 		glActiveTexture(GL_TEXTURE0);
 
 		{
 			// We create one set of 6 layers for depth, we can reuse this when rendering.
-			glGenTextures(1, &std::get<4>(*atlas));
-			glBindTexture(GL_TEXTURE_2D_ARRAY, std::get<4>(*atlas));
+			glGenTextures(1, &tuple_get<4>(*atlas));
+			glBindTexture(GL_TEXTURE_2D_ARRAY, tuple_get<4>(*atlas));
 
-			glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, std::get<1>(*atlas), std::get<1>(*atlas), 6,
+			glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, tuple_get<1>(*atlas), tuple_get<1>(*atlas), 6,
 				0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 
 			GLES3::Utilities::texture_allocated_data(
-				std::get<4>(*atlas), std::get<1>(*atlas) * std::get<1>(*atlas) * 6 * 3, "Reflection probe atlas (depth)");
+				tuple_get<4>(*atlas), tuple_get<1>(*atlas) * tuple_get<1>(*atlas) * 6 * 3, "Reflection probe atlas (depth)");
 		}
 
 		// Make room for our atlas entries
-		std::get<5>(*atlas).resize(std::get<0>(*atlas));
+		tuple_get<5>(*atlas).resize(tuple_get<0>(*atlas));
 
-		for (int i = 0; i < std::get<0>(*atlas); i++) {
+		for (int i = 0; i < tuple_get<0>(*atlas); i++) {
 			// Create a cube map for this atlas entry
 			GLuint color = 0;
 			glGenTextures(1, &color);
 			glBindTexture(GL_TEXTURE_CUBE_MAP, color);
-			std::get<5>(*atlas).write[i].first.second.first = color;
+			tuple_get<5>(*atlas).write[i].first.second.first = color;
 
 #ifdef GL_API_ENABLED
 			if (RasterizerUtilGLES3::is_gles_over_gl()) {
 				for (int s = 0; s < 6; s++) {
-					glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + s, 0, GL_RGB10_A2, std::get<1>(*atlas),
-						std::get<1>(*atlas), 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
+					glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + s, 0, GL_RGB10_A2, tuple_get<1>(*atlas),
+						tuple_get<1>(*atlas), 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
 				}
 				glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 			}
 #endif
 #ifdef GLES_API_ENABLED
 			if (!RasterizerUtilGLES3::is_gles_over_gl()) {
-				glTexStorage2D(GL_TEXTURE_CUBE_MAP, std::get<2>(*atlas), GL_RGB10_A2, std::get<1>(*atlas),
-					std::get<1>(*atlas));
+				glTexStorage2D(GL_TEXTURE_CUBE_MAP, tuple_get<2>(*atlas), GL_RGB10_A2, tuple_get<1>(*atlas),
+					tuple_get<1>(*atlas));
 			}
 #endif // GLES_API_ENABLED
 
@@ -1031,13 +1032,13 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
-			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, std::get<2>(*atlas) - 1);
+			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, tuple_get<2>(*atlas) - 1);
 
 			// Setup sizes and calculate how much memory we're using.
-			int mipmap_size = std::get<1>(*atlas);
+			int mipmap_size = tuple_get<1>(*atlas);
 			uint32_t data_size = 0;
-			for (int m = 0; m < std::get<2>(*atlas); m++) {
-				std::get<3>(*atlas)[m] = mipmap_size;
+			for (int m = 0; m < tuple_get<2>(*atlas); m++) {
+				tuple_get<3>(*atlas)[m] = mipmap_size;
 				data_size += mipmap_size * mipmap_size * 6 * 4;
 				mipmap_size = MAX(mipmap_size >> 1, 1);
 			}
@@ -1049,21 +1050,21 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 			GLuint radiance = 0;
 			glGenTextures(1, &radiance);
 			glBindTexture(GL_TEXTURE_CUBE_MAP, radiance);
-			std::get<5>(*atlas).write[i].first.second.second = radiance;
+			tuple_get<5>(*atlas).write[i].first.second.second = radiance;
 
 #ifdef GL_API_ENABLED
 			if (RasterizerUtilGLES3::is_gles_over_gl()) {
 				for (int s = 0; s < 6; s++) {
-					glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + s, 0, GL_RGB10_A2, std::get<1>(*atlas),
-						std::get<1>(*atlas), 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
+					glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + s, 0, GL_RGB10_A2, tuple_get<1>(*atlas),
+						tuple_get<1>(*atlas), 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
 				}
 				glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 			}
 #endif
 #ifdef GLES_API_ENABLED
 			if (!RasterizerUtilGLES3::is_gles_over_gl()) {
-				glTexStorage2D(GL_TEXTURE_CUBE_MAP, std::get<2>(*atlas), GL_RGB10_A2, std::get<1>(*atlas),
-					std::get<1>(*atlas));
+				glTexStorage2D(GL_TEXTURE_CUBE_MAP, tuple_get<2>(*atlas), GL_RGB10_A2, tuple_get<1>(*atlas),
+					tuple_get<1>(*atlas));
 			}
 #endif // GLES_API_ENABLED
 
@@ -1072,7 +1073,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
-			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, std::get<2>(*atlas) - 1);
+			glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, tuple_get<2>(*atlas) - 1);
 
 			// Same data size as our color buffer
 			GLES3::Utilities::texture_allocated_data(radiance, data_size,
@@ -1089,7 +1090,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
 					GL_TEXTURE_CUBE_MAP_POSITIVE_X + side, color, 0);
 				glFramebufferTextureLayer(
-					GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, std::get<4>(*atlas), 0, side);
+					GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, tuple_get<4>(*atlas), 0, side);
 
 				// Validate framebuffer
 				GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -1098,7 +1099,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 							   GLES3::TextureStorage::get_framebuffer_error(status));
 				}
 
-				std::get<5>(*atlas).write[i].second[side] = fbo;
+				tuple_get<5>(*atlas).write[i].second[side] = fbo;
 			}
 
 			// Create an extra framebuffer for building our radiance
@@ -1107,7 +1108,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 				glGenFramebuffers(1, &fbo);
 				glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 
-				std::get<5>(*atlas).write[i].second[6] = fbo;
+				tuple_get<5>(*atlas).write[i].second[6] = fbo;
 			}
 		}
 
@@ -1118,37 +1119,37 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 
 	// Then we find a free slot for our reflection probe
 
-	if (std::get<1>(*rpi) == -1) {
-		for (int i = 0; i < std::get<5>(*atlas).size(); i++) {
-			if (std::get<5>(*atlas)[i].first.first.is_null()) {
-				std::get<1>(*rpi) = i;
+	if (tuple_get<1>(*rpi) == -1) {
+		for (int i = 0; i < tuple_get<5>(*atlas).size(); i++) {
+			if (tuple_get<5>(*atlas)[i].first.first.is_null()) {
+				tuple_get<1>(*rpi) = i;
 				break;
 			}
 		}
 		// find the one used last
-		if (std::get<1>(*rpi) == -1) {
+		if (tuple_get<1>(*rpi) == -1) {
 			// everything is in use, find the one least used via LRU
 			uint64_t pass_min = 0;
 
-			for (int i = 0; i < std::get<5>(*atlas).size(); i++) {
+			for (int i = 0; i < tuple_get<5>(*atlas).size(); i++) {
 				ReflectionProbeInstance* rpi2 =
-					reflection_probe_instance_owner.get_or_null(std::get<5>(*atlas)[i].first.first);
-				if (std::get<6>(*rpi2) < pass_min) {
-					pass_min = std::get<6>(*rpi2);
-					std::get<1>(*rpi) = i;
+					reflection_probe_instance_owner.get_or_null(tuple_get<5>(*atlas)[i].first.first);
+				if (tuple_get<6>(*rpi2) < pass_min) {
+					pass_min = tuple_get<6>(*rpi2);
+					tuple_get<1>(*rpi) = i;
 				}
 			}
 		}
 	}
 
-	if (std::get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
-		std::get<5>(*atlas).write[std::get<1>(*rpi)].first.first = p_instance;
+	if (tuple_get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
+		tuple_get<5>(*atlas).write[tuple_get<1>(*rpi)].first.first = p_instance;
 	}
 
-	std::get<2>(*rpi) = p_reflection_atlas;
-	std::get<4>(*rpi) = true;
-	std::get<3>(*rpi) = false;
-	std::get<5>(*rpi) = 0;
+	tuple_get<2>(*rpi) = p_reflection_atlas;
+	tuple_get<4>(*rpi) = true;
+	tuple_get<3>(*rpi) = false;
+	tuple_get<5>(*rpi) = 0;
 
 	return true;
 }
@@ -1165,48 +1166,48 @@ Ref<RenderSceneBuffers> GLES3::LightStorage::reflection_probe_atlas_get_render_b
 	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(p_reflection_atlas);
 	ERR_FAIL_NULL_V(atlas, Ref<RenderSceneBuffersGLES3>());
 
-	return std::get<6>(*atlas);
+	return tuple_get<6>(*atlas);
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_postprocess_step(RID p_instance)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
-	ERR_FAIL_COND_V(!std::get<4>(*rpi), false);
-	ERR_FAIL_COND_V(std::get<2>(*rpi).is_null(), false);
+	ERR_FAIL_COND_V(!tuple_get<4>(*rpi), false);
+	ERR_FAIL_COND_V(tuple_get<2>(*rpi).is_null(), false);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
-	if (!atlas || std::get<1>(*rpi) == -1) {
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
+	if (!atlas || tuple_get<1>(*rpi) == -1) {
 		// does not belong to an atlas anymore, cancel (was removed from atlas or atlas changed
 		// while rendering)
-		std::get<4>(*rpi) = false;
-		std::get<5>(*rpi) = 0;
+		tuple_get<4>(*rpi) = false;
+		tuple_get<5>(*rpi) = 0;
 		return false;
 	}
 
-	if (GLES3::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
+	if (GLES3::LightStorage::reflection_probe_get_update_mode(tuple_get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		// Using real time reflections, all roughness is done in one step
-		for (int m = 0; m < std::get<2>(*atlas); m++) {
+		for (int m = 0; m < tuple_get<2>(*atlas); m++) {
 			const GLES3::ReflectionAtlasReflection& reflection =
-				std::get<5>(*atlas)[std::get<1>(*rpi)];
+				tuple_get<5>(*atlas)[tuple_get<1>(*rpi)];
 			GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
-				reflection.second[6], std::get<1>(*atlas), std::get<2>(*atlas), m);
+				reflection.second[6], tuple_get<1>(*atlas), tuple_get<2>(*atlas), m);
 		}
 
-		std::get<4>(*rpi) = false;
-		std::get<5>(*rpi) = 0;
+		tuple_get<4>(*rpi) = false;
+		tuple_get<5>(*rpi) = 0;
 		return true;
 	}
 	else {
-		const GLES3::ReflectionAtlasReflection& reflection = std::get<5>(*atlas)[std::get<1>(*rpi)];
+		const GLES3::ReflectionAtlasReflection& reflection = tuple_get<5>(*atlas)[tuple_get<1>(*rpi)];
 		GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
-			reflection.second[6], std::get<1>(*atlas), std::get<2>(*atlas), std::get<5>(*rpi));
+			reflection.second[6], tuple_get<1>(*atlas), tuple_get<2>(*atlas), tuple_get<5>(*rpi));
 
-		std::get<5>(*rpi)++;
-		if (std::get<5>(*rpi) == std::get<2>(*atlas)) {
-			std::get<4>(*rpi) = false;
-			std::get<5>(*rpi) = 0;
+		tuple_get<5>(*rpi)++;
+		if (tuple_get<5>(*rpi) == tuple_get<2>(*atlas)) {
+			tuple_get<4>(*rpi) = false;
+			tuple_get<5>(*rpi) = 0;
 			return true;
 		}
 	}
@@ -1219,11 +1220,11 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_texture(RID p_instance
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
-	ERR_FAIL_COND_V(std::get<1>(*rpi) < 0, 0);
+	ERR_FAIL_COND_V(tuple_get<1>(*rpi) < 0, 0);
 
-	return std::get<5>(*atlas)[std::get<1>(*rpi)].first.second.second;
+	return tuple_get<5>(*atlas)[tuple_get<1>(*rpi)].first.second.second;
 }
 
 GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_instance, int p_index)
@@ -1232,11 +1233,11 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_inst
 	ERR_FAIL_NULL_V(rpi, 0);
 	ERR_FAIL_INDEX_V(p_index, 6, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
-	ERR_FAIL_COND_V(std::get<1>(*rpi) < 0, 0);
+	ERR_FAIL_COND_V(tuple_get<1>(*rpi) < 0, 0);
 
-	return std::get<5>(*atlas)[std::get<1>(*rpi)].second[p_index];
+	return tuple_get<5>(*atlas)[tuple_get<1>(*rpi)].second[p_index];
 }
 
 // ---------------------------------------------------------------------------
@@ -1500,44 +1501,44 @@ void GLES3::LightStorage::shadow_atlas_set_size(RID p_atlas, int p_size, bool p_
 	ERR_FAIL_COND(p_size < 0);
 	p_size = Math::next_power_of_2((uint32_t)p_size);
 
-	if (p_size == std::get<3>(*shadow_atlas) && p_16_bits == std::get<4>(*shadow_atlas)) {
+	if (p_size == tuple_get<3>(*shadow_atlas) && p_16_bits == tuple_get<4>(*shadow_atlas)) {
 		return;
 	}
 
 	for (uint32_t i = 0; i < 4; i++) {
 		// Clear all subdivisions and free shadows.
-		for (uint32_t j = 0; j < std::get<2>(std::get<0>(*shadow_atlas)[i]).size(); j++) {
-			glDeleteTextures(1, &std::get<2>(std::get<0>(*shadow_atlas)[i])[j]);
-			glDeleteFramebuffers(1, &std::get<3>(std::get<0>(*shadow_atlas)[i])[j]);
+		for (uint32_t j = 0; j < tuple_get<2>(tuple_get<0>(*shadow_atlas)[i]).size(); j++) {
+			glDeleteTextures(1, &tuple_get<2>(tuple_get<0>(*shadow_atlas)[i])[j]);
+			glDeleteFramebuffers(1, &tuple_get<3>(tuple_get<0>(*shadow_atlas)[i])[j]);
 		}
-		std::get<2>(std::get<0>(*shadow_atlas)[i]).clear();
-		std::get<3>(std::get<0>(*shadow_atlas)[i]).clear();
+		tuple_get<2>(tuple_get<0>(*shadow_atlas)[i]).clear();
+		tuple_get<3>(tuple_get<0>(*shadow_atlas)[i]).clear();
 
-		std::get<1>(std::get<0>(*shadow_atlas)[i]).clear();
-		std::get<1>(std::get<0>(*shadow_atlas)[i]).resize(
-			std::get<0>(std::get<0>(*shadow_atlas)[i]) * std::get<0>(std::get<0>(*shadow_atlas)[i]));
+		tuple_get<1>(tuple_get<0>(*shadow_atlas)[i]).clear();
+		tuple_get<1>(tuple_get<0>(*shadow_atlas)[i]).resize(
+			tuple_get<0>(tuple_get<0>(*shadow_atlas)[i]) * tuple_get<0>(tuple_get<0>(*shadow_atlas)[i]));
 	}
 
 	// Erase shadow atlas reference from lights.
-	for (const KeyValue<RID, uint32_t>& E : std::get<9>(*shadow_atlas)) {
+	for (const KeyValue<RID, uint32_t>& E : tuple_get<9>(*shadow_atlas)) {
 		LightInstance* li = light_instance_owner.get_or_null(E.key);
 		ERR_CONTINUE(!li);
 		li->shadow_atlases.erase(p_atlas);
 	}
 
-	if (std::get<7>(*shadow_atlas) != 0) {
-		glDeleteTextures(1, &std::get<7>(*shadow_atlas));
+	if (tuple_get<7>(*shadow_atlas) != 0) {
+		glDeleteTextures(1, &tuple_get<7>(*shadow_atlas));
 	}
 
-	if (std::get<8>(*shadow_atlas) != 0) {
-		glDeleteFramebuffers(1, &std::get<8>(*shadow_atlas));
+	if (tuple_get<8>(*shadow_atlas) != 0) {
+		glDeleteFramebuffers(1, &tuple_get<8>(*shadow_atlas));
 	}
 
 	// Clear owners.
-	std::get<9>(*shadow_atlas).clear();
+	tuple_get<9>(*shadow_atlas).clear();
 
-	std::get<3>(*shadow_atlas) = p_size;
-	std::get<4>(*shadow_atlas) = p_16_bits;
+	tuple_get<3>(*shadow_atlas) = p_size;
+	tuple_get<4>(*shadow_atlas) = p_16_bits;
 }
 
 void GLES3::LightStorage::shadow_atlas_set_quadrant_subdivision(
@@ -1555,46 +1556,46 @@ void GLES3::LightStorage::shadow_atlas_set_quadrant_subdivision(
 
 	subdiv = int(Math::sqrt((float)subdiv));
 
-	if (std::get<0>(std::get<0>(*shadow_atlas)[p_quadrant]) == subdiv) {
+	if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[p_quadrant]) == subdiv) {
 		return;
 	}
 
 	// Erase all data from quadrant.
-	for (int i = 0; i < std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).size(); i++) {
-		if (std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]).is_valid()) {
-			std::get<9>(*shadow_atlas).erase(std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]));
+	for (int i = 0; i < tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).size(); i++) {
+		if (tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]).is_valid()) {
+			tuple_get<9>(*shadow_atlas).erase(tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]));
 			LightInstance* li = light_instance_owner.get_or_null(
-				std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]));
+				tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]));
 			ERR_CONTINUE(!li);
 			li->shadow_atlases.erase(p_atlas);
 		}
 	}
 
-	for (uint32_t j = 0; j < std::get<2>(std::get<0>(*shadow_atlas)[p_quadrant]).size(); j++) {
-		glDeleteTextures(1, &std::get<2>(std::get<0>(*shadow_atlas)[p_quadrant])[j]);
-		glDeleteFramebuffers(1, &std::get<3>(std::get<0>(*shadow_atlas)[p_quadrant])[j]);
+	for (uint32_t j = 0; j < tuple_get<2>(tuple_get<0>(*shadow_atlas)[p_quadrant]).size(); j++) {
+		glDeleteTextures(1, &tuple_get<2>(tuple_get<0>(*shadow_atlas)[p_quadrant])[j]);
+		glDeleteFramebuffers(1, &tuple_get<3>(tuple_get<0>(*shadow_atlas)[p_quadrant])[j]);
 	}
 
-	std::get<2>(std::get<0>(*shadow_atlas)[p_quadrant]).clear();
-	std::get<3>(std::get<0>(*shadow_atlas)[p_quadrant]).clear();
+	tuple_get<2>(tuple_get<0>(*shadow_atlas)[p_quadrant]).clear();
+	tuple_get<3>(tuple_get<0>(*shadow_atlas)[p_quadrant]).clear();
 
-	std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).clear();
-	std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).resize(subdiv * subdiv);
-	std::get<0>(std::get<0>(*shadow_atlas)[p_quadrant]) = subdiv;
+	tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).clear();
+	tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).resize(subdiv * subdiv);
+	tuple_get<0>(tuple_get<0>(*shadow_atlas)[p_quadrant]) = subdiv;
 
 	// Cache the smallest subdiv (for faster allocation in light update).
 
-	std::get<2>(*shadow_atlas) = 1 << 30;
+	tuple_get<2>(*shadow_atlas) = 1 << 30;
 
 	for (int i = 0; i < 4; i++) {
-		if (std::get<0>(std::get<0>(*shadow_atlas)[i])) {
-			std::get<2>(*shadow_atlas) =
-				MIN(std::get<2>(*shadow_atlas), std::get<0>(std::get<0>(*shadow_atlas)[i]));
+		if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[i])) {
+			tuple_get<2>(*shadow_atlas) =
+				MIN(tuple_get<2>(*shadow_atlas), tuple_get<0>(tuple_get<0>(*shadow_atlas)[i]));
 		}
 	}
 
-	if (std::get<2>(*shadow_atlas) == 1 << 30) {
-		std::get<2>(*shadow_atlas) = 0;
+	if (tuple_get<2>(*shadow_atlas) == 1 << 30) {
+		tuple_get<2>(*shadow_atlas) = 0;
 	}
 
 	// Re-sort the size orders, simple bubblesort for 4 elements.
@@ -1604,9 +1605,9 @@ void GLES3::LightStorage::shadow_atlas_set_quadrant_subdivision(
 		swaps = 0;
 
 		for (int i = 0; i < 3; i++) {
-			if (std::get<0>(std::get<0>(*shadow_atlas)[std::get<1>(*shadow_atlas)[i]]) <
-				std::get<0>(std::get<0>(*shadow_atlas)[std::get<1>(*shadow_atlas)[i + 1]])) {
-				SWAP(std::get<1>(*shadow_atlas)[i], std::get<1>(*shadow_atlas)[i + 1]);
+			if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[tuple_get<1>(*shadow_atlas)[i]]) <
+				tuple_get<0>(tuple_get<0>(*shadow_atlas)[tuple_get<1>(*shadow_atlas)[i + 1]])) {
+				SWAP(tuple_get<1>(*shadow_atlas)[i], tuple_get<1>(*shadow_atlas)[i + 1]);
 				swaps++;
 			}
 		}
@@ -1622,12 +1623,12 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 	LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL_V(li, false);
 
-	if (std::get<3>(*shadow_atlas) == 0 || std::get<2>(*shadow_atlas) == 0) {
+	if (tuple_get<3>(*shadow_atlas) == 0 || tuple_get<2>(*shadow_atlas) == 0) {
 		return false;
 	}
 
-	uint32_t quad_size = std::get<3>(*shadow_atlas) >> 1;
-	int desired_fit = MIN(quad_size / std::get<2>(*shadow_atlas),
+	uint32_t quad_size = tuple_get<3>(*shadow_atlas) >> 1;
+	int desired_fit = MIN(quad_size / tuple_get<2>(*shadow_atlas),
 		Math::next_power_of_2(uint32_t(quad_size * p_coverage)));
 
 	int valid_quadrants[4];
@@ -1637,8 +1638,8 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 
 	// Find the quadrants this fits into, and the best possible size it can fit into.
 	for (int i = 0; i < 4; i++) {
-		int q = std::get<1>(*shadow_atlas)[i];
-		int sd = std::get<0>(std::get<0>(*shadow_atlas)[q]);
+		int q = tuple_get<1>(*shadow_atlas)[i];
+		int sd = tuple_get<0>(tuple_get<0>(*shadow_atlas)[q]);
 		if (sd == 0) {
 			continue; // Unused.
 		}
@@ -1669,27 +1670,27 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 	bool should_realloc = false;
 	bool should_redraw = false;
 
-	if (std::get<9>(*shadow_atlas).has(p_light_instance)) {
-		old_key = std::get<9>(*shadow_atlas)[p_light_instance];
+	if (tuple_get<9>(*shadow_atlas).has(p_light_instance)) {
+		old_key = tuple_get<9>(*shadow_atlas)[p_light_instance];
 		old_quadrant = (old_key >> QUADRANT_SHIFT) & 0x3;
 		old_shadow = old_key & SHADOW_INDEX_MASK;
 
 		// Only re-allocate if a better option is available, and enough time has passed.
 		should_realloc =
-			std::get<0>(std::get<0>(*shadow_atlas)[old_quadrant]) != (uint32_t)best_subdiv &&
-			(tick - std::get<4>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) >
+			tuple_get<0>(tuple_get<0>(*shadow_atlas)[old_quadrant]) != (uint32_t)best_subdiv &&
+			(tick - tuple_get<4>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) >
 				shadow_atlas_realloc_tolerance_msec);
 		should_redraw =
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) != p_light_version;
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) != p_light_version;
 
 		if (!should_realloc) {
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) =
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) =
 				p_light_version;
 			// Already existing, see if it should redraw or it's just OK.
 			return should_redraw;
 		}
 
-		old_subdivision = std::get<0>(std::get<0>(*shadow_atlas)[old_quadrant]);
+		old_subdivision = tuple_get<0>(tuple_get<0>(*shadow_atlas)[old_quadrant]);
 	}
 
 	bool is_omni = li->light_type == RSE::LIGHT_OMNI;
@@ -1704,26 +1705,26 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 	// Or for existing shadows that found a better atlas.
 	if (found_shadow) {
 		if (old_quadrant != SHADOW_INVALID) {
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = 0;
-			std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = RID();
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = 0;
+			tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = RID();
 		}
 
 		uint32_t new_key = new_quadrant << QUADRANT_SHIFT;
 		new_key |= new_shadow;
 
 		RendererShadowAtlasShadow* sh =
-			&std::get<1>(std::get<0>(*shadow_atlas)[new_quadrant]).write[new_shadow];
+			&tuple_get<1>(tuple_get<0>(*shadow_atlas)[new_quadrant]).write[new_shadow];
 		_shadow_atlas_invalidate_shadow(sh, p_atlas, shadow_atlas, new_quadrant, new_shadow);
 
-		std::get<0>(*sh) = p_light_instance;
-		std::get<1>(*sh) = is_omni;
-		std::get<4>(*sh) = tick;
-		std::get<2>(*sh) = p_light_version;
+		tuple_get<0>(*sh) = p_light_instance;
+		tuple_get<1>(*sh) = is_omni;
+		tuple_get<4>(*sh) = tick;
+		tuple_get<2>(*sh) = p_light_version;
 
 		li->shadow_atlases.insert(p_atlas);
 
 		// Update it in map.
-		std::get<9>(*shadow_atlas)[p_light_instance] = new_key;
+		tuple_get<9>(*shadow_atlas)[p_light_instance] = new_key;
 		// Make it dirty, as it should redraw anyway.
 		return true;
 	}
@@ -1738,16 +1739,16 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (std::get<0>(std::get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
+		if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// Look for an empty space.
-		int sc = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).size();
-		const RendererShadowAtlasShadow* sarr = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).ptr();
+		int sc = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).size();
+		const RendererShadowAtlasShadow* sarr = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).ptr();
 
 		// We have a free space in this quadrant, allocate a texture and use it.
-		if (sc > (int)std::get<2>(std::get<0>(*shadow_atlas)[qidx]).size()) {
+		if (sc > (int)tuple_get<2>(tuple_get<0>(*shadow_atlas)[qidx]).size()) {
 			GLuint fbo_id = 0;
 			glGenFramebuffers(1, &fbo_id);
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo_id);
@@ -1756,10 +1757,10 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			glGenTextures(1, &texture_id);
 			glActiveTexture(GL_TEXTURE0);
 
-			int size = (std::get<3>(*shadow_atlas) >> 1) / std::get<0>(std::get<0>(*shadow_atlas)[qidx]);
+			int size = (tuple_get<3>(*shadow_atlas) >> 1) / tuple_get<0>(tuple_get<0>(*shadow_atlas)[qidx]);
 
-			GLenum format = std::get<4>(*shadow_atlas) ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
-			GLenum type = std::get<4>(*shadow_atlas) ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+			GLenum format = tuple_get<4>(*shadow_atlas) ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
+			GLenum type = tuple_get<4>(*shadow_atlas) ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
 
 			if (is_omni) {
 				glBindTexture(GL_TEXTURE_CUBE_MAP, texture_id);
@@ -1813,10 +1814,10 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 
 			r_quadrant = qidx;
-			r_shadow = std::get<2>(std::get<0>(*shadow_atlas)[qidx]).size();
+			r_shadow = tuple_get<2>(tuple_get<0>(*shadow_atlas)[qidx]).size();
 
-			std::get<2>(std::get<0>(*shadow_atlas)[qidx]).push_back(texture_id);
-			std::get<3>(std::get<0>(*shadow_atlas)[qidx]).push_back(fbo_id);
+			tuple_get<2>(tuple_get<0>(*shadow_atlas)[qidx]).push_back(texture_id);
+			tuple_get<3>(tuple_get<0>(*shadow_atlas)[qidx]).push_back(fbo_id);
 
 			return true;
 		}
@@ -1826,12 +1827,12 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			0; // Pass of the existing one, try to use the least recently used one (LRU fashion).
 
 		for (int j = 0; j < sc; j++) {
-			if (std::get<1>(sarr[j]) != is_omni) {
+			if (tuple_get<1>(sarr[j]) != is_omni) {
 				// Existing light instance type doesn't match new light instance type skip.
 				continue;
 			}
 
-			LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
+			LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(sarr[j]));
 			if (!sli) {
 				// Found a released light instance.
 				found_used_idx = j;
@@ -1840,7 +1841,7 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 
 			if (sli->last_scene_pass != RasterizerSceneGLES3::get_scene_pass()) {
 				// Was just allocated, don't kill it so soon, wait a bit.
-				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - tuple_get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 
@@ -1865,12 +1866,12 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 void GLES3::LightStorage::_shadow_atlas_invalidate_shadow(RendererShadowAtlasShadow* p_shadow,
 	RID p_atlas, ShadowAtlas* p_shadow_atlas, uint32_t p_quadrant, uint32_t p_shadow_idx)
 {
-	if (std::get<0>(*p_shadow).is_valid()) {
-		LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(*p_shadow));
+	if (tuple_get<0>(*p_shadow).is_valid()) {
+		LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(*p_shadow));
 
-		std::get<9>(*p_shadow_atlas).erase(std::get<0>(*p_shadow));
-		std::get<2>(*p_shadow) = 0;
-		std::get<0>(*p_shadow) = RID();
+		tuple_get<9>(*p_shadow_atlas).erase(tuple_get<0>(*p_shadow));
+		tuple_get<2>(*p_shadow) = 0;
+		tuple_get<0>(*p_shadow) = RID();
 		sli->shadow_atlases.erase(p_atlas);
 	}
 }
@@ -2357,7 +2358,7 @@ MaterialData::~MaterialData()
 			GlobalShaderUniforms::Variable* v =
 				MaterialStorage::global_shader_uniforms.variables.getptr(E.key);
 			if (v) {
-				std::get<0>(*v).erase(self);
+				tuple_get<0>(*v).erase(self);
 			}
 		}
 		// unregister material from those using global textures
@@ -2515,8 +2516,8 @@ void GLES3::MaterialStorage::global_shader_parameter_remove(const String& p_name
 	}
 	GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
-	if (std::get<2>(gv) >= 0) {
-		global_shader_uniforms.buffer_usage[std::get<2>(gv)] = 0;
+	if (tuple_get<2>(gv) >= 0) {
+		global_shader_uniforms.buffer_usage[tuple_get<2>(gv)] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -2550,7 +2551,7 @@ RSE::GlobalShaderParameterType GLES3::MaterialStorage::global_shader_parameter_g
 		return RSE::GLOBAL_VAR_TYPE_MAX;
 	}
 
-	return std::get<1>(global_shader_uniforms.variables[p_name]);
+	return tuple_get<1>(global_shader_uniforms.variables[p_name]);
 }
 
 RSE::GlobalShaderParameterType GLES3::MaterialStorage::global_shader_parameter_get_type(
@@ -2660,8 +2661,8 @@ RID GLES3::MaterialStorage::shader_allocate() { return shader_owner.allocate_rid
 void GLES3::MaterialStorage::shader_initialize(RID p_rid, bool p_embedded)
 {
 	Shader shader{};
-	std::get<0>(shader) = nullptr;
-	std::get<3>(shader) = RSE::SHADER_MAX;
+	tuple_get<0>(shader) = nullptr;
+	tuple_get<3>(shader) = RSE::SHADER_MAX;
 
 	shader_owner.initialize_rid(p_rid, shader);
 }
@@ -2672,12 +2673,12 @@ void GLES3::MaterialStorage::shader_free(RID p_rid)
 	ERR_FAIL_NULL(shader);
 
 	// make material unreference this
-	while (std::get<5>(*shader).size()) {
-		material_set_shader((*std::get<5>(*shader).begin())->self, RID());
+	while (tuple_get<5>(*shader).size()) {
+		material_set_shader((*tuple_get<5>(*shader).begin())->self, RID());
 	}
 
 	// clear data if exists
-	memdelete(std::get<0>(*shader));
+	memdelete(tuple_get<0>(*shader));
 	shader_owner.free(p_rid);
 }
 
@@ -2686,7 +2687,7 @@ void GLES3::MaterialStorage::shader_set_code(RID p_shader, const String& p_code)
 	GLES3::Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
 
-	std::get<1>(*shader) = p_code;
+	tuple_get<1>(*shader) = p_code;
 
 	String mode_string = ShaderLanguage::get_shader_type(p_code);
 
@@ -2711,13 +2712,13 @@ void GLES3::MaterialStorage::shader_set_code(RID p_shader, const String& p_code)
 		ERR_PRINT("shader type " + mode_string + " not supported in OpenGL renderer");
 	}
 
-	if (new_mode != std::get<3>(*shader)) {
-		if (std::get<0>(*shader)) {
-			memdelete(std::get<0>(*shader));
-			std::get<0>(*shader) = nullptr;
+	if (new_mode != tuple_get<3>(*shader)) {
+		if (tuple_get<0>(*shader)) {
+			memdelete(tuple_get<0>(*shader));
+			tuple_get<0>(*shader) = nullptr;
 		}
 
-		for (Material* E : std::get<5>(*shader)) {
+		for (Material* E : tuple_get<5>(*shader)) {
 			Material* material = E;
 			material->shader_mode = new_mode;
 			if (material->data) {
@@ -2726,19 +2727,19 @@ void GLES3::MaterialStorage::shader_set_code(RID p_shader, const String& p_code)
 			}
 		}
 
-		std::get<3>(*shader) = new_mode;
+		tuple_get<3>(*shader) = new_mode;
 
 		if (new_mode < RSE::SHADER_MAX) {
-			std::get<0>(*shader) = memnew(ShaderData(new_mode));
+			tuple_get<0>(*shader) = memnew(ShaderData(new_mode));
 		}
 		else {
-			std::get<3>(*shader) = RSE::SHADER_MAX; // invalid
+			tuple_get<3>(*shader) = RSE::SHADER_MAX; // invalid
 		}
 
-		for (Material* E : std::get<5>(*shader)) {
+		for (Material* E : tuple_get<5>(*shader)) {
 			Material* material = E;
-			if (std::get<0>(*shader)) {
-				material->data = memnew(MaterialData(std::get<0>(*shader)));
+			if (tuple_get<0>(*shader)) {
+				material->data = memnew(MaterialData(tuple_get<0>(*shader)));
 				material->data->self = material->self;
 				material->data->set_next_pass(material->next_pass);
 				material->data->set_render_priority(material->priority);
@@ -2746,22 +2747,22 @@ void GLES3::MaterialStorage::shader_set_code(RID p_shader, const String& p_code)
 			material->shader_mode = new_mode;
 		}
 
-		if (std::get<0>(*shader)) {
+		if (tuple_get<0>(*shader)) {
 			for (const KeyValue<String, HashMap<int, RID>>& E :
-				std::get<4>(*shader)) {
+				tuple_get<4>(*shader)) {
 				for (const KeyValue<int, RID>& E2 : E.value) {
-					std::get<0>(*shader)->set_default_texture_parameter(E.key, E2.value, E2.key);
+					tuple_get<0>(*shader)->set_default_texture_parameter(E.key, E2.value, E2.key);
 				}
 			}
 		}
 	}
 
-	if (std::get<0>(*shader)) {
-		std::get<0>(*shader)->set_path_hint(std::get<2>(*shader));
-		std::get<0>(*shader)->set_code(p_code);
+	if (tuple_get<0>(*shader)) {
+		tuple_get<0>(*shader)->set_path_hint(tuple_get<2>(*shader));
+		tuple_get<0>(*shader)->set_code(p_code);
 	}
 
-	for (Material* E : std::get<5>(*shader)) {
+	for (Material* E : tuple_get<5>(*shader)) {
 		Material* material = E;
 		material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
 		_material_queue_update(material, true, true);
@@ -2773,9 +2774,9 @@ void GLES3::MaterialStorage::shader_set_path_hint(RID p_shader, const String& p_
 	GLES3::Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
 
-	std::get<2>(*shader) = p_path;
-	if (std::get<0>(*shader)) {
-		std::get<0>(*shader)->set_path_hint(p_path);
+	tuple_get<2>(*shader) = p_path;
+	if (tuple_get<0>(*shader)) {
+		tuple_get<0>(*shader)->set_path_hint(p_path);
 	}
 }
 
@@ -2783,7 +2784,7 @@ String GLES3::MaterialStorage::shader_get_code(RID p_shader)
 {
 	const GLES3::Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, String());
-	return std::get<1>(*shader);
+	return tuple_get<1>(*shader);
 }
 
 void GLES3::MaterialStorage::shader_set_default_texture_parameter(
@@ -2793,25 +2794,25 @@ void GLES3::MaterialStorage::shader_set_default_texture_parameter(
 	ERR_FAIL_NULL(shader);
 
 	if (p_texture.is_valid() && TextureStorage::owns_texture(p_texture)) {
-		if (!std::get<4>(*shader).has(p_name)) {
-			std::get<4>(*shader)[p_name] = HashMap<int, RID>();
+		if (!tuple_get<4>(*shader).has(p_name)) {
+			tuple_get<4>(*shader)[p_name] = HashMap<int, RID>();
 		}
-		std::get<4>(*shader)[p_name][p_index] = p_texture;
+		tuple_get<4>(*shader)[p_name][p_index] = p_texture;
 	}
 	else {
-		if (std::get<4>(*shader).has(p_name) &&
-			std::get<4>(*shader)[p_name].has(p_index)) {
-			std::get<4>(*shader)[p_name].erase(p_index);
+		if (tuple_get<4>(*shader).has(p_name) &&
+			tuple_get<4>(*shader)[p_name].has(p_index)) {
+			tuple_get<4>(*shader)[p_name].erase(p_index);
 
-			if (std::get<4>(*shader)[p_name].is_empty()) {
-				std::get<4>(*shader).erase(p_name);
+			if (tuple_get<4>(*shader)[p_name].is_empty()) {
+				tuple_get<4>(*shader).erase(p_name);
 			}
 		}
 	}
-	if (std::get<0>(*shader)) {
-		std::get<0>(*shader)->set_default_texture_parameter(p_name, p_texture, p_index);
+	if (tuple_get<0>(*shader)) {
+		tuple_get<0>(*shader)->set_default_texture_parameter(p_name, p_texture, p_index);
 	}
-	for (Material* E : std::get<5>(*shader)) {
+	for (Material* E : tuple_get<5>(*shader)) {
 		Material* material = E;
 		_material_queue_update(material, false, true);
 	}
@@ -2822,9 +2823,9 @@ RID GLES3::MaterialStorage::shader_get_default_texture_parameter(
 {
 	const GLES3::Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, RID());
-	if (std::get<4>(*shader).has(p_name) &&
-		std::get<4>(*shader)[p_name].has(p_index)) {
-		return std::get<4>(*shader)[p_name][p_index];
+	if (tuple_get<4>(*shader).has(p_name) &&
+		tuple_get<4>(*shader)[p_name].has(p_index)) {
+		return tuple_get<4>(*shader)[p_name][p_index];
 	}
 
 	return RID();
@@ -2835,8 +2836,8 @@ RenderingServerTypes::ShaderNativeSourceCode GLES3::MaterialStorage::shader_get_
 {
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, RenderingServerTypes::ShaderNativeSourceCode());
-	if (std::get<0>(*shader)) {
-		return std::get<0>(*shader)->get_native_source_code();
+	if (tuple_get<0>(*shader)) {
+		return tuple_get<0>(*shader)->get_native_source_code();
 	}
 	return RenderingServerTypes::ShaderNativeSourceCode();
 }
@@ -2896,15 +2897,15 @@ void GLES3::MaterialStorage::_update_queued_materials()
 				material->data->texture_cache.clear();
 				for (int i = 0; i < sd->texture_uniforms.size(); i++) {
 					const ShaderCompiler::GeneratedCodeTexture& tu = sd->texture_uniforms[i];
-					const String& tex_name = std::get<0>(tu);
-					ShaderLanguage::DataType tex_type = std::get<1>(tu);
-					ShaderLanguage::ShaderNode::Uniform::Hint tex_hint = std::get<2>(tu);
-					int count = MAX(1, std::get<7>(tu));
+					const String& tex_name = tuple_get<0>(tu);
+					ShaderLanguage::DataType tex_type = tuple_get<1>(tu);
+					ShaderLanguage::ShaderNode::Uniform::Hint tex_hint = tuple_get<2>(tu);
+					int count = MAX(1, tuple_get<7>(tu));
 					for (int k = 0; k < count; k++) {
 						RID tex_rid;
-						if (material->shader && std::get<4>(*material->shader).has(tex_name) &&
-							std::get<4>(*material->shader)[tex_name].has(k)) {
-							tex_rid = std::get<4>(*material->shader)[tex_name][k];
+						if (material->shader && tuple_get<4>(*material->shader).has(tex_name) &&
+							tuple_get<4>(*material->shader)[tex_name].has(k)) {
+							tex_rid = tuple_get<4>(*material->shader)[tex_name][k];
 						} else if (sd->default_texture_params.has(tex_name) &&
 								   sd->default_texture_params[tex_name].has(k)) {
 							tex_rid = sd->default_texture_params[tex_name][k];
@@ -2943,7 +2944,7 @@ void GLES3::MaterialStorage::material_set_shader(RID p_material, RID p_shader)
 	}
 
 	if (material->shader) {
-		std::get<5>(*material->shader).erase(material);
+		tuple_get<5>(*material->shader).erase(material);
 		material->shader = nullptr;
 		material->shader_mode = RSE::SHADER_MAX;
 	}
@@ -2957,22 +2958,22 @@ void GLES3::MaterialStorage::material_set_shader(RID p_material, RID p_shader)
 	Shader* shader = get_shader(p_shader);
 	ERR_FAIL_NULL(shader);
 	material->shader = shader;
-	material->shader_mode = std::get<3>(*shader);
+	material->shader_mode = tuple_get<3>(*shader);
 	material->shader_id = p_shader.get_local_index();
-	std::get<5>(*shader).insert(material);
+	tuple_get<5>(*shader).insert(material);
 
-	if (std::get<3>(*shader) == RSE::SHADER_MAX) {
+	if (tuple_get<3>(*shader) == RSE::SHADER_MAX) {
 		return;
 	}
 
-	ERR_FAIL_NULL(std::get<0>(*shader));
+	ERR_FAIL_NULL(tuple_get<0>(*shader));
 
-	material->data = memnew(MaterialData(std::get<0>(*shader)));
+	material->data = memnew(MaterialData(tuple_get<0>(*shader)));
 	material->data->self = p_material;
 	material->data->set_next_pass(material->next_pass);
 	material->data->set_render_priority(material->priority);
-	if (std::get<0>(*shader)->ubo_size > 0) {
-		uint32_t alloc_size = (std::get<0>(*shader)->ubo_size + 15u) & ~15u;
+	if (tuple_get<0>(*shader)->ubo_size > 0) {
+		uint32_t alloc_size = (tuple_get<0>(*shader)->ubo_size + 15u) & ~15u;
 		material->data->ubo_data.resize_initialized(alloc_size);
 		memset(material->data->ubo_data.ptrw(), 0, alloc_size);
 		glGenBuffers(1, &material->data->uniform_buffer);
@@ -3052,8 +3053,8 @@ bool GLES3::MaterialStorage::material_is_animated(RID p_material)
 {
 	GLES3::Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, false);
-	if (material->shader && std::get<0>(*material->shader)) {
-		if (std::get<0>(*material->shader)->is_animated()) {
+	if (material->shader && tuple_get<0>(*material->shader)) {
+		if (tuple_get<0>(*material->shader)->is_animated()) {
 			return true;
 		}
 		else if (material->next_pass.is_valid()) {
@@ -3067,8 +3068,8 @@ bool GLES3::MaterialStorage::material_casts_shadows(RID p_material)
 {
 	GLES3::Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, true);
-	if (material->shader && std::get<0>(*material->shader)) {
-		if (std::get<0>(*material->shader)->casts_shadows()) {
+	if (material->shader && tuple_get<0>(*material->shader)) {
+		if (tuple_get<0>(*material->shader)->casts_shadows()) {
 			return true;
 		}
 		else if (material->next_pass.is_valid()) {
@@ -3083,8 +3084,8 @@ RSE::CullMode GLES3::MaterialStorage::material_get_cull_mode(RID p_material)
 	const GLES3::Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, RSE::CULL_MODE_DISABLED);
 	ERR_FAIL_NULL_V(material->shader, RSE::CULL_MODE_DISABLED);
-	if (std::get<0>(*material->shader) && std::get<0>(*material->shader)->mode == RSE::SHADER_SPATIAL) {
-		return std::get<0>(*material->shader)->cull_mode;
+	if (tuple_get<0>(*material->shader) && tuple_get<0>(*material->shader)->mode == RSE::SHADER_SPATIAL) {
+		return tuple_get<0>(*material->shader)->cull_mode;
 	}
 	return RSE::CULL_MODE_DISABLED;
 }
@@ -3106,11 +3107,11 @@ LocalVector<ShaderGLES3::TextureUniformData> get_texture_uniform_data(
 {
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data;
 	for (int i = 0; i < texture_uniforms.size(); i++) {
-		int num_textures = std::get<7>(texture_uniforms[i]);
+		int num_textures = tuple_get<7>(texture_uniforms[i]);
 		if (num_textures == 0) {
 			num_textures = 1;
 		}
-		texture_uniform_data.push_back({std::get<0>(texture_uniforms[i]), num_textures});
+		texture_uniform_data.push_back({tuple_get<0>(texture_uniforms[i]), num_textures});
 	}
 	return texture_uniform_data;
 }
@@ -3141,56 +3142,56 @@ void ShaderData::_set_code_canvas(const String& p_code)
 	int blend_modei = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_premul_alpha"] =
+	tuple_get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	tuple_get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	tuple_get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	tuple_get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	tuple_get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_PMALPHA);
-	std::get<1>(actions)["blend_disabled"] =
+	tuple_get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_DISABLED);
 
-	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
-	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
-	std::get<3>(actions)["TIME"] = &uses_time;
-	std::get<3>(actions)["CUSTOM0"] = &uses_custom0;
-	std::get<3>(actions)["CUSTOM1"] = &uses_custom1;
+	tuple_get<3>(actions)["texture_sdf"] = &uses_sdf;
+	tuple_get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
+	tuple_get<3>(actions)["TIME"] = &uses_time;
+	tuple_get<3>(actions)["CUSTOM0"] = &uses_custom0;
+	tuple_get<3>(actions)["CUSTOM1"] = &uses_custom1;
 
-	std::get<7>(actions) = &uniforms;
-	Error err = std::get<5>(*MaterialStorage::shaders).compile(
+	tuple_get<7>(actions) = &uniforms;
+	Error err = tuple_get<5>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = std::get<0>(*MaterialStorage::shaders).version_create();
+		version = tuple_get<0>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
-	uses_screen_texture = std::get<11>(gen_code);
-	uses_screen_texture_mipmaps = std::get<10>(gen_code);
+	uses_screen_texture = tuple_get<11>(gen_code);
+	uses_screen_texture_mipmaps = tuple_get<10>(gen_code);
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
-		get_texture_uniform_data(std::get<1>(gen_code));
+		get_texture_uniform_data(tuple_get<1>(gen_code));
 
-	std::get<0>(*MaterialStorage::shaders).version_set_code(version, std::get<6>(gen_code),
-		std::get<4>(gen_code), std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code),
+	tuple_get<0>(*MaterialStorage::shaders).version_set_code(version, tuple_get<6>(gen_code),
+		tuple_get<4>(gen_code), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code),
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!std::get<0>(*MaterialStorage::shaders).version_is_valid(version));
+		!tuple_get<0>(*MaterialStorage::shaders).version_is_valid(version));
 
 	vertex_input_mask =
 		RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_COLOR | RSE::ARRAY_FORMAT_TEX_UV;
 	vertex_input_mask |= uses_custom0 << RSE::ARRAY_CUSTOM0;
 	vertex_input_mask |= uses_custom1 << RSE::ARRAY_CUSTOM1;
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 
 	valid = true;
 }
@@ -3213,7 +3214,7 @@ static void bind_uniforms_generic(const Vector<RID>& p_textures,
 			texture_uniforms[texture_uniform_index];
 		if (texture) {
 			glActiveTexture(GL_TEXTURE0 + texture_offset + ti);
-			GLenum target = target_from_type[std::get<1>(texture_uniform)];
+			GLenum target = target_from_type[tuple_get<1>(texture_uniform)];
 			if (target == _GL_TEXTURE_EXTERNAL_OES && !GLES3::Config::external_texture_supported) {
 				target = GL_TEXTURE_2D;
 			}
@@ -3222,11 +3223,11 @@ static void bind_uniforms_generic(const Vector<RID>& p_textures,
 				texture->render_target->used_in_frame = true;
 			}
 
-			texture->gl_set_filter(filter_mapping[int(std::get<4>(texture_uniform))]);
-			texture->gl_set_repeat(repeat_mapping[int(std::get<5>(texture_uniform))]);
+			texture->gl_set_filter(filter_mapping[int(tuple_get<4>(texture_uniform))]);
+			texture->gl_set_repeat(repeat_mapping[int(tuple_get<5>(texture_uniform))]);
 		}
 		texture_uniform_count++;
-		if (texture_uniform_count >= std::get<7>(texture_uniform)) {
+		if (texture_uniform_count >= tuple_get<7>(texture_uniform)) {
 			texture_uniform_index++;
 			texture_uniform_count = 0;
 		}
@@ -3255,57 +3256,57 @@ void ShaderData::_set_code_sky(const String& p_code)
 	ShaderCompiler::GeneratedCode gen_code;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["sky"
+	tuple_get<0>(actions)["sky"
 ] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<2>(actions)["use_half_res_pass"] = &uses_half_res;
-	std::get<2>(actions)["use_quarter_res_pass"] = &uses_quarter_res;
+	tuple_get<2>(actions)["use_half_res_pass"] = &uses_half_res;
+	tuple_get<2>(actions)["use_quarter_res_pass"] = &uses_quarter_res;
 
-	std::get<3>(actions)["TIME"] = &uses_time;
-	std::get<3>(actions)["POSITION"] = &uses_position;
-	std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
-	std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
-	std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
-	std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
-	std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
-	std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
-	std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
-	std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
-	std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
-	std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
-	std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
-	std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
-	std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
-	std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
-	std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
-	std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
-	std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
-	std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
-	std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
-	std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
+	tuple_get<3>(actions)["TIME"] = &uses_time;
+	tuple_get<3>(actions)["POSITION"] = &uses_position;
+	tuple_get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
+	tuple_get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
 
-	std::get<7>(actions) = &uniforms;
+	tuple_get<7>(actions) = &uniforms;
 
-	Error err = std::get<8>(*MaterialStorage::shaders).compile(
+	Error err = tuple_get<8>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SKY, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = std::get<1>(*MaterialStorage::shaders).version_create();
+		version = tuple_get<1>(*MaterialStorage::shaders).version_create();
 	}
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
-		get_texture_uniform_data(std::get<1>(gen_code));
+		get_texture_uniform_data(tuple_get<1>(gen_code));
 
-	std::get<1>(*MaterialStorage::shaders).version_set_code(version, std::get<6>(gen_code),
-		std::get<4>(gen_code), std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code),
+	tuple_get<1>(*MaterialStorage::shaders).version_set_code(version, tuple_get<6>(gen_code),
+		tuple_get<4>(gen_code), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code),
 		texture_uniform_data);
-	ERR_FAIL_COND(!std::get<1>(*MaterialStorage::shaders).version_is_valid(version));
+	ERR_FAIL_COND(!tuple_get<1>(*MaterialStorage::shaders).version_is_valid(version));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 
 	valid = true;
 }
@@ -3378,114 +3379,114 @@ void ShaderData::_set_code_scene(const String& p_code)
 	int stencil_referencei = -1;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_premul_alpha"] =
+	tuple_get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	tuple_get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	tuple_get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	tuple_get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	tuple_get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_PREMULT_ALPHA);
 
-	std::get<1>(actions)["alpha_to_coverage"] =
+	tuple_get<1>(actions)["alpha_to_coverage"] =
 		Pair<int*, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
-	std::get<1>(actions)["alpha_to_coverage_and_one"] =
+	tuple_get<1>(actions)["alpha_to_coverage_and_one"] =
 		Pair<int*, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
 
-	std::get<1>(actions)["depth_draw_never"] =
+	tuple_get<1>(actions)["depth_draw_never"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_DISABLED);
-	std::get<1>(actions)["depth_draw_opaque"] =
+	tuple_get<1>(actions)["depth_draw_opaque"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_OPAQUE);
-	std::get<1>(actions)["depth_draw_always"] =
+	tuple_get<1>(actions)["depth_draw_always"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_ALWAYS);
 
-	std::get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
-	std::get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
+	tuple_get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
+	tuple_get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
 
-	std::get<1>(actions)["cull_disabled"] =
+	tuple_get<1>(actions)["cull_disabled"] =
 		Pair<int*, int>(&cull_modei, RSE::CULL_MODE_DISABLED);
-	std::get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
-	std::get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
+	tuple_get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
+	tuple_get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
 
-	std::get<2>(actions)["unshaded"] = &unshaded;
-	std::get<2>(actions)["wireframe"] = &wireframe;
-	std::get<2>(actions)["particle_trails"] = &uses_particle_trails;
-	std::get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
+	tuple_get<2>(actions)["unshaded"] = &unshaded;
+	tuple_get<2>(actions)["wireframe"] = &wireframe;
+	tuple_get<2>(actions)["particle_trails"] = &uses_particle_trails;
+	tuple_get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
 
-	std::get<3>(actions)["ALPHA"] = &uses_alpha;
-	std::get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha;
+	tuple_get<3>(actions)["ALPHA"] = &uses_alpha;
+	tuple_get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha;
 	// Use alpha clip pipeline for alpha hash/dither.
 	// This prevents sorting issues inherent to alpha blending and allows such materials to cast
 	// shadows.
-	std::get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha;
-	std::get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
+	tuple_get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha;
+	tuple_get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
 
-	std::get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
-	std::get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
+	tuple_get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
+	tuple_get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
 
-	std::get<3>(actions)["DISCARD"] = &uses_discard;
-	std::get<3>(actions)["TIME"] = &uses_time;
-	std::get<3>(actions)["ROUGHNESS"] = &uses_roughness;
-	std::get<3>(actions)["NORMAL"] = &uses_normal;
-	std::get<3>(actions)["NORMAL_MAP"] = &uses_normal;
-	std::get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_texture;
+	tuple_get<3>(actions)["DISCARD"] = &uses_discard;
+	tuple_get<3>(actions)["TIME"] = &uses_time;
+	tuple_get<3>(actions)["ROUGHNESS"] = &uses_roughness;
+	tuple_get<3>(actions)["NORMAL"] = &uses_normal;
+	tuple_get<3>(actions)["NORMAL_MAP"] = &uses_normal;
+	tuple_get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_texture;
 
-	std::get<3>(actions)["POINT_SIZE"] = &uses_point_size;
-	std::get<3>(actions)["POINT_COORD"] = &uses_point_size;
+	tuple_get<3>(actions)["POINT_SIZE"] = &uses_point_size;
+	tuple_get<3>(actions)["POINT_COORD"] = &uses_point_size;
 
-	std::get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
-	std::get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
-	std::get<4>(actions)["VERTEX"] = &uses_vertex;
-	std::get<4>(actions)["POSITION"] = &uses_position;
-	std::get<4>(actions)["TANGENT"] = &writes_tangent;
-	std::get<4>(actions)["BINORMAL"] = &writes_tangent;
+	tuple_get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
+	tuple_get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
+	tuple_get<4>(actions)["VERTEX"] = &uses_vertex;
+	tuple_get<4>(actions)["POSITION"] = &uses_position;
+	tuple_get<4>(actions)["TANGENT"] = &writes_tangent;
+	tuple_get<4>(actions)["BINORMAL"] = &writes_tangent;
 
-	std::get<3>(actions)["TANGENT"] = &uses_tangent;
-	std::get<3>(actions)["BINORMAL"] = &uses_tangent;
-	std::get<3>(actions)["ANISOTROPY"] = &uses_tangent;
-	std::get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
-	std::get<3>(actions)["COLOR"] = &uses_color;
-	std::get<3>(actions)["UV"] = &uses_uv;
-	std::get<3>(actions)["UV2"] = &uses_uv2;
-	std::get<3>(actions)["CUSTOM0"] = &uses_custom0;
-	std::get<3>(actions)["CUSTOM1"] = &uses_custom1;
-	std::get<3>(actions)["CUSTOM2"] = &uses_custom2;
-	std::get<3>(actions)["CUSTOM3"] = &uses_custom3;
-	std::get<3>(actions)["BONE_INDICES"] = &uses_bones;
-	std::get<3>(actions)["BONE_WEIGHTS"] = &uses_weights;
+	tuple_get<3>(actions)["TANGENT"] = &uses_tangent;
+	tuple_get<3>(actions)["BINORMAL"] = &uses_tangent;
+	tuple_get<3>(actions)["ANISOTROPY"] = &uses_tangent;
+	tuple_get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
+	tuple_get<3>(actions)["COLOR"] = &uses_color;
+	tuple_get<3>(actions)["UV"] = &uses_uv;
+	tuple_get<3>(actions)["UV2"] = &uses_uv2;
+	tuple_get<3>(actions)["CUSTOM0"] = &uses_custom0;
+	tuple_get<3>(actions)["CUSTOM1"] = &uses_custom1;
+	tuple_get<3>(actions)["CUSTOM2"] = &uses_custom2;
+	tuple_get<3>(actions)["CUSTOM3"] = &uses_custom3;
+	tuple_get<3>(actions)["BONE_INDICES"] = &uses_bones;
+	tuple_get<3>(actions)["BONE_WEIGHTS"] = &uses_weights;
 
-	std::get<5>(actions)["read"] = Pair<int*, int>(&stencil_readi, STENCIL_FLAG_READ);
-	std::get<5>(actions)["write"] = Pair<int*, int>(&stencil_writei, STENCIL_FLAG_WRITE);
-	std::get<5>(actions)["write_depth_fail"] =
+	tuple_get<5>(actions)["read"] = Pair<int*, int>(&stencil_readi, STENCIL_FLAG_READ);
+	tuple_get<5>(actions)["write"] = Pair<int*, int>(&stencil_writei, STENCIL_FLAG_WRITE);
+	tuple_get<5>(actions)["write_depth_fail"] =
 		Pair<int*, int>(&stencil_write_depth_faili, STENCIL_FLAG_WRITE_DEPTH_FAIL);
 
-	std::get<5>(actions)["compare_less"] =
+	tuple_get<5>(actions)["compare_less"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS);
-	std::get<5>(actions)["compare_equal"] =
+	tuple_get<5>(actions)["compare_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_EQUAL);
-	std::get<5>(actions)["compare_less_or_equal"] =
+	tuple_get<5>(actions)["compare_less_or_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS_OR_EQUAL);
-	std::get<5>(actions)["compare_greater"] =
+	tuple_get<5>(actions)["compare_greater"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER);
-	std::get<5>(actions)["compare_not_equal"] =
+	tuple_get<5>(actions)["compare_not_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_NOT_EQUAL);
-	std::get<5>(actions)["compare_greater_or_equal"] =
+	tuple_get<5>(actions)["compare_greater_or_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER_OR_EQUAL);
-	std::get<5>(actions)["compare_always"] =
+	tuple_get<5>(actions)["compare_always"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_ALWAYS);
 
-	std::get<6>(actions) = &stencil_referencei;
+	tuple_get<6>(actions) = &stencil_referencei;
 
-	std::get<7>(actions) = &uniforms;
+	tuple_get<7>(actions) = &uniforms;
 
-	Error err = std::get<6>(*MaterialStorage::shaders).compile(
+	Error err = tuple_get<6>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SPATIAL, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = std::get<2>(*MaterialStorage::shaders).version_create();
+		version = tuple_get<2>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
@@ -3515,12 +3516,12 @@ void ShaderData::_set_code_scene(const String& p_code)
 	vertex_input_mask |= uses_bones << RSE::ARRAY_BONES;
 	vertex_input_mask |= uses_weights << RSE::ARRAY_WEIGHTS;
 
-	uses_screen_texture = std::get<11>(gen_code);
-	uses_screen_texture_mipmaps = std::get<10>(gen_code);
-	uses_depth_texture = std::get<12>(gen_code);
-	uses_normal_texture = std::get<13>(gen_code);
-	uses_vertex_time = std::get<9>(gen_code);
-	uses_fragment_time = std::get<8>(gen_code);
+	uses_screen_texture = tuple_get<11>(gen_code);
+	uses_screen_texture_mipmaps = tuple_get<10>(gen_code);
+	uses_depth_texture = tuple_get<12>(gen_code);
+	uses_normal_texture = tuple_get<13>(gen_code);
+	uses_vertex_time = tuple_get<9>(gen_code);
+	uses_fragment_time = tuple_get<8>(gen_code);
 
 	stencil_enabled = stencil_referencei != -1;
 	stencil_flags = stencil_readi | stencil_writei | stencil_write_depth_faili;
@@ -3549,18 +3550,18 @@ void ShaderData::_set_code_scene(const String& p_code)
 #endif
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
-		get_texture_uniform_data(std::get<1>(gen_code));
+		get_texture_uniform_data(tuple_get<1>(gen_code));
 
-	std::get<2>(*MaterialStorage::shaders).version_set_code(version, std::get<6>(gen_code),
-		std::get<4>(gen_code), std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code),
+	tuple_get<2>(*MaterialStorage::shaders).version_set_code(version, tuple_get<6>(gen_code),
+		tuple_get<4>(gen_code), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code),
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!std::get<2>(*MaterialStorage::shaders).version_is_valid(version));
+		!tuple_get<2>(*MaterialStorage::shaders).version_is_valid(version));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 
 	// If any form of Alpha Antialiasing is enabled, set the blend mode to alpha to coverage.
 	if (alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF) {
@@ -3594,26 +3595,26 @@ void ShaderData::_set_code_particles(const String& p_code)
 	ShaderCompiler::GeneratedCode gen_code;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["start"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["process"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["start"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["process"] = ShaderCompiler::STAGE_VERTEX;
 
-	std::get<3>(actions)["COLLIDED"] = &uses_collision;
+	tuple_get<3>(actions)["COLLIDED"] = &uses_collision;
 
 	userdata_count = 0;
 	for (uint32_t i = 0; i < PARTICLES_MAX_USERDATAS; i++) {
 		userdatas_used[i] = false;
-		std::get<3>(actions)["USERDATA" + itos(i + 1)] = &userdatas_used[i];
+		tuple_get<3>(actions)["USERDATA" + itos(i + 1)] = &userdatas_used[i];
 	}
 
-	std::get<7>(actions) = &uniforms;
+	tuple_get<7>(actions) = &uniforms;
 
-	Error err = std::get<7>(*MaterialStorage::shaders).compile(
+	Error err = tuple_get<7>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_PARTICLES, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
 		version =
-			std::get<3>(*MaterialStorage::shaders).version_create();
+			tuple_get<3>(*MaterialStorage::shaders).version_create();
 	}
 
 	for (uint32_t i = 0; i < PARTICLES_MAX_USERDATAS; i++) {
@@ -3623,19 +3624,19 @@ void ShaderData::_set_code_particles(const String& p_code)
 	}
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
-		get_texture_uniform_data(std::get<1>(gen_code));
+		get_texture_uniform_data(tuple_get<1>(gen_code));
 
-	std::get<3>(*MaterialStorage::shaders).version_set_code(version,
-		std::get<6>(gen_code), std::get<4>(gen_code), std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code),
+	tuple_get<3>(*MaterialStorage::shaders).version_set_code(version,
+		tuple_get<6>(gen_code), tuple_get<4>(gen_code), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code),
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!std::get<3>(*MaterialStorage::shaders).version_is_valid(
+		!tuple_get<3>(*MaterialStorage::shaders).version_is_valid(
 			version));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 
 	valid = true;
 }
@@ -3659,39 +3660,39 @@ void ShaderData::_set_code_tex_blit(const String& p_code)
 	int blend_modei = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["blit"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["blit"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_disabled"] =
+	tuple_get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	tuple_get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	tuple_get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	tuple_get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	tuple_get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_DISABLED);
 
-	std::get<7>(actions) = &uniforms;
-	Error err = std::get<9>(*MaterialStorage::shaders).compile(
+	tuple_get<7>(actions) = &uniforms;
+	Error err = tuple_get<9>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_TEXTURE_BLIT, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = std::get<4>(*MaterialStorage::shaders).version_create();
+		version = tuple_get<4>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
-		get_texture_uniform_data(std::get<1>(gen_code));
+		get_texture_uniform_data(tuple_get<1>(gen_code));
 
-	std::get<4>(*MaterialStorage::shaders).version_set_code(version,
-		std::get<6>(gen_code), std::get<4>(gen_code), std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code),
+	tuple_get<4>(*MaterialStorage::shaders).version_set_code(version,
+		tuple_get<6>(gen_code), tuple_get<4>(gen_code), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code),
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!std::get<4>(*MaterialStorage::shaders).version_is_valid(version));
+		!tuple_get<4>(*MaterialStorage::shaders).version_is_valid(version));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 	valid = true;
 }
 
@@ -3743,15 +3744,15 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderData::get_native_source_code(
 {
 	switch (mode) {
 	case RSE::SHADER_CANVAS_ITEM:
-		return std::get<0>(*MaterialStorage::shaders).version_get_native_source_code(version);
+		return tuple_get<0>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_SKY:
-		return std::get<1>(*MaterialStorage::shaders).version_get_native_source_code(version);
+		return tuple_get<1>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_SPATIAL:
-		return std::get<2>(*MaterialStorage::shaders).version_get_native_source_code(version);
+		return tuple_get<2>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_PARTICLES:
-		return std::get<3>(*MaterialStorage::shaders).version_get_native_source_code(version);
+		return tuple_get<3>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_TEXTURE_BLIT:
-		return std::get<4>(*MaterialStorage::shaders).version_get_native_source_code(version);
+		return tuple_get<4>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	default:
 		return RenderingServerTypes::ShaderNativeSourceCode();
 	}
@@ -3764,19 +3765,19 @@ ShaderData::~ShaderData()
 	}
 	switch (mode) {
 	case RSE::SHADER_CANVAS_ITEM:
-		std::get<0>(*MaterialStorage::shaders).version_free(version);
+		tuple_get<0>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_SKY:
-		std::get<1>(*MaterialStorage::shaders).version_free(version);
+		tuple_get<1>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_SPATIAL:
-		std::get<2>(*MaterialStorage::shaders).version_free(version);
+		tuple_get<2>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_PARTICLES:
-		std::get<3>(*MaterialStorage::shaders).version_free(version);
+		tuple_get<3>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_TEXTURE_BLIT:
-		std::get<4>(*MaterialStorage::shaders).version_free(version);
+		tuple_get<4>(*MaterialStorage::shaders).version_free(version);
 		break;
 	default:
 		break;
@@ -3885,410 +3886,410 @@ void GLES3::MaterialStorage::initialize()
 		// Setup CanvasItem compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["VERTEX"] = "vertex";
-		std::get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
-		std::get<0>(actions)["SHADOW_VERTEX"] = "shadow_vertex";
-		std::get<0>(actions)["UV"] = "uv";
-		std::get<0>(actions)["POINT_SIZE"] = "point_size";
+		tuple_get<0>(actions)["VERTEX"] = "vertex";
+		tuple_get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
+		tuple_get<0>(actions)["SHADOW_VERTEX"] = "shadow_vertex";
+		tuple_get<0>(actions)["UV"] = "uv";
+		tuple_get<0>(actions)["POINT_SIZE"] = "point_size";
 
-		std::get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
-		std::get<0>(actions)["CANVAS_MATRIX"] = "canvas_transform";
-		std::get<0>(actions)["SCREEN_MATRIX"] = "screen_transform";
-		std::get<0>(actions)["TIME"] = "time";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["AT_LIGHT_PASS"] = "false";
-		std::get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
+		tuple_get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
+		tuple_get<0>(actions)["CANVAS_MATRIX"] = "canvas_transform";
+		tuple_get<0>(actions)["SCREEN_MATRIX"] = "screen_transform";
+		tuple_get<0>(actions)["TIME"] = "time";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["AT_LIGHT_PASS"] = "false";
+		tuple_get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
 
-		std::get<0>(actions)["COLOR"] = "color";
-		std::get<0>(actions)["NORMAL"] = "normal";
-		std::get<0>(actions)["NORMAL_MAP"] = "normal_map";
-		std::get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
-		std::get<0>(actions)["TEXTURE"] = "color_texture";
-		std::get<0>(actions)["TEXTURE_PIXEL_SIZE"] = "color_texture_pixel_size";
-		std::get<0>(actions)["NORMAL_TEXTURE"] = "normal_texture";
-		std::get<0>(actions)["SPECULAR_SHININESS_TEXTURE"] = "specular_texture";
-		std::get<0>(actions)["SPECULAR_SHININESS"] = "specular_shininess";
-		std::get<0>(actions)["SCREEN_UV"] = "screen_uv";
-		std::get<0>(actions)["REGION_RECT"] = "region_rect";
-		std::get<0>(actions)["SCREEN_PIXEL_SIZE"] = "screen_pixel_size";
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
-		std::get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
-		std::get<0>(actions)["INSTANCE_ID"] = "gl_InstanceID";
-		std::get<0>(actions)["VERTEX_ID"] = "gl_VertexID";
+		tuple_get<0>(actions)["COLOR"] = "color";
+		tuple_get<0>(actions)["NORMAL"] = "normal";
+		tuple_get<0>(actions)["NORMAL_MAP"] = "normal_map";
+		tuple_get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
+		tuple_get<0>(actions)["TEXTURE"] = "color_texture";
+		tuple_get<0>(actions)["TEXTURE_PIXEL_SIZE"] = "color_texture_pixel_size";
+		tuple_get<0>(actions)["NORMAL_TEXTURE"] = "normal_texture";
+		tuple_get<0>(actions)["SPECULAR_SHININESS_TEXTURE"] = "specular_texture";
+		tuple_get<0>(actions)["SPECULAR_SHININESS"] = "specular_shininess";
+		tuple_get<0>(actions)["SCREEN_UV"] = "screen_uv";
+		tuple_get<0>(actions)["REGION_RECT"] = "region_rect";
+		tuple_get<0>(actions)["SCREEN_PIXEL_SIZE"] = "screen_pixel_size";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
+		tuple_get<0>(actions)["INSTANCE_ID"] = "gl_InstanceID";
+		tuple_get<0>(actions)["VERTEX_ID"] = "gl_VertexID";
 
-		std::get<0>(actions)["CUSTOM0"] = "custom0";
-		std::get<0>(actions)["CUSTOM1"] = "custom1";
+		tuple_get<0>(actions)["CUSTOM0"] = "custom0";
+		tuple_get<0>(actions)["CUSTOM1"] = "custom1";
 
-		std::get<0>(actions)["LIGHT_POSITION"] = "light_position";
-		std::get<0>(actions)["LIGHT_DIRECTION"] = "light_direction";
-		std::get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
-		std::get<0>(actions)["LIGHT_COLOR"] = "light_color";
-		std::get<0>(actions)["LIGHT_ENERGY"] = "light_energy";
-		std::get<0>(actions)["LIGHT"] = "light";
-		std::get<0>(actions)["SHADOW_MODULATE"] = "shadow_modulate";
+		tuple_get<0>(actions)["LIGHT_POSITION"] = "light_position";
+		tuple_get<0>(actions)["LIGHT_DIRECTION"] = "light_direction";
+		tuple_get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
+		tuple_get<0>(actions)["LIGHT_COLOR"] = "light_color";
+		tuple_get<0>(actions)["LIGHT_ENERGY"] = "light_energy";
+		tuple_get<0>(actions)["LIGHT"] = "light";
+		tuple_get<0>(actions)["SHADOW_MODULATE"] = "shadow_modulate";
 
-		std::get<0>(actions)["texture_sdf"] = "texture_sdf";
-		std::get<0>(actions)["texture_sdf_normal"] = "texture_sdf_normal";
-		std::get<0>(actions)["sdf_to_screen_uv"] = "sdf_to_screen_uv";
-		std::get<0>(actions)["screen_uv_to_sdf"] = "screen_uv_to_sdf";
+		tuple_get<0>(actions)["texture_sdf"] = "texture_sdf";
+		tuple_get<0>(actions)["texture_sdf_normal"] = "texture_sdf_normal";
+		tuple_get<0>(actions)["sdf_to_screen_uv"] = "sdf_to_screen_uv";
+		tuple_get<0>(actions)["screen_uv_to_sdf"] = "screen_uv_to_sdf";
 
-		std::get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
-		std::get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
-		std::get<2>(actions)["SCREEN_PIXEL_SIZE"] = "@SCREEN_UV";
-		std::get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
-		std::get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
-		std::get<2>(actions)["SPECULAR_SHININESS"] = "#define SPECULAR_SHININESS_USED\n";
-		std::get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
-		std::get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
+		tuple_get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
+		tuple_get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
+		tuple_get<2>(actions)["SCREEN_PIXEL_SIZE"] = "@SCREEN_UV";
+		tuple_get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["SPECULAR_SHININESS"] = "#define SPECULAR_SHININESS_USED\n";
+		tuple_get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
+		tuple_get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
 
-		std::get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
-		std::get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
-		std::get<1>(actions)["light_only"] = "#define MODE_LIGHT_ONLY\n";
-		std::get<1>(actions)["world_vertex_coords"] = "#define USE_WORLD_VERTEX_COORDS\n";
+		tuple_get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
+		tuple_get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
+		tuple_get<1>(actions)["light_only"] = "#define MODE_LIGHT_ONLY\n";
+		tuple_get<1>(actions)["world_vertex_coords"] = "#define USE_WORLD_VERTEX_COORDS\n";
 
-		std::get<9>(actions) = "global_shader_uniforms";
-		std::get<10>(actions) = "read_draw_data_instance_offset";
+		tuple_get<9>(actions) = "global_shader_uniforms";
+		tuple_get<10>(actions) = "read_draw_data_instance_offset";
 
-		std::get<5>(*shaders).initialize(actions);
+		tuple_get<5>(*shaders).initialize(actions);
 	}
 
 	{
 		// Setup Scene compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
-		std::get<0>(actions)["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
-		std::get<0>(actions)["VIEW_MATRIX"] = "scene_data_block.data.view_matrix";
-		std::get<0>(actions)["INV_VIEW_MATRIX"] = "scene_data_block.data.inv_view_matrix";
-		std::get<0>(actions)["PROJECTION_MATRIX"] = "projection_matrix";
-		std::get<0>(actions)["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
-		std::get<0>(actions)["MODELVIEW_MATRIX"] = "modelview";
-		std::get<0>(actions)["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
-		std::get<0>(actions)["MAIN_CAM_INV_VIEW_MATRIX"] =
+		tuple_get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
+		tuple_get<0>(actions)["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
+		tuple_get<0>(actions)["VIEW_MATRIX"] = "scene_data_block.data.view_matrix";
+		tuple_get<0>(actions)["INV_VIEW_MATRIX"] = "scene_data_block.data.inv_view_matrix";
+		tuple_get<0>(actions)["PROJECTION_MATRIX"] = "projection_matrix";
+		tuple_get<0>(actions)["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+		tuple_get<0>(actions)["MODELVIEW_MATRIX"] = "modelview";
+		tuple_get<0>(actions)["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
+		tuple_get<0>(actions)["MAIN_CAM_INV_VIEW_MATRIX"] =
 			"scene_data_block.data.main_cam_inv_view_matrix";
 
-		std::get<0>(actions)["VERTEX"] = "vertex";
-		std::get<0>(actions)["NORMAL"] = "normal";
-		std::get<0>(actions)["TANGENT"] = "tangent";
-		std::get<0>(actions)["BINORMAL"] = "binormal";
-		std::get<0>(actions)["POSITION"] = "position";
-		std::get<0>(actions)["UV"] = "uv_interp";
-		std::get<0>(actions)["UV2"] = "uv2_interp";
-		std::get<0>(actions)["COLOR"] = "color_interp";
-		std::get<0>(actions)["POINT_SIZE"] = "point_size";
-		std::get<0>(actions)["INSTANCE_ID"] = "gl_InstanceID";
-		std::get<0>(actions)["VERTEX_ID"] = "gl_VertexID";
-		std::get<0>(actions)["Z_CLIP_SCALE"] = "z_clip_scale";
+		tuple_get<0>(actions)["VERTEX"] = "vertex";
+		tuple_get<0>(actions)["NORMAL"] = "normal";
+		tuple_get<0>(actions)["TANGENT"] = "tangent";
+		tuple_get<0>(actions)["BINORMAL"] = "binormal";
+		tuple_get<0>(actions)["POSITION"] = "position";
+		tuple_get<0>(actions)["UV"] = "uv_interp";
+		tuple_get<0>(actions)["UV2"] = "uv2_interp";
+		tuple_get<0>(actions)["COLOR"] = "color_interp";
+		tuple_get<0>(actions)["POINT_SIZE"] = "point_size";
+		tuple_get<0>(actions)["INSTANCE_ID"] = "gl_InstanceID";
+		tuple_get<0>(actions)["VERTEX_ID"] = "gl_VertexID";
+		tuple_get<0>(actions)["Z_CLIP_SCALE"] = "z_clip_scale";
 
-		std::get<0>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "alpha_scissor_threshold";
-		std::get<0>(actions)["ALPHA_HASH_SCALE"] = "alpha_hash_scale";
-		std::get<0>(actions)["ALPHA_ANTIALIASING_EDGE"] = "alpha_antialiasing_edge";
-		std::get<0>(actions)["ALPHA_TEXTURE_COORDINATE"] = "alpha_texture_coordinate";
+		tuple_get<0>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "alpha_scissor_threshold";
+		tuple_get<0>(actions)["ALPHA_HASH_SCALE"] = "alpha_hash_scale";
+		tuple_get<0>(actions)["ALPHA_ANTIALIASING_EDGE"] = "alpha_antialiasing_edge";
+		tuple_get<0>(actions)["ALPHA_TEXTURE_COORDINATE"] = "alpha_texture_coordinate";
 
-		std::get<0>(actions)["TIME"] = "scene_data_block.data.time";
-		std::get<0>(actions)["EXPOSURE"] =
+		tuple_get<0>(actions)["TIME"] = "scene_data_block.data.time";
+		tuple_get<0>(actions)["EXPOSURE"] =
 			"(1.0 / scene_data_block.data.emissive_exposure_normalization)";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["OUTPUT_IS_SRGB"] = "SHADER_IS_SRGB";
-		std::get<0>(actions)["CLIP_SPACE_FAR"] = "SHADER_SPACE_FAR";
-		std::get<0>(actions)["IN_SHADOW_PASS"] = "IN_SHADOW_PASS";
-		std::get<0>(actions)["VIEWPORT_SIZE"] = "scene_data_block.data.viewport_size";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["OUTPUT_IS_SRGB"] = "SHADER_IS_SRGB";
+		tuple_get<0>(actions)["CLIP_SPACE_FAR"] = "SHADER_SPACE_FAR";
+		tuple_get<0>(actions)["IN_SHADOW_PASS"] = "IN_SHADOW_PASS";
+		tuple_get<0>(actions)["VIEWPORT_SIZE"] = "scene_data_block.data.viewport_size";
 
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
-		std::get<0>(actions)["FRONT_FACING"] = "gl_FrontFacing";
-		std::get<0>(actions)["NORMAL_MAP"] = "normal_map";
-		std::get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
-		std::get<0>(actions)["BENT_NORMAL_MAP"] = "bent_normal_map";
-		std::get<0>(actions)["ALBEDO"] = "albedo";
-		std::get<0>(actions)["ALPHA"] = "alpha";
-		std::get<0>(actions)["PREMUL_ALPHA_FACTOR"] = "premul_alpha";
-		std::get<0>(actions)["METALLIC"] = "metallic";
-		std::get<0>(actions)["SPECULAR"] = "specular";
-		std::get<0>(actions)["ROUGHNESS"] = "roughness";
-		std::get<0>(actions)["RIM"] = "rim";
-		std::get<0>(actions)["RIM_TINT"] = "rim_tint";
-		std::get<0>(actions)["CLEARCOAT"] = "clearcoat";
-		std::get<0>(actions)["CLEARCOAT_ROUGHNESS"] = "clearcoat_roughness";
-		std::get<0>(actions)["ANISOTROPY"] = "anisotropy";
-		std::get<0>(actions)["ANISOTROPY_FLOW"] = "anisotropy_flow";
-		std::get<0>(actions)["SSS_STRENGTH"] = "sss_strength";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_COLOR"] = "transmittance_color";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "transmittance_depth";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
-		std::get<0>(actions)["BACKLIGHT"] = "backlight";
-		std::get<0>(actions)["AO"] = "ao";
-		std::get<0>(actions)["AO_LIGHT_AFFECT"] = "ao_light_affect";
-		std::get<0>(actions)["EMISSION"] = "emission";
-		std::get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
-		std::get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
-		std::get<0>(actions)["SCREEN_UV"] = "screen_uv";
-		std::get<0>(actions)["DEPTH"] = "gl_FragDepth";
-		std::get<0>(actions)["FOG"] = "fog";
-		std::get<0>(actions)["RADIANCE"] = "custom_radiance";
-		std::get<0>(actions)["IRRADIANCE"] = "custom_irradiance";
-		std::get<0>(actions)["BONE_INDICES"] = "bone_attrib";
-		std::get<0>(actions)["BONE_WEIGHTS"] = "weight_attrib";
-		std::get<0>(actions)["CUSTOM0"] = "custom0_attrib";
-		std::get<0>(actions)["CUSTOM1"] = "custom1_attrib";
-		std::get<0>(actions)["CUSTOM2"] = "custom2_attrib";
-		std::get<0>(actions)["CUSTOM3"] = "custom3_attrib";
-		std::get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["FRONT_FACING"] = "gl_FrontFacing";
+		tuple_get<0>(actions)["NORMAL_MAP"] = "normal_map";
+		tuple_get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
+		tuple_get<0>(actions)["BENT_NORMAL_MAP"] = "bent_normal_map";
+		tuple_get<0>(actions)["ALBEDO"] = "albedo";
+		tuple_get<0>(actions)["ALPHA"] = "alpha";
+		tuple_get<0>(actions)["PREMUL_ALPHA_FACTOR"] = "premul_alpha";
+		tuple_get<0>(actions)["METALLIC"] = "metallic";
+		tuple_get<0>(actions)["SPECULAR"] = "specular";
+		tuple_get<0>(actions)["ROUGHNESS"] = "roughness";
+		tuple_get<0>(actions)["RIM"] = "rim";
+		tuple_get<0>(actions)["RIM_TINT"] = "rim_tint";
+		tuple_get<0>(actions)["CLEARCOAT"] = "clearcoat";
+		tuple_get<0>(actions)["CLEARCOAT_ROUGHNESS"] = "clearcoat_roughness";
+		tuple_get<0>(actions)["ANISOTROPY"] = "anisotropy";
+		tuple_get<0>(actions)["ANISOTROPY_FLOW"] = "anisotropy_flow";
+		tuple_get<0>(actions)["SSS_STRENGTH"] = "sss_strength";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_COLOR"] = "transmittance_color";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "transmittance_depth";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
+		tuple_get<0>(actions)["BACKLIGHT"] = "backlight";
+		tuple_get<0>(actions)["AO"] = "ao";
+		tuple_get<0>(actions)["AO_LIGHT_AFFECT"] = "ao_light_affect";
+		tuple_get<0>(actions)["EMISSION"] = "emission";
+		tuple_get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
+		tuple_get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
+		tuple_get<0>(actions)["SCREEN_UV"] = "screen_uv";
+		tuple_get<0>(actions)["DEPTH"] = "gl_FragDepth";
+		tuple_get<0>(actions)["FOG"] = "fog";
+		tuple_get<0>(actions)["RADIANCE"] = "custom_radiance";
+		tuple_get<0>(actions)["IRRADIANCE"] = "custom_irradiance";
+		tuple_get<0>(actions)["BONE_INDICES"] = "bone_attrib";
+		tuple_get<0>(actions)["BONE_WEIGHTS"] = "weight_attrib";
+		tuple_get<0>(actions)["CUSTOM0"] = "custom0_attrib";
+		tuple_get<0>(actions)["CUSTOM1"] = "custom1_attrib";
+		tuple_get<0>(actions)["CUSTOM2"] = "custom2_attrib";
+		tuple_get<0>(actions)["CUSTOM3"] = "custom3_attrib";
+		tuple_get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
 
-		std::get<0>(actions)["NODE_POSITION_WORLD"] = "model_matrix[3].xyz";
-		std::get<0>(actions)["CAMERA_POSITION_WORLD"] = "scene_data_block.data.inv_view_matrix[3].xyz";
-		std::get<0>(actions)["CAMERA_DIRECTION_WORLD"] = "scene_data_block.data.inv_view_matrix[2].xyz";
-		std::get<0>(actions)["CAMERA_VISIBLE_LAYERS"] = "scene_data_block.data.camera_visible_layers";
-		std::get<0>(actions)["NODE_POSITION_VIEW"] =
+		tuple_get<0>(actions)["NODE_POSITION_WORLD"] = "model_matrix[3].xyz";
+		tuple_get<0>(actions)["CAMERA_POSITION_WORLD"] = "scene_data_block.data.inv_view_matrix[3].xyz";
+		tuple_get<0>(actions)["CAMERA_DIRECTION_WORLD"] = "scene_data_block.data.inv_view_matrix[2].xyz";
+		tuple_get<0>(actions)["CAMERA_VISIBLE_LAYERS"] = "scene_data_block.data.camera_visible_layers";
+		tuple_get<0>(actions)["NODE_POSITION_VIEW"] =
 			"(scene_data_block.data.view_matrix * model_matrix)[3].xyz";
 
-		std::get<0>(actions)["IS_MULTIVIEW"] = "OUTPUT_IS_MULTIVIEW";
-		std::get<0>(actions)["VIEW_INDEX"] = "ViewIndex";
-		std::get<0>(actions)["VIEW_MONO_LEFT"] = "uint(0)";
-		std::get<0>(actions)["VIEW_RIGHT"] = "uint(1)";
-		std::get<0>(actions)["EYE_OFFSET"] = "eye_offset";
+		tuple_get<0>(actions)["IS_MULTIVIEW"] = "OUTPUT_IS_MULTIVIEW";
+		tuple_get<0>(actions)["VIEW_INDEX"] = "ViewIndex";
+		tuple_get<0>(actions)["VIEW_MONO_LEFT"] = "uint(0)";
+		tuple_get<0>(actions)["VIEW_RIGHT"] = "uint(1)";
+		tuple_get<0>(actions)["EYE_OFFSET"] = "eye_offset";
 
-		std::get<0>(actions)["VIEW"] = "view";
-		std::get<0>(actions)["SPECULAR_AMOUNT"] = "specular_amount";
-		std::get<0>(actions)["LIGHT_COLOR"] = "light_color";
-		std::get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
-		std::get<0>(actions)["LIGHT_IS_AREA"] = "is_area";
-		std::get<0>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
-		std::get<0>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
-		std::get<0>(actions)["LIGHT"] = "light";
-		std::get<0>(actions)["ATTENUATION"] = "attenuation";
-		std::get<0>(actions)["DIFFUSE_LIGHT"] = "diffuse_light";
-		std::get<0>(actions)["SPECULAR_LIGHT"] = "specular_light";
+		tuple_get<0>(actions)["VIEW"] = "view";
+		tuple_get<0>(actions)["SPECULAR_AMOUNT"] = "specular_amount";
+		tuple_get<0>(actions)["LIGHT_COLOR"] = "light_color";
+		tuple_get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
+		tuple_get<0>(actions)["LIGHT_IS_AREA"] = "is_area";
+		tuple_get<0>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
+		tuple_get<0>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
+		tuple_get<0>(actions)["LIGHT"] = "light";
+		tuple_get<0>(actions)["ATTENUATION"] = "attenuation";
+		tuple_get<0>(actions)["DIFFUSE_LIGHT"] = "diffuse_light";
+		tuple_get<0>(actions)["SPECULAR_LIGHT"] = "specular_light";
 
-		std::get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
-		std::get<2>(actions)["TANGENT"] = "#define TANGENT_USED\n";
-		std::get<2>(actions)["BINORMAL"] = "@TANGENT";
-		std::get<2>(actions)["RIM"] = "#define LIGHT_RIM_USED\n";
-		std::get<2>(actions)["RIM_TINT"] = "@RIM";
-		std::get<2>(actions)["CLEARCOAT"] = "#define LIGHT_CLEARCOAT_USED\n";
-		std::get<2>(actions)["CLEARCOAT_ROUGHNESS"] = "@CLEARCOAT";
-		std::get<2>(actions)["ANISOTROPY"] = "#define LIGHT_ANISOTROPY_USED\n";
-		std::get<2>(actions)["ANISOTROPY_FLOW"] = "@ANISOTROPY";
-		std::get<2>(actions)["AO"] = "#define AO_USED\n";
-		std::get<2>(actions)["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
-		std::get<2>(actions)["UV"] = "#define UV_USED\n";
-		std::get<2>(actions)["UV2"] = "#define UV2_USED\n";
-		std::get<2>(actions)["BONE_INDICES"] = "#define BONES_USED\n";
-		std::get<2>(actions)["BONE_WEIGHTS"] = "#define WEIGHTS_USED\n";
-		std::get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
-		std::get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
-		std::get<2>(actions)["CUSTOM2"] = "#define CUSTOM2_USED\n";
-		std::get<2>(actions)["CUSTOM3"] = "#define CUSTOM3_USED\n";
-		std::get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
-		std::get<2>(actions)["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
-		std::get<2>(actions)["BENT_NORMAL_MAP"] = "#define BENT_NORMAL_MAP_USED\n";
-		std::get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
-		std::get<2>(actions)["INSTANCE_CUSTOM"] = "#define ENABLE_INSTANCE_CUSTOM\n";
-		std::get<2>(actions)["POSITION"] = "#define OVERRIDE_POSITION\n";
-		std::get<2>(actions)["LIGHT_VERTEX"] = "#define LIGHT_VERTEX_USED\n";
-		std::get<2>(actions)["Z_CLIP_SCALE"] = "#define Z_CLIP_SCALE_USED\n";
-		std::get<2>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
-		std::get<2>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
-		std::get<2>(actions)["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		tuple_get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
+		tuple_get<2>(actions)["TANGENT"] = "#define TANGENT_USED\n";
+		tuple_get<2>(actions)["BINORMAL"] = "@TANGENT";
+		tuple_get<2>(actions)["RIM"] = "#define LIGHT_RIM_USED\n";
+		tuple_get<2>(actions)["RIM_TINT"] = "@RIM";
+		tuple_get<2>(actions)["CLEARCOAT"] = "#define LIGHT_CLEARCOAT_USED\n";
+		tuple_get<2>(actions)["CLEARCOAT_ROUGHNESS"] = "@CLEARCOAT";
+		tuple_get<2>(actions)["ANISOTROPY"] = "#define LIGHT_ANISOTROPY_USED\n";
+		tuple_get<2>(actions)["ANISOTROPY_FLOW"] = "@ANISOTROPY";
+		tuple_get<2>(actions)["AO"] = "#define AO_USED\n";
+		tuple_get<2>(actions)["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
+		tuple_get<2>(actions)["UV"] = "#define UV_USED\n";
+		tuple_get<2>(actions)["UV2"] = "#define UV2_USED\n";
+		tuple_get<2>(actions)["BONE_INDICES"] = "#define BONES_USED\n";
+		tuple_get<2>(actions)["BONE_WEIGHTS"] = "#define WEIGHTS_USED\n";
+		tuple_get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
+		tuple_get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
+		tuple_get<2>(actions)["CUSTOM2"] = "#define CUSTOM2_USED\n";
+		tuple_get<2>(actions)["CUSTOM3"] = "#define CUSTOM3_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
+		tuple_get<2>(actions)["BENT_NORMAL_MAP"] = "#define BENT_NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
+		tuple_get<2>(actions)["INSTANCE_CUSTOM"] = "#define ENABLE_INSTANCE_CUSTOM\n";
+		tuple_get<2>(actions)["POSITION"] = "#define OVERRIDE_POSITION\n";
+		tuple_get<2>(actions)["LIGHT_VERTEX"] = "#define LIGHT_VERTEX_USED\n";
+		tuple_get<2>(actions)["Z_CLIP_SCALE"] = "#define Z_CLIP_SCALE_USED\n";
+		tuple_get<2>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
+		tuple_get<2>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		tuple_get<2>(actions)["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
 
-		std::get<2>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
-		std::get<2>(actions)["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
-		std::get<2>(actions)["ALPHA_ANTIALIASING_EDGE"] = "#define ALPHA_ANTIALIASING_EDGE_USED\n";
-		std::get<2>(actions)["ALPHA_TEXTURE_COORDINATE"] = "@ALPHA_ANTIALIASING_EDGE";
-		std::get<2>(actions)["PREMULT_ALPHA_FACTOR"] = "#define PREMULT_ALPHA_USED";
+		tuple_get<2>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
+		tuple_get<2>(actions)["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
+		tuple_get<2>(actions)["ALPHA_ANTIALIASING_EDGE"] = "#define ALPHA_ANTIALIASING_EDGE_USED\n";
+		tuple_get<2>(actions)["ALPHA_TEXTURE_COORDINATE"] = "@ALPHA_ANTIALIASING_EDGE";
+		tuple_get<2>(actions)["PREMULT_ALPHA_FACTOR"] = "#define PREMULT_ALPHA_USED";
 
-		std::get<2>(actions)["SSS_STRENGTH"] = "#define ENABLE_SSS\n";
-		std::get<2>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "#define ENABLE_TRANSMITTANCE\n";
-		std::get<2>(actions)["BACKLIGHT"] = "#define LIGHT_BACKLIGHT_USED\n";
-		std::get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
+		tuple_get<2>(actions)["SSS_STRENGTH"] = "#define ENABLE_SSS\n";
+		tuple_get<2>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "#define ENABLE_TRANSMITTANCE\n";
+		tuple_get<2>(actions)["BACKLIGHT"] = "#define LIGHT_BACKLIGHT_USED\n";
+		tuple_get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
 
-		std::get<2>(actions)["FOG"] = "#define CUSTOM_FOG_USED\n";
-		std::get<2>(actions)["RADIANCE"] = "#define CUSTOM_RADIANCE_USED\n";
-		std::get<2>(actions)["IRRADIANCE"] = "#define CUSTOM_IRRADIANCE_USED\n";
+		tuple_get<2>(actions)["FOG"] = "#define CUSTOM_FOG_USED\n";
+		tuple_get<2>(actions)["RADIANCE"] = "#define CUSTOM_RADIANCE_USED\n";
+		tuple_get<2>(actions)["IRRADIANCE"] = "#define CUSTOM_IRRADIANCE_USED\n";
 
-		std::get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
-		std::get<1>(actions)["world_vertex_coords"] = "#define VERTEX_WORLD_COORDS_USED\n";
-		std::get<1>(actions)["ensure_correct_normals"] = "#define ENSURE_CORRECT_NORMALS\n";
-		std::get<1>(actions)["cull_front"] = "#define DO_SIDE_CHECK\n";
-		std::get<1>(actions)["cull_disabled"] = "#define DO_SIDE_CHECK\n";
-		std::get<1>(actions)["particle_trails"] = "#define USE_PARTICLE_TRAILS\n";
-		std::get<1>(actions)["depth_prepass_alpha"] = "#define USE_OPAQUE_PREPASS\n";
+		tuple_get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
+		tuple_get<1>(actions)["world_vertex_coords"] = "#define VERTEX_WORLD_COORDS_USED\n";
+		tuple_get<1>(actions)["ensure_correct_normals"] = "#define ENSURE_CORRECT_NORMALS\n";
+		tuple_get<1>(actions)["cull_front"] = "#define DO_SIDE_CHECK\n";
+		tuple_get<1>(actions)["cull_disabled"] = "#define DO_SIDE_CHECK\n";
+		tuple_get<1>(actions)["particle_trails"] = "#define USE_PARTICLE_TRAILS\n";
+		tuple_get<1>(actions)["depth_prepass_alpha"] = "#define USE_OPAQUE_PREPASS\n";
 
-		std::get<1>(actions)["diffuse_burley"] = "#define DIFFUSE_BURLEY\n";
-		std::get<1>(actions)["diffuse_lambert_wrap"] = "#define DIFFUSE_LAMBERT_WRAP\n";
-		std::get<1>(actions)["diffuse_toon"] = "#define DIFFUSE_TOON\n";
+		tuple_get<1>(actions)["diffuse_burley"] = "#define DIFFUSE_BURLEY\n";
+		tuple_get<1>(actions)["diffuse_lambert_wrap"] = "#define DIFFUSE_LAMBERT_WRAP\n";
+		tuple_get<1>(actions)["diffuse_toon"] = "#define DIFFUSE_TOON\n";
 
-		std::get<1>(actions)["sss_mode_skin"] = "#define SSS_MODE_SKIN\n";
+		tuple_get<1>(actions)["sss_mode_skin"] = "#define SSS_MODE_SKIN\n";
 
-		std::get<1>(actions)["specular_schlick_ggx"] = "#define SPECULAR_SCHLICK_GGX\n";
-		std::get<1>(actions)["specular_toon"] = "#define SPECULAR_TOON\n";
-		std::get<1>(actions)["specular_disabled"] = "#define SPECULAR_DISABLED\n";
-		std::get<1>(actions)["shadows_disabled"] = "#define SHADOWS_DISABLED\n";
-		std::get<1>(actions)["ambient_light_disabled"] = "#define AMBIENT_LIGHT_DISABLED\n";
-		std::get<1>(actions)["shadow_to_opacity"] = "#define USE_SHADOW_TO_OPACITY\n";
-		std::get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
+		tuple_get<1>(actions)["specular_schlick_ggx"] = "#define SPECULAR_SCHLICK_GGX\n";
+		tuple_get<1>(actions)["specular_toon"] = "#define SPECULAR_TOON\n";
+		tuple_get<1>(actions)["specular_disabled"] = "#define SPECULAR_DISABLED\n";
+		tuple_get<1>(actions)["shadows_disabled"] = "#define SHADOWS_DISABLED\n";
+		tuple_get<1>(actions)["ambient_light_disabled"] = "#define AMBIENT_LIGHT_DISABLED\n";
+		tuple_get<1>(actions)["shadow_to_opacity"] = "#define USE_SHADOW_TO_OPACITY\n";
+		tuple_get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
 		if (!GLES3::Config::force_vertex_shading) {
-			std::get<1>(actions)["vertex_lighting"] = "#define USE_VERTEX_LIGHTING\n";
+			tuple_get<1>(actions)["vertex_lighting"] = "#define USE_VERTEX_LIGHTING\n";
 		}
-		std::get<1>(actions)["fog_disabled"] = "#define FOG_DISABLED\n";
-		std::get<1>(actions)["specular_occlusion_disabled"] =
+		tuple_get<1>(actions)["fog_disabled"] = "#define FOG_DISABLED\n";
+		tuple_get<1>(actions)["specular_occlusion_disabled"] =
 			"#define SPECULAR_OCCLUSION_DISABLED\n";
 
-		std::get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
-		std::get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
+		tuple_get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
+		tuple_get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
 
-		std::get<12>(actions) = true;
-		std::get<13>(actions) = RendererCompositor::is_xr_enabled();
-		std::get<9>(actions) = "global_shader_uniforms";
-		std::get<10>(actions) = "instance_offset";
+		tuple_get<12>(actions) = true;
+		tuple_get<13>(actions) = RendererCompositor::is_xr_enabled();
+		tuple_get<9>(actions) = "global_shader_uniforms";
+		tuple_get<10>(actions) = "instance_offset";
 
-		std::get<6>(*shaders).initialize(actions);
+		tuple_get<6>(*shaders).initialize(actions);
 	}
 
 	{
 		// Setup Particles compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["COLOR"] = "out_color";
-		std::get<0>(actions)["VELOCITY"] = "out_velocity_flags.xyz";
-		std::get<0>(actions)["MASS"] = "mass";
-		std::get<0>(actions)["ACTIVE"] = "particle_active";
-		std::get<0>(actions)["RESTART"] = "restart";
-		std::get<0>(actions)["CUSTOM"] = "out_custom";
+		tuple_get<0>(actions)["COLOR"] = "out_color";
+		tuple_get<0>(actions)["VELOCITY"] = "out_velocity_flags.xyz";
+		tuple_get<0>(actions)["MASS"] = "mass";
+		tuple_get<0>(actions)["ACTIVE"] = "particle_active";
+		tuple_get<0>(actions)["RESTART"] = "restart";
+		tuple_get<0>(actions)["CUSTOM"] = "out_custom";
 		for (int i = 0; i < PARTICLES_MAX_USERDATAS; i++) {
 			String udname = "USERDATA" + itos(i + 1);
-			std::get<0>(actions)[udname] = "out_userdata" + itos(i + 1);
-			std::get<2>(actions)[udname] = "#define USERDATA" + itos(i + 1) + "_USED\n";
+			tuple_get<0>(actions)[udname] = "out_userdata" + itos(i + 1);
+			tuple_get<2>(actions)[udname] = "#define USERDATA" + itos(i + 1) + "_USED\n";
 		}
-		std::get<0>(actions)["TRANSFORM"] = "xform";
-		std::get<0>(actions)["TIME"] = "time";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["LIFETIME"] = "lifetime";
-		std::get<0>(actions)["DELTA"] = "local_delta";
-		std::get<0>(actions)["NUMBER"] = "particle_number";
-		std::get<0>(actions)["INDEX"] = "index";
-		std::get<0>(actions)["AMOUNT_RATIO"] = "amount_ratio";
-		std::get<0>(actions)["EMISSION_TRANSFORM"] = "emission_transform";
-		std::get<0>(actions)["RANDOM_SEED"] = "random_seed";
-		std::get<0>(actions)["RESTART_POSITION"] = "restart_position";
-		std::get<0>(actions)["RESTART_ROT_SCALE"] = "restart_rotation_scale";
-		std::get<0>(actions)["RESTART_VELOCITY"] = "restart_velocity";
-		std::get<0>(actions)["RESTART_COLOR"] = "restart_color";
-		std::get<0>(actions)["RESTART_CUSTOM"] = "restart_custom";
-		std::get<0>(actions)["COLLIDED"] = "collided";
-		std::get<0>(actions)["COLLISION_NORMAL"] = "collision_normal";
-		std::get<0>(actions)["COLLISION_DEPTH"] = "collision_depth";
-		std::get<0>(actions)["ATTRACTOR_FORCE"] = "attractor_force";
-		std::get<0>(actions)["EMITTER_VELOCITY"] = "emitter_velocity";
-		std::get<0>(actions)["INTERPOLATE_TO_END"] = "interp_to_end";
+		tuple_get<0>(actions)["TRANSFORM"] = "xform";
+		tuple_get<0>(actions)["TIME"] = "time";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["LIFETIME"] = "lifetime";
+		tuple_get<0>(actions)["DELTA"] = "local_delta";
+		tuple_get<0>(actions)["NUMBER"] = "particle_number";
+		tuple_get<0>(actions)["INDEX"] = "index";
+		tuple_get<0>(actions)["AMOUNT_RATIO"] = "amount_ratio";
+		tuple_get<0>(actions)["EMISSION_TRANSFORM"] = "emission_transform";
+		tuple_get<0>(actions)["RANDOM_SEED"] = "random_seed";
+		tuple_get<0>(actions)["RESTART_POSITION"] = "restart_position";
+		tuple_get<0>(actions)["RESTART_ROT_SCALE"] = "restart_rotation_scale";
+		tuple_get<0>(actions)["RESTART_VELOCITY"] = "restart_velocity";
+		tuple_get<0>(actions)["RESTART_COLOR"] = "restart_color";
+		tuple_get<0>(actions)["RESTART_CUSTOM"] = "restart_custom";
+		tuple_get<0>(actions)["COLLIDED"] = "collided";
+		tuple_get<0>(actions)["COLLISION_NORMAL"] = "collision_normal";
+		tuple_get<0>(actions)["COLLISION_DEPTH"] = "collision_depth";
+		tuple_get<0>(actions)["ATTRACTOR_FORCE"] = "attractor_force";
+		tuple_get<0>(actions)["EMITTER_VELOCITY"] = "emitter_velocity";
+		tuple_get<0>(actions)["INTERPOLATE_TO_END"] = "interp_to_end";
 
-		std::get<0>(actions)["FLAG_EMIT_POSITION"] = "uint(1)";
-		std::get<0>(actions)["FLAG_EMIT_ROT_SCALE"] = "uint(2)";
-		std::get<0>(actions)["FLAG_EMIT_VELOCITY"] = "uint(4)";
-		std::get<0>(actions)["FLAG_EMIT_COLOR"] = "uint(8)";
-		std::get<0>(actions)["FLAG_EMIT_CUSTOM"] = "uint(16)";
-		std::get<0>(actions)["emit_subparticle"] = "emit_subparticle";
-		std::get<2>(actions)["emit_subparticle"] =
+		tuple_get<0>(actions)["FLAG_EMIT_POSITION"] = "uint(1)";
+		tuple_get<0>(actions)["FLAG_EMIT_ROT_SCALE"] = "uint(2)";
+		tuple_get<0>(actions)["FLAG_EMIT_VELOCITY"] = "uint(4)";
+		tuple_get<0>(actions)["FLAG_EMIT_COLOR"] = "uint(8)";
+		tuple_get<0>(actions)["FLAG_EMIT_CUSTOM"] = "uint(16)";
+		tuple_get<0>(actions)["emit_subparticle"] = "emit_subparticle";
+		tuple_get<2>(actions)["emit_subparticle"] =
 			"\nbool emit_subparticle(mat4 p_xform, vec3 p_velocity, vec4 p_color, vec4 p_custom, "
 			"uint p_flags) {\n\treturn false;\n}\n";
 
-		std::get<1>(actions)["disable_force"] = "#define DISABLE_FORCE\n";
-		std::get<1>(actions)["disable_velocity"] = "#define DISABLE_VELOCITY\n";
-		std::get<1>(actions)["keep_data"] = "#define ENABLE_KEEP_DATA\n";
-		std::get<1>(actions)["collision_use_scale"] = "#define USE_COLLISION_SCALE\n";
+		tuple_get<1>(actions)["disable_force"] = "#define DISABLE_FORCE\n";
+		tuple_get<1>(actions)["disable_velocity"] = "#define DISABLE_VELOCITY\n";
+		tuple_get<1>(actions)["keep_data"] = "#define ENABLE_KEEP_DATA\n";
+		tuple_get<1>(actions)["collision_use_scale"] = "#define USE_COLLISION_SCALE\n";
 
-		std::get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
-		std::get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
+		tuple_get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
+		tuple_get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
 
-		std::get<9>(actions) = "global_shader_uniforms";
+		tuple_get<9>(actions) = "global_shader_uniforms";
 
-		std::get<7>(*shaders).initialize(actions);
+		tuple_get<7>(*shaders).initialize(actions);
 	}
 
 	{
 		// Setup Sky compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["COLOR"] = "color";
-		std::get<0>(actions)["ALPHA"] = "alpha";
-		std::get<0>(actions)["EYEDIR"] = "cube_normal";
-		std::get<0>(actions)["POSITION"] = "position";
-		std::get<0>(actions)["SKY_COORDS"] = "panorama_coords";
-		std::get<0>(actions)["SCREEN_UV"] = "uv";
-		std::get<0>(actions)["TIME"] = "time";
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["HALF_RES_COLOR"] = "half_res_color";
-		std::get<0>(actions)["QUARTER_RES_COLOR"] = "quarter_res_color";
-		std::get<0>(actions)["RADIANCE"] = "radiance";
-		std::get<0>(actions)["FOG"] = "custom_fog";
-		std::get<0>(actions)["LIGHT0_ENABLED"] =
+		tuple_get<0>(actions)["COLOR"] = "color";
+		tuple_get<0>(actions)["ALPHA"] = "alpha";
+		tuple_get<0>(actions)["EYEDIR"] = "cube_normal";
+		tuple_get<0>(actions)["POSITION"] = "position";
+		tuple_get<0>(actions)["SKY_COORDS"] = "panorama_coords";
+		tuple_get<0>(actions)["SCREEN_UV"] = "uv";
+		tuple_get<0>(actions)["TIME"] = "time";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["HALF_RES_COLOR"] = "half_res_color";
+		tuple_get<0>(actions)["QUARTER_RES_COLOR"] = "quarter_res_color";
+		tuple_get<0>(actions)["RADIANCE"] = "radiance";
+		tuple_get<0>(actions)["FOG"] = "custom_fog";
+		tuple_get<0>(actions)["LIGHT0_ENABLED"] =
 			"bool(directional_lights.data[0].enabled_bake_mode & DIRECTIONAL_LIGHT_ENABLED)";
-		std::get<0>(actions)["LIGHT0_DIRECTION"] = "directional_lights.data[0].direction_energy.xyz";
-		std::get<0>(actions)["LIGHT0_ENERGY"] = "directional_lights.data[0].direction_energy.w";
-		std::get<0>(actions)["LIGHT0_COLOR"] = "directional_lights.data[0].color_size.xyz";
-		std::get<0>(actions)["LIGHT0_SIZE"] = "directional_lights.data[0].color_size.w";
-		std::get<0>(actions)["LIGHT1_ENABLED"] =
+		tuple_get<0>(actions)["LIGHT0_DIRECTION"] = "directional_lights.data[0].direction_energy.xyz";
+		tuple_get<0>(actions)["LIGHT0_ENERGY"] = "directional_lights.data[0].direction_energy.w";
+		tuple_get<0>(actions)["LIGHT0_COLOR"] = "directional_lights.data[0].color_size.xyz";
+		tuple_get<0>(actions)["LIGHT0_SIZE"] = "directional_lights.data[0].color_size.w";
+		tuple_get<0>(actions)["LIGHT1_ENABLED"] =
 			"bool(directional_lights.data[1].enabled_bake_mode & DIRECTIONAL_LIGHT_ENABLED)";
-		std::get<0>(actions)["LIGHT1_DIRECTION"] = "directional_lights.data[1].direction_energy.xyz";
-		std::get<0>(actions)["LIGHT1_ENERGY"] = "directional_lights.data[1].direction_energy.w";
-		std::get<0>(actions)["LIGHT1_COLOR"] = "directional_lights.data[1].color_size.xyz";
-		std::get<0>(actions)["LIGHT1_SIZE"] = "directional_lights.data[1].color_size.w";
-		std::get<0>(actions)["LIGHT2_ENABLED"] =
+		tuple_get<0>(actions)["LIGHT1_DIRECTION"] = "directional_lights.data[1].direction_energy.xyz";
+		tuple_get<0>(actions)["LIGHT1_ENERGY"] = "directional_lights.data[1].direction_energy.w";
+		tuple_get<0>(actions)["LIGHT1_COLOR"] = "directional_lights.data[1].color_size.xyz";
+		tuple_get<0>(actions)["LIGHT1_SIZE"] = "directional_lights.data[1].color_size.w";
+		tuple_get<0>(actions)["LIGHT2_ENABLED"] =
 			"bool(directional_lights.data[2].enabled_bake_mode & DIRECTIONAL_LIGHT_ENABLED)";
-		std::get<0>(actions)["LIGHT2_DIRECTION"] = "directional_lights.data[2].direction_energy.xyz";
-		std::get<0>(actions)["LIGHT2_ENERGY"] = "directional_lights.data[2].direction_energy.w";
-		std::get<0>(actions)["LIGHT2_COLOR"] = "directional_lights.data[2].color_size.xyz";
-		std::get<0>(actions)["LIGHT2_SIZE"] = "directional_lights.data[2].color_size.w";
-		std::get<0>(actions)["LIGHT3_ENABLED"] =
+		tuple_get<0>(actions)["LIGHT2_DIRECTION"] = "directional_lights.data[2].direction_energy.xyz";
+		tuple_get<0>(actions)["LIGHT2_ENERGY"] = "directional_lights.data[2].direction_energy.w";
+		tuple_get<0>(actions)["LIGHT2_COLOR"] = "directional_lights.data[2].color_size.xyz";
+		tuple_get<0>(actions)["LIGHT2_SIZE"] = "directional_lights.data[2].color_size.w";
+		tuple_get<0>(actions)["LIGHT3_ENABLED"] =
 			"bool(directional_lights.data[3].enabled_bake_mode & DIRECTIONAL_LIGHT_ENABLED)";
-		std::get<0>(actions)["LIGHT3_DIRECTION"] = "directional_lights.data[3].direction_energy.xyz";
-		std::get<0>(actions)["LIGHT3_ENERGY"] = "directional_lights.data[3].direction_energy.w";
-		std::get<0>(actions)["LIGHT3_COLOR"] = "directional_lights.data[3].color_size.xyz";
-		std::get<0>(actions)["LIGHT3_SIZE"] = "directional_lights.data[3].color_size.w";
-		std::get<0>(actions)["AT_CUBEMAP_PASS"] = "AT_CUBEMAP_PASS";
-		std::get<0>(actions)["AT_HALF_RES_PASS"] = "AT_HALF_RES_PASS";
-		std::get<0>(actions)["AT_QUARTER_RES_PASS"] = "AT_QUARTER_RES_PASS";
-		std::get<2>(actions)["HALF_RES_COLOR"] = "\n#define USES_HALF_RES_COLOR\n";
-		std::get<2>(actions)["QUARTER_RES_COLOR"] = "\n#define USES_QUARTER_RES_COLOR\n";
-		std::get<1>(actions)["disable_fog"] = "#define DISABLE_FOG\n";
-		std::get<1>(actions)["use_debanding"] = "#define USE_DEBANDING\n";
+		tuple_get<0>(actions)["LIGHT3_DIRECTION"] = "directional_lights.data[3].direction_energy.xyz";
+		tuple_get<0>(actions)["LIGHT3_ENERGY"] = "directional_lights.data[3].direction_energy.w";
+		tuple_get<0>(actions)["LIGHT3_COLOR"] = "directional_lights.data[3].color_size.xyz";
+		tuple_get<0>(actions)["LIGHT3_SIZE"] = "directional_lights.data[3].color_size.w";
+		tuple_get<0>(actions)["AT_CUBEMAP_PASS"] = "AT_CUBEMAP_PASS";
+		tuple_get<0>(actions)["AT_HALF_RES_PASS"] = "AT_HALF_RES_PASS";
+		tuple_get<0>(actions)["AT_QUARTER_RES_PASS"] = "AT_QUARTER_RES_PASS";
+		tuple_get<2>(actions)["HALF_RES_COLOR"] = "\n#define USES_HALF_RES_COLOR\n";
+		tuple_get<2>(actions)["QUARTER_RES_COLOR"] = "\n#define USES_QUARTER_RES_COLOR\n";
+		tuple_get<1>(actions)["disable_fog"] = "#define DISABLE_FOG\n";
+		tuple_get<1>(actions)["use_debanding"] = "#define USE_DEBANDING\n";
 
-		std::get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
-		std::get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
+		tuple_get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
+		tuple_get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
 
-		std::get<9>(actions) = "global_shader_uniforms";
+		tuple_get<9>(actions) = "global_shader_uniforms";
 
-		std::get<8>(*shaders).initialize(actions);
+		tuple_get<8>(*shaders).initialize(actions);
 	}
 
 	{
 		// Setup TextureBlit compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["TIME"] = "time";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["TIME"] = "time";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
 
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
 
-		std::get<0>(actions)["UV"] = "uv";
-		std::get<0>(actions)["MODULATE"] = "modulate";
+		tuple_get<0>(actions)["UV"] = "uv";
+		tuple_get<0>(actions)["MODULATE"] = "modulate";
 
-		std::get<0>(actions)["COLOR0"] = "color0";
-		std::get<0>(actions)["COLOR1"] = "color1";
-		std::get<0>(actions)["COLOR2"] = "color2";
-		std::get<0>(actions)["COLOR3"] = "color3";
+		tuple_get<0>(actions)["COLOR0"] = "color0";
+		tuple_get<0>(actions)["COLOR1"] = "color1";
+		tuple_get<0>(actions)["COLOR2"] = "color2";
+		tuple_get<0>(actions)["COLOR3"] = "color3";
 
-		std::get<9>(*shaders).initialize(actions);
+		tuple_get<9>(*shaders).initialize(actions);
 	}
 }
 
@@ -4351,7 +4352,7 @@ void GLES3::TextureStorage::_tex_blit_shader_initialize()
 		String global_defines;
 		global_defines +=
 			"#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
-		std::get<4>(*MaterialStorage::shaders).initialize(global_defines, 1);
+		tuple_get<4>(*MaterialStorage::shaders).initialize(global_defines, 1);
 	}
 
 	{
@@ -5987,24 +5988,24 @@ void GLES3::TextureStorage::texture_debug_usage(List<RenderingServerTypes::Textu
 			continue;
 		}
 		RenderingServerTypes::TextureInfo tinfo;
-		std::get<6>(tinfo) = t->path;
-		std::get<4>(tinfo) = t->format;
-		std::get<1>(tinfo) = t->alloc_width;
-		std::get<2>(tinfo) = t->alloc_height;
-		std::get<5>(tinfo) = t->total_data_size;
-		std::get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
+		tuple_get<6>(tinfo) = t->path;
+		tuple_get<4>(tinfo) = t->format;
+		tuple_get<1>(tinfo) = t->alloc_width;
+		tuple_get<2>(tinfo) = t->alloc_height;
+		tuple_get<5>(tinfo) = t->total_data_size;
+		tuple_get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
 
 		switch (t->type) {
 		case Texture::TYPE_3D:
-			std::get<3>(tinfo) = t->depth;
+			tuple_get<3>(tinfo) = t->depth;
 			break;
 
 		case Texture::TYPE_LAYERED:
-			std::get<3>(tinfo) = t->layers;
+			tuple_get<3>(tinfo) = t->layers;
 			break;
 
 		default:
-			std::get<3>(tinfo) = 0;
+			tuple_get<3>(tinfo) = 0;
 			break;
 		}
 
@@ -6978,10 +6979,10 @@ void GLES3::TextureStorage::_clear_render_target(RenderTarget* rt)
 	// Dispose of the cached fbo's and the allocated textures
 	for (KeyValue<uint32_t, RenderTarget::RenderTarget::FBOCacheEntry>& E :
 		rt->overridden_fbo_cache) {
-		glDeleteTextures(std::get<5>(E.value).size(), std::get<5>(E.value).ptr());
+		glDeleteTextures(tuple_get<5>(E.value).size(), tuple_get<5>(E.value).ptr());
 		// Don't delete the current FBO, we'll do that a couple lines down.
-		if (std::get<0>(E.value) != rt->fbo) {
-			glDeleteFramebuffers(1, &std::get<0>(E.value));
+		if (tuple_get<0>(E.value) != rt->fbo) {
+			glDeleteFramebuffers(1, &tuple_get<0>(E.value));
 		}
 	}
 	rt->overridden_fbo_cache.clear();
@@ -7183,11 +7184,11 @@ void GLES3::TextureStorage::render_target_set_override(RID p_render_target, RID 
 
 	RBMap<uint32_t, RenderTarget::RenderTarget::FBOCacheEntry>::Element* cache;
 	if ((cache = rt->overridden_fbo_cache.find(hash_key)) != nullptr) {
-		rt->fbo = std::get<0>(cache->get());
-		rt->color = std::get<1>(cache->get());
-		rt->depth = std::get<2>(cache->get());
-		rt->depth_has_stencil = std::get<3>(cache->get());
-		rt->size = std::get<4>(cache->get());
+		rt->fbo = tuple_get<0>(cache->get());
+		rt->color = tuple_get<1>(cache->get());
+		rt->depth = tuple_get<2>(cache->get());
+		rt->depth_has_stencil = tuple_get<3>(cache->get());
+		rt->size = tuple_get<4>(cache->get());
 		rt->texture = p_color_texture;
 		create_new_color_fbo = false;
 	}
@@ -7217,16 +7218,16 @@ void GLES3::TextureStorage::render_target_set_override(RID p_render_target, RID 
 		_update_render_target_color(rt);
 
 		RenderTarget::RenderTarget::FBOCacheEntry new_entry;
-		std::get<0>(new_entry) = rt->fbo;
-		std::get<1>(new_entry) = rt->color;
-		std::get<2>(new_entry) = rt->depth;
-		std::get<4>(new_entry) = rt->size;
+		tuple_get<0>(new_entry) = rt->fbo;
+		tuple_get<1>(new_entry) = rt->color;
+		tuple_get<2>(new_entry) = rt->depth;
+		tuple_get<4>(new_entry) = rt->size;
 		// Keep track of any textures we had to allocate because they weren't overridden.
 		if (p_color_texture.is_null()) {
-			std::get<5>(new_entry).push_back(rt->color);
+			tuple_get<5>(new_entry).push_back(rt->color);
 		}
 		if (p_depth_texture.is_null()) {
-			std::get<5>(new_entry).push_back(rt->depth);
+			tuple_get<5>(new_entry).push_back(rt->depth);
 		}
 		rt->overridden_fbo_cache.insert(hash_key, new_entry);
 	}

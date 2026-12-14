@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
 #include "core/io/packet_peer_udp.hh"
@@ -807,24 +808,24 @@ void DisplayServerWindows::_thread_fd_monitor(void *p_ud) {
 			if (fd->callback.is_valid()) {
 				MutexLock lock(ds->file_dialog_mutex);
 				FileDialogCallback cb;
-				std::get<0>(cb) = fd->callback;
-				std::get<1>(cb) = true;
-				std::get<2>(cb) = file_names;
-				std::get<3>(cb) = index;
-				std::get<4>(cb) = options;
-				std::get<5>(cb) = fd->options_in_cb;
+				tuple_get<0>(cb) = fd->callback;
+				tuple_get<1>(cb) = true;
+				tuple_get<2>(cb) = file_names;
+				tuple_get<3>(cb) = index;
+				tuple_get<4>(cb) = options;
+				tuple_get<5>(cb) = fd->options_in_cb;
 				ds->pending_cbs.push_back(cb);
 			}
 		} else {
 			if (fd->callback.is_valid()) {
 				MutexLock lock(ds->file_dialog_mutex);
 				FileDialogCallback cb;
-				std::get<0>(cb) = fd->callback;
-				std::get<1>(cb) = false;
-				std::get<2>(cb) = Vector<String>();
-				std::get<3>(cb) = index;
-				std::get<4>(cb) = options;
-				std::get<5>(cb) = fd->options_in_cb;
+				tuple_get<0>(cb) = fd->callback;
+				tuple_get<1>(cb) = false;
+				tuple_get<2>(cb) = Vector<String>();
+				tuple_get<3>(cb) = index;
+				tuple_get<4>(cb) = options;
+				tuple_get<5>(cb) = fd->options_in_cb;
 				ds->pending_cbs.push_back(cb);
 			}
 		}
@@ -833,12 +834,12 @@ void DisplayServerWindows::_thread_fd_monitor(void *p_ud) {
 		if (fd->callback.is_valid()) {
 			MutexLock lock(ds->file_dialog_mutex);
 			FileDialogCallback cb;
-			std::get<0>(cb) = fd->callback;
-			std::get<1>(cb) = false;
-			std::get<2>(cb) = Vector<String>();
-			std::get<3>(cb) = 0;
-			std::get<4>(cb) = Dictionary();
-			std::get<5>(cb) = fd->options_in_cb;
+			tuple_get<0>(cb) = fd->callback;
+			tuple_get<1>(cb) = false;
+			tuple_get<2>(cb) = Vector<String>();
+			tuple_get<3>(cb) = 0;
+			tuple_get<4>(cb) = Dictionary();
+			tuple_get<5>(cb) = fd->options_in_cb;
 			ds->pending_cbs.push_back(cb);
 		}
 	}
@@ -929,23 +930,23 @@ void DisplayServerWindows::process_file_dialog_callbacks() {
 		FileDialogCallback cb = pending_cbs.front()->get();
 		pending_cbs.pop_front();
 
-		if (std::get<5>(cb)) {
+		if (tuple_get<5>(cb)) {
 			Variant ret;
 			Callable::CallError ce;
-			const Variant *args[4] = { &std::get<1>(cb), &std::get<2>(cb), &std::get<3>(cb), &std::get<4>(cb) };
+			const Variant *args[4] = { &tuple_get<1>(cb), &tuple_get<2>(cb), &tuple_get<3>(cb), &tuple_get<4>(cb) };
 
-			std::get<0>(cb).callp(args, 4, ret, ce);
+			tuple_get<0>(cb).callp(args, 4, ret, ce);
 			if (ce.error != Callable::CallError::CALL_OK) {
-				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(std::get<0>(cb), args, 4, ce)));
+				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(tuple_get<0>(cb), args, 4, ce)));
 			}
 		} else {
 			Variant ret;
 			Callable::CallError ce;
-			const Variant *args[3] = { &std::get<1>(cb), &std::get<2>(cb), &std::get<3>(cb) };
+			const Variant *args[3] = { &tuple_get<1>(cb), &tuple_get<2>(cb), &tuple_get<3>(cb) };
 
-			std::get<0>(cb).callp(args, 3, ret, ce);
+			tuple_get<0>(cb).callp(args, 3, ret, ce);
 			if (ce.error != Callable::CallError::CALL_OK) {
-				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(std::get<0>(cb), args, 3, ce)));
+				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(tuple_get<0>(cb), args, 3, ce)));
 			}
 		}
 	}
@@ -1237,7 +1238,7 @@ bool DisplayServerWindows::clipboard_has_image() const {
 // Screen & Monitor Management
 // ---------------------------------------------------------------------------
 
-using MonitorEnumData = std::tuple<int, int, HMONITOR, Point2, Size2, Rect2i, Vector<DISPLAYCONFIG_PATH_INFO>, Vector<DISPLAYCONFIG_MODE_INFO>, float, int>;
+using MonitorEnumData = FlatTuple<int, int, HMONITOR, Point2, Size2, Rect2i, Vector<DISPLAYCONFIG_PATH_INFO>, Vector<DISPLAYCONFIG_MODE_INFO>, float, int>;
 static inline MonitorEnumData make_monitor_enum_data() {
 	return MonitorEnumData(0, 0, nullptr, Point2(), Size2(), Rect2i(), Vector<DISPLAYCONFIG_PATH_INFO>(), Vector<DISPLAYCONFIG_MODE_INFO>(), 0.0f, 96);
 }
@@ -1245,21 +1246,21 @@ static inline MonitorEnumData make_monitor_enum_data() {
 static BOOL CALLBACK _MonitorEnumProcPrim(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 	if ((lprcMonitor->left == 0) && (lprcMonitor->top == 0)) {
-		std::get<1>(*data) = std::get<0>(*data);
+		tuple_get<1>(*data) = tuple_get<0>(*data);
 		return FALSE;
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcScreen(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (std::get<2>(*data) == hMonitor) {
-		std::get<1>(*data) = std::get<0>(*data);
+	if (tuple_get<2>(*data) == hMonitor) {
+		tuple_get<1>(*data) = tuple_get<0>(*data);
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
@@ -1272,19 +1273,19 @@ static BOOL CALLBACK _MonitorEnumProcCount(HMONITOR hMonitor, HDC hdcMonitor, LP
 static BOOL CALLBACK _MonitorEnumProcMonitor(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 
-	if (std::get<1>(*data) == std::get<0>(*data)) {
-		std::get<2>(*data) = hMonitor;
+	if (tuple_get<1>(*data) == tuple_get<0>(*data)) {
+		tuple_get<2>(*data) = hMonitor;
 		return FALSE;
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
 static HMONITOR _get_hmonitor_of_screen(int p_screen) {
-	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); tuple_get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcMonitor, (LPARAM)&data);
-	return std::get<2>(data);
+	return tuple_get<2>(data);
 }
 
 int DisplayServerWindows::get_screen_count() const {
@@ -1298,15 +1299,15 @@ int DisplayServerWindows::get_screen_count() const {
 int DisplayServerWindows::get_primary_screen() const {
 	MonitorEnumData data = make_monitor_enum_data();
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcPrim, (LPARAM)&data);
-	return std::get<1>(data);
+	return tuple_get<1>(data);
 }
 
 int DisplayServerWindows::get_keyboard_focus_screen() const {
 	HWND hwnd = GetForegroundWindow();
 	if (hwnd) {
-		MonitorEnumData data = make_monitor_enum_data(); std::get<2>(data) = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+		MonitorEnumData data = make_monitor_enum_data(); tuple_get<2>(data) = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
 		EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcScreen, (LPARAM)&data);
-		return std::get<1>(data);
+		return tuple_get<1>(data);
 	} else {
 		return get_primary_screen();
 	}
@@ -1314,18 +1315,18 @@ int DisplayServerWindows::get_keyboard_focus_screen() const {
 
 static BOOL CALLBACK _MonitorEnumProcPos(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (std::get<0>(*data) == std::get<1>(*data)) {
-		std::get<3>(*data).x = lprcMonitor->left;
-		std::get<3>(*data).y = lprcMonitor->top;
+	if (tuple_get<0>(*data) == tuple_get<1>(*data)) {
+		tuple_get<3>(*data).x = lprcMonitor->left;
+		tuple_get<3>(*data).y = lprcMonitor->top;
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcOrigin(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	std::get<3>(*data) = std::get<3>(*data).min(Point2(lprcMonitor->left, lprcMonitor->top));
+	tuple_get<3>(*data) = tuple_get<3>(*data).min(Point2(lprcMonitor->left, lprcMonitor->top));
 
 	return TRUE;
 }
@@ -1335,7 +1336,7 @@ Point2i DisplayServerWindows::_get_screens_origin() const {
 
 	MonitorEnumData data = make_monitor_enum_data();
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcOrigin, (LPARAM)&data);
-	return std::get<3>(data);
+	return tuple_get<3>(data);
 }
 
 Point2i DisplayServerWindows::screen_get_position(int p_screen) const {
@@ -1345,19 +1346,19 @@ Point2i DisplayServerWindows::screen_get_position(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Point2i());
 
-	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); tuple_get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcPos, (LPARAM)&data);
-	return std::get<3>(data) - _get_screens_origin();
+	return tuple_get<3>(data) - _get_screens_origin();
 }
 
 static BOOL CALLBACK _MonitorEnumProcSize(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (std::get<0>(*data) == std::get<1>(*data)) {
-		std::get<4>(*data).x = lprcMonitor->right - lprcMonitor->left;
-		std::get<4>(*data).y = lprcMonitor->bottom - lprcMonitor->top;
+	if (tuple_get<0>(*data) == tuple_get<1>(*data)) {
+		tuple_get<4>(*data).x = lprcMonitor->right - lprcMonitor->left;
+		tuple_get<4>(*data).y = lprcMonitor->bottom - lprcMonitor->top;
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
@@ -1368,39 +1369,39 @@ Size2i DisplayServerWindows::screen_get_size(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Size2i());
 
-	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); tuple_get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcSize, (LPARAM)&data);
-	return std::get<4>(data);
+	return tuple_get<4>(data);
 }
 
 static BOOL CALLBACK _MonitorEnumProcUsableSize(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (std::get<0>(*data) == std::get<1>(*data)) {
+	if (tuple_get<0>(*data) == tuple_get<1>(*data)) {
 		MONITORINFO minfo;
 		memset(&minfo, 0, sizeof(MONITORINFO));
 		minfo.cbSize = sizeof(MONITORINFO);
 		GetMonitorInfoA(hMonitor, &minfo);
 
-		std::get<5>(*data).position.x = minfo.rcWork.left;
-		std::get<5>(*data).position.y = minfo.rcWork.top;
-		std::get<5>(*data).size.x = minfo.rcWork.right - minfo.rcWork.left;
-		std::get<5>(*data).size.y = minfo.rcWork.bottom - minfo.rcWork.top;
+		tuple_get<5>(*data).position.x = minfo.rcWork.left;
+		tuple_get<5>(*data).position.y = minfo.rcWork.top;
+		tuple_get<5>(*data).size.x = minfo.rcWork.right - minfo.rcWork.left;
+		tuple_get<5>(*data).size.y = minfo.rcWork.bottom - minfo.rcWork.top;
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (std::get<0>(*data) == std::get<1>(*data)) {
+	if (tuple_get<0>(*data) == tuple_get<1>(*data)) {
 		MONITORINFOEXW minfo;
 		memset(&minfo, 0, sizeof(minfo));
 		minfo.cbSize = sizeof(minfo);
 		GetMonitorInfoW(hMonitor, &minfo);
 
 		bool found = false;
-		for (const DISPLAYCONFIG_PATH_INFO &path : std::get<6>(*data)) {
+		for (const DISPLAYCONFIG_PATH_INFO &path : tuple_get<6>(*data)) {
 			DISPLAYCONFIG_SOURCE_DEVICE_NAME source_name;
 			memset(&source_name, 0, sizeof(source_name));
 			source_name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
@@ -1409,7 +1410,7 @@ static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonit
 			source_name.header.id = path.sourceInfo.id;
 			if (DisplayConfigGetDeviceInfo(&source_name.header) == ERROR_SUCCESS) {
 				if (wcscmp(minfo.szDevice, source_name.viewGdiDeviceName) == 0 && path.targetInfo.refreshRate.Numerator != 0 && path.targetInfo.refreshRate.Denominator != 0) {
-					std::get<8>(*data) = (double)path.targetInfo.refreshRate.Numerator / (double)path.targetInfo.refreshRate.Denominator;
+					tuple_get<8>(*data) = (double)path.targetInfo.refreshRate.Numerator / (double)path.targetInfo.refreshRate.Denominator;
 					found = true;
 					break;
 				}
@@ -1421,11 +1422,11 @@ static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonit
 			dm.dmSize = sizeof(dm);
 			EnumDisplaySettingsW(minfo.szDevice, ENUM_CURRENT_SETTINGS, &dm);
 
-			std::get<8>(*data) = dm.dmDisplayFrequency;
+			tuple_get<8>(*data) = dm.dmDisplayFrequency;
 		}
 	}
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 	return TRUE;
 }
 
@@ -1436,10 +1437,10 @@ Rect2i DisplayServerWindows::screen_get_usable_rect(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Rect2i());
 
-	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); tuple_get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcUsableSize, (LPARAM)&data);
-	std::get<5>(data).position -= _get_screens_origin();
-	return std::get<5>(data);
+	tuple_get<5>(data).position -= _get_screens_origin();
+	return tuple_get<5>(data);
 }
 
 static int QueryDpiForMonitor(HMONITOR hmon) {
@@ -1474,10 +1475,10 @@ static int QueryDpiForMonitor(HMONITOR hmon) {
 static BOOL CALLBACK _MonitorEnumProcDpi(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 
-	std::get<0>(*data)++;
+	tuple_get<0>(*data)++;
 
-	if (std::get<0>(*data) == std::get<1>(*data)) {
-		std::get<9>(*data) = QueryDpiForMonitor(hMonitor);
+	if (tuple_get<0>(*data) == tuple_get<1>(*data)) {
+		tuple_get<9>(*data) = QueryDpiForMonitor(hMonitor);
 		return FALSE;
 	}
 	return TRUE;
@@ -1489,12 +1490,12 @@ int DisplayServerWindows::screen_get_dpi(int p_screen) const {
 	p_screen = _get_screen_index(p_screen);
 
 	MonitorEnumData data = make_monitor_enum_data();
-	std::get<0>(data) = -1;
-	std::get<1>(data) = p_screen;
+	tuple_get<0>(data) = -1;
+	tuple_get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcDpi, (LPARAM)&data);
 
-	ERR_FAIL_COND_V_MSG(std::get<0>(data) < p_screen, 96, vformat("Screen index %d out of range [0, %d].", p_screen, std::get<0>(data)));
-	return std::get<9>(data);
+	ERR_FAIL_COND_V_MSG(tuple_get<0>(data) < p_screen, 96, vformat("Screen index %d out of range [0, %d].", p_screen, tuple_get<0>(data)));
+	return tuple_get<9>(data);
 }
 
 Color DisplayServerWindows::screen_get_pixel(const Point2i &p_position) const {
@@ -1732,21 +1733,21 @@ float DisplayServerWindows::screen_get_refresh_rate(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, SCREEN_REFRESH_RATE_FALLBACK);
 
-	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen; std::get<8>(data) = SCREEN_REFRESH_RATE_FALLBACK;
+	MonitorEnumData data = make_monitor_enum_data(); tuple_get<1>(data) = p_screen; tuple_get<8>(data) = SCREEN_REFRESH_RATE_FALLBACK;
 
 	uint32_t path_count = 0;
 	uint32_t mode_count = 0;
 	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) == ERROR_SUCCESS) {
-		std::get<6>(data).resize(path_count);
-		std::get<7>(data).resize(mode_count);
-		if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, std::get<6>(data).ptrw(), &mode_count, std::get<7>(data).ptrw(), nullptr) != ERROR_SUCCESS) {
-			std::get<6>(data).clear();
-			std::get<7>(data).clear();
+		tuple_get<6>(data).resize(path_count);
+		tuple_get<7>(data).resize(mode_count);
+		if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, tuple_get<6>(data).ptrw(), &mode_count, tuple_get<7>(data).ptrw(), nullptr) != ERROR_SUCCESS) {
+			tuple_get<6>(data).clear();
+			tuple_get<7>(data).clear();
 		}
 	}
 
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcRefreshRate, (LPARAM)&data);
-	return std::get<8>(data);
+	return tuple_get<8>(data);
 }
 
 void DisplayServerWindows::screen_set_keep_on(bool p_enable) {
@@ -8738,7 +8739,7 @@ PFNWGLDELETECONTEXT gd_wglDeleteContext;
 PFNWGLGETPROCADDRESS gd_wglGetProcAddress;
 
 Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_display) {
-	Error err = _configure_pixel_format(std::get<1>(win));
+	Error err = _configure_pixel_format(tuple_get<1>(win));
 	if (err != OK) {
 		return err;
 	}
@@ -8755,13 +8756,13 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		return ERR_CANT_CREATE;
 	}
 
-	gl_display = gd_wglCreateContext(std::get<1>(win));
+	gl_display = gd_wglCreateContext(tuple_get<1>(win));
 	if (!gl_display) // Are We Able To Get A Rendering Context?
 	{
 		return ERR_CANT_CREATE; // Return FALSE
 	}
 
-	if (!gd_wglMakeCurrent(std::get<1>(win), gl_display)) {
+	if (!gd_wglMakeCurrent(tuple_get<1>(win), gl_display)) {
 		ERR_PRINT("Could not attach OpenGL context to newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -8784,21 +8785,21 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		return ERR_CANT_CREATE;
 	}
 
-	HGLRC new_hRC = wglCreateContextAttribsARB(std::get<1>(win), nullptr, attribs);
+	HGLRC new_hRC = wglCreateContextAttribsARB(tuple_get<1>(win), nullptr, attribs);
 	if (!new_hRC) {
 		gd_wglDeleteContext(gl_display);
 		gl_display = nullptr;
 		return ERR_CANT_CREATE;
 	}
 
-	if (!gd_wglMakeCurrent(std::get<1>(win), nullptr)) {
+	if (!gd_wglMakeCurrent(tuple_get<1>(win), nullptr)) {
 		ERR_PRINT("Could not detach OpenGL context from newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
 	gd_wglDeleteContext(gl_display);
 	gl_display = new_hRC;
 
-	if (!gd_wglMakeCurrent(std::get<1>(win), gl_display)) // Try to activate the rendering context.
+	if (!gd_wglMakeCurrent(tuple_get<1>(win), gl_display)) // Try to activate the rendering context.
 	{
 		ERR_PRINT("Could not attach OpenGL context to newly created window with replaced OpenGL context: " + gl_format_error_message(GetLastError()));
 		gd_wglDeleteContext(gl_display);
@@ -8826,12 +8827,12 @@ Error GLManagerNative_Windows::window_create(DisplayServerEnums::WindowID p_wind
 	}
 
 	GLWindow win;
-	std::get<2>(win) = p_hwnd;
-	std::get<1>(win) = hDC;
+	tuple_get<2>(win) = p_hwnd;
+	tuple_get<1>(win) = hDC;
 
-	std::get<3>(win) = _find_or_create_display(win);
+	tuple_get<3>(win) = _find_or_create_display(win);
 
-	if (std::get<3>(win) == -1) {
+	if (tuple_get<3>(win) == -1) {
 		return FAILED;
 	}
 
@@ -8858,7 +8859,7 @@ void GLManagerNative_Windows::release_current() {
 		return;
 	}
 
-	if (!gd_wglMakeCurrent(std::get<1>(*_current_window), nullptr)) {
+	if (!gd_wglMakeCurrent(tuple_get<1>(*_current_window), nullptr)) {
 		ERR_PRINT("Could not detach OpenGL context from window marked current: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -8878,8 +8879,8 @@ void GLManagerNative_Windows::window_make_current(DisplayServerEnums::WindowID p
 		return;
 	}
 
-	const GLDisplay &disp = get_display(std::get<3>(win));
-	if (!gd_wglMakeCurrent(std::get<1>(win), disp)) {
+	const GLDisplay &disp = get_display(tuple_get<3>(win));
+	if (!gd_wglMakeCurrent(tuple_get<1>(win), disp)) {
 		ERR_PRINT("Could not switch OpenGL context to other window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -8887,7 +8888,7 @@ void GLManagerNative_Windows::window_make_current(DisplayServerEnums::WindowID p
 }
 
 void GLManagerNative_Windows::swap_buffers() {
-	SwapBuffers(std::get<1>(*_current_window));
+	SwapBuffers(tuple_get<1>(*_current_window));
 }
 
 Error GLManagerNative_Windows::initialize() {
@@ -8903,7 +8904,7 @@ void GLManagerNative_Windows::set_use_vsync(DisplayServerEnums::WindowID p_windo
 	}
 
 	if (wglSwapIntervalEXT) {
-		std::get<0>(win) = p_use;
+		tuple_get<0>(win) = p_use;
 
 		if (!wglSwapIntervalEXT(p_use ? 1 : 0)) {
 			WARN_PRINT_ONCE("Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.");
@@ -8914,16 +8915,16 @@ void GLManagerNative_Windows::set_use_vsync(DisplayServerEnums::WindowID p_windo
 }
 
 bool GLManagerNative_Windows::is_using_vsync(DisplayServerEnums::WindowID p_window_id) const {
-	return std::get<0>(get_window(p_window_id));
+	return tuple_get<0>(get_window(p_window_id));
 }
 
 HDC GLManagerNative_Windows::get_hdc(DisplayServerEnums::WindowID p_window_id) {
-	return std::get<1>(get_window(p_window_id));
+	return tuple_get<1>(get_window(p_window_id));
 }
 
 HGLRC GLManagerNative_Windows::get_hglrc(DisplayServerEnums::WindowID p_window_id) {
 	const GLWindow &win = get_window(p_window_id);
-	const GLDisplay &disp = get_display(std::get<3>(win));
+	const GLDisplay &disp = get_display(tuple_get<3>(win));
 	return disp;
 }
 

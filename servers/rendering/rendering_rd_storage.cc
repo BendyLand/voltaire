@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -75,34 +76,34 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 		ShaderStageChunk chunk;
 
 		if (l.begins_with("#VERSION_DEFINES")) {
-			std::get<0>(chunk) = SHADER_STAGE_CHUNK_VERSION_DEFINES;
+			tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_VERSION_DEFINES;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#GLOBALS")) {
 			switch (p_stage_type) {
 			case STAGE_TYPE_VERTEX:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_VERTEX_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_VERTEX_GLOBALS;
 				break;
 			case STAGE_TYPE_FRAGMENT:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS;
 				break;
 			case STAGE_TYPE_COMPUTE:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_COMPUTE_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_COMPUTE_GLOBALS;
 				break;
 			case STAGE_TYPE_RAYGEN:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_RAYGEN_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_RAYGEN_GLOBALS;
 				break;
 			case STAGE_TYPE_ANY_HIT:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_CLOSEST_HIT:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_MISS:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_MISS_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_MISS_GLOBALS;
 				break;
 			case STAGE_TYPE_INTERSECTION:
-				std::get<0>(chunk) = SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS;
+				tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS;
 				break;
 			default: {
 			}
@@ -111,13 +112,13 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 			push_chunk = true;
 		}
 		else if (l.begins_with("#MATERIAL_UNIFORMS")) {
-			std::get<0>(chunk) = SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS;
+			tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#CODE")) {
-			std::get<0>(chunk) = SHADER_STAGE_CHUNK_CODE;
+			tuple_get<0>(chunk) = SHADER_STAGE_CHUNK_CODE;
 			push_chunk = true;
-			std::get<1>(chunk) =
+			tuple_get<1>(chunk) =
 				l.replace_first("#CODE", String()).remove_char(':').strip_edges().to_upper();
 		}
 		else if (l.begins_with("#include ")) {
@@ -160,8 +161,8 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 		if (push_chunk) {
 			if (!text.is_empty()) {
 				ShaderStageChunk text_chunk;
-				std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
-				std::get<2>(text_chunk) = text.utf8();
+				tuple_get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+				tuple_get<2>(text_chunk) = text.utf8();
 				stage_templates[p_stage_type].push_back(text_chunk);
 				text = String();
 			}
@@ -171,8 +172,8 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 
 	if (!text.is_empty()) {
 		ShaderStageChunk text_chunk;
-		std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
-		std::get<2>(text_chunk) = text.utf8();
+		tuple_get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+		tuple_get<2>(text_chunk) = text.utf8();
 		stage_templates[p_stage_type].push_back(text_chunk);
 		text = String();
 	}
@@ -275,18 +276,18 @@ RID ShaderRD::version_create(bool p_embedded)
 	ERR_FAIL_COND_V(group_to_variant_map.is_empty(), RID());
 
 	Version version;
-	std::get<16>(version) = true;
-	std::get<15>(version) = false;
-	std::get<17>(version) = true;
-	std::get<18>(version) = p_embedded;
-	std::get<14>(version).clear();
-	std::get<13>(version).clear();
+	tuple_get<16>(version) = true;
+	tuple_get<15>(version) = false;
+	tuple_get<17>(version) = true;
+	tuple_get<18>(version) = p_embedded;
+	tuple_get<14>(version).clear();
+	tuple_get<13>(version).clear();
 
-	std::get<0>(version) = memnew(Mutex);
+	tuple_get<0>(version) = memnew(Mutex);
 	RID rid = version_owner.make_rid(version);
 	{
 		MutexLock lock(versions_mutex);
-		version_mutexes.insert(rid, std::get<0>(version));
+		version_mutexes.insert(rid, tuple_get<0>(version));
 	}
 
 	if (p_embedded) {
@@ -302,15 +303,15 @@ void ShaderRD::_clear_version(Version* p_version, bool p_skip_compilation)
 	(void)p_skip_compilation;
 
 	// Clear versions if they exist.
-	if (!std::get<14>(*p_version).is_empty()) {
+	if (!tuple_get<14>(*p_version).is_empty()) {
 		for (int i = 0; i < variant_defines.size(); i++) {
-			if (std::get<14>(*p_version)[i].is_valid()) {
-				RD::free_rid(std::get<14>(*p_version)[i]);
+			if (tuple_get<14>(*p_version)[i].is_valid()) {
+				RD::free_rid(tuple_get<14>(*p_version)[i]);
 			}
 		}
 
-		std::get<14>(*p_version).clear();
-		std::get<13>(*p_version).clear();
+		tuple_get<14>(*p_version).clear();
+		tuple_get<13>(*p_version).clear();
 	}
 }
 
@@ -318,19 +319,19 @@ void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 	const Version* p_version, const StageTemplate& p_template)
 {
 	for (const ShaderStageChunk& chunk : p_template) {
-		switch (std::get<0>(chunk)) {
+		switch (tuple_get<0>(chunk)) {
 		case SHADER_STAGE_CHUNK_VERSION_DEFINES: {
 			builder.append("\n"); // make sure defines begin at newline
 			builder.append(general_defines.get_data());
-			builder.append(std::get<1>(variant_defines[p_variant]).get_data());
-			for (int j = 0; j < std::get<11>(*p_version).size(); j++) {
-				builder.append(std::get<11>(*p_version)[j].get_data());
+			builder.append(tuple_get<1>(variant_defines[p_variant]).get_data());
+			for (int j = 0; j < tuple_get<11>(*p_version).size(); j++) {
+				builder.append(tuple_get<11>(*p_version)[j].get_data());
 			}
 			builder.append("\n"); // make sure defines begin at newline
-			if (std::get<1>(*p_version).size()) {
+			if (tuple_get<1>(*p_version).size()) {
 				builder.append("#define MATERIAL_UNIFORMS_USED\n");
 			}
-			for (const KeyValue<String, CharString>& E : std::get<10>(*p_version)) {
+			for (const KeyValue<String, CharString>& E : tuple_get<10>(*p_version)) {
 				builder.append(String("#define ") + String(E.key) + "_CODE_USED\n");
 			}
 			builder.append(String("#define RENDER_DRIVER_") +
@@ -340,39 +341,39 @@ void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 		} break;
 		case SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS: {
 			builder.append(
-				std::get<1>(*p_version).get_data()); // uniforms (same for vertex and fragment)
+				tuple_get<1>(*p_version).get_data()); // uniforms (same for vertex and fragment)
 		} break;
 		case SHADER_STAGE_CHUNK_VERTEX_GLOBALS: {
-			builder.append(std::get<2>(*p_version).get_data()); // vertex globals
+			builder.append(tuple_get<2>(*p_version).get_data()); // vertex globals
 		} break;
 		case SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS: {
-			builder.append(std::get<4>(*p_version).get_data()); // fragment globals
+			builder.append(tuple_get<4>(*p_version).get_data()); // fragment globals
 		} break;
 		case SHADER_STAGE_CHUNK_COMPUTE_GLOBALS: {
-			builder.append(std::get<3>(*p_version).get_data()); // compute globals
+			builder.append(tuple_get<3>(*p_version).get_data()); // compute globals
 		} break;
 		case SHADER_STAGE_CHUNK_RAYGEN_GLOBALS: {
-			builder.append(std::get<5>(*p_version).get_data()); // raygen globals
+			builder.append(tuple_get<5>(*p_version).get_data()); // raygen globals
 		} break;
 		case SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS: {
-			builder.append(std::get<6>(*p_version).get_data()); // any_hit globals
+			builder.append(tuple_get<6>(*p_version).get_data()); // any_hit globals
 		} break;
 		case SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS: {
-			builder.append(std::get<7>(*p_version).get_data()); // closest_hit globals
+			builder.append(tuple_get<7>(*p_version).get_data()); // closest_hit globals
 		} break;
 		case SHADER_STAGE_CHUNK_MISS_GLOBALS: {
-			builder.append(std::get<8>(*p_version).get_data()); // miss globals
+			builder.append(tuple_get<8>(*p_version).get_data()); // miss globals
 		} break;
 		case SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS: {
-			builder.append(std::get<9>(*p_version).get_data()); // intersection globals
+			builder.append(tuple_get<9>(*p_version).get_data()); // intersection globals
 		} break;
 		case SHADER_STAGE_CHUNK_CODE: {
-			if (std::get<10>(*p_version).has(std::get<1>(chunk))) {
-				builder.append(std::get<10>(*p_version)[std::get<1>(chunk)].get_data());
+			if (tuple_get<10>(*p_version).has(tuple_get<1>(chunk))) {
+				builder.append(tuple_get<10>(*p_version)[tuple_get<1>(chunk)].get_data());
 			}
 		} break;
 		case SHADER_STAGE_CHUNK_TEXT: {
-			builder.append(std::get<2>(chunk).get_data());
+			builder.append(tuple_get<2>(chunk).get_data());
 		} break;
 		}
 	}
@@ -461,7 +462,7 @@ Vector<String> ShaderRD::version_build_variant_stage_sources(RID p_version, int 
 	Version* version = version_owner.get_or_null(p_version);
 	ERR_FAIL_NULL_V(version, Vector<String>());
 
-	if (std::get<16>(*version)) {
+	if (tuple_get<16>(*version)) {
 		_initialize_version(version);
 	}
 
@@ -475,7 +476,7 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 	RenderingServerTypes::ShaderNativeSourceCode source_code;
 	ERR_FAIL_NULL_V(version, source_code);
 
-	MutexLock lock(*std::get<0>(*version));
+	MutexLock lock(*tuple_get<0>(*version));
 
 	source_code.resize(variant_defines.size());
 
@@ -598,37 +599,37 @@ String ShaderRD::_version_get_sha1(Version* p_version) const
 	StringBuilder hash_build;
 
 	hash_build.append("[uniforms]");
-	hash_build.append(std::get<1>(*p_version).get_data());
+	hash_build.append(tuple_get<1>(*p_version).get_data());
 	hash_build.append("[vertex_globals]");
-	hash_build.append(std::get<2>(*p_version).get_data());
+	hash_build.append(tuple_get<2>(*p_version).get_data());
 	hash_build.append("[fragment_globals]");
-	hash_build.append(std::get<4>(*p_version).get_data());
+	hash_build.append(tuple_get<4>(*p_version).get_data());
 	hash_build.append("[compute_globals]");
-	hash_build.append(std::get<3>(*p_version).get_data());
+	hash_build.append(tuple_get<3>(*p_version).get_data());
 	hash_build.append("[raygen_globals]");
-	hash_build.append(std::get<5>(*p_version).get_data());
+	hash_build.append(tuple_get<5>(*p_version).get_data());
 	hash_build.append("[any_hit_globals]");
-	hash_build.append(std::get<6>(*p_version).get_data());
+	hash_build.append(tuple_get<6>(*p_version).get_data());
 	hash_build.append("[closest_hit_globals]");
-	hash_build.append(std::get<7>(*p_version).get_data());
+	hash_build.append(tuple_get<7>(*p_version).get_data());
 	hash_build.append("[miss_globals]");
-	hash_build.append(std::get<8>(*p_version).get_data());
+	hash_build.append(tuple_get<8>(*p_version).get_data());
 	hash_build.append("[intersection_globals]");
-	hash_build.append(std::get<9>(*p_version).get_data());
+	hash_build.append(tuple_get<9>(*p_version).get_data());
 
 	Vector<String> code_sections;
-	for (const KeyValue<String, CharString>& E : std::get<10>(*p_version)) {
+	for (const KeyValue<String, CharString>& E : tuple_get<10>(*p_version)) {
 		code_sections.push_back(E.key);
 	}
 	code_sections.sort();
 
 	for (int i = 0; i < code_sections.size(); i++) {
 		hash_build.append(String("[code:") + String(code_sections[i]) + "]");
-		hash_build.append(std::get<10>(*p_version)[code_sections[i]].get_data());
+		hash_build.append(tuple_get<10>(*p_version)[code_sections[i]].get_data());
 	}
-	for (int i = 0; i < std::get<11>(*p_version).size(); i++) {
+	for (int i = 0; i < tuple_get<11>(*p_version).size(); i++) {
 		hash_build.append("[custom_defines:" + itos(i) + "]");
-		hash_build.append(std::get<11>(*p_version)[i].get_data());
+		hash_build.append(tuple_get<11>(*p_version)[i].get_data());
 	}
 
 	return hash_build.as_string().sha1_text();
@@ -661,19 +662,19 @@ void ShaderRD::_save_to_cache(Version* p_version, int p_group)
 	ERR_FAIL_COND(f.is_null());
 
 	PackedByteArray shader_cache_bytes =
-		ShaderRD::save_shader_cache_bytes(group_to_variant_map[p_group], std::get<13>(*p_version));
+		ShaderRD::save_shader_cache_bytes(group_to_variant_map[p_group], tuple_get<13>(*p_version));
 	f->store_buffer(shader_cache_bytes);
 }
 
 void ShaderRD::_allocate_placeholders(Version* p_version, int p_group)
 {
-	ERR_FAIL_COND(std::get<14>(*p_version).is_empty());
+	ERR_FAIL_COND(tuple_get<14>(*p_version).is_empty());
 
 	for (uint32_t i = 0; i < group_to_variant_map[p_group].size(); i++) {
 		int variant_id = group_to_variant_map[p_group][i];
 		RID shader = RD::shader_create_placeholder();
 		{
-			std::get<14>(*p_version).write[variant_id] = shader;
+			tuple_get<14>(*p_version).write[variant_id] = shader;
 		}
 	}
 }
@@ -686,18 +687,18 @@ void ShaderRD::_compile_ensure_finished(Version* p_version)
 void ShaderRD::_version_set(Version* p_version, const HashMap<String, String>& p_code,
 	const Vector<String>& p_custom_defines)
 {
-	std::get<10>(*p_version).clear();
+	tuple_get<10>(*p_version).clear();
 	for (const KeyValue<String, String>& E : p_code) {
-		std::get<10>(*p_version)[String(E.key.to_upper())] = E.value.utf8();
+		tuple_get<10>(*p_version)[String(E.key.to_upper())] = E.value.utf8();
 	}
 
-	std::get<11>(*p_version).clear();
+	tuple_get<11>(*p_version).clear();
 	for (const String& custom_define : p_custom_defines) {
-		std::get<11>(*p_version).push_back(custom_define.utf8());
+		tuple_get<11>(*p_version).push_back(custom_define.utf8());
 	}
 
-	std::get<16>(*p_version) = true;
-	if (std::get<17>(*p_version)) {
+	tuple_get<16>(*p_version) = true;
+	if (tuple_get<17>(*p_version)) {
 		_initialize_version(p_version);
 	}
 }
@@ -711,13 +712,13 @@ void ShaderRD::version_set_code(RID p_version, const HashMap<String, String>& p_
 	Version* version = version_owner.get_or_null(p_version);
 	ERR_FAIL_NULL(version);
 
-	MutexLock lock(*std::get<0>(*version));
+	MutexLock lock(*tuple_get<0>(*version));
 
 	_compile_ensure_finished(version);
 
-	std::get<2>(*version) = p_vertex_globals.utf8();
-	std::get<4>(*version) = p_fragment_globals.utf8();
-	std::get<1>(*version) = p_uniforms.utf8();
+	tuple_get<2>(*version) = p_vertex_globals.utf8();
+	tuple_get<4>(*version) = p_fragment_globals.utf8();
+	tuple_get<1>(*version) = p_uniforms.utf8();
 
 	_version_set(version, p_code, p_custom_defines);
 }
@@ -731,12 +732,12 @@ void ShaderRD::version_set_compute_code(RID p_version, const HashMap<String, Str
 	Version* version = version_owner.get_or_null(p_version);
 	ERR_FAIL_NULL(version);
 
-	MutexLock lock(*std::get<0>(*version));
+	MutexLock lock(*tuple_get<0>(*version));
 
 	_compile_ensure_finished(version);
 
-	std::get<3>(*version) = p_compute_globals.utf8();
-	std::get<1>(*version) = p_uniforms.utf8();
+	tuple_get<3>(*version) = p_compute_globals.utf8();
+	tuple_get<1>(*version) = p_uniforms.utf8();
 
 	_version_set(version, p_code, p_custom_defines);
 }
@@ -751,12 +752,12 @@ void ShaderRD::version_set_raytracing_code(RID p_version, const HashMap<String, 
 	Version* version = version_owner.get_or_null(p_version);
 	ERR_FAIL_NULL(version);
 
-	std::get<5>(*version) = p_raygen_globals.utf8();
-	std::get<6>(*version) = p_any_hit_globals.utf8();
-	std::get<7>(*version) = p_closest_hit_globals.utf8();
-	std::get<8>(*version) = p_miss_globals.utf8();
-	std::get<9>(*version) = p_intersection_globals.utf8();
-	std::get<1>(*version) = p_uniforms.utf8();
+	tuple_get<5>(*version) = p_raygen_globals.utf8();
+	tuple_get<6>(*version) = p_any_hit_globals.utf8();
+	tuple_get<7>(*version) = p_closest_hit_globals.utf8();
+	tuple_get<8>(*version) = p_miss_globals.utf8();
+	tuple_get<9>(*version) = p_intersection_globals.utf8();
+	tuple_get<1>(*version) = p_uniforms.utf8();
 
 	_version_set(version, p_code, p_custom_defines);
 }
@@ -766,13 +767,13 @@ bool ShaderRD::version_is_valid(RID p_version)
 	Version* version = version_owner.get_or_null(p_version);
 	ERR_FAIL_NULL_V(version, false);
 
-	MutexLock lock(*std::get<0>(*version));
+	MutexLock lock(*tuple_get<0>(*version));
 
-	if (std::get<16>(*version)) {
+	if (tuple_get<16>(*version)) {
 		_initialize_version(version);
 	}
 
-	return std::get<15>(*version);
+	return tuple_get<15>(*version);
 }
 
 bool ShaderRD::version_free(RID p_version)
@@ -784,16 +785,16 @@ bool ShaderRD::version_free(RID p_version)
 		}
 
 		Version* version = version_owner.get_or_null(p_version);
-		if (std::get<18>(*version)) {
+		if (tuple_get<18>(*version)) {
 			MutexLock lock(shader_versions_embedded_set_mutex);
 			shader_versions_embedded_set.erase({this, p_version});
 		}
 
-		std::get<0>(*version)->lock();
+		tuple_get<0>(*version)->lock();
 		_clear_version(version);
 		version_owner.free(p_version);
-		std::get<0>(*version)->unlock();
-		memdelete(std::get<0>(*version));
+		tuple_get<0>(*version)->unlock();
+		memdelete(tuple_get<0>(*version));
 	}
 	else {
 		return false;
@@ -834,18 +835,18 @@ void ShaderRD::enable_group(int p_group)
 	const LocalVector<int>& group_variants = group_to_variant_map[p_group];
 	for (const RID& version_rid : version_owner.get_owned_list()) {
 		Version* version = version_owner.get_or_null(version_rid);
-		std::get<0>(*version)->lock();
-		if (!std::get<16>(*version) && !std::get<14>(*version).is_empty()) {
+		tuple_get<0>(*version)->lock();
+		if (!tuple_get<16>(*version) && !tuple_get<14>(*version).is_empty()) {
 			CompileData compile_data(version, p_group);
 			for (uint32_t i = 0; i < group_variants.size(); i++) {
 				int vid = group_variants[i];
-				if (std::get<14>(*version)[vid].is_valid() &&
-					std::get<13>(*version)[vid].is_empty()) {
+				if (tuple_get<14>(*version)[vid].is_valid() &&
+					tuple_get<13>(*version)[vid].is_empty()) {
 					_compile_variant(i, compile_data);
 				}
 			}
 		}
-		std::get<0>(*version)->unlock();
+		tuple_get<0>(*version)->unlock();
 	}
 }
 
@@ -936,7 +937,7 @@ void ShaderRD::_initialize_cache()
 		hash_build.append(itos(E.key));
 		for (uint32_t i = 0; i < E.value.size(); i++) {
 			hash_build.append("[variant_defines:" + itos(E.value[i]) + "]");
-			hash_build.append(std::get<1>(variant_defines[E.value[i]]).get_data());
+			hash_build.append(tuple_get<1>(variant_defines[E.value[i]]).get_data());
 		}
 
 		for (const uint64_t dyn_buffer : dynamic_buffers) {
@@ -1001,17 +1002,17 @@ void ShaderRD::initialize(const Vector<VariantDefine>& p_variant_defines,
 		// Fill variant array.
 		variant_defines.push_back(p_variant_defines[i]);
 		variants_enabled.push_back(true);
-		variant_to_group.push_back(std::get<0>(p_variant_defines[i]));
+		variant_to_group.push_back(tuple_get<0>(p_variant_defines[i]));
 
 		// Map variant array index to group id, so we can iterate over groups later.
-		if (!group_to_variant_map.has(std::get<0>(p_variant_defines[i]))) {
-			group_to_variant_map.insert(std::get<0>(p_variant_defines[i]), LocalVector<int>{});
+		if (!group_to_variant_map.has(tuple_get<0>(p_variant_defines[i]))) {
+			group_to_variant_map.insert(tuple_get<0>(p_variant_defines[i]), LocalVector<int>{});
 		}
-		group_to_variant_map[std::get<0>(p_variant_defines[i])].push_back(i);
+		group_to_variant_map[tuple_get<0>(p_variant_defines[i])].push_back(i);
 
 		// Track max size.
-		if (std::get<0>(p_variant_defines[i]) > max_group_id) {
-			max_group_id = std::get<0>(p_variant_defines[i]);
+		if (tuple_get<0>(p_variant_defines[i]) > max_group_id) {
+			max_group_id = tuple_get<0>(p_variant_defines[i]);
 		}
 	}
 
@@ -1019,8 +1020,8 @@ void ShaderRD::initialize(const Vector<VariantDefine>& p_variant_defines,
 	group_enabled.resize_initialized(max_group_id + 1);
 	bool* enabled_ptr = group_enabled.ptrw();
 	for (int i = 0; i < p_variant_defines.size(); i++) {
-		if (std::get<2>(p_variant_defines[i])) {
-			enabled_ptr[std::get<0>(p_variant_defines[i])] = true;
+		if (tuple_get<2>(p_variant_defines[i])) {
+			enabled_ptr[tuple_get<0>(p_variant_defines[i])] = true;
 		}
 	}
 
@@ -1186,14 +1187,14 @@ void ShaderRD::_compile_version_end(ShaderRD::Version* p_version, int p_group)
 	bool all_ok = true;
 	for (uint32_t i = 0; i < group_variants.size(); i++) {
 		int variant_idx = group_variants[i];
-		if (variants_enabled[variant_idx] && std::get<14>(*p_version)[variant_idx].is_null()) {
+		if (variants_enabled[variant_idx] && tuple_get<14>(*p_version)[variant_idx].is_null()) {
 			all_ok = false;
 			break;
 		}
 	}
 
 	if (all_ok) {
-		std::get<15>(*p_version) = true;
+		tuple_get<15>(*p_version) = true;
 	}
 }
 
@@ -1201,12 +1202,12 @@ void ShaderRD::_initialize_version(ShaderRD::Version* p_version)
 {
 	_clear_version(p_version);
 
-	std::get<15>(*p_version) = true;
-	std::get<16>(*p_version) = false;
-	std::get<17>(*p_version) = false;
+	tuple_get<15>(*p_version) = true;
+	tuple_get<16>(*p_version) = false;
+	tuple_get<17>(*p_version) = false;
 
-	std::get<14>(*p_version).resize_initialized(variant_defines.size());
-	std::get<13>(*p_version).resize(variant_defines.size());
+	tuple_get<14>(*p_version).resize_initialized(variant_defines.size());
+	tuple_get<13>(*p_version).resize(variant_defines.size());
 }
 
 void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
@@ -1226,9 +1227,9 @@ void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
 	ERR_FAIL_COND(shader_data.is_empty());
 
 	{
-		std::get<14>(*p_data.first).write[variant] =
-			RD::shader_create_from_bytecode(shader_data, std::get<14>(*p_data.first)[variant]);
-		std::get<13>(*p_data.first).write[variant] = shader_data;
+		tuple_get<14>(*p_data.first).write[variant] =
+			RD::shader_create_from_bytecode(shader_data, tuple_get<14>(*p_data.first)[variant]);
+		tuple_get<13>(*p_data.first).write[variant] = shader_data;
 	}
 }
 
@@ -1475,8 +1476,8 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers& p_staging_buffers)
 {
 	StagingBufferBlock block;
 
-	block.first.first = data->driver->buffer_create(std::get<2>(p_staging_buffers),
-		std::get<4>(p_staging_buffers), RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
+	block.first.first = data->driver->buffer_create(tuple_get<2>(p_staging_buffers),
+		tuple_get<4>(p_staging_buffers), RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
 	ERR_FAIL_COND_V(!block.first.first, ERR_CANT_CREATE);
 
 	block.second.first = 0;
@@ -1488,7 +1489,7 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers& p_staging_buffers)
 		return ERR_CANT_CREATE;
 	}
 
-	std::get<0>(p_staging_buffers).insert(std::get<1>(p_staging_buffers), block);
+	tuple_get<0>(p_staging_buffers).insert(tuple_get<1>(p_staging_buffers), block);
 	return OK;
 }
 
@@ -1505,10 +1506,10 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 		r_alloc_offset = 0;
 
 		// See if we can use current block.
-		if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first == data->frames_drawn) {
+		if (tuple_get<0>(p_staging_buffers)[tuple_get<1>(p_staging_buffers)].second.first == data->frames_drawn) {
 			// We used this block this frame, let's see if there is still room.
 
-			uint32_t write_from = std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.second;
+			uint32_t write_from = tuple_get<0>(p_staging_buffers)[tuple_get<1>(p_staging_buffers)].second.second;
 
 			{
 				uint32_t align_remainder = write_from % p_required_align;
@@ -1517,7 +1518,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 				}
 			}
 
-			int32_t available_bytes = int32_t(std::get<2>(p_staging_buffers)) - int32_t(write_from);
+			int32_t available_bytes = int32_t(tuple_get<2>(p_staging_buffers)) - int32_t(write_from);
 
 			if ((int32_t)p_amount < available_bytes) {
 				// All is good, we should be ok, all will fit.
@@ -1534,23 +1535,23 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 				// Can't fit it into this buffer.
 				// Will need to try next buffer.
 
-				std::get<1>(p_staging_buffers) =
-					(std::get<1>(p_staging_buffers) + 1) % std::get<0>(p_staging_buffers).size();
+				tuple_get<1>(p_staging_buffers) =
+					(tuple_get<1>(p_staging_buffers) + 1) % tuple_get<0>(p_staging_buffers).size();
 
 				// Before doing anything, though, let's check that we didn't manage to fill all
 				// blocks. Possible in a single frame.
-				if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first ==
+				if (tuple_get<0>(p_staging_buffers)[tuple_get<1>(p_staging_buffers)].second.first ==
 					data->frames_drawn) {
 					// Guess we did.. ok, let's see if we can insert a new block.
-					if ((uint64_t)std::get<0>(p_staging_buffers).size() * std::get<2>(p_staging_buffers) <
-						std::get<3>(p_staging_buffers)) {
+					if ((uint64_t)tuple_get<0>(p_staging_buffers).size() * tuple_get<2>(p_staging_buffers) <
+						tuple_get<3>(p_staging_buffers)) {
 						// We can, so we are safe.
 						Error err = _insert_staging_block(p_staging_buffers);
 						if (err) {
 							return err;
 						}
 						// Claim for this frame.
-						std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
+						tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.first =
 							data->frames_drawn;
 					}
 					else {
@@ -1570,18 +1571,18 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 			}
 
 		}
-		else if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first <=
+		else if (tuple_get<0>(p_staging_buffers)[tuple_get<1>(p_staging_buffers)].second.first <=
 				   data->frames_drawn - data->frames.size()) {
 			// This is an old block, which was already processed, let's reuse.
-			std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
+			tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.first =
 				data->frames_drawn;
-			std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
+			tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.second = 0;
 		}
 		else {
 			// This block may still be in use, let's not touch it unless we have to, so.. can we
 			// create a new one?
-			if ((uint64_t)std::get<0>(p_staging_buffers).size() * std::get<2>(p_staging_buffers) <
-				std::get<3>(p_staging_buffers)) {
+			if ((uint64_t)tuple_get<0>(p_staging_buffers).size() * tuple_get<2>(p_staging_buffers) <
+				tuple_get<3>(p_staging_buffers)) {
 				// We are still allowed to create a new block, so let's do that and insert it for
 				// current pos.
 				Error err = _insert_staging_block(p_staging_buffers);
@@ -1589,7 +1590,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 					return err;
 				}
 				// Claim for this frame.
-				std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
+				tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.first =
 					data->frames_drawn;
 			}
 			else {
@@ -1607,7 +1608,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 		break;
 	}
 
-	std::get<5>(p_staging_buffers) = true;
+	tuple_get<5>(p_staging_buffers) = true;
 
 	return OK;
 }
@@ -1618,13 +1619,13 @@ void RenderingDevice::_staging_buffer_execute_required_action(
 	switch (p_required_action) {
 	case STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL: {
 		_flush_and_stall_for_all_frames();
-		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first = data->frames_drawn;
-		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
+		tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.first = data->frames_drawn;
+		tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_STALL_PREVIOUS: {
 		_stall_for_previous_frames();
-		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first = data->frames_drawn;
-		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
+		tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.first = data->frames_drawn;
+		tuple_get<0>(p_staging_buffers).write[tuple_get<1>(p_staging_buffers)].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_NONE: {
 		// Do nothing.
@@ -1666,7 +1667,7 @@ Error RenderingDevice::_buffer_update(
 		StagingRequiredAction required_action;
 
 		Error err = _staging_buffer_allocate(data->upload_staging_buffers,
-			MIN(to_submit, std::get<2>(data->upload_staging_buffers)), required_align,
+			MIN(to_submit, tuple_get<2>(data->upload_staging_buffers)), required_align,
 			block_write_offset, block_write_amount, required_action);
 		if (err) {
 			return err;
@@ -1685,7 +1686,7 @@ Error RenderingDevice::_buffer_update(
 
 		_staging_buffer_execute_required_action(data->upload_staging_buffers, required_action);
 
-		memcpy(std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.second +
+		memcpy(tuple_get<0>(data->upload_staging_buffers)[tuple_get<1>(data->upload_staging_buffers)].first.second +
 				   block_write_offset,
 			src_data + submit_from, block_write_amount);
 
@@ -1695,10 +1696,10 @@ Error RenderingDevice::_buffer_update(
 		region.size = block_write_amount;
 
 		RDG::RecordedBufferCopy buffer_copy(
-			std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.first, region);
+			tuple_get<0>(data->upload_staging_buffers)[tuple_get<1>(data->upload_staging_buffers)].first.first, region);
 		command_buffer_copies_vector.push_back(buffer_copy);
 
-		std::get<0>(data->upload_staging_buffers).write[std::get<1>(data->upload_staging_buffers)].second.second = block_write_offset + block_write_amount;
+		tuple_get<0>(data->upload_staging_buffers).write[tuple_get<1>(data->upload_staging_buffers)].second.second = block_write_offset + block_write_amount;
 
 		to_submit -= block_write_amount;
 		submit_from += block_write_amount;
@@ -3742,10 +3743,10 @@ void RenderingDevice::_vrs_detect_method()
 		data->driver->get_fragment_shading_rate_capabilities();
 	const RDD::FragmentDensityMapCapabilities& fdm_capabilities =
 		data->driver->get_fragment_density_map_capabilities();
-	if (std::get<5>(fsr_capabilities)) {
+	if (tuple_get<5>(fsr_capabilities)) {
 		data->vrs_method = VRS_METHOD_FRAGMENT_SHADING_RATE;
 	}
-	else if (std::get<3>(fdm_capabilities)) {
+	else if (tuple_get<3>(fdm_capabilities)) {
 		data->vrs_method = VRS_METHOD_FRAGMENT_DENSITY_MAP;
 	}
 
@@ -3753,12 +3754,12 @@ void RenderingDevice::_vrs_detect_method()
 	case VRS_METHOD_FRAGMENT_SHADING_RATE:
 		data->vrs_format = RDC::DATA_FORMAT_R8_UINT;
 		data->vrs_texel_size = Vector2i(16, 16).clamp(
-			std::get<0>(fsr_capabilities), std::get<1>(fsr_capabilities));
+			tuple_get<0>(fsr_capabilities), tuple_get<1>(fsr_capabilities));
 		break;
 	case VRS_METHOD_FRAGMENT_DENSITY_MAP:
 		data->vrs_format = RDC::DATA_FORMAT_R8G8_UNORM;
 		data->vrs_texel_size = Vector2i(32, 32).clamp(
-			std::get<0>(fdm_capabilities), std::get<1>(fdm_capabilities));
+			tuple_get<0>(fdm_capabilities), tuple_get<1>(fdm_capabilities));
 		break;
 	default:
 		break;
@@ -3915,16 +3916,16 @@ RID RenderingDevice::framebuffer_create_empty(
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 
 	Framebuffer framebuffer;
-	std::get<0>(framebuffer) = framebuffer_format_create_empty(p_samples);
+	tuple_get<0>(framebuffer) = framebuffer_format_create_empty(p_samples);
 	ERR_FAIL_COND_V(
-		p_format_check != INVALID_FORMAT_ID && std::get<0>(framebuffer) != p_format_check, RID());
-	std::get<6>(framebuffer) = p_size;
-	std::get<7>(framebuffer) = 1;
+		p_format_check != INVALID_FORMAT_ID && tuple_get<0>(framebuffer) != p_format_check, RID());
+	tuple_get<6>(framebuffer) = p_size;
+	tuple_get<7>(framebuffer) = 1;
 
 	RDG::FramebufferCache* framebuffer_cache = RDG::framebuffer_cache_create();
-	std::get<0>(*framebuffer_cache) = p_size.width;
-	std::get<1>(*framebuffer_cache) = p_size.height;
-	std::get<5>(framebuffer) = framebuffer_cache;
+	tuple_get<0>(*framebuffer_cache) = p_size.width;
+	tuple_get<1>(*framebuffer_cache) = p_size.height;
+	tuple_get<5>(framebuffer) = framebuffer_cache;
 
 	RID id = data->framebuffer_owner.make_rid(framebuffer);
 #ifdef DEV_ENABLED
@@ -3933,8 +3934,8 @@ RID RenderingDevice::framebuffer_create_empty(
 
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
-	std::get<5>(*framebuffer_cache) =
-		(void*)(&data->framebuffer_formats[std::get<0>(framebuffer)].first.first->key());
+	tuple_get<5>(*framebuffer_cache) =
+		(void*)(&data->framebuffer_formats[tuple_get<0>(framebuffer)].first.first->key());
 
 	return id;
 }
@@ -4055,17 +4056,17 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID>& p_texture_a
 		"The format used to check this framebuffer differs from the intended framebuffer format.");
 
 	Framebuffer framebuffer;
-	std::get<0>(framebuffer) = format_id;
-	std::get<2>(framebuffer) = p_texture_attachments;
-	std::get<6>(framebuffer) = size;
-	std::get<7>(framebuffer) = p_view_count;
+	tuple_get<0>(framebuffer) = format_id;
+	tuple_get<2>(framebuffer) = p_texture_attachments;
+	tuple_get<6>(framebuffer) = size;
+	tuple_get<7>(framebuffer) = p_view_count;
 
 	RDG::FramebufferCache* framebuffer_cache = RDG::framebuffer_cache_create();
-	std::get<0>(*framebuffer_cache) = size.width;
-	std::get<1>(*framebuffer_cache) = size.height;
-	std::get<2>(*framebuffer_cache) = textures;
-	std::get<3>(*framebuffer_cache) = trackers;
-	std::get<5>(framebuffer) = framebuffer_cache;
+	tuple_get<0>(*framebuffer_cache) = size.width;
+	tuple_get<1>(*framebuffer_cache) = size.height;
+	tuple_get<2>(*framebuffer_cache) = textures;
+	tuple_get<3>(*framebuffer_cache) = trackers;
+	tuple_get<5>(framebuffer) = framebuffer_cache;
 
 	RID id = data->framebuffer_owner.make_rid(framebuffer);
 #ifdef DEV_ENABLED
@@ -4080,8 +4081,8 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID>& p_texture_a
 
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
-	std::get<5>(*framebuffer_cache) =
-		(void*)(&data->framebuffer_formats[std::get<0>(framebuffer)].first.first->key());
+	tuple_get<5>(*framebuffer_cache) =
+		(void*)(&data->framebuffer_formats[tuple_get<0>(framebuffer)].first.first->key());
 
 	return id;
 }
@@ -4093,7 +4094,7 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_get_format(RID
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL_V(framebuffer, RDC::INVALID_ID);
 
-	return std::get<0>(*framebuffer);
+	return tuple_get<0>(*framebuffer);
 }
 
 Size2 RenderingDevice::framebuffer_get_size(RID p_framebuffer)
@@ -4103,7 +4104,7 @@ Size2 RenderingDevice::framebuffer_get_size(RID p_framebuffer)
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL_V(framebuffer, Size2(0, 0));
 
-	return std::get<6>(*framebuffer);
+	return tuple_get<6>(*framebuffer);
 }
 
 bool RenderingDevice::framebuffer_is_valid(RID p_framebuffer)
@@ -4121,8 +4122,8 @@ void RenderingDevice::framebuffer_set_invalidation_callback(
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL(framebuffer);
 
-	std::get<3>(*framebuffer) = p_callback;
-	std::get<4>(*framebuffer) = p_userdata;
+	tuple_get<3>(*framebuffer) = p_callback;
+	tuple_get<4>(*framebuffer) = p_userdata;
 }
 
 RID RenderingDevice::sampler_create(const RDC::SamplerState& p_state)
@@ -4235,17 +4236,17 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 	VertexArray vertex_array;
 
 	if (p_offsets.is_empty()) {
-		std::get<6>(vertex_array).resize_initialized(p_src_buffers.size());
+		tuple_get<6>(vertex_array).resize_initialized(p_src_buffers.size());
 	}
 	else {
 		ERR_FAIL_COND_V(p_offsets.size() != p_src_buffers.size(), RID());
-		std::get<6>(vertex_array) = p_offsets;
+		tuple_get<6>(vertex_array) = p_offsets;
 	}
 
-	std::get<2>(vertex_array) = p_vertex_count;
-	std::get<1>(vertex_array) = p_vertex_format;
-	std::get<3>(vertex_array) = 0xFFFFFFFF; // By default as many as you want.
-	std::get<4>(vertex_array).resize(p_src_buffers.size());
+	tuple_get<2>(vertex_array) = p_vertex_count;
+	tuple_get<1>(vertex_array) = p_vertex_format;
+	tuple_get<3>(vertex_array) = 0xFFFFFFFF; // By default as many as you want.
+	tuple_get<4>(vertex_array).resize(p_src_buffers.size());
 
 	HashSet<RID> unique_buffers;
 	unique_buffers.reserve(p_src_buffers.size());
@@ -4288,12 +4289,12 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 					++instances_allowed;
 				}
 
-				std::get<3>(vertex_array) =
-					MIN(instances_allowed, std::get<3>(vertex_array));
+				tuple_get<3>(vertex_array) =
+					MIN(instances_allowed, tuple_get<3>(vertex_array));
 			}
 		}
 
-		std::get<4>(vertex_array).write[atf.binding] = buffer->driver_id;
+		tuple_get<4>(vertex_array).write[atf.binding] = buffer->driver_id;
 
 		if (unique_buffers.has(buf)) {
 			// No need to add dependencies multiple times.
@@ -4303,15 +4304,15 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 		unique_buffers.insert(buf);
 
 		if (buffer->draw_tracker != nullptr) {
-			std::get<5>(vertex_array).push_back(buffer->draw_tracker);
+			tuple_get<5>(vertex_array).push_back(buffer->draw_tracker);
 		}
 		else {
-			std::get<9>(vertex_array).insert(buf);
+			tuple_get<9>(vertex_array).insert(buf);
 		}
 
 		if (buffer->transfer_worker_index >= 0) {
-			std::get<7>(vertex_array).push_back(buffer->transfer_worker_index);
-			std::get<8>(vertex_array).push_back(buffer->transfer_worker_operation);
+			tuple_get<7>(vertex_array).push_back(buffer->transfer_worker_index);
+			tuple_get<8>(vertex_array).push_back(buffer->transfer_worker_operation);
 		}
 	}
 
@@ -4336,15 +4337,15 @@ RID RenderingDevice::index_array_create(
 	ERR_FAIL_COND_V(p_index_offset + p_index_count > index_buffer->index_count, RID());
 
 	IndexArray index_array = make_index_array();
-	std::get<0>(index_array) = index_buffer->max_index;
-	std::get<1>(index_array) = index_buffer->driver_id;
-	std::get<2>(index_array) = index_buffer->draw_tracker;
-	std::get<3>(index_array) = p_index_offset;
-	std::get<4>(index_array) = p_index_count;
-	std::get<5>(index_array) = index_buffer->format;
-	std::get<6>(index_array) = index_buffer->supports_restart_indices;
-	std::get<7>(index_array) = index_buffer->transfer_worker_index;
-	std::get<8>(index_array) = index_buffer->transfer_worker_operation;
+	tuple_get<0>(index_array) = index_buffer->max_index;
+	tuple_get<1>(index_array) = index_buffer->driver_id;
+	tuple_get<2>(index_array) = index_buffer->draw_tracker;
+	tuple_get<3>(index_array) = p_index_offset;
+	tuple_get<4>(index_array) = p_index_count;
+	tuple_get<5>(index_array) = index_buffer->format;
+	tuple_get<6>(index_array) = index_buffer->supports_restart_indices;
+	tuple_get<7>(index_array) = index_buffer->transfer_worker_index;
+	tuple_get<8>(index_array) = index_buffer->transfer_worker_operation;
 
 	RID id = data->index_array_owner.make_rid(index_array);
 	_add_dependency(id, p_index_buffer);
@@ -4457,9 +4458,9 @@ RID RenderingDevice::uniform_set_create(
 	}
 
 	UniformSet uniform_set;
-	std::get<0>(uniform_set) = set_format;
-	std::get<1>(uniform_set) = p_shader;
-	std::get<2>(uniform_set) = p_shader_set;
+	tuple_get<0>(uniform_set) = set_format;
+	tuple_get<1>(uniform_set) = p_shader;
+	tuple_get<2>(uniform_set) = p_shader_set;
 
 	LocalVector<RDD::BoundUniform> bound_uniforms;
 	bound_uniforms.resize(p_uniforms.size());
@@ -4505,12 +4506,12 @@ RID RenderingDevice::uniform_set_create(
 				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					std::get<5>(uniform_set).push_back(texture->draw_tracker);
-					std::get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
+					tuple_get<5>(uniform_set).push_back(texture->draw_tracker);
+					tuple_get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
 				}
 
 #ifdef DEBUG_ENABLED
-				std::get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
+				tuple_get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -4527,12 +4528,12 @@ RID RenderingDevice::uniform_set_create(
 				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					std::get<5>(uniform_set).push_back(texture->draw_tracker);
-					std::get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
+					tuple_get<5>(uniform_set).push_back(texture->draw_tracker);
+					tuple_get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
 				}
 
 #ifdef DEBUG_ENABLED
-				std::get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
+				tuple_get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -4549,8 +4550,8 @@ RID RenderingDevice::uniform_set_create(
 				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					std::get<5>(uniform_set).push_back(texture->draw_tracker);
-					std::get<6>(uniform_set).push_back(
+					tuple_get<5>(uniform_set).push_back(texture->draw_tracker);
+					tuple_get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE);
 				}
 			}
@@ -4600,8 +4601,8 @@ RID RenderingDevice::uniform_set_create(
 				_check_transfer_worker_buffer(buffer);
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
-					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
-					std::get<6>(uniform_set).push_back(
+					tuple_get<5>(uniform_set).push_back(buffer->draw_tracker);
+					tuple_get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_UNIFORM_BUFFER_READ);
 				}
 			}
@@ -4626,8 +4627,8 @@ RID RenderingDevice::uniform_set_create(
 				_check_transfer_worker_buffer(buffer);
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
-					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
-					std::get<6>(uniform_set).push_back(
+					tuple_get<5>(uniform_set).push_back(buffer->draw_tracker);
+					tuple_get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_STORAGE_BUFFER_READ_WRITE);
 				}
 			}
@@ -4640,9 +4641,9 @@ RID RenderingDevice::uniform_set_create(
 	}
 
 	int linear_pool_index = p_linear_pool ? 0 : -1;
-	std::get<3>(uniform_set) = data->driver->uniform_set_create(
+	tuple_get<3>(uniform_set) = data->driver->uniform_set_create(
 		bound_uniforms, shader_driver_id, p_shader_set, linear_pool_index);
-	ERR_FAIL_COND_V(std::get<3>(uniform_set) == RDD::UniformSetID(), RID());
+	ERR_FAIL_COND_V(tuple_get<3>(uniform_set) == RDD::UniformSetID(), RID());
 
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 	RID id = data->uniform_set_owner.make_rid(uniform_set);
@@ -4659,7 +4660,7 @@ RID RenderingDevice::uniform_set_create(
 
 void RenderingDevice::_uniform_set_update_shared(UniformSet* p_uniform_set)
 {
-	for (SharedTexture shared : std::get<8>(*p_uniform_set)) {
+	for (SharedTexture shared : tuple_get<8>(*p_uniform_set)) {
 		Texture* texture = data->texture_owner.get_or_null(shared.second);
 		ERR_CONTINUE(texture == nullptr);
 		_texture_update_shared_fallback(shared.second, texture, shared.first);
@@ -4680,8 +4681,8 @@ void RenderingDevice::uniform_set_set_invalidation_callback(
 
 	UniformSet* us = data->uniform_set_owner.get_or_null(p_uniform_set);
 	ERR_FAIL_NULL(us);
-	std::get<10>(*us) = p_callback;
-	std::get<11>(*us) = p_userdata;
+	tuple_get<10>(*us) = p_callback;
+	tuple_get<11>(*us) = p_userdata;
 }
 
 bool RenderingDevice::uniform_sets_have_linear_pools()
@@ -4875,8 +4876,8 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 	const RenderPipeline* pipeline = data->render_pipeline_owner.get_or_null(p_render_pipeline);
 	ERR_FAIL_NULL(pipeline);
 #ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(std::get<0>(*pipeline) != data->draw_list_framebuffer_format &&
-				  std::get<1>(*pipeline) != data->draw_list_current_subpass);
+	ERR_FAIL_COND(tuple_get<0>(*pipeline) != data->draw_list_framebuffer_format &&
+				  tuple_get<1>(*pipeline) != data->draw_list_current_subpass);
 #endif
 
 	if (p_render_pipeline == data->draw_list.st_pipeline) {
@@ -4885,20 +4886,20 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 
 	data->draw_list.st_pipeline = p_render_pipeline;
 
-	data->draw_graph.add_draw_list_bind_pipeline(std::get<11>(*pipeline), std::get<12>(*pipeline));
+	data->draw_graph.add_draw_list_bind_pipeline(tuple_get<11>(*pipeline), tuple_get<12>(*pipeline));
 
-	if (data->draw_list.st_pipeline_shader != std::get<7>(*pipeline)) {
+	if (data->draw_list.st_pipeline_shader != tuple_get<7>(*pipeline)) {
 		// Shader changed, so descriptor sets may become incompatible.
 
-		uint32_t pcount = std::get<10>(*pipeline).size(); // Formats count in this pipeline.
+		uint32_t pcount = tuple_get<10>(*pipeline).size(); // Formats count in this pipeline.
 		data->draw_list.st_set_count = MAX(data->draw_list.st_set_count, pcount);
-		const uint32_t* pformats = std::get<10>(*pipeline).ptr(); // Pipeline set formats.
+		const uint32_t* pformats = tuple_get<10>(*pipeline).ptr(); // Pipeline set formats.
 
 		uint32_t first_invalid_set = UINT32_MAX; // All valid by default.
-		if (std::get<13>(*pipeline) != data->draw_list.st_pipeline_push_constant_size) {
+		if (tuple_get<13>(*pipeline) != data->draw_list.st_pipeline_push_constant_size) {
 			// All sets must be invalidated as the pipeline layout is not compatible if the push
 			// constant range is different.
-			data->draw_list.st_pipeline_push_constant_size = std::get<13>(*pipeline);
+			data->draw_list.st_pipeline_push_constant_size = tuple_get<13>(*pipeline);
 			first_invalid_set = 0;
 		}
 		else {
@@ -4916,14 +4917,14 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 			} break;
 			case RDD::SHADER_CHANGE_INVALIDATION_ALL_OR_NONE_ACCORDING_TO_LAYOUT_HASH: {
 				if (data->draw_list.st_pipeline_shader_layout_hash !=
-					std::get<9>(*pipeline)) {
+					tuple_get<9>(*pipeline)) {
 					first_invalid_set = 0;
 				}
 			} break;
 			}
 		}
 
-		if (std::get<13>(*pipeline)) {
+		if (tuple_get<13>(*pipeline)) {
 #ifdef DEBUG_ENABLED
 			data->draw_list.val_pipeline_push_constant_supplied = false;
 #endif
@@ -4942,21 +4943,21 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 
 		data->draw_list.st_set_count = pcount; // Update set count.
 
-		data->draw_list.st_pipeline_shader = std::get<7>(*pipeline);
-		data->draw_list.st_pipeline_shader_driver_id = std::get<8>(*pipeline);
-		data->draw_list.st_pipeline_shader_layout_hash = std::get<9>(*pipeline);
+		data->draw_list.st_pipeline_shader = tuple_get<7>(*pipeline);
+		data->draw_list.st_pipeline_shader_driver_id = tuple_get<8>(*pipeline);
+		data->draw_list.st_pipeline_shader_layout_hash = tuple_get<9>(*pipeline);
 	}
 
 #ifdef DEBUG_ENABLED
 	// Update render pass pipeline info.
 	data->draw_list.val_pipeline_active = true;
-	data->draw_list.val_pipeline_dynamic_state = std::get<2>(*pipeline);
-	data->draw_list.val_pipeline_vertex_format = std::get<3>(*pipeline);
+	data->draw_list.val_pipeline_dynamic_state = tuple_get<2>(*pipeline);
+	data->draw_list.val_pipeline_vertex_format = tuple_get<3>(*pipeline);
 	data->draw_list.val_pipeline_uses_restart_indices =
-		std::get<4>(*pipeline);
-	data->draw_list.val_pipeline_primitive_divisor = std::get<5>(*pipeline);
-	data->draw_list.val_pipeline_primitive_minimum = std::get<6>(*pipeline);
-	data->draw_list.val_pipeline_push_constant_size = std::get<13>(*pipeline);
+		tuple_get<4>(*pipeline);
+	data->draw_list.val_pipeline_primitive_divisor = tuple_get<5>(*pipeline);
+	data->draw_list.val_pipeline_primitive_minimum = tuple_get<6>(*pipeline);
+	data->draw_list.val_pipeline_push_constant_size = tuple_get<13>(*pipeline);
 #endif
 }
 
@@ -4981,16 +4982,16 @@ void RenderingDevice::draw_list_bind_uniform_set(
 	data->draw_list.st_set_count = MAX(data->draw_list.st_set_count, p_index + 1);
 
 	data->draw_list.st_set_uniform_set_driver_id[p_index] =
-		std::get<3>(*uniform_set);						   // Update set pointer.
+		tuple_get<3>(*uniform_set);						   // Update set pointer.
 	data->draw_list.st_set_bound[p_index] = false; // Needs rebind.
-	data->draw_list.st_set_uniform_set_format[p_index] = std::get<0>(*uniform_set);
+	data->draw_list.st_set_uniform_set_format[p_index] = tuple_get<0>(*uniform_set);
 	data->draw_list.st_set_uniform_set[p_index] = p_uniform_set;
 
 #ifdef DEBUG_ENABLED
 	{ // Validate that textures bound are not attached as framebuffer bindings.
-		uint32_t attachable_count = std::get<4>(*uniform_set).size();
+		uint32_t attachable_count = tuple_get<4>(*uniform_set).size();
 		const AttachableTexture* attachable_ptr =
-			std::get<4>(*uniform_set).ptr();
+			tuple_get<4>(*uniform_set).ptr();
 		uint32_t bound_count = data->draw_list_bound_textures.size();
 		const RID* bound_ptr = data->draw_list_bound_textures.ptr();
 		for (uint32_t i = 0; i < attachable_count; i++) {
@@ -5088,7 +5089,7 @@ void RenderingDevice::draw_list_draw(
 					data->uniform_set_owner.get_or_null(data->draw_list.st_set_uniform_set[i]);
 				const String us_info =
 					us ? vformat(
-							 "(%d):\n%s\n", i, _shader_uniform_debug(std::get<1>(*us), std::get<2>(*us)))
+							 "(%d):\n%s\n", i, _shader_uniform_debug(tuple_get<1>(*us), tuple_get<2>(*us)))
 					   : vformat("(%d, which was just freed) ", i);
 				ERR_FAIL_MSG(vformat(
 					"Uniforms supplied for set %sare not the same format as required by the "
@@ -5142,7 +5143,7 @@ void RenderingDevice::draw_list_draw(
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_draw_list_usages(
-				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
+				tuple_get<5>(*uniform_set), tuple_get<6>(*uniform_set));
 			data->draw_list.st_set_bound[i] = true;
 
 			// Batch contiguous descriptor sets in a single call.
@@ -5309,7 +5310,7 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_draw_list_usages(
-				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
+				tuple_get<5>(*uniform_set), tuple_get<6>(*uniform_set));
 			data->draw_list.st_set_bound[i] = true;
 
 			if (data->descriptor_set_batching) {
@@ -5450,12 +5451,12 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 
 	data->compute_list.st_pipeline = p_compute_pipeline;
 
-	data->draw_graph.add_compute_list_bind_pipeline(std::get<4>(*pipeline));
+	data->draw_graph.add_compute_list_bind_pipeline(tuple_get<4>(*pipeline));
 
-	if (data->compute_list.st_pipeline_shader != std::get<0>(*pipeline)) {
-		uint32_t pcount = std::get<3>(*pipeline).size();
+	if (data->compute_list.st_pipeline_shader != tuple_get<0>(*pipeline)) {
+		uint32_t pcount = tuple_get<3>(*pipeline).size();
 		data->compute_list.st_set_count = MAX(data->compute_list.st_set_count, pcount);
-		const uint32_t* pformats = std::get<3>(*pipeline).ptr();
+		const uint32_t* pformats = tuple_get<3>(*pipeline).ptr();
 
 		uint32_t first_invalid_set = UINT32_MAX;
 		switch (data->driver->api_trait_get(RDD::API_TRAIT_SHADER_CHANGE_INVALIDATION)) {
@@ -5472,7 +5473,7 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 		} break;
 		case RDD::SHADER_CHANGE_INVALIDATION_ALL_OR_NONE_ACCORDING_TO_LAYOUT_HASH: {
 			if (data->compute_list.st_pipeline_shader_layout_hash !=
-				std::get<2>(*pipeline)) {
+				tuple_get<2>(*pipeline)) {
 				first_invalid_set = 0;
 			}
 		} break;
@@ -5490,23 +5491,23 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 
 		data->compute_list.st_set_count = pcount;
 
-		if (std::get<5>(*pipeline)) {
+		if (tuple_get<5>(*pipeline)) {
 #ifdef DEBUG_ENABLED
 			data->compute_list.val_pipeline_push_constant_supplied = false;
 #endif
 		}
 
-		data->compute_list.st_pipeline_shader = std::get<0>(*pipeline);
-		data->compute_list.st_pipeline_shader_driver_id = std::get<1>(*pipeline);
-		data->compute_list.st_pipeline_shader_layout_hash = std::get<2>(*pipeline);
-		data->compute_list.st_local_group_size[0] = std::get<6>(*pipeline)[0];
-		data->compute_list.st_local_group_size[1] = std::get<6>(*pipeline)[1];
-		data->compute_list.st_local_group_size[2] = std::get<6>(*pipeline)[2];
+		data->compute_list.st_pipeline_shader = tuple_get<0>(*pipeline);
+		data->compute_list.st_pipeline_shader_driver_id = tuple_get<1>(*pipeline);
+		data->compute_list.st_pipeline_shader_layout_hash = tuple_get<2>(*pipeline);
+		data->compute_list.st_local_group_size[0] = tuple_get<6>(*pipeline)[0];
+		data->compute_list.st_local_group_size[1] = tuple_get<6>(*pipeline)[1];
+		data->compute_list.st_local_group_size[2] = tuple_get<6>(*pipeline)[2];
 	}
 
 #ifdef DEBUG_ENABLED
 	data->compute_list.val_pipeline_active = true;
-	data->compute_list.val_pipeline_push_constant_size = std::get<5>(*pipeline);
+	data->compute_list.val_pipeline_push_constant_size = tuple_get<5>(*pipeline);
 #endif
 }
 
@@ -5534,9 +5535,9 @@ void RenderingDevice::compute_list_bind_uniform_set(
 	}
 
 	data->compute_list.st_set_uniform_set_driver_id[p_index] =
-		std::get<3>(*uniform_set);							  // Update set pointer.
+		tuple_get<3>(*uniform_set);							  // Update set pointer.
 	data->compute_list.st_set_bound[p_index] = false; // Needs rebind.
-	data->compute_list.st_set_uniform_set_format[p_index] = std::get<0>(*uniform_set);
+	data->compute_list.st_set_uniform_set_format[p_index] = tuple_get<0>(*uniform_set);
 	data->compute_list.st_set_uniform_set[p_index] = p_uniform_set;
 }
 
@@ -5632,7 +5633,7 @@ void RenderingDevice::compute_list_dispatch(
 				UniformSet* us = data->uniform_set_owner.get_or_null(
 					data->compute_list.st_set_uniform_set[i]);
 				ERR_FAIL_MSG("Uniforms supplied for set (" + itos(i) + "):\n" +
-							 _shader_uniform_debug(std::get<1>(*us), std::get<2>(*us)) +
+							 _shader_uniform_debug(tuple_get<1>(*us), tuple_get<2>(*us)) +
 							 "\nare not the same format as required by the pipeline shader. "
 							 "Pipeline shader requires the following bindings:\n" +
 							 _shader_uniform_debug(data->compute_list.st_pipeline_shader));
@@ -5714,7 +5715,7 @@ void RenderingDevice::compute_list_dispatch(
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_compute_list_usages(
-				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
+				tuple_get<5>(*uniform_set), tuple_get<6>(*uniform_set));
 			data->compute_list.st_set_bound[i] = true;
 		}
 	}
@@ -5983,7 +5984,7 @@ void RenderingDevice::_submit_transfer_worker(
 	for (uint32_t i = 0; i < p_signal_semaphores.size(); i++) {
 		// Indicate the frame should wait on these semaphores before executing the main command
 		// buffer.
-		std::get<18>(data->frames[data->frame]).push_back(p_signal_semaphores[i]);
+		tuple_get<18>(data->frames[data->frame]).push_back(p_signal_semaphores[i]);
 	}
 
 	p_transfer_worker->submitted = true;
@@ -6060,23 +6061,23 @@ void RenderingDevice::_check_transfer_worker_texture(Texture* p_texture)
 
 void RenderingDevice::_check_transfer_worker_vertex_array(VertexArray* p_vertex_array)
 {
-	if (!std::get<7>(*p_vertex_array).is_empty()) {
-		for (int i = 0; i < std::get<7>(*p_vertex_array).size(); i++) {
-			_check_transfer_worker_operation(std::get<7>(*p_vertex_array)[i],
-				std::get<8>(*p_vertex_array)[i]);
+	if (!tuple_get<7>(*p_vertex_array).is_empty()) {
+		for (int i = 0; i < tuple_get<7>(*p_vertex_array).size(); i++) {
+			_check_transfer_worker_operation(tuple_get<7>(*p_vertex_array)[i],
+				tuple_get<8>(*p_vertex_array)[i]);
 		}
 
-		std::get<7>(*p_vertex_array).clear();
-		std::get<8>(*p_vertex_array).clear();
+		tuple_get<7>(*p_vertex_array).clear();
+		tuple_get<8>(*p_vertex_array).clear();
 	}
 }
 
 void RenderingDevice::_check_transfer_worker_index_array(IndexArray* p_index_array)
 {
-	if (std::get<7>(*p_index_array) >= 0) {
+	if (tuple_get<7>(*p_index_array) >= 0) {
 		_check_transfer_worker_operation(
-			std::get<7>(*p_index_array), std::get<8>(*p_index_array));
-		std::get<7>(*p_index_array) = -1;
+			tuple_get<7>(*p_index_array), tuple_get<8>(*p_index_array));
+		tuple_get<7>(*p_index_array) = -1;
 	}
 }
 
@@ -6099,7 +6100,7 @@ void RenderingDevice::_submit_transfer_workers(RDD::CommandBufferID p_draw_comma
 			MutexLock lock(worker->thread_mutex);
 			if (worker->recording) {
 				VectorView<RDD::SemaphoreID> semaphores =
-					p_draw_command_buffer ? std::get<20>(data->frames[data->frame])[i]
+					p_draw_command_buffer ? tuple_get<20>(data->frames[data->frame])[i]
 										  : VectorView<RDD::SemaphoreID>();
 				_end_transfer_worker(worker);
 				_submit_transfer_worker(worker, semaphores);
@@ -6252,14 +6253,14 @@ bool RenderingDevice::_buffer_make_mutable(Buffer* p_buffer, RID p_buffer_id)
 bool RenderingDevice::_vertex_array_make_mutable(
 	VertexArray* p_vertex_array, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker)
 {
-	if (!std::get<9>(*p_vertex_array).has(p_resource_id)) {
+	if (!tuple_get<9>(*p_vertex_array).has(p_resource_id)) {
 		// Vertex array thinks the buffer is already tracked or does not use it.
 		return false;
 	}
 	else {
 		// Vertex array is aware of the buffer but it isn't being tracked.
-		std::get<5>(*p_vertex_array).push_back(p_resource_tracker);
-		std::get<9>(*p_vertex_array).erase(p_resource_id);
+		tuple_get<5>(*p_vertex_array).push_back(p_resource_tracker);
+		tuple_get<9>(*p_vertex_array).erase(p_resource_id);
 		return true;
 	}
 }
@@ -6267,13 +6268,13 @@ bool RenderingDevice::_vertex_array_make_mutable(
 bool RenderingDevice::_index_array_make_mutable(
 	IndexArray* p_index_array, RDG::ResourceTracker* p_resource_tracker)
 {
-	if (std::get<2>(*p_index_array) != nullptr) {
+	if (tuple_get<2>(*p_index_array) != nullptr) {
 		// Index array already has a tracker.
 		return false;
 	}
 	else {
 		// Index array should assign the tracker from the buffer.
-		std::get<2>(*p_index_array) = p_resource_tracker;
+		tuple_get<2>(*p_index_array) = p_resource_tracker;
 		return true;
 	}
 }
@@ -6282,16 +6283,16 @@ bool RenderingDevice::_uniform_set_make_mutable(
 	UniformSet* p_uniform_set, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker)
 {
 	HashMap<RID, RDG::ResourceUsage>::Iterator E =
-		std::get<7>(*p_uniform_set).find(p_resource_id);
+		tuple_get<7>(*p_uniform_set).find(p_resource_id);
 	if (!E) {
 		// Uniform set thinks the resource is already tracked or does not use it.
 		return false;
 	}
 	else {
 		// Uniform set has seen the resource but hasn't added its tracker yet.
-		std::get<5>(*p_uniform_set).push_back(p_resource_tracker);
-		std::get<6>(*p_uniform_set).push_back(E->value);
-		std::get<7>(*p_uniform_set).remove(E);
+		tuple_get<5>(*p_uniform_set).push_back(p_resource_tracker);
+		tuple_get<6>(*p_uniform_set).push_back(E->value);
+		tuple_get<7>(*p_uniform_set).remove(E);
 		return true;
 	}
 }
@@ -6388,22 +6389,22 @@ void RenderingDevice::_free_internal(RID p_id)
 			}
 		}
 
-		std::get<1>(data->frames[data->frame]).push_back(*texture);
+		tuple_get<1>(data->frames[data->frame]).push_back(*texture);
 		data->texture_owner.free(p_id);
 	}
 	else if (data->framebuffer_owner.owns(p_id)) {
 		Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_id);
-		std::get<2>(data->frames[data->frame]).push_back(*framebuffer);
+		tuple_get<2>(data->frames[data->frame]).push_back(*framebuffer);
 
-		if (std::get<3>(*framebuffer) != nullptr) {
-			std::get<3>(*framebuffer)(std::get<4>(*framebuffer));
+		if (tuple_get<3>(*framebuffer) != nullptr) {
+			tuple_get<3>(*framebuffer)(tuple_get<4>(*framebuffer));
 		}
 
 		data->framebuffer_owner.free(p_id);
 	}
 	else if (data->sampler_owner.owns(p_id)) {
 		RDD::SamplerID sampler_driver_id = *data->sampler_owner.get_or_null(p_id);
-		std::get<3>(data->frames[data->frame]).push_back(sampler_driver_id);
+		tuple_get<3>(data->frames[data->frame]).push_back(sampler_driver_id);
 		data->sampler_owner.free(p_id);
 	}
 	else if (data->vertex_buffer_owner.owns(p_id)) {
@@ -6411,7 +6412,7 @@ void RenderingDevice::_free_internal(RID p_id)
 		_check_transfer_worker_buffer(vertex_buffer);
 
 		RDG::resource_tracker_free(vertex_buffer->draw_tracker);
-		std::get<0>(data->frames[data->frame]).push_back(*vertex_buffer);
+		tuple_get<0>(data->frames[data->frame]).push_back(*vertex_buffer);
 		data->vertex_buffer_owner.free(p_id);
 	}
 	else if (data->vertex_array_owner.owns(p_id)) {
@@ -6422,7 +6423,7 @@ void RenderingDevice::_free_internal(RID p_id)
 		_check_transfer_worker_buffer(index_buffer);
 
 		RDG::resource_tracker_free(index_buffer->draw_tracker);
-		std::get<0>(data->frames[data->frame]).push_back(*index_buffer);
+		tuple_get<0>(data->frames[data->frame]).push_back(*index_buffer);
 		data->index_buffer_owner.free(p_id);
 	}
 	else if (data->index_array_owner.owns(p_id)) {
@@ -6431,7 +6432,7 @@ void RenderingDevice::_free_internal(RID p_id)
 	else if (data->shader_owner.owns(p_id)) {
 		Shader* shader = data->shader_owner.get_or_null(p_id);
 		if (shader->driver_id) { // Not placeholder?
-			std::get<4>(data->frames[data->frame]).push_back(*shader);
+			tuple_get<4>(data->frames[data->frame]).push_back(*shader);
 		}
 		data->shader_owner.free(p_id);
 	}
@@ -6440,7 +6441,7 @@ void RenderingDevice::_free_internal(RID p_id)
 		_check_transfer_worker_buffer(uniform_buffer);
 
 		RDG::resource_tracker_free(uniform_buffer->draw_tracker);
-		std::get<0>(data->frames[data->frame]).push_back(*uniform_buffer);
+		tuple_get<0>(data->frames[data->frame]).push_back(*uniform_buffer);
 		data->uniform_buffer_owner.free(p_id);
 	}
 	else if (data->texture_buffer_owner.owns(p_id)) {
@@ -6448,7 +6449,7 @@ void RenderingDevice::_free_internal(RID p_id)
 		_check_transfer_worker_buffer(texture_buffer);
 
 		RDG::resource_tracker_free(texture_buffer->draw_tracker);
-		std::get<0>(data->frames[data->frame]).push_back(*texture_buffer);
+		tuple_get<0>(data->frames[data->frame]).push_back(*texture_buffer);
 		data->texture_buffer_owner.free(p_id);
 	}
 	else if (data->storage_buffer_owner.owns(p_id)) {
@@ -6456,26 +6457,26 @@ void RenderingDevice::_free_internal(RID p_id)
 		_check_transfer_worker_buffer(storage_buffer);
 
 		RDG::resource_tracker_free(storage_buffer->draw_tracker);
-		std::get<0>(data->frames[data->frame]).push_back(*storage_buffer);
+		tuple_get<0>(data->frames[data->frame]).push_back(*storage_buffer);
 		data->storage_buffer_owner.free(p_id);
 	}
 	else if (data->uniform_set_owner.owns(p_id)) {
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_id);
-		std::get<5>(data->frames[data->frame]).push_back(*uniform_set);
+		tuple_get<5>(data->frames[data->frame]).push_back(*uniform_set);
 		data->uniform_set_owner.free(p_id);
 
-		if (std::get<10>(*uniform_set) != nullptr) {
-			std::get<10>(*uniform_set)(std::get<11>(*uniform_set));
+		if (tuple_get<10>(*uniform_set) != nullptr) {
+			tuple_get<10>(*uniform_set)(tuple_get<11>(*uniform_set));
 		}
 	}
 	else if (data->render_pipeline_owner.owns(p_id)) {
 		RenderPipeline* pipeline = data->render_pipeline_owner.get_or_null(p_id);
-		std::get<6>(data->frames[data->frame]).push_back(*pipeline);
+		tuple_get<6>(data->frames[data->frame]).push_back(*pipeline);
 		data->render_pipeline_owner.free(p_id);
 	}
 	else if (data->compute_pipeline_owner.owns(p_id)) {
 		ComputePipeline* pipeline = data->compute_pipeline_owner.get_or_null(p_id);
-		std::get<7>(data->frames[data->frame]).push_back(*pipeline);
+		tuple_get<7>(data->frames[data->frame]).push_back(*pipeline);
 		data->compute_pipeline_owner.free(p_id);
 	}
 	else {
@@ -6534,15 +6535,15 @@ void RenderingDevice::set_resource_name(RID p_id, const String& p_name)
 	}
 	else if (data->uniform_set_owner.owns(p_id)) {
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_UNIFORM_SET, std::get<3>(*uniform_set), p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_UNIFORM_SET, tuple_get<3>(*uniform_set), p_name);
 	}
 	else if (data->render_pipeline_owner.owns(p_id)) {
 		RenderPipeline* pipeline = data->render_pipeline_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, std::get<11>(*pipeline), p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, tuple_get<11>(*pipeline), p_name);
 	}
 	else if (data->compute_pipeline_owner.owns(p_id)) {
 		ComputePipeline* pipeline = data->compute_pipeline_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, std::get<4>(*pipeline), p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, tuple_get<4>(*pipeline), p_name);
 	}
 	else {
 		ERR_PRINT("Attempted to name invalid ID: " + itos(p_id.get_id()));
@@ -6629,61 +6630,61 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 {
 	// Free in dependency usage order, so nothing weird happens.
 	// Pipelines.
-	while (std::get<6>(data->frames[p_frame]).front()) {
+	while (tuple_get<6>(data->frames[p_frame]).front()) {
 		RenderPipeline* pipeline =
-			&std::get<6>(data->frames[p_frame]).front()->get();
+			&tuple_get<6>(data->frames[p_frame]).front()->get();
 
-		data->driver->pipeline_free(std::get<11>(*pipeline));
+		data->driver->pipeline_free(tuple_get<11>(*pipeline));
 
-		std::get<6>(data->frames[p_frame]).pop_front();
+		tuple_get<6>(data->frames[p_frame]).pop_front();
 	}
 
-	while (std::get<7>(data->frames[p_frame]).front()) {
+	while (tuple_get<7>(data->frames[p_frame]).front()) {
 		ComputePipeline* pipeline =
-			&std::get<7>(data->frames[p_frame]).front()->get();
+			&tuple_get<7>(data->frames[p_frame]).front()->get();
 
-		data->driver->pipeline_free(std::get<4>(*pipeline));
+		data->driver->pipeline_free(tuple_get<4>(*pipeline));
 
-		std::get<7>(data->frames[p_frame]).pop_front();
+		tuple_get<7>(data->frames[p_frame]).pop_front();
 	}
 
 	// Uniform sets.
-	while (std::get<5>(data->frames[p_frame]).front()) {
-		UniformSet* uniform_set = &std::get<5>(data->frames[p_frame]).front()->get();
+	while (tuple_get<5>(data->frames[p_frame]).front()) {
+		UniformSet* uniform_set = &tuple_get<5>(data->frames[p_frame]).front()->get();
 
-		data->driver->uniform_set_free(std::get<3>(*uniform_set));
+		data->driver->uniform_set_free(tuple_get<3>(*uniform_set));
 
-		std::get<5>(data->frames[p_frame]).pop_front();
+		tuple_get<5>(data->frames[p_frame]).pop_front();
 	}
 
 	// Shaders.
-	while (std::get<4>(data->frames[p_frame]).front()) {
-		Shader* shader = &std::get<4>(data->frames[p_frame]).front()->get();
+	while (tuple_get<4>(data->frames[p_frame]).front()) {
+		Shader* shader = &tuple_get<4>(data->frames[p_frame]).front()->get();
 
 		data->driver->shader_free(shader->driver_id);
 
-		std::get<4>(data->frames[p_frame]).pop_front();
+		tuple_get<4>(data->frames[p_frame]).pop_front();
 	}
 
 	// Samplers.
-	while (std::get<3>(data->frames[p_frame]).front()) {
-		RDD::SamplerID sampler = std::get<3>(data->frames[p_frame]).front()->get();
+	while (tuple_get<3>(data->frames[p_frame]).front()) {
+		RDD::SamplerID sampler = tuple_get<3>(data->frames[p_frame]).front()->get();
 
 		data->driver->sampler_free(sampler);
 
-		std::get<3>(data->frames[p_frame]).pop_front();
+		tuple_get<3>(data->frames[p_frame]).pop_front();
 	}
 
 	// Framebuffers.
-	while (std::get<2>(data->frames[p_frame]).front()) {
-		Framebuffer* framebuffer = &std::get<2>(data->frames[p_frame]).front()->get();
-		data->draw_graph.framebuffer_cache_free(data->driver, std::get<5>(*framebuffer));
-		std::get<2>(data->frames[p_frame]).pop_front();
+	while (tuple_get<2>(data->frames[p_frame]).front()) {
+		Framebuffer* framebuffer = &tuple_get<2>(data->frames[p_frame]).front()->get();
+		data->draw_graph.framebuffer_cache_free(data->driver, tuple_get<5>(*framebuffer));
+		tuple_get<2>(data->frames[p_frame]).pop_front();
 	}
 
 	// Textures.
-	while (std::get<1>(data->frames[p_frame]).front()) {
-		Texture* texture = &std::get<1>(data->frames[p_frame]).front()->get();
+	while (tuple_get<1>(data->frames[p_frame]).front()) {
+		Texture* texture = &tuple_get<1>(data->frames[p_frame]).front()->get();
 		if (texture->bound) {
 			WARN_PRINT("Deleted a texture while it was bound.");
 		}
@@ -6693,16 +6694,16 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 		data->texture_memory.sub(data->driver->texture_get_allocation_size(texture->driver_id));
 		data->driver->texture_free(texture->driver_id);
 
-		std::get<1>(data->frames[p_frame]).pop_front();
+		tuple_get<1>(data->frames[p_frame]).pop_front();
 	}
 
 	// Buffers.
-	while (std::get<0>(data->frames[p_frame]).front()) {
-		Buffer& buffer = std::get<0>(data->frames[p_frame]).front()->get();
+	while (tuple_get<0>(data->frames[p_frame]).front()) {
+		Buffer& buffer = tuple_get<0>(data->frames[p_frame]).front()->get();
 		data->driver->buffer_free(buffer.driver_id);
 		data->buffer_memory.sub(buffer.size);
 
-		std::get<0>(data->frames[p_frame]).pop_front();
+		tuple_get<0>(data->frames[p_frame]).pop_front();
 	}
 
 	if (data->frames_pending_resources_for_processing > 0u) {
@@ -6739,7 +6740,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 	// Normally there's only one command buffer, but data->driver workarounds can force situations
 	// where there'll be more.
 	uint32_t command_buffer_count = 1;
-	RDG::CommandBufferPool& buffer_pool = std::get<21>(data->frames[data->frame]);
+	RDG::CommandBufferPool& buffer_pool = tuple_get<21>(data->frames[data->frame]);
 	if (buffer_pool.first.second > 0) {
 		command_buffer_count += buffer_pool.first.second;
 		buffer_pool.first.second = 0;
@@ -6752,7 +6753,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 	// Adreno workaround on mobile, only if the workaround is active). Thus we must execute all of
 	// them and chain them together via semaphores as dependent executions.
 	thread_local LocalVector<RDD::SemaphoreID> wait_semaphores;
-	wait_semaphores = std::get<18>(data->frames[data->frame]);
+	wait_semaphores = tuple_get<18>(data->frames[data->frame]);
 
 	for (uint32_t i = 0; i < command_buffer_count; i++) {
 		RDD::CommandBufferID command_buffer;
@@ -6762,7 +6763,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 			command_buffer = buffer_pool.second.first[i - 1];
 		}
 		else {
-			command_buffer = std::get<14>(data->frames[data->frame]);
+			command_buffer = tuple_get<14>(data->frames[data->frame]);
 		}
 
 		if (i == (command_buffer_count - 1)) {
@@ -6772,7 +6773,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 
 			if (p_present_swap_chain) {
 				// Just present the swap chains as part of the last command execution.
-				swap_chains = std::get<19>(data->frames[data->frame]);
+				swap_chains = tuple_get<19>(data->frames[data->frame]);
 			}
 		}
 		else {
@@ -6789,38 +6790,38 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 		wait_semaphores[0] = signal_semaphore;
 	}
 
-	std::get<18>(data->frames[data->frame]).clear();
+	tuple_get<18>(data->frames[data->frame]).clear();
 }
 
 void RenderingDevice::_execute_frame(bool p_present)
 {
 	// Check whether this data->frame should present the swap chains and in which queue.
 	const bool frame_can_present =
-		p_present && !std::get<19>(data->frames[data->frame]).is_empty();
+		p_present && !tuple_get<19>(data->frames[data->frame]).is_empty();
 	const bool separate_present_queue = data->main_queue != data->present_queue;
 
 	// The semaphore is required if the data->frame can be presented and a separate present queue is
 	// used; since the separate queue will wait for that semaphore before presenting.
 	const RDD::SemaphoreID semaphore = (frame_can_present && separate_present_queue)
-										   ? std::get<15>(data->frames[data->frame])
+										   ? tuple_get<15>(data->frames[data->frame])
 										   : RDD::SemaphoreID(nullptr);
 	const bool present_swap_chain = frame_can_present && !separate_present_queue;
 
-	execute_chained_cmds(present_swap_chain, std::get<16>(data->frames[data->frame]), semaphore);
+	execute_chained_cmds(present_swap_chain, tuple_get<16>(data->frames[data->frame]), semaphore);
 	// Indicate the fence has been signaled so the next time the data->frame's contents need to be
 	// used, the CPU needs to wait on the work to be completed.
-	std::get<17>(data->frames[data->frame]) = true;
+	tuple_get<17>(data->frames[data->frame]) = true;
 
 	if (frame_can_present) {
 		if (separate_present_queue) {
 			// Issue the presentation separately if the presentation queue is different from the
 			// main queue.
 			data->driver->command_queue_execute_and_present(data->present_queue,
-				std::get<15>(data->frames[data->frame]), {}, {}, {},
-				std::get<19>(data->frames[data->frame]));
+				tuple_get<15>(data->frames[data->frame]), {}, {}, {},
+				tuple_get<19>(data->frames[data->frame]));
 		}
 
-		std::get<19>(data->frames[data->frame]).clear();
+		tuple_get<19>(data->frames[data->frame]).clear();
 	}
 }
 
@@ -6880,19 +6881,19 @@ void RenderingDevice::capture_timestamp(const String& p_name)
 		"was: " +
 			p_name);
 	ERR_FAIL_COND_MSG(
-		std::get<25>(data->frames[data->frame]) >= data->max_timestamp_query_elements,
+		tuple_get<25>(data->frames[data->frame]) >= data->max_timestamp_query_elements,
 		vformat("Tried capturing more timestamps than the configured maximum (%d). You can "
 				"increase this limit in the project settings under 'Debug/Settings' called 'Max "
 				"Timestamp Query Elements'.",
 			data->max_timestamp_query_elements));
 
 	data->draw_graph.add_capture_timestamp(
-		std::get<22>(data->frames[data->frame]), std::get<25>(data->frames[data->frame]));
+		tuple_get<22>(data->frames[data->frame]), tuple_get<25>(data->frames[data->frame]));
 
-	std::get<23>(data->frames[data->frame])[std::get<25>(data->frames[data->frame])] = p_name;
-	std::get<24>(data->frames[data->frame])[std::get<25>(data->frames[data->frame])] =
+	tuple_get<23>(data->frames[data->frame])[tuple_get<25>(data->frames[data->frame])] = p_name;
+	tuple_get<24>(data->frames[data->frame])[tuple_get<25>(data->frames[data->frame])] =
 		OS::get_ticks_usec();
-	std::get<25>(data->frames[data->frame])++;
+	tuple_get<25>(data->frames[data->frame])++;
 }
 
 uint64_t RenderingDevice::get_driver_resource(
@@ -6930,7 +6931,7 @@ uint64_t RenderingDevice::get_driver_resource(
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(uniform_set, 0);
 
-		driver_id = std::get<3>(*uniform_set).id;
+		driver_id = tuple_get<3>(*uniform_set).id;
 	} break;
 	case RDC::DRIVER_RESOURCE_BUFFER: {
 		Buffer* buffer = nullptr;
@@ -6957,13 +6958,13 @@ uint64_t RenderingDevice::get_driver_resource(
 		ComputePipeline* compute_pipeline = data->compute_pipeline_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(compute_pipeline, 0);
 
-		driver_id = std::get<4>(*compute_pipeline).id;
+		driver_id = tuple_get<4>(*compute_pipeline).id;
 	} break;
 	case RDC::DRIVER_RESOURCE_RENDER_PIPELINE: {
 		RenderPipeline* render_pipeline = data->render_pipeline_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(render_pipeline, 0);
 
-		driver_id = std::get<11>(*render_pipeline).id;
+		driver_id = tuple_get<11>(*render_pipeline).id;
 	} break;
 	default: {
 		ERR_FAIL_V(0);
@@ -7031,34 +7032,34 @@ uint64_t RenderingDevice::get_device_allocs_by_object_type(uint32_t type)
 uint32_t RenderingDevice::get_captured_timestamps_count()
 {
 	ERR_RENDER_THREAD_GUARD_V(0);
-	return std::get<29>(data->frames[data->frame]);
+	return tuple_get<29>(data->frames[data->frame]);
 }
 
 uint64_t RenderingDevice::get_captured_timestamps_frame()
 {
 	ERR_RENDER_THREAD_GUARD_V(0);
-	return std::get<30>(data->frames[data->frame]);
+	return tuple_get<30>(data->frames[data->frame]);
 }
 
 uint64_t RenderingDevice::get_captured_timestamp_gpu_time(uint32_t p_index)
 {
 	ERR_RENDER_THREAD_GUARD_V(0);
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<29>(data->frames[data->frame]), 0);
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, tuple_get<29>(data->frames[data->frame]), 0);
 	return data->driver->timestamp_query_result_to_time(
-		std::get<28>(data->frames[data->frame])[p_index]);
+		tuple_get<28>(data->frames[data->frame])[p_index]);
 }
 
 uint64_t RenderingDevice::get_captured_timestamp_cpu_time(uint32_t p_index)
 {
 	ERR_RENDER_THREAD_GUARD_V(0);
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<29>(data->frames[data->frame]), 0);
-	return std::get<27>(data->frames[data->frame])[p_index];
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, tuple_get<29>(data->frames[data->frame]), 0);
+	return tuple_get<27>(data->frames[data->frame])[p_index];
 }
 
 String RenderingDevice::get_captured_timestamp_name(uint32_t p_index)
 {
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<29>(data->frames[data->frame]), String());
-	return std::get<26>(data->frames[data->frame])[p_index];
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, tuple_get<29>(data->frames[data->frame]), String());
+	return tuple_get<26>(data->frames[data->frame])[p_index];
 }
 
 uint64_t RenderingDevice::limit_get(RDC::Limit p_limit) { return data->driver->limit_get(p_limit); }
@@ -7086,7 +7087,7 @@ bool RenderingDevice::has_feature(const RDC::Features p_feature)
 			data->driver->get_fragment_shading_rate_capabilities();
 		const RDD::FragmentDensityMapCapabilities& fdm_capabilities =
 			data->driver->get_fragment_density_map_capabilities();
-		return std::get<5>(fsr_capabilities) || std::get<3>(fdm_capabilities);
+		return tuple_get<5>(fsr_capabilities) || tuple_get<3>(fdm_capabilities);
 	}
 	default:
 		return data->driver->has_feature(p_feature);
@@ -7146,9 +7147,9 @@ Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_sta
 void RenderingDevice::_stall_for_previous_frames()
 {
 	for (uint32_t i = 0; i < data->frames.size(); i++) {
-		if (std::get<17>(data->frames[i])) {
-			data->driver->fence_wait(std::get<16>(data->frames[i]));
-			std::get<17>(data->frames[i]) = false;
+		if (tuple_get<17>(data->frames[i])) {
+			data->driver->fence_wait(tuple_get<16>(data->frames[i]));
+			tuple_get<17>(data->frames[i]) = false;
 		}
 	}
 }
@@ -7168,19 +7169,19 @@ void RenderingDevice::swap_buffers(bool p_present)
 		for (const KeyValue<DisplayServerEnums::WindowID, RDD::SwapChainID>& it :
 			data->screen_swap_chains) {
 			if (data->screen_framebuffers.has(it.key)) {
-				std::get<19>(data->frames[data->frame]).push_back(it.value);
+				tuple_get<19>(data->frames[data->frame]).push_back(it.value);
 			}
 		}
 	}
 
-	RDD::CommandBufferID command_buffer = std::get<14>(data->frames[data->frame]);
+	RDD::CommandBufferID command_buffer = tuple_get<14>(data->frames[data->frame]);
 	data->driver->command_buffer_begin(command_buffer);
 
 	_submit_transfer_workers(command_buffer);
 	_submit_transfer_barriers(command_buffer);
 
 	data->draw_graph.end(RENDER_GRAPH_REORDER, RENDER_GRAPH_FULL_BARRIERS, command_buffer,
-		std::get<21>(data->frames[data->frame]));
+		tuple_get<21>(data->frames[data->frame]));
 
 	data->driver->command_buffer_end(command_buffer);
 
@@ -7192,28 +7193,28 @@ void RenderingDevice::swap_buffers(bool p_present)
 	data->frame = (data->frame + 1) % data->frames.size();
 	data->frames_drawn++;
 
-	if (std::get<17>(data->frames[data->frame])) {
-		data->driver->fence_wait(std::get<16>(data->frames[data->frame]));
-		std::get<17>(data->frames[data->frame]) = false;
+	if (tuple_get<17>(data->frames[data->frame])) {
+		data->driver->fence_wait(tuple_get<16>(data->frames[data->frame]));
+		tuple_get<17>(data->frames[data->frame]) = false;
 	}
 
-	data->driver->command_pool_reset(std::get<13>(data->frames[data->frame]));
+	data->driver->command_pool_reset(tuple_get<13>(data->frames[data->frame]));
 	if (p_present) {
 		update_perf_report();
 		data->driver->linear_uniform_set_pools_reset(data->frame);
 	}
 	_free_pending_resources(data->frame);
 
-	if (std::get<5>(data->upload_staging_buffers)) {
-		std::get<1>(data->upload_staging_buffers) =
-			(std::get<1>(data->upload_staging_buffers) + 1) % std::get<0>(data->upload_staging_buffers).size();
-		std::get<5>(data->upload_staging_buffers) = false;
+	if (tuple_get<5>(data->upload_staging_buffers)) {
+		tuple_get<1>(data->upload_staging_buffers) =
+			(tuple_get<1>(data->upload_staging_buffers) + 1) % tuple_get<0>(data->upload_staging_buffers).size();
+		tuple_get<5>(data->upload_staging_buffers) = false;
 	}
 
-	if (std::get<5>(data->download_staging_buffers)) {
-		std::get<1>(data->download_staging_buffers) = (std::get<1>(data->download_staging_buffers) + 1) %
-												 std::get<0>(data->download_staging_buffers).size();
-		std::get<5>(data->download_staging_buffers) = false;
+	if (tuple_get<5>(data->download_staging_buffers)) {
+		tuple_get<1>(data->download_staging_buffers) = (tuple_get<1>(data->download_staging_buffers) + 1) %
+												 tuple_get<0>(data->download_staging_buffers).size();
+		tuple_get<5>(data->download_staging_buffers) = false;
 	}
 
 	data->draw_graph.begin();
@@ -7272,28 +7273,28 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 	ERR_FAIL_COND_V(!pipeline_id, RID());
 
 	RenderPipeline pipeline;
-	std::get<11>(pipeline) = pipeline_id;
-	std::get<7>(pipeline) = p_shader;
-	std::get<8>(pipeline) = shader->driver_id;
-	std::get<9>(pipeline) = shader->layout_hash;
-	std::get<10>(pipeline) = shader->set_formats;
-	std::get<13>(pipeline) = shader->push_constant_size;
-	std::get<12>(pipeline) = shader->stage_bits;
+	tuple_get<11>(pipeline) = pipeline_id;
+	tuple_get<7>(pipeline) = p_shader;
+	tuple_get<8>(pipeline) = shader->driver_id;
+	tuple_get<9>(pipeline) = shader->layout_hash;
+	tuple_get<10>(pipeline) = shader->set_formats;
+	tuple_get<13>(pipeline) = shader->push_constant_size;
+	tuple_get<12>(pipeline) = shader->stage_bits;
 
 #ifdef DEBUG_ENABLED
-	std::get<0>(pipeline) = p_framebuffer_format;
-	std::get<1>(pipeline) = p_for_render_pass;
-	std::get<2>(pipeline) = p_dynamic_state_flags;
-	std::get<3>(pipeline) = p_vertex_format;
-	std::get<4>(pipeline) =
+	tuple_get<0>(pipeline) = p_framebuffer_format;
+	tuple_get<1>(pipeline) = p_for_render_pass;
+	tuple_get<2>(pipeline) = p_dynamic_state_flags;
+	tuple_get<3>(pipeline) = p_vertex_format;
+	tuple_get<4>(pipeline) =
 		p_render_primitive == RDC::RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_RESTART_INDEX;
 
 	static const uint32_t primitive_divisor[RDC::RENDER_PRIMITIVE_MAX] = {
 		1, 2, 1, 1, 1, 3, 1, 1, 1, 1, 1};
-	std::get<5>(pipeline) = primitive_divisor[p_render_primitive];
+	tuple_get<5>(pipeline) = primitive_divisor[p_render_primitive];
 	static const uint32_t primitive_minimum[RDC::RENDER_PRIMITIVE_MAX] = {
 		1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 1};
-	std::get<6>(pipeline) = primitive_minimum[p_render_primitive];
+	tuple_get<6>(pipeline) = primitive_minimum[p_render_primitive];
 #endif
 
 	RID id = data->render_pipeline_owner.make_rid(pipeline);
@@ -7468,7 +7469,7 @@ Error RenderingDevice::texture_update(
 						data->upload_staging_buffers, required_action);
 
 					uint8_t* write_ptr =
-						std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.second +
+						tuple_get<0>(data->upload_staging_buffers)[tuple_get<1>(data->upload_staging_buffers)].first.second +
 						alloc_offset;
 
 					ERR_FAIL_COND_V(region_w % block_w, ERR_BUG);
@@ -7490,11 +7491,11 @@ Error RenderingDevice::texture_update(
 					copy_region.texture_region_size = Vector3i(region_logic_w, region_logic_h, 1);
 
 					RDG::RecordedBufferToTextureCopy buffer_to_texture_copy(
-						std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.first,
+						tuple_get<0>(data->upload_staging_buffers)[tuple_get<1>(data->upload_staging_buffers)].first.first,
 						copy_region);
 					command_buffer_to_texture_copies_vector.push_back(buffer_to_texture_copy);
 
-					std::get<0>(data->upload_staging_buffers).write[std::get<1>(data->upload_staging_buffers)].second.second = alloc_offset + alloc_size;
+					tuple_get<0>(data->upload_staging_buffers).write[tuple_get<1>(data->upload_staging_buffers)].second.second = alloc_offset + alloc_size;
 				}
 			}
 		}
@@ -7569,18 +7570,18 @@ Error RenderingDevice::initialize(
 	}
 
 	for (uint32_t i = 0; i < frame_count; i++) {
-		std::get<13>(data->frames[i]) = data->driver->command_pool_create(
+		tuple_get<13>(data->frames[i]) = data->driver->command_pool_create(
 			data->main_queue_family, RDD::COMMAND_BUFFER_TYPE_PRIMARY);
-		std::get<21>(data->frames[i]).first.first = std::get<13>(data->frames[i]);
-		std::get<14>(data->frames[i]) =
-			data->driver->command_buffer_create(std::get<13>(data->frames[i]));
-		std::get<15>(data->frames[i]) = data->driver->semaphore_create();
-		std::get<16>(data->frames[i]) = data->driver->fence_create();
-		std::get<17>(data->frames[i]) = false;
+		tuple_get<21>(data->frames[i]).first.first = tuple_get<13>(data->frames[i]);
+		tuple_get<14>(data->frames[i]) =
+			data->driver->command_buffer_create(tuple_get<13>(data->frames[i]));
+		tuple_get<15>(data->frames[i]) = data->driver->semaphore_create();
+		tuple_get<16>(data->frames[i]) = data->driver->fence_create();
+		tuple_get<17>(data->frames[i]) = false;
 
-		std::get<20>(data->frames[i]).resize(data->transfer_worker_pool_max_size);
+		tuple_get<20>(data->frames[i]).resize(data->transfer_worker_pool_max_size);
 		for (uint32_t j = 0; j < data->transfer_worker_pool_max_size; j++) {
-			std::get<20>(data->frames[i])[j] = data->driver->semaphore_create();
+			tuple_get<20>(data->frames[i])[j] = data->driver->semaphore_create();
 		}
 	}
 
@@ -7591,17 +7592,17 @@ Error RenderingDevice::initialize(
 		frame_count, data->main_queue_family, 4);
 	data->draw_graph.begin();
 
-	std::get<2>(data->upload_staging_buffers) = 256 * 1024;
-	std::get<3>(data->upload_staging_buffers) = 128 * 1024 * 1024;
-	std::get<1>(data->upload_staging_buffers) = 0;
-	std::get<5>(data->upload_staging_buffers) = false;
-	std::get<4>(data->upload_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_FROM_BIT;
+	tuple_get<2>(data->upload_staging_buffers) = 256 * 1024;
+	tuple_get<3>(data->upload_staging_buffers) = 128 * 1024 * 1024;
+	tuple_get<1>(data->upload_staging_buffers) = 0;
+	tuple_get<5>(data->upload_staging_buffers) = false;
+	tuple_get<4>(data->upload_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_FROM_BIT;
 
-	std::get<2>(data->download_staging_buffers) = std::get<2>(data->upload_staging_buffers);
-	std::get<3>(data->download_staging_buffers) = std::get<3>(data->upload_staging_buffers);
-	std::get<1>(data->download_staging_buffers) = 0;
-	std::get<5>(data->download_staging_buffers) = false;
-	std::get<4>(data->download_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_TO_BIT;
+	tuple_get<2>(data->download_staging_buffers) = tuple_get<2>(data->upload_staging_buffers);
+	tuple_get<3>(data->download_staging_buffers) = tuple_get<3>(data->upload_staging_buffers);
+	tuple_get<1>(data->download_staging_buffers) = 0;
+	tuple_get<5>(data->download_staging_buffers) = false;
+	tuple_get<4>(data->download_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_TO_BIT;
 
 	data->texture_upload_region_size_px = 64;
 	data->texture_download_region_size_px = 64;
@@ -7673,41 +7674,41 @@ void RenderingDevice::finalize()
 	for (uint32_t i = 0; i < data->frames.size(); i++) {
 		int f = (data->frame + i) % data->frames.size();
 		_free_pending_resources(f);
-		if (std::get<13>(data->frames[i])) {
-			data->driver->command_pool_free(std::get<13>(data->frames[i]));
+		if (tuple_get<13>(data->frames[i])) {
+			data->driver->command_pool_free(tuple_get<13>(data->frames[i]));
 		}
-		if (std::get<22>(data->frames[i])) {
-			data->driver->timestamp_query_pool_free(std::get<22>(data->frames[i]));
+		if (tuple_get<22>(data->frames[i])) {
+			data->driver->timestamp_query_pool_free(tuple_get<22>(data->frames[i]));
 		}
-		if (std::get<15>(data->frames[i])) {
-			data->driver->semaphore_free(std::get<15>(data->frames[i]));
+		if (tuple_get<15>(data->frames[i])) {
+			data->driver->semaphore_free(tuple_get<15>(data->frames[i]));
 		}
-		if (std::get<16>(data->frames[i])) {
-			data->driver->fence_free(std::get<16>(data->frames[i]));
+		if (tuple_get<16>(data->frames[i])) {
+			data->driver->fence_free(tuple_get<16>(data->frames[i]));
 		}
 
-		RDG::CommandBufferPool& buffer_pool = std::get<21>(data->frames[i]);
+		RDG::CommandBufferPool& buffer_pool = tuple_get<21>(data->frames[i]);
 		for (uint32_t j = 0; j < buffer_pool.second.first.size(); j++) {
 			data->driver->semaphore_free(buffer_pool.second.second[j]);
 		}
 
-		for (uint32_t j = 0; j < std::get<20>(data->frames[i]).size(); j++) {
-			if (std::get<20>(data->frames[i])[j]) {
-				data->driver->semaphore_free(std::get<20>(data->frames[i])[j]);
+		for (uint32_t j = 0; j < tuple_get<20>(data->frames[i]).size(); j++) {
+			if (tuple_get<20>(data->frames[i])[j]) {
+				data->driver->semaphore_free(tuple_get<20>(data->frames[i])[j]);
 			}
 		}
 	}
 
 	data->frames.clear();
 
-	for (int i = 0; i < std::get<0>(data->upload_staging_buffers).size(); i++) {
-		data->driver->buffer_unmap(std::get<0>(data->upload_staging_buffers)[i].first.first);
-		data->driver->buffer_free(std::get<0>(data->upload_staging_buffers)[i].first.first);
+	for (int i = 0; i < tuple_get<0>(data->upload_staging_buffers).size(); i++) {
+		data->driver->buffer_unmap(tuple_get<0>(data->upload_staging_buffers)[i].first.first);
+		data->driver->buffer_free(tuple_get<0>(data->upload_staging_buffers)[i].first.first);
 	}
 
-	for (int i = 0; i < std::get<0>(data->download_staging_buffers).size(); i++) {
-		data->driver->buffer_unmap(std::get<0>(data->download_staging_buffers)[i].first.first);
-		data->driver->buffer_free(std::get<0>(data->download_staging_buffers)[i].first.first);
+	for (int i = 0; i < tuple_get<0>(data->download_staging_buffers).size(); i++) {
+		data->driver->buffer_unmap(tuple_get<0>(data->download_staging_buffers)[i].first.first);
+		data->driver->buffer_free(tuple_get<0>(data->download_staging_buffers)[i].first.first);
 	}
 
 	while (data->vertex_formats.size()) {
@@ -7855,14 +7856,14 @@ RID RenderingDevice::compute_pipeline_create(
 	ERR_FAIL_COND_V(!pipeline_id, RID());
 
 	ComputePipeline pipeline;
-	std::get<4>(pipeline) = pipeline_id;
-	std::get<0>(pipeline) = p_shader;
-	std::get<1>(pipeline) = shader->driver_id;
-	std::get<2>(pipeline) = shader->layout_hash;
-	std::get<3>(pipeline) = shader->set_formats;
-	std::get<5>(pipeline) = shader->push_constant_size;
+	tuple_get<4>(pipeline) = pipeline_id;
+	tuple_get<0>(pipeline) = p_shader;
+	tuple_get<1>(pipeline) = shader->driver_id;
+	tuple_get<2>(pipeline) = shader->layout_hash;
+	tuple_get<3>(pipeline) = shader->set_formats;
+	tuple_get<5>(pipeline) = shader->push_constant_size;
 	for (uint32_t i = 0; i < 3; i++) {
-		std::get<6>(pipeline)[i] = shader->compute_local_size[i];
+		tuple_get<6>(pipeline)[i] = shader->compute_local_size[i];
 	}
 
 	RID id = data->compute_pipeline_owner.make_rid(pipeline);
@@ -8126,9 +8127,9 @@ Error RenderingDevice::screen_prepare_for_drawing(DisplayServerEnums::WindowID p
 
 	if (resize_required) {
 		for (uint32_t i = 0; i < data->frames.size(); i++) {
-			if (std::get<17>(data->frames[i])) {
-				data->driver->fence_wait(std::get<16>(data->frames[i]));
-				std::get<17>(data->frames[i]) = false;
+			if (tuple_get<17>(data->frames[i])) {
+				data->driver->fence_wait(tuple_get<16>(data->frames[i]));
+				tuple_get<17>(data->frames[i]) = false;
 			}
 		}
 
@@ -8166,19 +8167,19 @@ void RenderingDevice::draw_list_bind_index_array(DrawListID p_list, RID p_index_
 
 	_check_transfer_worker_index_array(index_array);
 
-	if (std::get<2>(*index_array) != nullptr) {
+	if (tuple_get<2>(*index_array) != nullptr) {
 		data->draw_graph.add_draw_list_usage(
-			std::get<2>(*index_array), RDG::RESOURCE_USAGE_INDEX_BUFFER_READ);
+			tuple_get<2>(*index_array), RDG::RESOURCE_USAGE_INDEX_BUFFER_READ);
 	}
 
-	data->draw_graph.add_draw_list_bind_index_buffer(std::get<1>(*index_array), std::get<5>(*index_array),
-		std::get<3>(*index_array) * (std::get<5>(*index_array) == RDC::INDEX_BUFFER_FORMAT_UINT16 ? 2 : 4));
+	data->draw_graph.add_draw_list_bind_index_buffer(tuple_get<1>(*index_array), tuple_get<5>(*index_array),
+		tuple_get<3>(*index_array) * (tuple_get<5>(*index_array) == RDC::INDEX_BUFFER_FORMAT_UINT16 ? 2 : 4));
 
-	data->draw_list.val_index_array_count = std::get<4>(*index_array);
+	data->draw_list.val_index_array_count = tuple_get<4>(*index_array);
 #ifdef DEBUG_ENABLED
-	data->draw_list.val_index_array_max_index = std::get<0>(*index_array);
+	data->draw_list.val_index_array_max_index = tuple_get<0>(*index_array);
 	data->draw_list.val_index_buffer_uses_restart_indices =
-		std::get<6>(*index_array);
+		tuple_get<6>(*index_array);
 #endif
 
 	data->draw_list.st_index_array = p_index_array;
@@ -8202,17 +8203,17 @@ void RenderingDevice::draw_list_bind_vertex_array(DrawListID p_list, RID p_verte
 	data->draw_list.st_vertex_array = p_vertex_array;
 
 #ifdef DEBUG_ENABLED
-	data->draw_list.val_vertex_format = std::get<1>(*vertex_array);
-	data->draw_list.val_vertex_max_instances_allowed = std::get<3>(*vertex_array);
+	data->draw_list.val_vertex_format = tuple_get<1>(*vertex_array);
+	data->draw_list.val_vertex_max_instances_allowed = tuple_get<3>(*vertex_array);
 #endif
-	data->draw_list.val_vertex_array_size = std::get<2>(*vertex_array);
+	data->draw_list.val_vertex_array_size = tuple_get<2>(*vertex_array);
 
 	data->draw_graph.add_draw_list_bind_vertex_buffers(
-		std::get<4>(*vertex_array), std::get<6>(*vertex_array));
+		tuple_get<4>(*vertex_array), tuple_get<6>(*vertex_array));
 
-	for (int i = 0; i < std::get<5>(*vertex_array).size(); i++) {
+	for (int i = 0; i < tuple_get<5>(*vertex_array).size(); i++) {
 		data->draw_graph.add_draw_list_usage(
-			std::get<5>(*vertex_array)[i], RDG::RESOURCE_USAGE_VERTEX_BUFFER_READ);
+			tuple_get<5>(*vertex_array)[i], RDG::RESOURCE_USAGE_VERTEX_BUFFER_READ);
 	}
 }
 
@@ -8425,10 +8426,10 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 	ERR_FAIL_NULL_V(framebuffer, RDC::INVALID_ID);
 
 	const FramebufferFormatKey* framebuffer_key;
-	framebuffer_key = &data->framebuffer_formats[std::get<0>(*framebuffer)].first.first->key();
+	framebuffer_key = &data->framebuffer_formats[tuple_get<0>(*framebuffer)].first.first->key();
 
 	Point2i viewport_offset;
-	Point2i viewport_size = std::get<6>(*framebuffer);
+	Point2i viewport_size = tuple_get<6>(*framebuffer);
 
 	if (p_region != Rect2() &&
 		p_region != Rect2(Vector2(), viewport_size)) { // Check custom region.
@@ -8453,14 +8454,14 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 	thread_local LocalVector<RDG::ResourceTracker*> resource_trackers;
 	thread_local LocalVector<RDG::ResourceUsage> resource_usages;
 	uint32_t stages = 0;
-	operations.resize(std::get<2>(*framebuffer).size());
-	clear_values.resize(std::get<2>(*framebuffer).size());
+	operations.resize(tuple_get<2>(*framebuffer).size());
+	clear_values.resize(tuple_get<2>(*framebuffer).size());
 	resource_trackers.clear();
 	resource_usages.clear();
 
 	uint32_t color_index = 0;
-	for (int i = 0; i < std::get<2>(*framebuffer).size(); i++) {
-		RID texture_rid = std::get<2>(*framebuffer)[i];
+	for (int i = 0; i < tuple_get<2>(*framebuffer).size(); i++) {
+		RID texture_rid = tuple_get<2>(*framebuffer)[i];
 		Texture* texture = data->texture_owner.get_or_null(texture_rid);
 		if (texture == nullptr) {
 			operations[i] = RDG::ATTACHMENT_OPERATION_DEFAULT;
@@ -8522,26 +8523,26 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 		clear_values[i] = clear_value;
 	}
 
-	data->draw_graph.add_draw_list_begin(std::get<5>(*framebuffer),
+	data->draw_graph.add_draw_list_begin(tuple_get<5>(*framebuffer),
 		Rect2i(viewport_offset, viewport_size), operations, clear_values, stages, p_breadcrumb);
 	data->draw_graph.add_draw_list_usages(resource_trackers, resource_usages);
 
 	// Mark textures as bound.
 	data->draw_list_bound_textures.clear();
 
-	for (int i = 0; i < std::get<2>(*framebuffer).size(); i++) {
-		Texture* texture = data->texture_owner.get_or_null(std::get<2>(*framebuffer)[i]);
+	for (int i = 0; i < tuple_get<2>(*framebuffer).size(); i++) {
+		Texture* texture = data->texture_owner.get_or_null(tuple_get<2>(*framebuffer)[i]);
 		if (texture == nullptr) {
 			continue;
 		}
 
 		texture->bound = true;
-		data->draw_list_bound_textures.push_back(std::get<2>(*framebuffer)[i]);
+		data->draw_list_bound_textures.push_back(tuple_get<2>(*framebuffer)[i]);
 	}
 
 	_draw_list_start(Rect2i(viewport_offset, viewport_size));
 #ifdef DEBUG_ENABLED
-	data->draw_list_framebuffer_format = std::get<0>(*framebuffer);
+	data->draw_list_framebuffer_format = tuple_get<0>(*framebuffer);
 #endif
 	data->draw_list_current_subpass = 0;
 	data->draw_list_subpass_count = framebuffer_key->passes.size();

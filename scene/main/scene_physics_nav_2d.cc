@@ -3235,31 +3235,31 @@ bool PhysicsBody2D::move_and_collide(const PS2DT::MotionParameters &p_parameters
 	bool colliding = PhysicsServer2D::body_test_motion(get_rid(), p_parameters, &r_result);
 
 	if (p_cancel_sliding) {
-		real_t motion_length = std::get<0>(p_parameters).length();
+		real_t motion_length = tuple_get<0>(p_parameters).length();
 		real_t precision = 0.001f;
 		if (colliding) {
-			precision += motion_length * (std::get<7>(r_result) - std::get<6>(r_result));
-			if (std::get<5>(r_result) > std::get<1>(p_parameters) + precision) {
+			precision += motion_length * (tuple_get<7>(r_result) - tuple_get<6>(r_result));
+			if (tuple_get<5>(r_result) > tuple_get<1>(p_parameters) + precision) {
 				p_cancel_sliding = false;
 			}
 		}
 		if (p_cancel_sliding) {
 			Vector2 motion_normal;
 			if (motion_length > CMP_EPSILON) {
-				motion_normal = std::get<0>(p_parameters) / motion_length;
+				motion_normal = tuple_get<0>(p_parameters) / motion_length;
 			}
-			real_t projected_length = std::get<0>(r_result).dot(motion_normal);
-			Vector2 recovery = std::get<0>(r_result) - motion_normal * projected_length;
-			if (recovery.length() < std::get<1>(p_parameters) + precision) {
-				std::get<0>(r_result) = motion_normal * projected_length;
-				std::get<1>(r_result) = std::get<0>(p_parameters) - std::get<0>(r_result);
+			real_t projected_length = tuple_get<0>(r_result).dot(motion_normal);
+			Vector2 recovery = tuple_get<0>(r_result) - motion_normal * projected_length;
+			if (recovery.length() < tuple_get<1>(p_parameters) + precision) {
+				tuple_get<0>(r_result) = motion_normal * projected_length;
+				tuple_get<1>(r_result) = tuple_get<0>(p_parameters) - tuple_get<0>(r_result);
 			}
 		}
 	}
 
 	if (!p_test_only) {
 		Transform2D gt = get_global_transform();
-		gt.columns[2] += std::get<0>(r_result);
+		gt.columns[2] += tuple_get<0>(r_result);
 		set_global_transform(gt);
 	}
 	return colliding;
@@ -3271,9 +3271,9 @@ bool PhysicsBody2D::test_move(const Transform2D &p_from, const Vector2 &p_motion
 	PS2DT::MotionResult temp_result;
 	PS2DT::MotionResult *r = r_result ? r_result : &temp_result;
 	PS2DT::MotionParameters parameters = PS2DT::make_motion_params();
-	std::get<0>(parameters) = p_motion;
-	std::get<1>(parameters) = p_margin;
-	std::get<4>(parameters) = p_recovery_as_collision;
+	tuple_get<0>(parameters) = p_motion;
+	tuple_get<1>(parameters) = p_margin;
+	tuple_get<4>(parameters) = p_recovery_as_collision;
 	return PhysicsServer2D::body_test_motion(get_rid(), parameters, r);
 }
 
@@ -3495,29 +3495,29 @@ bool PhysicsBody2D::move_and_slide() {
 	Vector2 motion = cm_velocity * delta;
 	for (int slide = 0; slide < cm_max_slides && !motion.is_zero_approx(); slide++) {
 		PS2DT::MotionParameters params = PS2DT::make_motion_params();
-		std::get<0>(params) = motion;
-		std::get<1>(params) = cm_margin;
+		tuple_get<0>(params) = motion;
+		tuple_get<1>(params) = cm_margin;
 		PS2DT::MotionResult res;
 		if (!move_and_collide(params, res, false, false)) {
 			cm_last_motion = motion;
 			break;
 		}
 		cm_motion_results.push_back(res);
-		cm_last_motion = std::get<0>(res);
+		cm_last_motion = tuple_get<0>(res);
 		if (cm_motion_mode == MOTION_MODE_GROUNDED && !cm_up_direction.is_zero_approx()) {
-			real_t angle = Math::acos(CLAMP(std::get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
+			real_t angle = Math::acos(CLAMP(tuple_get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
 			if (angle <= cm_floor_max_angle + 0.01f) {
 				cm_on_floor = true;
-				cm_floor_normal = std::get<3>(res);
-			} else if (Math::acos(CLAMP(std::get<3>(res).dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
+				cm_floor_normal = tuple_get<3>(res);
+			} else if (Math::acos(CLAMP(tuple_get<3>(res).dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
 				cm_on_ceiling = true;
 			} else {
 				cm_on_wall = true;
-				cm_wall_normal = std::get<3>(res);
+				cm_wall_normal = tuple_get<3>(res);
 			}
 		}
-		motion = std::get<1>(res).slide(std::get<3>(res));
-		cm_velocity = cm_velocity.slide(std::get<3>(res));
+		motion = tuple_get<1>(res).slide(tuple_get<3>(res));
+		cm_velocity = cm_velocity.slide(tuple_get<3>(res));
 	}
 	cm_real_velocity = (get_global_transform().columns[2] - cm_previous_position) / delta;
 	return !cm_motion_results.is_empty();
@@ -3529,17 +3529,17 @@ void PhysicsBody2D::apply_floor_snap() {
 	}
 	real_t len = MAX(cm_floor_snap_length, cm_margin);
 	PS2DT::MotionParameters params = PS2DT::make_motion_params();
-	std::get<0>(params) = -cm_up_direction * len;
-	std::get<1>(params) = cm_margin;
-	std::get<4>(params) = true;
+	tuple_get<0>(params) = -cm_up_direction * len;
+	tuple_get<1>(params) = cm_margin;
+	tuple_get<4>(params) = true;
 	PS2DT::MotionResult res;
 	if (move_and_collide(params, res, true, false)) {
-		real_t angle = Math::acos(CLAMP(std::get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
+		real_t angle = Math::acos(CLAMP(tuple_get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
 		if (angle <= cm_floor_max_angle + 0.01f) {
 			cm_on_floor = true;
-			cm_floor_normal = std::get<3>(res);
+			cm_floor_normal = tuple_get<3>(res);
 			Transform2D gt = get_global_transform();
-			gt.columns[2] += cm_up_direction * cm_up_direction.dot(std::get<0>(res));
+			gt.columns[2] += cm_up_direction * cm_up_direction.dot(tuple_get<0>(res));
 			set_global_transform(gt);
 		}
 	}
@@ -3975,37 +3975,37 @@ PackedInt32Array CollisionState2D::get_shape_owners_array() const {
 void CollisionState2D::shape_owner_set_transform(uint32_t p_owner, const Transform2D &p_transform) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	std::get<0>(sd) = p_transform;
-	for (int i = 0; i < std::get<2>(sd).size(); i++) {
+	tuple_get<0>(sd) = p_transform;
+	for (int i = 0; i < tuple_get<2>(sd).size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_transform(rid, std::get<2>(sd)[i].second, std::get<0>(sd));
+			PhysicsServer2D::area_set_shape_transform(rid, tuple_get<2>(sd)[i].second, tuple_get<0>(sd));
 		} else {
-			PhysicsServer2D::body_set_shape_transform(rid, std::get<2>(sd)[i].second, std::get<0>(sd));
+			PhysicsServer2D::body_set_shape_transform(rid, tuple_get<2>(sd)[i].second, tuple_get<0>(sd));
 		}
 	}
 }
 
 Transform2D CollisionState2D::shape_owner_get_transform(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Transform2D());
-	return std::get<0>(shapes[p_owner]);
+	return tuple_get<0>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_disabled(uint32_t p_owner, bool p_disabled) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	std::get<3>(sd) = p_disabled;
-	for (int i = 0; i < std::get<2>(sd).size(); i++) {
+	tuple_get<3>(sd) = p_disabled;
+	for (int i = 0; i < tuple_get<2>(sd).size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_disabled(rid, std::get<2>(sd)[i].second, p_disabled);
+			PhysicsServer2D::area_set_shape_disabled(rid, tuple_get<2>(sd)[i].second, p_disabled);
 		} else {
-			PhysicsServer2D::body_set_shape_disabled(rid, std::get<2>(sd)[i].second, p_disabled);
+			PhysicsServer2D::body_set_shape_disabled(rid, tuple_get<2>(sd)[i].second, p_disabled);
 		}
 	}
 }
 
 bool CollisionState2D::is_shape_owner_disabled(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), false);
-	return std::get<3>(shapes[p_owner]);
+	return tuple_get<3>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool p_enable) {
@@ -4014,15 +4014,15 @@ void CollisionState2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool 
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	std::get<4>(sd) = p_enable;
-	for (int i = 0; i < std::get<2>(sd).size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
+	tuple_get<4>(sd) = p_enable;
+	for (int i = 0; i < tuple_get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, tuple_get<2>(sd)[i].second, tuple_get<4>(sd), tuple_get<5>(sd), tuple_get<6>(sd));
 	}
 }
 
 bool CollisionState2D::is_shape_owner_one_way_collision_enabled(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), false);
-	return std::get<4>(shapes[p_owner]);
+	return tuple_get<4>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision_margin(uint32_t p_owner, real_t p_margin) {
@@ -4031,15 +4031,15 @@ void CollisionState2D::shape_owner_set_one_way_collision_margin(uint32_t p_owner
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	std::get<5>(sd) = p_margin;
-	for (int i = 0; i < std::get<2>(sd).size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
+	tuple_get<5>(sd) = p_margin;
+	for (int i = 0; i < tuple_get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, tuple_get<2>(sd)[i].second, tuple_get<4>(sd), tuple_get<5>(sd), tuple_get<6>(sd));
 	}
 }
 
 real_t CollisionState2D::get_shape_owner_one_way_collision_margin(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), 0);
-	return std::get<5>(shapes[p_owner]);
+	return tuple_get<5>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision_direction(uint32_t p_owner, const Vector2 &p_direction) {
@@ -4048,15 +4048,15 @@ void CollisionState2D::shape_owner_set_one_way_collision_direction(uint32_t p_ow
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	std::get<6>(sd) = p_direction.normalized();
-	for (int i = 0; i < std::get<2>(sd).size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
+	tuple_get<6>(sd) = p_direction.normalized();
+	for (int i = 0; i < tuple_get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, tuple_get<2>(sd)[i].second, tuple_get<4>(sd), tuple_get<5>(sd), tuple_get<6>(sd));
 	}
 }
 
 Vector2 CollisionState2D::get_shape_owner_one_way_collision_direction(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Vector2());
-	return std::get<6>(shapes[p_owner]);
+	return tuple_get<6>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_add_shape(uint32_t p_owner, Shape2D *rp_shape) {
@@ -4065,51 +4065,51 @@ void CollisionState2D::shape_owner_add_shape(uint32_t p_owner, Shape2D *rp_shape
 	ShapeData &sd = shapes[p_owner];
 	ShapeEntry s(rp_shape, total_subshapes);
 	if (area) {
-		PhysicsServer2D::area_add_shape(rid, rp_shape->get_rid(), std::get<0>(sd), std::get<3>(sd));
+		PhysicsServer2D::area_add_shape(rid, rp_shape->get_rid(), tuple_get<0>(sd), tuple_get<3>(sd));
 	} else {
-		PhysicsServer2D::body_add_shape(rid, rp_shape->get_rid(), std::get<0>(sd), std::get<3>(sd));
-		if (std::get<4>(sd)) {
-			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
+		PhysicsServer2D::body_add_shape(rid, rp_shape->get_rid(), tuple_get<0>(sd), tuple_get<3>(sd));
+		if (tuple_get<4>(sd)) {
+			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.second, tuple_get<4>(sd), tuple_get<5>(sd), tuple_get<6>(sd));
 		}
 	}
-	std::get<2>(sd).push_back(s);
+	tuple_get<2>(sd).push_back(s);
 	total_subshapes++;
 }
 
 int CollisionState2D::shape_owner_get_shape_count(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), 0);
-	return std::get<2>(shapes[p_owner]).size();
+	return tuple_get<2>(shapes[p_owner]).size();
 }
 
 Ref<Shape2D> CollisionState2D::shape_owner_get_shape(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Ref<Shape2D>());
-	ERR_FAIL_INDEX_V(p_shape, std::get<2>(shapes[p_owner]).size(), Ref<Shape2D>());
-	return std::get<2>(shapes[p_owner])[p_shape].first;
+	ERR_FAIL_INDEX_V(p_shape, tuple_get<2>(shapes[p_owner]).size(), Ref<Shape2D>());
+	return tuple_get<2>(shapes[p_owner])[p_shape].first;
 }
 
 int CollisionState2D::shape_owner_get_shape_index(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), -1);
-	ERR_FAIL_INDEX_V(p_shape, std::get<2>(shapes[p_owner]).size(), -1);
-	return std::get<2>(shapes[p_owner])[p_shape].second;
+	ERR_FAIL_INDEX_V(p_shape, tuple_get<2>(shapes[p_owner]).size(), -1);
+	return tuple_get<2>(shapes[p_owner])[p_shape].second;
 }
 
 void CollisionState2D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
-	ERR_FAIL_INDEX(p_shape, std::get<2>(shapes[p_owner]).size());
+	ERR_FAIL_INDEX(p_shape, tuple_get<2>(shapes[p_owner]).size());
 
-	int index_to_remove = std::get<2>(shapes[p_owner])[p_shape].second;
+	int index_to_remove = tuple_get<2>(shapes[p_owner])[p_shape].second;
 	if (area) {
 		PhysicsServer2D::area_remove_shape(rid, index_to_remove);
 	} else {
 		PhysicsServer2D::body_remove_shape(rid, index_to_remove);
 	}
 
-	std::get<2>(shapes[p_owner]).remove_at(p_shape);
+	tuple_get<2>(shapes[p_owner]).remove_at(p_shape);
 
 	for (KeyValue<uint32_t, ShapeData> &E : shapes) {
-		for (int i = 0; i < std::get<2>(E.value).size(); i++) {
-			if (std::get<2>(E.value)[i].second > index_to_remove) {
-				std::get<2>(E.value).write[i].second -= 1;
+		for (int i = 0; i < tuple_get<2>(E.value).size(); i++) {
+			if (tuple_get<2>(E.value)[i].second > index_to_remove) {
+				tuple_get<2>(E.value).write[i].second -= 1;
 			}
 		}
 	}
@@ -4126,8 +4126,8 @@ void CollisionState2D::shape_owner_clear_shapes(uint32_t p_owner) {
 uint32_t CollisionState2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_INDEX_V(p_shape_index, total_subshapes, UINT32_MAX);
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		for (int i = 0; i < std::get<2>(E.value).size(); i++) {
-			if (std::get<2>(E.value)[i].second == p_shape_index) {
+		for (int i = 0; i < tuple_get<2>(E.value).size(); i++) {
+			if (tuple_get<2>(E.value)[i].second == p_shape_index) {
 				return E.key;
 			}
 		}
@@ -5055,25 +5055,25 @@ bool ShapeCast2D::is_colliding() const { return collided; }
 RID ShapeCast2D::get_collider_rid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), RID(), "No collider RID found.");
-	return std::get<2>(result[p_idx]);
+	return tuple_get<2>(result[p_idx]);
 }
 
 int ShapeCast2D::get_collider_shape(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), -1, "No collider shape found.");
-	return std::get<3>(result[p_idx]);
+	return tuple_get<3>(result[p_idx]);
 }
 
 Vector2 ShapeCast2D::get_collision_point(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision point found.");
-	return std::get<0>(result[p_idx]);
+	return tuple_get<0>(result[p_idx]);
 }
 
 Vector2 ShapeCast2D::get_collision_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision normal found.");
-	return std::get<1>(result[p_idx]);
+	return tuple_get<1>(result[p_idx]);
 }
 
 real_t ShapeCast2D::get_closest_collision_safe_fraction() const { return collision_safe_fraction; }

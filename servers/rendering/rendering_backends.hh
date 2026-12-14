@@ -90,11 +90,11 @@ using ReflectionProbe = RendererRD::LightStorage::ReflectionProbe;
 
 /* REFLECTION ATLAS */
 
-using ReflectionAtlasReflection = Pair<Pair<RID, Pair<GLuint, GLuint>>, std::array<GLuint, 7>>;
-using ReflectionAtlas = std::tuple<int, int, int, std::array<int, 8>, GLuint, Vector<ReflectionAtlasReflection>, Ref<RenderSceneBuffersGLES3>>;
+using ReflectionAtlasReflection = Pair<Pair<RID, Pair<GLuint, GLuint>>, FixedArray<GLuint, 7>>;
+using ReflectionAtlas = FlatTuple<int, int, int, FixedArray<int, 8>, GLuint, Vector<ReflectionAtlasReflection>, Ref<RenderSceneBuffersGLES3>>;
 inline ReflectionAtlas make_reflection_atlas()
 {
-	return ReflectionAtlas(0, 0, 1, {}, 0, {}, Ref<RenderSceneBuffersGLES3>());
+	return ReflectionAtlas(0, 0, 1, FixedArray<int, 8>{}, 0, Vector<ReflectionAtlasReflection>(), Ref<RenderSceneBuffersGLES3>());
 }
 
 /* REFLECTION PROBE INSTANCE */
@@ -391,14 +391,14 @@ public:
 		ShadowAtlas* shadow_atlas = shadow_atlas_owner.get_or_null(p_shadow_atlas);
 		ERR_FAIL_NULL_V(shadow_atlas, 0);
 #ifdef DEBUG_ENABLED
-		ERR_FAIL_COND_V(!std::get<9>(*shadow_atlas).has(p_light_instance), 0);
+		ERR_FAIL_COND_V(!tuple_get<9>(*shadow_atlas).has(p_light_instance), 0);
 #endif
-		uint32_t key = std::get<9>(*shadow_atlas)[p_light_instance];
+		uint32_t key = tuple_get<9>(*shadow_atlas)[p_light_instance];
 
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t shadow = key & SHADOW_INDEX_MASK;
 
-		ERR_FAIL_COND_V(shadow >= (uint32_t)std::get<1>(std::get<0>(*shadow_atlas)[quadrant]).size(), 0);
+		ERR_FAIL_COND_V(shadow >= (uint32_t)tuple_get<1>(tuple_get<0>(*shadow_atlas)[quadrant]).size(), 0);
 
 		return shadow_atlas_get_quadrant_shadow_texture(p_shadow_atlas, quadrant, shadow);
 	}
@@ -420,13 +420,13 @@ public:
 		ShadowAtlas* shadow_atlas = shadow_atlas_owner.get_or_null(p_shadow_atlas);
 		ERR_FAIL_NULL_V(shadow_atlas, 0);
 #ifdef DEBUG_ENABLED
-		ERR_FAIL_COND_V(!std::get<9>(*shadow_atlas).has(p_light_instance), 0);
+		ERR_FAIL_COND_V(!tuple_get<9>(*shadow_atlas).has(p_light_instance), 0);
 #endif
-		uint32_t key = std::get<9>(*shadow_atlas)[p_light_instance];
+		uint32_t key = tuple_get<9>(*shadow_atlas)[p_light_instance];
 
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
-		uint32_t quadrant_size = std::get<3>(*shadow_atlas) >> 1;
-		uint32_t shadow_size = (quadrant_size / std::get<0>(std::get<0>(*shadow_atlas)[quadrant]));
+		uint32_t quadrant_size = tuple_get<3>(*shadow_atlas) >> 1;
+		uint32_t shadow_size = (quadrant_size / tuple_get<0>(tuple_get<0>(*shadow_atlas)[quadrant]));
 
 		return float(1.0) / shadow_size;
 	}
@@ -435,41 +435,41 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<0>(li->shadow_transform[p_index]) : Projection();
+		return li ? tuple_get<0>(li->shadow_transform[p_index]) : Projection();
 	}
 
 	_FORCE_INLINE_ static Transform3D light_instance_get_shadow_transform(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<1>(li->shadow_transform[p_index]) : Transform3D();
+		return li ? tuple_get<1>(li->shadow_transform[p_index]) : Transform3D();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_bias_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<4>(li->shadow_transform[p_index]) : 0.0f;
+		return li ? tuple_get<4>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range(RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<2>(li->shadow_transform[p_index]) : 0.0f;
+		return li ? tuple_get<2>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range_begin(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<6>(li->shadow_transform[p_index]) : 0.0f;
+		return li ? tuple_get<6>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static Vector2 light_instance_get_shadow_uv_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<8>(li->shadow_transform[p_index]) : Vector2();
+		return li ? tuple_get<8>(li->shadow_transform[p_index]) : Vector2();
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_directional_shadow_atlas_rect(
@@ -477,7 +477,7 @@ public:
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
 		if (li) {
-			std::get<7>(li->shadow_transform[p_index]) = p_atlas_rect;
+			tuple_get<7>(li->shadow_transform[p_index]) = p_atlas_rect;
 		}
 	}
 
@@ -485,21 +485,21 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<7>(li->shadow_transform[p_index]) : Rect2();
+		return li ? tuple_get<7>(li->shadow_transform[p_index]) : Rect2();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_split(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<3>(li->shadow_transform[p_index]) : 0.0f;
+		return li ? tuple_get<3>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_texel_size(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? std::get<5>(li->shadow_transform[p_index]) : 0.0f;
+		return li ? tuple_get<5>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_render_pass(RID p_light_instance, uint64_t p_pass)
@@ -641,19 +641,19 @@ public:
 	_FORCE_INLINE_ static RID reflection_probe_instance_get_probe(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? std::get<0>(*rpi) : RID();
+		return rpi ? tuple_get<0>(*rpi) : RID();
 	}
 
 	_FORCE_INLINE_ static RID reflection_probe_instance_get_atlas(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? std::get<2>(*rpi) : RID();
+		return rpi ? tuple_get<2>(*rpi) : RID();
 	}
 
 	static Transform3D reflection_probe_instance_get_transform(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? std::get<9>(*rpi) : Transform3D();
+		return rpi ? tuple_get<9>(*rpi) : Transform3D();
 	}
 
 	static GLuint reflection_probe_instance_get_texture(RID p_instance);
@@ -718,7 +718,7 @@ public:
 	{
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, false);
-		return std::get<9>(*atlas).has(p_light_instance);
+		return tuple_get<9>(*atlas).has(p_light_instance);
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_light_instance_key(
@@ -726,13 +726,13 @@ public:
 	{
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, -1);
-		return std::get<9>(*atlas)[p_light_instance];
+		return tuple_get<9>(*atlas)[p_light_instance];
 	}
 
 	_FORCE_INLINE_ static int shadow_atlas_get_size(RID p_atlas)
 	{
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
-		return atlas ? std::get<3>(*atlas) : 0;
+		return atlas ? tuple_get<3>(*atlas) : 0;
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_debug_fb(RID p_atlas)
@@ -740,25 +740,25 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 
-		if (std::get<8>(*atlas) != 0) {
-			return std::get<8>(*atlas);
+		if (tuple_get<8>(*atlas) != 0) {
+			return tuple_get<8>(*atlas);
 		}
-		glGenFramebuffers(1, &std::get<8>(*atlas));
-		glBindFramebuffer(GL_FRAMEBUFFER, std::get<8>(*atlas));
+		glGenFramebuffers(1, &tuple_get<8>(*atlas));
+		glBindFramebuffer(GL_FRAMEBUFFER, tuple_get<8>(*atlas));
 
-		if (std::get<7>(*atlas) == 0) {
-			std::get<7>(*atlas) = shadow_atlas_get_debug_texture(p_atlas);
+		if (tuple_get<7>(*atlas) == 0) {
+			tuple_get<7>(*atlas) = shadow_atlas_get_debug_texture(p_atlas);
 		}
 
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, std::get<7>(*atlas));
+		glBindTexture(GL_TEXTURE_2D, tuple_get<7>(*atlas));
 
 		glFramebufferTexture2D(
-			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, std::get<7>(*atlas), 0);
+			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tuple_get<7>(*atlas), 0);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 
-		return std::get<8>(*atlas);
+		return tuple_get<8>(*atlas);
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_debug_texture(RID p_atlas)
@@ -766,16 +766,16 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 
-		if (std::get<7>(*atlas) != 0) {
-			return std::get<7>(*atlas);
+		if (tuple_get<7>(*atlas) != 0) {
+			return tuple_get<7>(*atlas);
 		}
 
-		glGenTextures(1, &std::get<7>(*atlas));
+		glGenTextures(1, &tuple_get<7>(*atlas));
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, std::get<7>(*atlas));
+		glBindTexture(GL_TEXTURE_2D, tuple_get<7>(*atlas));
 
 		glTexImage2D(
-			GL_TEXTURE_2D, 0, GL_R8, std::get<3>(*atlas), std::get<3>(*atlas), 0, GL_RED, GL_UNSIGNED_INT, nullptr);
+			GL_TEXTURE_2D, 0, GL_R8, tuple_get<3>(*atlas), tuple_get<3>(*atlas), 0, GL_RED, GL_UNSIGNED_INT, nullptr);
 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -788,7 +788,7 @@ public:
 
 		glBindTexture(GL_TEXTURE_2D, 0);
 
-		return std::get<7>(*atlas);
+		return tuple_get<7>(*atlas);
 	}
 
 	_FORCE_INLINE_ static int shadow_atlas_get_quadrant_shadows_length(
@@ -797,7 +797,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return std::get<1>(std::get<0>(*atlas)[p_quadrant]).size();
+		return tuple_get<1>(tuple_get<0>(*atlas)[p_quadrant]).size();
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_quadrant_shadows_allocated(
@@ -806,7 +806,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return std::get<2>(std::get<0>(*atlas)[p_quadrant]).size();
+		return tuple_get<2>(tuple_get<0>(*atlas)[p_quadrant]).size();
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_quadrant_subdivision(
@@ -815,7 +815,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return std::get<0>(std::get<0>(*atlas)[p_quadrant]);
+		return tuple_get<0>(tuple_get<0>(*atlas)[p_quadrant]);
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_quadrant_shadow_texture(
@@ -824,8 +824,8 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, std::get<2>(std::get<0>(*atlas)[p_quadrant]).size(), 0);
-		return std::get<2>(std::get<0>(*atlas)[p_quadrant])[p_shadow];
+		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, tuple_get<2>(tuple_get<0>(*atlas)[p_quadrant]).size(), 0);
+		return tuple_get<2>(tuple_get<0>(*atlas)[p_quadrant])[p_shadow];
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_quadrant_shadow_fb(
@@ -834,8 +834,8 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, std::get<3>(std::get<0>(*atlas)[p_quadrant]).size(), 0);
-		return std::get<3>(std::get<0>(*atlas)[p_quadrant])[p_shadow];
+		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, tuple_get<3>(tuple_get<0>(*atlas)[p_quadrant]).size(), 0);
+		return tuple_get<3>(tuple_get<0>(*atlas)[p_quadrant])[p_shadow];
 	}
 
 	_FORCE_INLINE_ static int shadow_atlas_get_quadrant_shadow_size(
@@ -844,7 +844,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return (std::get<3>(*atlas) >> 1) / std::get<0>(std::get<0>(*atlas)[p_quadrant]);
+		return (tuple_get<3>(*atlas) >> 1) / tuple_get<0>(tuple_get<0>(*atlas)[p_quadrant]);
 	}
 
 	_FORCE_INLINE_ static bool shadow_atlas_get_quadrant_shadow_is_omni(
@@ -854,8 +854,8 @@ public:
 		ERR_FAIL_NULL_V(atlas, false);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, false);
 		ERR_FAIL_UNSIGNED_INDEX_V(
-			p_shadow, (uint32_t)std::get<1>(std::get<0>(*atlas)[p_quadrant]).size(), false);
-		return std::get<1>(std::get<1>(std::get<0>(*atlas)[p_quadrant])[p_shadow]);
+			p_shadow, (uint32_t)tuple_get<1>(tuple_get<0>(*atlas)[p_quadrant]).size(), false);
+		return tuple_get<1>(tuple_get<1>(tuple_get<0>(*atlas)[p_quadrant])[p_shadow]);
 	}
 
 	static void shadow_atlas_update(RID p_atlas);
@@ -1031,10 +1031,10 @@ enum SkyUniformLocation
 	SKY_EMPTY10, // Unused, put here to avoid conflicts with SCENE_PREV_MULTIVIEW_UNIFORM_LOCATION.
 };
 
-using RenderDataGLES3 = std::tuple<Ref<RenderSceneBuffersGLES3>, bool, Rect2i, Transform3D, Transform3D, Projection, bool, uint32_t, Transform3D, uint32_t, std::array<Vector3, RendererSceneRender::MAX_RENDER_VIEWS>, std::array<Projection, RendererSceneRender::MAX_RENDER_VIEWS>, float, float, const PagedArray<RenderGeometryInstance*>*, const PagedArray<RID>*, const PagedArray<RID>*, RID, RID, RID, RID, int, float, float, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, float, RenderingServerTypes::RenderInfo*, const RendererSceneRender::RenderShadowData*, int>;
+using RenderDataGLES3 = FlatTuple<Ref<RenderSceneBuffersGLES3>, bool, Rect2i, Transform3D, Transform3D, Projection, bool, uint32_t, Transform3D, uint32_t, FixedArray<Vector3, RendererSceneRender::MAX_RENDER_VIEWS>, FixedArray<Projection, RendererSceneRender::MAX_RENDER_VIEWS>, float, float, const PagedArray<RenderGeometryInstance*>*, const PagedArray<RID>*, const PagedArray<RID>*, RID, RID, RID, RID, int, float, float, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, float, RenderingServerTypes::RenderInfo*, const RendererSceneRender::RenderShadowData*, int>;
 inline RenderDataGLES3 make_render_data_gles3()
 {
-	return RenderDataGLES3(Ref<RenderSceneBuffersGLES3>(), false, Rect2i(), Transform3D(), Transform3D(), Projection(), false, 0xFFFFFFFF, Transform3D(), 1, {}, {}, 0.0f, 0.0f, nullptr, nullptr, nullptr, RID(), RID(), RID(), RID(), 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, nullptr, nullptr, 0);
+	return RenderDataGLES3(Ref<RenderSceneBuffersGLES3>(), false, Rect2i(), Transform3D(), Transform3D(), Projection(), false, 0xFFFFFFFF, Transform3D(), 1, FixedArray<Vector3, RendererSceneRender::MAX_RENDER_VIEWS>{}, FixedArray<Projection, RendererSceneRender::MAX_RENDER_VIEWS>{}, 0.0f, 0.0f, nullptr, nullptr, nullptr, RID(), RID(), RID(), RID(), 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, nullptr, nullptr, 0);
 }
 
 class RasterizerCanvasGLES3;
@@ -1591,7 +1591,7 @@ private:
 		RSE::ShadowQuality directional_shadow_quality = RSE::ShadowQuality::SHADOW_QUALITY_SOFT_LOW;
 	} scene_state;
 
-	using RenderListParameters = std::tuple<GeometryInstanceSurface**, int, bool, uint64_t, bool, Vector2>;
+	using RenderListParameters = FlatTuple<GeometryInstanceSurface**, int, bool, uint64_t, bool, Vector2>;
 	static inline RenderListParameters make_render_list_params(GeometryInstanceSurface** p_elements, int p_element_count,
 		bool p_reverse_cull, uint64_t p_spec_constant_base_flags,
 		bool p_force_wireframe = false, Vector2 p_uv_offset = Vector2())
@@ -2302,9 +2302,9 @@ public:
 	static _FORCE_INLINE_ Size2i particles_collision_get_heightfield_size(RID p_particles_collision) {
 		ParticlesCollision *particles_collision = particles_collision_owner.get_or_null(p_particles_collision);
 		ERR_FAIL_NULL_V(particles_collision, Size2i());
-		ERR_FAIL_COND_V(std::get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, Size2i());
+		ERR_FAIL_COND_V(tuple_get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, Size2i());
 
-		return std::get<10>(*particles_collision);
+		return tuple_get<10>(*particles_collision);
 	}
 
 	static Dependency *particles_collision_get_dependency(RID p_particles);
@@ -2518,7 +2518,7 @@ public:
 		uint32_t root_param_idx = UINT32_MAX; // Root descriptor only.
 	};
 
-	using ReflectionSpecializationDataD3D12 = std::array<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>;
+	using ReflectionSpecializationDataD3D12 = FixedArray<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>;
 
 protected:
 	struct ReflectionDataD3D12
@@ -2580,7 +2580,7 @@ protected:
 	virtual bool _set_code_from_spirv(const ReflectShader& p_shader) override;
 
 public:
-	using ShaderReflectionD3D12 = std::tuple<uint32_t, uint32_t, uint32_t, Vector<ReflectionBindingSetDataD3D12>, Vector<Vector<ReflectionBindingDataD3D12>>, Vector<ReflectionSpecializationDataD3D12>, Vector<uint8_t>, uint32_t>;
+	using ShaderReflectionD3D12 = FlatTuple<uint32_t, uint32_t, uint32_t, Vector<ReflectionBindingSetDataD3D12>, Vector<Vector<ReflectionBindingDataD3D12>>, Vector<ReflectionSpecializationDataD3D12>, Vector<uint8_t>, uint32_t>;
 
 	RenderingShaderContainerD3D12();
 	RenderingShaderContainerD3D12(void* p_lib_d3d12);
@@ -2954,10 +2954,10 @@ public:
 	// ----- BUFFER -----
 
 private:
-	using FramebufferInfo = std::tuple<bool, Size2i, TightLocalVector<uint32_t>, CPUDescriptorHeapPool::Allocation, CPUDescriptorHeapPool::Allocation, TightLocalVector<TextureID>, TextureID>;
+	using FramebufferInfo = FlatTuple<bool, Size2i, TightLocalVector<uint32_t>, CPUDescriptorHeapPool::Allocation, CPUDescriptorHeapPool::Allocation, TightLocalVector<TextureID>, TextureID>;
 	using RenderPassInfo = Pair<Pair<TightLocalVector<Attachment>, TightLocalVector<Subpass>>, Pair<uint32_t, uint32_t>>;
 	using RenderPassAspectLayout = Pair<TextureLayout, TextureLayout>;
-	using RenderPassAttachmentLayout = std::array<RenderPassAspectLayout, TEXTURE_ASPECT_MAX>;
+	using RenderPassAttachmentLayout = FixedArray<RenderPassAspectLayout, TEXTURE_ASPECT_MAX>;
 	using DynParams = Pair<Pair<D3D12_PRIMITIVE_TOPOLOGY, Color>, Pair<Pair<float, float>, uint32_t>>;
 
 	// Leveraging knowledge of actual usage and D3D12 specifics (namely, command lists from the same allocator
@@ -3088,7 +3088,7 @@ private:
 		uint32_t nir_runtime_data_root_param_idx = UINT32_MAX;
 		PipelineType pipeline_type = PIPELINE_TYPE_RASTERIZATION;
 
-		using UniformBindingInfo = std::tuple<uint32_t, ResourceClass, UniformType, uint32_t, bool, uint32_t, uint32_t, uint32_t>;
+		using UniformBindingInfo = FlatTuple<uint32_t, ResourceClass, UniformType, uint32_t, bool, uint32_t, uint32_t, uint32_t>;
 
 		struct UniformSet {
 			TightLocalVector<UniformBindingInfo> bindings;
@@ -3100,7 +3100,7 @@ private:
 
 		TightLocalVector<UniformSet> sets;
 
-		using SpecializationConstant = Pair<Pair<uint32_t, uint32_t>, std::array<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>>;
+		using SpecializationConstant = Pair<Pair<uint32_t, uint32_t>, FixedArray<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>>;
 
 		TightLocalVector<SpecializationConstant> specialization_constants;
 		uint32_t spirv_specialization_constants_ids_mask = 0;
@@ -4101,7 +4101,7 @@ public:
 	void reserve(size_t p_new_cap) { _values.reserve(p_new_cap); }
 
 protected:
-	static constexpr IndexType INVALID = std::numeric_limits<IndexType>::max();
+	static constexpr IndexType INVALID = ~static_cast<IndexType>(0);
 
 	ValueType &get_value(KeyType p_idx) {
 		IndexType *val_idx = p_idx < LinearCount ? &_linear_indexes[p_idx] : _inflection_indexes.getptr(p_idx);
@@ -4117,8 +4117,8 @@ protected:
 
 	TightLocalVector<ValueType> _values;
 	HashMap<KeyType, IndexType> _inflection_indexes;
-	std::array<IndexType, LinearCount> _linear_indexes = [] {
-		std::array<IndexType, LinearCount> a{};
+	FixedArray<IndexType, LinearCount> _linear_indexes = [] {
+		FixedArray<IndexType, LinearCount> a{};
 		a.fill(INVALID);
 		return a;
 	}();
@@ -4419,7 +4419,7 @@ enum class MTLFormatType {
 
 using Extent2D = Pair<uint32_t, uint32_t>;
 
-using ComponentMapping = std::array<RDC::TextureSwizzle, 4>;
+using ComponentMapping = FixedArray<RDC::TextureSwizzle, 4>;
 
 /** Describes the properties of a DataFormat, including the corresponding Metal pixel and vertex format. */
 struct DataFormatDesc {
@@ -6925,7 +6925,7 @@ public:
 	bool is_colorspace_supported() const;
 
 	// Vulkan-only methods.
-	using Surface = std::tuple<VkSurfaceKHR, uint32_t, uint32_t, DisplayServerEnums::VSyncMode, bool, bool, float, float, float>;
+	using Surface = FlatTuple<VkSurfaceKHR, uint32_t, uint32_t, DisplayServerEnums::VSyncMode, bool, bool, float, float, float>;
 	static inline Surface make_surface(VkSurfaceKHR p_vk_surface = VK_NULL_HANDLE)
 	{
 		return Surface(p_vk_surface, 0, 0, DisplayServerEnums::VSYNC_ENABLED, false, false, 200.0f, 1000.0f, 100.0f);
@@ -6989,7 +6989,7 @@ public:
 		SURFACE_WAYLAND,
 	};
 
-	using WindowPlatformData = std::array<uintptr_t, 6>;
+	using WindowPlatformData = FixedArray<uintptr_t, 6>;
 
 private:
 	SurfaceMode surface_mode = SURFACE_NONE;
@@ -7772,7 +7772,7 @@ void _on_midi_message(
 
 namespace OS_Web
 {
-	using Data = std::tuple<List<AudioDriverWeb*>, bool, bool, bool, bool>;
+	using Data = FlatTuple<List<AudioDriverWeb*>, bool, bool, bool, bool>;
 
 	inline Data* data = nullptr;
 
@@ -7791,7 +7791,7 @@ namespace OS_Web
 	void delete_main_loop();
 	bool _check_internal_feature_support(const String& p_feature);
 
-	inline bool pwa_needs_update() { return data && std::get<4>(*data); }
+	inline bool pwa_needs_update() { return data && tuple_get<4>(*data); }
 	Error pwa_update();
 	void force_fs_sync();
 

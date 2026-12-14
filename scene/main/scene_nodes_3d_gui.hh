@@ -4489,15 +4489,15 @@ public:
 
 	typedef Pair<int, Quaternion> BoneRot;
 
-	using ConstraintSetting = std::tuple<float, String, int, ReferenceType, String, int, NodePath, bool, bool, BoneAxis, bool, Vector3::Axis, bool, TransformMode, Vector3::Axis, float, float, TransformMode, Vector3::Axis, float, float, uint32_t, uint32_t, uint32_t, BoneJoint, BoneJoint, bool, DisperseMode, bool, Quaternion, LocalVector<DisperseJointSetting>, bool, BoneDirection, float, Ref<Curve>>;
+	using ConstraintSetting = FlatTuple<float, String, int, ReferenceType, String, int, NodePath, bool, bool, BoneAxis, bool, Vector3::Axis, bool, TransformMode, Vector3::Axis, float, float, TransformMode, Vector3::Axis, float, float, uint32_t, uint32_t, uint32_t, BoneJoint, BoneJoint, bool, DisperseMode, bool, Quaternion, LocalVector<DisperseJointSetting>, bool, BoneDirection, float, Ref<Curve>>;
 	static inline ConstraintSetting make_constraint_setting() {
 		return ConstraintSetting(1.0f, String(), -1, REFERENCE_TYPE_BONE, String(), -1, NodePath(), true, false, BONE_AXIS_PLUS_Y, false, Vector3::AXIS_X, true, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_FLAG_ALL, AXIS_FLAG_ALL, 0, BoneJoint(String(), -1), BoneJoint(String(), -1), false, DISPERSE_MODE_EVEN, true, Quaternion(), LocalVector<DisperseJointSetting>(), false, BONE_DIRECTION_FROM_PARENT, 0.5f, Ref<Curve>());
 	}
 	static inline bool _cs_is_relative_effective(const ConstraintSetting &p_s, ConstraintType p_type) {
-		if (p_type != CONSTRAINT_AIM && std::get<3>(p_s) == REFERENCE_TYPE_NODE) {
+		if (p_type != CONSTRAINT_AIM && tuple_get<3>(p_s) == REFERENCE_TYPE_NODE) {
 			return false;
 		}
-		return std::get<7>(p_s);
+		return tuple_get<7>(p_s);
 	}
 
 protected:
@@ -7765,7 +7765,7 @@ public:
 
 #include "core/io/ip.hh"
 
-using NumericRange = std::tuple<double, double, double, double, double, bool, bool, bool, bool>;
+using NumericRange = FlatTuple<double, double, double, double, double, bool, bool, bool, bool>;
 inline NumericRange make_numeric_range()
 {
 	return NumericRange{0.0, 0.0, 100.0, 1.0, 0.0, false, false, false, false};
@@ -7830,11 +7830,11 @@ public:
 
 	Orientation get_orientation() const { return orientation; }
 
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
+	double get_value() const { return tuple_get<0>(range); }
+	double get_min() const { return tuple_get<1>(range); }
+	double get_max() const { return tuple_get<2>(range); }
+	double get_step() const { return tuple_get<3>(range); }
+	double get_page() const { return tuple_get<4>(range); }
 	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
@@ -7891,13 +7891,13 @@ public:
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
-	bool is_greater_allowed() const { return std::get<6>(range); }
-	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
-	bool is_lesser_allowed() const { return std::get<7>(range); }
-	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
-	bool is_using_rounded_values() const { return std::get<8>(range); }
-	bool is_ratio_exp() const { return std::get<5>(range); }
+	void set_allow_greater(bool p_allow) { tuple_get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return tuple_get<6>(range); }
+	void set_allow_lesser(bool p_allow) { tuple_get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return tuple_get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { tuple_get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return tuple_get<8>(range); }
+	bool is_ratio_exp() const { return tuple_get<5>(range); }
 
 	virtual Size2 get_minimum_size() const override;
 	PackedStringArray get_configuration_warnings() const override
@@ -7955,11 +7955,11 @@ public:
 
 	NumericRange range = make_numeric_range();
 
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
+	double get_value() const { return tuple_get<0>(range); }
+	double get_min() const { return tuple_get<1>(range); }
+	double get_max() const { return tuple_get<2>(range); }
+	double get_step() const { return tuple_get<3>(range); }
+	double get_page() const { return tuple_get<4>(range); }
 	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
@@ -8160,11 +8160,11 @@ public:
 
 	Orientation get_orientation() const { return orientation; }
 
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
+	double get_value() const { return tuple_get<0>(range); }
+	double get_min() const { return tuple_get<1>(range); }
+	double get_max() const { return tuple_get<2>(range); }
+	double get_step() const { return tuple_get<3>(range); }
+	double get_page() const { return tuple_get<4>(range); }
 	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
@@ -8221,13 +8221,13 @@ public:
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
-	bool is_greater_allowed() const { return std::get<6>(range); }
-	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
-	bool is_lesser_allowed() const { return std::get<7>(range); }
-	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
-	bool is_using_rounded_values() const { return std::get<8>(range); }
-	bool is_ratio_exp() const { return std::get<5>(range); }
+	void set_allow_greater(bool p_allow) { tuple_get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return tuple_get<6>(range); }
+	void set_allow_lesser(bool p_allow) { tuple_get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return tuple_get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { tuple_get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return tuple_get<8>(range); }
+	bool is_ratio_exp() const { return tuple_get<5>(range); }
 
 	void scroll(double p_amount);
 	void scroll_to(double p_position);

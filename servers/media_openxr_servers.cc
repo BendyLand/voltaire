@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -110,11 +111,11 @@ double XRServer::get_world_scale()
 	if (Renderer::data && Renderer::is_on_render_thread()) {
 		// Return the value with which we're currently rendering,
 		// if we're on the render thread
-		return std::get<2>(*data);
+		return tuple_get<2>(*data);
 	}
 	else {
 		// Return our current value
-		return std::get<0>(*data);
+		return tuple_get<0>(*data);
 	}
 }
 
@@ -128,8 +129,8 @@ void XRServer::set_world_scale(double p_world_scale)
 		p_world_scale = 1000.0;
 	}
 
-	std::get<0>(*data) = p_world_scale;
-	set_render_world_scale(std::get<0>(*data));
+	tuple_get<0>(*data) = p_world_scale;
+	set_render_world_scale(tuple_get<0>(*data));
 }
 
 void XRServer::_set_render_world_scale(double p_world_scale)
@@ -138,7 +139,7 @@ void XRServer::_set_render_world_scale(double p_world_scale)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	std::get<2>(*data) = p_world_scale;
+	tuple_get<2>(*data) = p_world_scale;
 }
 
 void XRServer::_set_render_world_origin(const Transform3D& p_world_origin)
@@ -147,7 +148,7 @@ void XRServer::_set_render_world_origin(const Transform3D& p_world_origin)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	std::get<3>(*data) = p_world_origin;
+	tuple_get<3>(*data) = p_world_origin;
 }
 
 void XRServer::_set_render_reference_frame(const Transform3D& p_reference_frame)
@@ -156,7 +157,7 @@ void XRServer::_set_render_reference_frame(const Transform3D& p_reference_frame)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	std::get<4>(*data) = p_reference_frame;
+	tuple_get<4>(*data) = p_reference_frame;
 }
 
 Transform3D XRServer::get_reference_frame() { return Transform3D(); }
@@ -164,7 +165,7 @@ Transform3D XRServer::get_reference_frame() { return Transform3D(); }
 void XRServer::set_camera_locked_to_origin(bool p_enable)
 {
 	ERR_FAIL_NULL(data);
-	std::get<1>(*data) = p_enable;
+	tuple_get<1>(*data) = p_enable;
 }
 
 Ref<XRInterface> XRServer::get_primary_interface()
@@ -402,7 +403,7 @@ XRTracker::HandData* XRTracker::_ensure_hand_data()
 {
 	if (!hand_data) {
 		hand_data = memnew(HandData);
-		std::get<0>(*hand_data) = HAND_TRACKING_SOURCE_UNKNOWN;
+		tuple_get<0>(*hand_data) = HAND_TRACKING_SOURCE_UNKNOWN;
 	}
 	return hand_data;
 }
@@ -611,72 +612,72 @@ Transform3D XRTracker::get_joint_transform(Joint p_joint) const
 
 void XRTracker::set_hand_tracking_source(HandTrackingSource p_source)
 {
-	std::get<0>(*(_ensure_hand_data())) = p_source;
+	tuple_get<0>(*(_ensure_hand_data())) = p_source;
 }
 
 XRTracker::HandTrackingSource XRTracker::get_hand_tracking_source() const
 {
-	return hand_data ? std::get<0>(*hand_data) : HAND_TRACKING_SOURCE_UNKNOWN;
+	return hand_data ? tuple_get<0>(*hand_data) : HAND_TRACKING_SOURCE_UNKNOWN;
 }
 
 void XRTracker::set_hand_joint_flags(HandJoint p_joint, uint32_t p_flags)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	std::get<1>(*(_ensure_hand_data()))[p_joint] = p_flags;
+	tuple_get<1>(*(_ensure_hand_data()))[p_joint] = p_flags;
 }
 
 uint32_t XRTracker::get_hand_joint_flags(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, uint32_t());
-	return hand_data ? std::get<1>(*hand_data)[p_joint] : 0;
+	return hand_data ? tuple_get<1>(*hand_data)[p_joint] : 0;
 }
 
 void XRTracker::set_hand_joint_transform(HandJoint p_joint, const Transform3D& p_transform)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	std::get<2>(*(_ensure_hand_data()))[p_joint] = p_transform;
+	tuple_get<2>(*(_ensure_hand_data()))[p_joint] = p_transform;
 }
 
 Transform3D XRTracker::get_hand_joint_transform(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Transform3D());
-	return hand_data ? std::get<2>(*hand_data)[p_joint] : Transform3D();
+	return hand_data ? tuple_get<2>(*hand_data)[p_joint] : Transform3D();
 }
 
 void XRTracker::set_hand_joint_radius(HandJoint p_joint, float p_radius)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	std::get<3>(*(_ensure_hand_data()))[p_joint] = p_radius;
+	tuple_get<3>(*(_ensure_hand_data()))[p_joint] = p_radius;
 }
 
 float XRTracker::get_hand_joint_radius(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, 0.0f);
-	return hand_data ? std::get<3>(*hand_data)[p_joint] : 0.0f;
+	return hand_data ? tuple_get<3>(*hand_data)[p_joint] : 0.0f;
 }
 
 void XRTracker::set_hand_joint_linear_velocity(HandJoint p_joint, const Vector3& p_velocity)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	std::get<4>(*(_ensure_hand_data()))[p_joint] = p_velocity;
+	tuple_get<4>(*(_ensure_hand_data()))[p_joint] = p_velocity;
 }
 
 Vector3 XRTracker::get_hand_joint_linear_velocity(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Vector3());
-	return hand_data ? std::get<4>(*hand_data)[p_joint] : Vector3();
+	return hand_data ? tuple_get<4>(*hand_data)[p_joint] : Vector3();
 }
 
 void XRTracker::set_hand_joint_angular_velocity(HandJoint p_joint, const Vector3& p_velocity)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	std::get<5>(*(_ensure_hand_data()))[p_joint] = p_velocity;
+	tuple_get<5>(*(_ensure_hand_data()))[p_joint] = p_velocity;
 }
 
 Vector3 XRTracker::get_hand_joint_angular_velocity(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Vector3());
-	return hand_data ? std::get<5>(*hand_data)[p_joint] : Vector3();
+	return hand_data ? tuple_get<5>(*hand_data)[p_joint] : Vector3();
 }
 
 float XRTracker::get_blend_shape(BlendShapeEntry p_blend_shape) const
@@ -5192,15 +5193,15 @@ void OpenXRInteractionProfileMetadata::finalize()
 void OpenXRInteractionProfileMetadata::register_profile_rename(
 	const String& p_old_name, const String& p_new_name)
 {
-	ERR_FAIL_COND(std::get<0>(*data).has(p_old_name));
+	ERR_FAIL_COND(tuple_get<0>(*data).has(p_old_name));
 
-	std::get<0>(*data)[p_old_name] = p_new_name;
+	tuple_get<0>(*data)[p_old_name] = p_new_name;
 }
 
 String OpenXRInteractionProfileMetadata::check_profile_name(const String& p_name)
 {
-	if (std::get<0>(*data).has(p_name)) {
-		return std::get<0>(*data)[p_name];
+	if (tuple_get<0>(*data).has(p_name)) {
+		return tuple_get<0>(*data)[p_name];
 	}
 
 	return p_name;
@@ -5209,15 +5210,15 @@ String OpenXRInteractionProfileMetadata::check_profile_name(const String& p_name
 void OpenXRInteractionProfileMetadata::register_path_rename(
 	const String& p_old_name, const String& p_new_name)
 {
-	ERR_FAIL_COND(std::get<1>(*data).has(p_old_name));
+	ERR_FAIL_COND(tuple_get<1>(*data).has(p_old_name));
 
-	std::get<1>(*data)[p_old_name] = p_new_name;
+	tuple_get<1>(*data)[p_old_name] = p_new_name;
 }
 
 String OpenXRInteractionProfileMetadata::check_path_name(const String& p_name)
 {
-	if (std::get<1>(*data).has(p_name)) {
-		return std::get<1>(*data)[p_name];
+	if (tuple_get<1>(*data).has(p_name)) {
+		return tuple_get<1>(*data)[p_name];
 	}
 
 	return p_name;
@@ -5231,7 +5232,7 @@ void OpenXRInteractionProfileMetadata::register_top_level_path(const String& p_d
 
 	TopLevelPath new_toplevel_path = {p_display_name, p_openxr_path, p_openxr_extension_names};
 
-	std::get<2>(*data).push_back(new_toplevel_path);
+	tuple_get<2>(*data).push_back(new_toplevel_path);
 }
 
 void OpenXRInteractionProfileMetadata::register_interaction_profile(const String& p_display_name,
@@ -5245,7 +5246,7 @@ void OpenXRInteractionProfileMetadata::register_interaction_profile(const String
 	new_profile.openxr_path = p_openxr_path;
 	new_profile.openxr_extension_names = p_openxr_extension_names;
 
-	std::get<3>(*data).push_back(new_profile);
+	tuple_get<3>(*data).push_back(new_profile);
 }
 
 void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interaction_profile,
@@ -5257,7 +5258,7 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 	ERR_FAIL_COND_MSG(
 		!has_top_level_path(p_toplevel_path), "Unknown top level path " + p_toplevel_path);
 
-	for (InteractionProfile& interaction_profile : std::get<3>(*data)) {
+	for (InteractionProfile& interaction_profile : tuple_get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_interaction_profile) {
 			ERR_FAIL_COND_MSG(interaction_profile.has_io_path(p_openxr_path),
 				p_interaction_profile + " already has io path " + p_openxr_path + " registered!");
@@ -5272,8 +5273,8 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 
 bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr_path)
 {
-	for (int i = 0; i < std::get<2>(*data).size(); i++) {
-		if (std::get<2>(*data)[i][1] == p_openxr_path) {
+	for (int i = 0; i < tuple_get<2>(*data).size(); i++) {
+		if (tuple_get<2>(*data)[i][1] == p_openxr_path) {
 			return true;
 		}
 	}
@@ -5283,9 +5284,9 @@ bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr
 
 String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_openxr_path)
 {
-	for (int i = 0; i < std::get<2>(*data).size(); i++) {
-		if (std::get<2>(*data)[i][1] == p_openxr_path) {
-			return std::get<2>(*data)[i][0];
+	for (int i = 0; i < tuple_get<2>(*data).size(); i++) {
+		if (tuple_get<2>(*data)[i][1] == p_openxr_path) {
+			return tuple_get<2>(*data)[i][0];
 		}
 	}
 
@@ -5294,9 +5295,9 @@ String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_open
 
 String OpenXRInteractionProfileMetadata::get_top_level_extensions(const String& p_openxr_path)
 {
-	for (int i = 0; i < std::get<2>(*data).size(); i++) {
-		if (std::get<2>(*data)[i][1] == p_openxr_path) {
-			return std::get<2>(*data)[i][2];
+	for (int i = 0; i < tuple_get<2>(*data).size(); i++) {
+		if (tuple_get<2>(*data)[i][1] == p_openxr_path) {
+			return tuple_get<2>(*data)[i][2];
 		}
 	}
 
@@ -5305,7 +5306,7 @@ String OpenXRInteractionProfileMetadata::get_top_level_extensions(const String& 
 
 bool OpenXRInteractionProfileMetadata::has_interaction_profile(const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
+	for (const InteractionProfile& interaction_profile : tuple_get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return true;
 		}
@@ -5317,7 +5318,7 @@ bool OpenXRInteractionProfileMetadata::has_interaction_profile(const String& p_o
 String OpenXRInteractionProfileMetadata::get_interaction_profile_extensions(
 	const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
+	for (const InteractionProfile& interaction_profile : tuple_get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return interaction_profile.openxr_extension_names;
 		}
@@ -5329,7 +5330,7 @@ String OpenXRInteractionProfileMetadata::get_interaction_profile_extensions(
 const OpenXRInteractionProfileMetadata::InteractionProfile*
 OpenXRInteractionProfileMetadata::get_profile(const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
+	for (const InteractionProfile& interaction_profile : tuple_get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return &interaction_profile;
 		}
@@ -5354,7 +5355,7 @@ PackedStringArray OpenXRInteractionProfileMetadata::get_interaction_profile_path
 {
 	PackedStringArray arr;
 
-	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
+	for (const InteractionProfile& interaction_profile : tuple_get<3>(*data)) {
 		arr.push_back(interaction_profile.openxr_path);
 	}
 
@@ -7883,27 +7884,27 @@ Vector<RenderingServerTypes::BlitToScreen> XRInterface::post_draw_viewport(
 				p_screen_rect.size * mobile_data->offset_rect.size);
 
 		RenderingServerTypes::BlitToScreen blit = RenderingServerTypes::make_blit_to_screen();
-		std::get<0>(blit) = p_render_target;
-		std::get<3>(blit) = true;
-		std::get<5>(blit) = true;
-		std::get<7>(blit) = mobile_data->k1;
-		std::get<8>(blit) = mobile_data->k2;
-		std::get<9>(blit) = mobile_data->oversample;
-		std::get<10>(blit) = mobile_data->aspect;
+		tuple_get<0>(blit) = p_render_target;
+		tuple_get<3>(blit) = true;
+		tuple_get<5>(blit) = true;
+		tuple_get<7>(blit) = mobile_data->k1;
+		tuple_get<8>(blit) = mobile_data->k2;
+		tuple_get<9>(blit) = mobile_data->oversample;
+		tuple_get<10>(blit) = mobile_data->aspect;
 
-		std::get<2>(blit) = modified_screen_rect;
-		std::get<2>(blit).size.width *= 0.5;
-		std::get<4>(blit) = 0;
-		std::get<6>(blit).x =
+		tuple_get<2>(blit) = modified_screen_rect;
+		tuple_get<2>(blit).size.width *= 0.5;
+		tuple_get<4>(blit) = 0;
+		tuple_get<6>(blit).x =
 			((-mobile_data->intraocular_dist / 2.0) + (mobile_data->display_width / 4.0)) /
 			(mobile_data->display_width / 2.0);
 		blit_to_screen.push_back(blit);
 
-		std::get<2>(blit) = modified_screen_rect;
-		std::get<2>(blit).size.width *= 0.5;
-		std::get<2>(blit).position.x += std::get<2>(blit).size.width;
-		std::get<4>(blit) = 1;
-		std::get<6>(blit).x =
+		tuple_get<2>(blit) = modified_screen_rect;
+		tuple_get<2>(blit).size.width *= 0.5;
+		tuple_get<2>(blit).position.x += tuple_get<2>(blit).size.width;
+		tuple_get<4>(blit) = 1;
+		tuple_get<6>(blit).x =
 			((mobile_data->intraocular_dist / 2.0) - (mobile_data->display_width / 4.0)) /
 			(mobile_data->display_width / 2.0);
 		blit_to_screen.push_back(blit);
@@ -7931,10 +7932,10 @@ Vector<RenderingServerTypes::BlitToScreen> XRInterface::post_draw_viewport(
 #ifndef ANDROID_ENABLED
 		if (p_screen_rect != Rect2()) {
 			RenderingServerTypes::BlitToScreen blit = RenderingServerTypes::make_blit_to_screen();
-			std::get<0>(blit) = p_render_target;
-			std::get<3>(blit) = true;
-			std::get<4>(blit) = 0;
-			std::get<5>(blit) = false;
+			tuple_get<0>(blit) = p_render_target;
+			tuple_get<3>(blit) = true;
+			tuple_get<4>(blit) = 0;
+			tuple_get<5>(blit) = false;
 
 			Size2 render_size = get_render_target_size();
 			Rect2 dst_rect = p_screen_rect;
@@ -7949,7 +7950,7 @@ Vector<RenderingServerTypes::BlitToScreen> XRInterface::post_draw_viewport(
 				dst_rect.size.x = new_width;
 			}
 
-			std::get<2>(blit) = dst_rect;
+			tuple_get<2>(blit) = dst_rect;
 			blit_to_screen.push_back(blit);
 		}
 #endif

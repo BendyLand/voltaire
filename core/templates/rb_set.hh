@@ -81,47 +81,48 @@ public:
 
 	typedef T ValueType;
 
-	template <bool IsConst>
-	struct IteratorT {
-		using ElemNodeT = std::conditional_t<IsConst, const Element, Element>;
-		using ValT = std::conditional_t<IsConst, const T, T>;
-		friend struct IteratorT<!IsConst>;
-
-		_FORCE_INLINE_ ValT &operator*() const { return E->get(); }
-		_FORCE_INLINE_ ValT *operator->() const { return &E->get(); }
-		_FORCE_INLINE_ IteratorT &operator++() {
-			E = E->next();
-			return *this;
-		}
-		_FORCE_INLINE_ IteratorT &operator--() {
-			E = E->prev();
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const IteratorT &p_other) const { return E == p_other.E; }
-		_FORCE_INLINE_ bool operator!=(const IteratorT &p_other) const { return E != p_other.E; }
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst> &p_other) const { return E == p_other.E; }
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst> &p_other) const { return E != p_other.E; }
+	struct ConstIterator;
+	struct Iterator {
+		friend struct ConstIterator;
+		_FORCE_INLINE_ T &operator*() const { return E->get(); }
+		_FORCE_INLINE_ T *operator->() const { return &E->get(); }
+		_FORCE_INLINE_ Iterator &operator++() { E = E->next(); return *this; }
+		_FORCE_INLINE_ Iterator &operator--() { E = E->prev(); return *this; }
+		_FORCE_INLINE_ bool operator==(const Iterator &p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const Iterator &p_other) const { return E != p_other.E; }
 
 		explicit operator bool() const { return E != nullptr; }
-		_FORCE_INLINE_ IteratorT(ElemNodeT *p_element) : E(p_element) {}
-		_FORCE_INLINE_ IteratorT() {}
-		_FORCE_INLINE_ IteratorT(const IteratorT &p_it) : E(p_it.E) {}
-		_FORCE_INLINE_ IteratorT &operator=(const IteratorT &p_it) {
-			E = p_it.E;
-			return *this;
-		}
-		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
-		_FORCE_INLINE_ IteratorT(const IteratorT<WasConst> &p_it) : E(p_it.E) {}
+		_FORCE_INLINE_ Iterator(Element *p_element) : E(p_element) {}
+		_FORCE_INLINE_ Iterator() = default;
+		_FORCE_INLINE_ Iterator(const Iterator &) = default;
+		_FORCE_INLINE_ Iterator &operator=(const Iterator &) = default;
 
 	private:
-		ElemNodeT *E = nullptr;
+		Element *E = nullptr;
 	};
 
-	using Iterator = IteratorT<false>;
-	using ConstIterator = IteratorT<true>;
+	struct ConstIterator {
+		_FORCE_INLINE_ const T &operator*() const { return E->get(); }
+		_FORCE_INLINE_ const T *operator->() const { return &E->get(); }
+		_FORCE_INLINE_ ConstIterator &operator++() { E = E->next(); return *this; }
+		_FORCE_INLINE_ ConstIterator &operator--() { E = E->prev(); return *this; }
+		_FORCE_INLINE_ bool operator==(const ConstIterator &p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const ConstIterator &p_other) const { return E != p_other.E; }
+		_FORCE_INLINE_ bool operator==(const Iterator &p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const Iterator &p_other) const { return E != p_other.E; }
+		friend _FORCE_INLINE_ bool operator==(const Iterator &p_a, const ConstIterator &p_b) { return p_b == p_a; }
+		friend _FORCE_INLINE_ bool operator!=(const Iterator &p_a, const ConstIterator &p_b) { return p_b != p_a; }
+
+		explicit operator bool() const { return E != nullptr; }
+		_FORCE_INLINE_ ConstIterator(const Element *p_element) : E(p_element) {}
+		_FORCE_INLINE_ ConstIterator() = default;
+		_FORCE_INLINE_ ConstIterator(const ConstIterator &) = default;
+		_FORCE_INLINE_ ConstIterator &operator=(const ConstIterator &) = default;
+		_FORCE_INLINE_ ConstIterator(const Iterator &p_it) : E(p_it.E) {}
+
+	private:
+		const Element *E = nullptr;
+	};
 
 	_FORCE_INLINE_ Iterator begin() {
 		return Iterator(front());

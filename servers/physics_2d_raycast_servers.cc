@@ -1410,10 +1410,10 @@ static void* _bp2d_pair_callback(void* self, uint32_t p_A, GodotCollisionObject2
 	(void)p_A;
 	(void)p_B;
 	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!std::get<1>(*bpo)) {
+	if (!tuple_get<1>(*bpo)) {
 		return nullptr;
 	}
-	return std::get<1>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, std::get<2>(*bpo));
+	return tuple_get<1>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, tuple_get<2>(*bpo));
 }
 
 static void _bp2d_unpair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B, void* pairdata)
@@ -1421,17 +1421,17 @@ static void _bp2d_unpair_callback(void* self, uint32_t p_A, GodotCollisionObject
 	(void)p_A;
 	(void)p_B;
 	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!std::get<3>(*bpo)) {
+	if (!tuple_get<3>(*bpo)) {
 		return;
 	}
-	std::get<3>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, pairdata, std::get<4>(*bpo));
+	tuple_get<3>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, pairdata, tuple_get<4>(*bpo));
 }
 
 GodotBroadPhase2D* bp2d_alloc()
 {
 	GodotBroadPhase2D* bp = memnew(GodotBroadPhase2D);
-	std::get<0>(*bp).set_pair_callback(_bp2d_pair_callback, bp);
-	std::get<0>(*bp).set_unpair_callback(_bp2d_unpair_callback, bp);
+	tuple_get<0>(*bp).set_pair_callback(_bp2d_pair_callback, bp);
+	tuple_get<0>(*bp).set_unpair_callback(_bp2d_unpair_callback, bp);
 	return bp;
 }
 
@@ -1439,14 +1439,14 @@ GodotBroadPhase2D_ID bp2d_create(GodotBroadPhase2D& r_bp, GodotCollisionObject2D
 {
 	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
 	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
-	GodotBroadPhase2D_ID oid = std::get<0>(r_bp).create(p_object, true, tree_id, tree_collision_mask, p_aabb, p_subindex);
+	GodotBroadPhase2D_ID oid = tuple_get<0>(r_bp).create(p_object, true, tree_id, tree_collision_mask, p_aabb, p_subindex);
 	return oid + 1;
 }
 
 void bp2d_move(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, const Rect2& p_aabb)
 {
 	ERR_FAIL_COND(!p_id);
-	std::get<0>(r_bp).move(p_id - 1, p_aabb);
+	tuple_get<0>(r_bp).move(p_id - 1, p_aabb);
 }
 
 void bp2d_set_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, bool p_static)
@@ -1454,19 +1454,19 @@ void bp2d_set_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, bool p_
 	ERR_FAIL_COND(!p_id);
 	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
 	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
-	std::get<0>(r_bp).set_tree(p_id - 1, tree_id, tree_collision_mask, false);
+	tuple_get<0>(r_bp).set_tree(p_id - 1, tree_id, tree_collision_mask, false);
 }
 
 void bp2d_remove(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND(!p_id);
-	std::get<0>(r_bp).erase(p_id - 1);
+	tuple_get<0>(r_bp).erase(p_id - 1);
 }
 
 GodotCollisionObject2D* bp2d_get_object(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, nullptr);
-	GodotCollisionObject2D* it = std::get<0>(r_bp).get(p_id - 1);
+	GodotCollisionObject2D* it = tuple_get<0>(r_bp).get(p_id - 1);
 	ERR_FAIL_NULL_V(it, nullptr);
 	return it;
 }
@@ -1474,40 +1474,40 @@ GodotCollisionObject2D* bp2d_get_object(GodotBroadPhase2D& r_bp, GodotBroadPhase
 bool bp2d_is_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, false);
-	return std::get<0>(r_bp).get_tree_id(p_id - 1) == 0;
+	return tuple_get<0>(r_bp).get_tree_id(p_id - 1) == 0;
 }
 
 int bp2d_get_subindex(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, 0);
-	return std::get<0>(r_bp).get_subindex(p_id - 1);
+	return tuple_get<0>(r_bp).get_subindex(p_id - 1);
 }
 
 int bp2d_cull_segment(GodotBroadPhase2D& r_bp, const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
 {
-	return std::get<0>(r_bp).cull_segment(p_from, p_to, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
+	return tuple_get<0>(r_bp).cull_segment(p_from, p_to, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
 }
 
 int bp2d_cull_aabb(GodotBroadPhase2D& r_bp, const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
 {
-	return std::get<0>(r_bp).cull_aabb(p_aabb, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
+	return tuple_get<0>(r_bp).cull_aabb(p_aabb, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
 }
 
 void bp2d_set_pair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_PairCallback p_pair_callback, void* p_userdata)
 {
-	std::get<1>(r_bp) = p_pair_callback;
-	std::get<2>(r_bp) = p_userdata;
+	tuple_get<1>(r_bp) = p_pair_callback;
+	tuple_get<2>(r_bp) = p_userdata;
 }
 
 void bp2d_set_unpair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_UnpairCallback p_unpair_callback, void* p_userdata)
 {
-	std::get<3>(r_bp) = p_unpair_callback;
-	std::get<4>(r_bp) = p_userdata;
+	tuple_get<3>(r_bp) = p_unpair_callback;
+	tuple_get<4>(r_bp) = p_userdata;
 }
 
 void bp2d_update(GodotBroadPhase2D& r_bp)
 {
-	std::get<0>(r_bp).update();
+	tuple_get<0>(r_bp).update();
 }
 
 // PhysicsDirectSpaceState2D / GodotSpace2D
@@ -1547,7 +1547,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	}
 
 	Rect2 aabb;
-	aabb.position = std::get<0>(p_parameters) - Vector2(0.00001, 0.00001);
+	aabb.position = tuple_get<0>(p_parameters) - Vector2(0.00001, 0.00001);
 	aabb.size = Vector2(0.00002, 0.00002);
 
 	int amount = bp2d_cull_aabb(*space->broadphase, aabb, space->intersection_query_results,
@@ -1556,18 +1556,18 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	int cc = 0;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], std::get<2>(p_parameters),
-				std::get<3>(p_parameters), std::get<4>(p_parameters))) {
+		if (!_can_collide_with(space->intersection_query_results[i], tuple_get<2>(p_parameters),
+				tuple_get<3>(p_parameters), tuple_get<4>(p_parameters))) {
 			continue;
 		}
 
-		if (std::get<1>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
+		if (tuple_get<1>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
 		const GodotCollisionObject2D* col_obj = space->intersection_query_results[i];
 
-		if (std::get<5>(p_parameters) && !col_obj->is_pickable()) {
+		if (tuple_get<5>(p_parameters) && !col_obj->is_pickable()) {
 			continue;
 		}
 
@@ -1577,7 +1577,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 
 		Vector2 local_point = (col_obj->get_transform() * col_obj->get_shape_transform(shape_idx))
 								  .affine_inverse()
-								  .xform(std::get<0>(p_parameters));
+								  .xform(tuple_get<0>(p_parameters));
 
 		if (!shape->contains_point(local_point)) {
 			continue;
@@ -1602,8 +1602,8 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 
 	Vector2 begin, end;
 	Vector2 normal;
-	begin = std::get<0>(p_parameters);
-	end = std::get<1>(p_parameters);
+	begin = tuple_get<0>(p_parameters);
+	end = tuple_get<1>(p_parameters);
 	normal = (end - begin).normalized();
 
 	int amount = bp2d_cull_segment(*space->broadphase, begin, end, space->intersection_query_results,
@@ -1616,12 +1616,12 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	real_t min_d = 1e10;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], std::get<3>(p_parameters),
-				std::get<4>(p_parameters), std::get<5>(p_parameters))) {
+		if (!_can_collide_with(space->intersection_query_results[i], tuple_get<3>(p_parameters),
+				tuple_get<4>(p_parameters), tuple_get<5>(p_parameters))) {
 			continue;
 		}
 
-		if (std::get<2>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
+		if (tuple_get<2>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
@@ -1639,7 +1639,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 		Vector2 shape_point, shape_normal;
 
 		if (shape->contains_point(local_from)) {
-			if (std::get<6>(p_parameters)) {
+			if (tuple_get<6>(p_parameters)) {
 				min_d = 0;
 				res_point = begin;
 				res_normal = Vector2();
@@ -1675,10 +1675,10 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	}
 	ERR_FAIL_NULL_V(res_obj, false);
 
-	std::get<1>(r_result) = res_normal;
-	std::get<0>(r_result) = res_point;
-	std::get<2>(r_result) = res_obj->get_self();
-	std::get<3>(r_result) = res_shape;
+	tuple_get<1>(r_result) = res_normal;
+	tuple_get<0>(r_result) = res_point;
+	tuple_get<2>(r_result) = res_obj->get_self();
+	tuple_get<3>(r_result) = res_shape;
 
 	return true;
 }
@@ -2004,7 +2004,7 @@ bool GodotSpace2D::test_body_motion(GodotBody2D* p_body,
 static void _step2d_populate_island(GodotStep2D& r_s, GodotBody2D* p_body, LocalVector<GodotBody2D*>& p_body_island,
 	LocalVector<GodotConstraint2D*>& p_constraint_island)
 {
-	p_body->set_island_step(std::get<0>(r_s));
+	p_body->set_island_step(tuple_get<0>(r_s));
 
 	if (p_body->get_mode() > PS2DE::BODY_MODE_KINEMATIC) {
 		p_body_island.push_back(p_body);
@@ -2012,19 +2012,19 @@ static void _step2d_populate_island(GodotStep2D& r_s, GodotBody2D* p_body, Local
 
 	for (const Pair<GodotConstraint2D*, int>& E : p_body->get_constraint_list()) {
 		GodotConstraint2D* constraint = E.first;
-		if (constraint->get_island_step() == std::get<0>(r_s)) {
+		if (constraint->get_island_step() == tuple_get<0>(r_s)) {
 			continue;
 		}
-		constraint->set_island_step(std::get<0>(r_s));
+		constraint->set_island_step(tuple_get<0>(r_s));
 		p_constraint_island.push_back(constraint);
-		std::get<5>(r_s).push_back(constraint);
+		tuple_get<5>(r_s).push_back(constraint);
 
 		for (int i = 0; i < constraint->get_body_count(); i++) {
 			if (i == E.second) {
 				continue;
 			}
 			GodotBody2D* other_body = constraint->get_body_ptr()[i];
-			if (other_body->get_island_step() == std::get<0>(r_s)) {
+			if (other_body->get_island_step() == tuple_get<0>(r_s)) {
 				continue;
 			}
 			if (other_body->get_mode() == PS2DE::BODY_MODE_STATIC) {
@@ -2041,7 +2041,7 @@ static void _step2d_pre_solve_island(const GodotStep2D& r_s, LocalVector<GodotCo
 	uint32_t valid_constraint_count = 0;
 	for (uint32_t constraint_index = 0; constraint_index < constraint_count; ++constraint_index) {
 		GodotConstraint2D* constraint = p_constraint_island[constraint_index];
-		if (p_constraint_island[constraint_index]->pre_solve(std::get<2>(r_s))) {
+		if (p_constraint_island[constraint_index]->pre_solve(tuple_get<2>(r_s))) {
 			p_constraint_island[valid_constraint_count++] = constraint;
 		}
 	}
@@ -2056,7 +2056,7 @@ static void _step2d_check_suspend(const GodotStep2D& r_s, LocalVector<GodotBody2
 	for (uint32_t body_index = 0; body_index < body_count; ++body_index) {
 		GodotBody2D* body = p_body_island[body_index];
 
-		if (!body->sleep_test(std::get<2>(r_s))) {
+		if (!body->sleep_test(tuple_get<2>(r_s))) {
 			can_sleep = false;
 		}
 	}
@@ -2081,8 +2081,8 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 
 	p_space->set_last_step(p_delta);
 
-	std::get<1>(r_s) = p_space->get_solver_iterations();
-	std::get<2>(r_s) = p_delta;
+	tuple_get<1>(r_s) = p_space->get_solver_iterations();
+	tuple_get<2>(r_s) = p_delta;
 
 	const SelfList<GodotBody2D>::List* body_list = &p_space->get_active_body_list();
 
@@ -2120,20 +2120,20 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	while (aml.first()) {
 		for (GodotConstraint2D* E : aml.first()->self()->get_constraints()) {
 			GodotConstraint2D* constraint = E;
-			if (constraint->get_island_step() == std::get<0>(r_s)) {
+			if (constraint->get_island_step() == tuple_get<0>(r_s)) {
 				continue;
 			}
-			constraint->set_island_step(std::get<0>(r_s));
+			constraint->set_island_step(tuple_get<0>(r_s));
 
 			++island_count;
-			if (std::get<4>(r_s).size() < island_count) {
-				std::get<4>(r_s).resize(island_count);
+			if (tuple_get<4>(r_s).size() < island_count) {
+				tuple_get<4>(r_s).resize(island_count);
 			}
 			LocalVector<GodotConstraint2D*>& constraint_island =
-				std::get<4>(r_s)[island_count - 1];
+				tuple_get<4>(r_s)[island_count - 1];
 			constraint_island.clear();
 
-			std::get<5>(r_s).push_back(constraint);
+			tuple_get<5>(r_s).push_back(constraint);
 			constraint_island.push_back(constraint);
 		}
 		p_space->area_remove_from_moved_list(
@@ -2149,21 +2149,21 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	while (b) {
 		GodotBody2D* body = b->self();
 
-		if (body->get_island_step() != std::get<0>(r_s)) {
+		if (body->get_island_step() != tuple_get<0>(r_s)) {
 			++body_island_count;
-			if (std::get<3>(r_s).size() < body_island_count) {
-				std::get<3>(r_s).resize(body_island_count);
+			if (tuple_get<3>(r_s).size() < body_island_count) {
+				tuple_get<3>(r_s).resize(body_island_count);
 			}
-			LocalVector<GodotBody2D*>& body_island = std::get<3>(r_s)[body_island_count - 1];
+			LocalVector<GodotBody2D*>& body_island = tuple_get<3>(r_s)[body_island_count - 1];
 			body_island.clear();
 			body_island.reserve(BODY_ISLAND_SIZE_RESERVE);
 
 			++island_count;
-			if (std::get<4>(r_s).size() < island_count) {
-				std::get<4>(r_s).resize(island_count);
+			if (tuple_get<4>(r_s).size() < island_count) {
+				tuple_get<4>(r_s).resize(island_count);
 			}
 			LocalVector<GodotConstraint2D*>& constraint_island =
-				std::get<4>(r_s)[island_count - 1];
+				tuple_get<4>(r_s)[island_count - 1];
 			constraint_island.clear();
 			constraint_island.reserve(ISLAND_SIZE_RESERVE);
 
@@ -2191,9 +2191,9 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 
 	/* SETUP CONSTRAINTS / PROCESS COLLISIONS */
 
-	uint32_t total_constraint_count = std::get<5>(r_s).size();
+	uint32_t total_constraint_count = tuple_get<5>(r_s).size();
 	for (uint32_t c_idx = 0; c_idx < total_constraint_count; ++c_idx) {
-		std::get<5>(r_s)[c_idx]->setup(p_delta);
+		tuple_get<5>(r_s)[c_idx]->setup(p_delta);
 	}
 
 	{
@@ -2206,15 +2206,15 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	/* PRE-SOLVE CONSTRAINT ISLANDS */
 
 	for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
-		_step2d_pre_solve_island(r_s, std::get<4>(r_s)[island_index]);
+		_step2d_pre_solve_island(r_s, tuple_get<4>(r_s)[island_index]);
 	}
 
 	/* SOLVE CONSTRAINT ISLANDS */
 
-	int iterations = std::get<1>(r_s);
+	int iterations = tuple_get<1>(r_s);
 	for (int iter = 0; iter < iterations; ++iter) {
 		for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
-			LocalVector<GodotConstraint2D*>& ci = std::get<4>(r_s)[island_index];
+			LocalVector<GodotConstraint2D*>& ci = tuple_get<4>(r_s)[island_index];
 			for (uint32_t c_idx = 0; c_idx < ci.size(); ++c_idx) {
 				ci[c_idx]->solve(p_delta);
 			}
@@ -2240,7 +2240,7 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	/* SLEEP / WAKE UP ISLANDS */
 
 	for (uint32_t island_index = 0; island_index < body_island_count; ++island_index) {
-		_step2d_check_suspend(r_s, std::get<3>(r_s)[island_index]);
+		_step2d_check_suspend(r_s, tuple_get<3>(r_s)[island_index]);
 	}
 
 	{
@@ -2249,19 +2249,19 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 			GodotSpace2D::ELAPSED_TIME_INTEGRATE_VELOCITIES, profile_endtime - profile_begtime);
 	}
 
-	std::get<5>(r_s).clear();
+	tuple_get<5>(r_s).clear();
 
 	p_space->unlock();
-	std::get<0>(r_s)++;
+	tuple_get<0>(r_s)++;
 }
 
 GodotStep2D* step2d_alloc()
 {
 	GodotStep2D* s = memnew(GodotStep2D);
-	std::get<0>(*s) = 1;
-	std::get<3>(*s).reserve(BODY_ISLAND_COUNT_RESERVE);
-	std::get<4>(*s).reserve(ISLAND_COUNT_RESERVE);
-	std::get<5>(*s).reserve(CONSTRAINT_COUNT_RESERVE);
+	tuple_get<0>(*s) = 1;
+	tuple_get<3>(*s).reserve(BODY_ISLAND_COUNT_RESERVE);
+	tuple_get<4>(*s).reserve(ISLAND_COUNT_RESERVE);
+	tuple_get<5>(*s).reserve(CONSTRAINT_COUNT_RESERVE);
 	return s;
 }
 
@@ -2271,14 +2271,14 @@ GodotStep2D* step2d_alloc()
 
 void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D &p_transform, bool p_disabled) {
 	Shape s;
-	std::get<4>(s) = p_shape;
-	std::get<0>(s) = p_transform;
-	std::get<1>(s) = std::get<0>(s).affine_inverse();
-	std::get<2>(s) = 0; //needs update
-	std::get<5>(s) = p_disabled;
-	std::get<6>(s) = false;
-	std::get<7>(s) = 0;
-	std::get<8>(s) = Vector2(0, 1);
+	tuple_get<4>(s) = p_shape;
+	tuple_get<0>(s) = p_transform;
+	tuple_get<1>(s) = tuple_get<0>(s).affine_inverse();
+	tuple_get<2>(s) = 0; //needs update
+	tuple_get<5>(s) = p_disabled;
+	tuple_get<6>(s) = false;
+	tuple_get<7>(s) = 0;
+	tuple_get<8>(s) = Vector2(0, 1);
 	shapes.push_back(s);
 	p_shape->add_owner(this);
 
@@ -2291,8 +2291,8 @@ void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D 
 
 void GodotCollisionObject2D::set_shape(int p_index, GodotShape2D *p_shape) {
 	ERR_FAIL_INDEX(p_index, shapes.size());
-	std::get<4>(shapes[p_index])->remove_owner(this);
-	std::get<4>(shapes.write[p_index]) = p_shape;
+	tuple_get<4>(shapes[p_index])->remove_owner(this);
+	tuple_get<4>(shapes.write[p_index]) = p_shape;
 
 	p_shape->add_owner(this);
 
@@ -2306,8 +2306,8 @@ void GodotCollisionObject2D::set_shape(int p_index, GodotShape2D *p_shape) {
 void GodotCollisionObject2D::set_shape_transform(int p_index, const Transform2D &p_transform) {
 	ERR_FAIL_INDEX(p_index, shapes.size());
 
-	std::get<0>(shapes.write[p_index]) = p_transform;
-	std::get<1>(shapes.write[p_index]) = p_transform.affine_inverse();
+	tuple_get<0>(shapes.write[p_index]) = p_transform;
+	tuple_get<1>(shapes.write[p_index]) = p_transform.affine_inverse();
 
 	if (!pending_shape_update_list.in_list()) {
 		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
@@ -2320,25 +2320,25 @@ void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
 	ERR_FAIL_INDEX(p_idx, shapes.size());
 
 	GodotCollisionObject2D::Shape &shape = shapes.write[p_idx];
-	if (std::get<5>(shape) == p_disabled) {
+	if (tuple_get<5>(shape) == p_disabled) {
 		return;
 	}
 
-	std::get<5>(shape) = p_disabled;
+	tuple_get<5>(shape) = p_disabled;
 
 	if (!space) {
 		return;
 	}
 
-	if (p_disabled && std::get<2>(shape) != 0) {
-		bp2d_remove(*space->get_broadphase(), std::get<2>(shape));
-		std::get<2>(shape) = 0;
+	if (p_disabled && tuple_get<2>(shape) != 0) {
+		bp2d_remove(*space->get_broadphase(), tuple_get<2>(shape));
+		tuple_get<2>(shape) = 0;
 		if (!pending_shape_update_list.in_list()) {
 			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
 				server->pending_shape_update_list.add(&pending_shape_update_list);
 			}
 		}
-	} else if (!p_disabled && std::get<2>(shape) == 0) {
+	} else if (!p_disabled && tuple_get<2>(shape) == 0) {
 		if (!pending_shape_update_list.in_list()) {
 			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
 				server->pending_shape_update_list.add(&pending_shape_update_list);
@@ -2350,7 +2350,7 @@ void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
 void GodotCollisionObject2D::remove_shape(GodotShape2D *p_shape) {
 	//remove a shape, all the times it appears
 	for (int i = 0; i < shapes.size(); i++) {
-		if (std::get<4>(shapes[i]) == p_shape) {
+		if (tuple_get<4>(shapes[i]) == p_shape) {
 			remove_shape(i);
 			i--;
 		}
@@ -2361,14 +2361,14 @@ void GodotCollisionObject2D::remove_shape(int p_index) {
 	//remove anything from shape to be erased to end, so subindices don't change
 	ERR_FAIL_INDEX(p_index, shapes.size());
 	for (int i = p_index; i < shapes.size(); i++) {
-		if (std::get<2>(shapes[i]) == 0) {
+		if (tuple_get<2>(shapes[i]) == 0) {
 			continue;
 		}
 		//should never get here with a null owner
-		bp2d_remove(*space->get_broadphase(), std::get<2>(shapes[i]));
-		std::get<2>(shapes.write[i]) = 0;
+		bp2d_remove(*space->get_broadphase(), tuple_get<2>(shapes[i]));
+		tuple_get<2>(shapes.write[i]) = 0;
 	}
-	std::get<4>(shapes[p_index])->remove_owner(this);
+	tuple_get<4>(shapes[p_index])->remove_owner(this);
 	shapes.remove_at(p_index);
 
 	if (!pending_shape_update_list.in_list()) {
@@ -2389,8 +2389,8 @@ void GodotCollisionObject2D::_set_static(bool p_static) {
 	}
 	for (int i = 0; i < get_shape_count(); i++) {
 		const Shape &s = shapes[i];
-		if (std::get<2>(s) > 0) {
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
+		if (tuple_get<2>(s) > 0) {
+			bp2d_set_static(*space->get_broadphase(), tuple_get<2>(s), _static);
 		}
 	}
 }
@@ -2398,9 +2398,9 @@ void GodotCollisionObject2D::_set_static(bool p_static) {
 void GodotCollisionObject2D::_unregister_shapes() {
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (std::get<2>(s) > 0) {
-			bp2d_remove(*space->get_broadphase(), std::get<2>(s));
-			std::get<2>(s) = 0;
+		if (tuple_get<2>(s) > 0) {
+			bp2d_remove(*space->get_broadphase(), tuple_get<2>(s));
+			tuple_get<2>(s) = 0;
 		}
 	}
 }
@@ -2412,23 +2412,23 @@ void GodotCollisionObject2D::_update_shapes() {
 
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (std::get<5>(s)) {
+		if (tuple_get<5>(s)) {
 			continue;
 		}
 
 		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
-		Transform2D xform = transform * std::get<0>(s);
+		Rect2 shape_aabb = tuple_get<4>(s)->get_aabb();
+		Transform2D xform = transform * tuple_get<0>(s);
 		shape_aabb = xform.xform(shape_aabb);
-		shape_aabb.grow_by((std::get<3>(s).size.x + std::get<3>(s).size.y) * 0.5 * 0.05);
-		std::get<3>(s) = shape_aabb;
+		shape_aabb.grow_by((tuple_get<3>(s).size.x + tuple_get<3>(s).size.y) * 0.5 * 0.05);
+		tuple_get<3>(s) = shape_aabb;
 
-		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
+		if (tuple_get<2>(s) == 0) {
+			tuple_get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
+			bp2d_set_static(*space->get_broadphase(), tuple_get<2>(s), _static);
 		}
 
-		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
+		bp2d_move(*space->get_broadphase(), tuple_get<2>(s), shape_aabb);
 	}
 }
 
@@ -2439,23 +2439,23 @@ void GodotCollisionObject2D::_update_shapes_with_motion(const Vector2 &p_motion)
 
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (std::get<5>(s)) {
+		if (tuple_get<5>(s)) {
 			continue;
 		}
 
 		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
-		Transform2D xform = transform * std::get<0>(s);
+		Rect2 shape_aabb = tuple_get<4>(s)->get_aabb();
+		Transform2D xform = transform * tuple_get<0>(s);
 		shape_aabb = xform.xform(shape_aabb);
 		shape_aabb = shape_aabb.merge(Rect2(shape_aabb.position + p_motion, shape_aabb.size)); //use motion
-		std::get<3>(s) = shape_aabb;
+		tuple_get<3>(s) = shape_aabb;
 
-		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
+		if (tuple_get<2>(s) == 0) {
+			tuple_get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
+			bp2d_set_static(*space->get_broadphase(), tuple_get<2>(s), _static);
 		}
 
-		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
+		bp2d_move(*space->get_broadphase(), tuple_get<2>(s), shape_aabb);
 	}
 }
 
@@ -2468,9 +2468,9 @@ void GodotCollisionObject2D::_set_space(GodotSpace2D *p_space) {
 
 		for (int i = 0; i < shapes.size(); i++) {
 			Shape &s = shapes.write[i];
-			if (std::get<2>(s)) {
-				bp2d_remove(*old_space->get_broadphase(), std::get<2>(s));
-				std::get<2>(s) = 0;
+			if (tuple_get<2>(s)) {
+				bp2d_remove(*old_space->get_broadphase(), tuple_get<2>(s));
+				tuple_get<2>(s) = 0;
 			}
 		}
 	}
@@ -3124,57 +3124,57 @@ int PhysicsDirectBodyState2D::get_contact_count() const { return body->contact_c
 Vector2 PhysicsDirectBodyState2D::get_contact_local_position(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<0>(body->contacts[p_contact_idx]);
+	return tuple_get<0>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_local_normal(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<1>(body->contacts[p_contact_idx]);
+	return tuple_get<1>(body->contacts[p_contact_idx]);
 }
 
 int PhysicsDirectBodyState2D::get_contact_local_shape(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, -1);
-	return std::get<4>(body->contacts[p_contact_idx]);
+	return tuple_get<4>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_local_velocity_at_position(
 	int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<2>(body->contacts[p_contact_idx]);
+	return tuple_get<2>(body->contacts[p_contact_idx]);
 }
 
 RID PhysicsDirectBodyState2D::get_contact_collider(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, RID());
-	return std::get<7>(body->contacts[p_contact_idx]);
+	return tuple_get<7>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_collider_position(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<5>(body->contacts[p_contact_idx]);
+	return tuple_get<5>(body->contacts[p_contact_idx]);
 }
 
 int PhysicsDirectBodyState2D::get_contact_collider_shape(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, 0);
-	return std::get<6>(body->contacts[p_contact_idx]);
+	return tuple_get<6>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_collider_velocity_at_position(
 	int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<8>(body->contacts[p_contact_idx]);
+	return tuple_get<8>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_impulse(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<9>(body->contacts[p_contact_idx]);
+	return tuple_get<9>(body->contacts[p_contact_idx]);
 }
 
 PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state()
@@ -5726,22 +5726,22 @@ void GodotConstraint2D::_contact_added_callback(const Vector2 &p_point_A, const 
 	ERR_FAIL_COND(new_index >= (MAX_CONTACTS + 1));
 
 	Contact contact;
-	std::get<2>(contact) = local_A;
-	std::get<3>(contact) = local_B;
-	std::get<1>(contact) = (p_point_A - p_point_B).normalized();
-	std::get<14>(contact) = true;
+	tuple_get<2>(contact) = local_A;
+	tuple_get<3>(contact) = local_B;
+	tuple_get<1>(contact) = (p_point_A - p_point_B).normalized();
+	tuple_get<14>(contact) = true;
 
 	// Attempt to determine if the contact will be reused.
 	real_t recycle_radius_2 = space->get_contact_recycle_radius() * space->get_contact_recycle_radius();
 
 	for (int i = 0; i < contact_count; i++) {
 		Contact &c = contacts[i];
-		if (std::get<2>(c).distance_squared_to(local_A) < (recycle_radius_2) &&
-				std::get<3>(c).distance_squared_to(local_B) < (recycle_radius_2)) {
-			std::get<5>(contact) = std::get<5>(c);
-			std::get<6>(contact) = std::get<6>(c);
-			std::get<7>(contact) = std::get<7>(c);
-			std::get<8>(contact) = std::get<8>(c);
+		if (tuple_get<2>(c).distance_squared_to(local_A) < (recycle_radius_2) &&
+				tuple_get<3>(c).distance_squared_to(local_B) < (recycle_radius_2)) {
+			tuple_get<5>(contact) = tuple_get<5>(c);
+			tuple_get<6>(contact) = tuple_get<6>(c);
+			tuple_get<7>(contact) = tuple_get<7>(c);
+			tuple_get<8>(contact) = tuple_get<8>(c);
 			c = contact;
 			return;
 		}
@@ -5758,20 +5758,20 @@ void GodotConstraint2D::_contact_added_callback(const Vector2 &p_point_A, const 
 
 		// Start with depth for new contact.
 		{
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(contact));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(contact)) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(tuple_get<2>(contact));
+			Vector2 global_B = transform_B.basis_xform(tuple_get<3>(contact)) + offset_B;
 
 			Vector2 axis = global_A - global_B;
-			min_depth = axis.dot(std::get<1>(contact));
+			min_depth = axis.dot(tuple_get<1>(contact));
 		}
 
 		for (int i = 0; i < contact_count; i++) {
 			const Contact &c = contacts[i];
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(tuple_get<2>(c));
+			Vector2 global_B = transform_B.basis_xform(tuple_get<3>(c)) + offset_B;
 
 			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(std::get<1>(c));
+			real_t depth = axis.dot(tuple_get<1>(c));
 
 			if (depth < min_depth) {
 				min_depth = depth;
@@ -5803,18 +5803,18 @@ void GodotConstraint2D::_validate_contacts() {
 		Contact &c = contacts[i];
 
 		bool erase = false;
-		if (!std::get<14>(c)) {
+		if (!tuple_get<14>(c)) {
 			// Was left behind in previous frame.
 			erase = true;
 		} else {
-			std::get<14>(c) = false;
+			tuple_get<14>(c) = false;
 
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(tuple_get<2>(c));
+			Vector2 global_B = transform_B.basis_xform(tuple_get<3>(c)) + offset_B;
 			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(std::get<1>(c));
+			real_t depth = axis.dot(tuple_get<1>(c));
 
-			if (depth < -max_separation || (global_B + std::get<1>(c) * depth - global_A).length_squared() > max_separation2) {
+			if (depth < -max_separation || (global_B + tuple_get<1>(c) * depth - global_A).length_squared() > max_separation2) {
 				erase = true;
 			}
 		}
@@ -5975,7 +5975,7 @@ bool GodotConstraint2D::_setup_pair(real_t p_step) {
 			bool valid = false;
 			for (int i = 0; i < contact_count; i++) {
 				Contact &c = contacts[i];
-				if (std::get<1>(c).dot(direction) > -CMP_EPSILON) { // Greater (normal inverted).
+				if (tuple_get<1>(c).dot(direction) > -CMP_EPSILON) { // Greater (normal inverted).
 					continue;
 				}
 				valid = true;
@@ -5994,7 +5994,7 @@ bool GodotConstraint2D::_setup_pair(real_t p_step) {
 			bool valid = false;
 			for (int i = 0; i < contact_count; i++) {
 				Contact &c = contacts[i];
-				if (std::get<1>(c).dot(direction) < CMP_EPSILON) { // Less (normal ok).
+				if (tuple_get<1>(c).dot(direction) < CMP_EPSILON) { // Less (normal ok).
 					continue;
 				}
 				valid = true;
@@ -6073,13 +6073,13 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 
 	for (int i = 0; i < contact_count; i++) {
 		Contact &c = contacts[i];
-		std::get<13>(c) = false;
+		tuple_get<13>(c) = false;
 
-		Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-		Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
+		Vector2 global_A = transform_A.basis_xform(tuple_get<2>(c));
+		Vector2 global_B = transform_B.basis_xform(tuple_get<3>(c)) + offset_B;
 
 		Vector2 axis = global_A - global_B;
-		real_t depth = axis.dot(std::get<1>(c));
+		real_t depth = axis.dot(tuple_get<1>(c));
 
 		if (depth <= 0.0) {
 			continue;
@@ -6092,29 +6092,29 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 		}
 #endif
 
-		std::get<15>(c) = global_A - _arr[0]->get_center_of_mass();
-		std::get<16>(c) = global_B - _arr[1]->get_center_of_mass() - offset_B;
+		tuple_get<15>(c) = global_A - _arr[0]->get_center_of_mass();
+		tuple_get<16>(c) = global_B - _arr[1]->get_center_of_mass() - offset_B;
 
 		// Precompute normal mass, tangent mass, and bias.
-		real_t rnA = std::get<15>(c).dot(std::get<1>(c));
-		real_t rnB = std::get<16>(c).dot(std::get<1>(c));
+		real_t rnA = tuple_get<15>(c).dot(tuple_get<1>(c));
+		real_t rnB = tuple_get<16>(c).dot(tuple_get<1>(c));
 		real_t kNormal = inv_mass_A + inv_mass_B;
-		kNormal += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rnA * rnA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rnB * rnB);
-		std::get<9>(c) = 1.0f / kNormal;
+		kNormal += inv_inertia_A * (tuple_get<15>(c).dot(tuple_get<15>(c)) - rnA * rnA) + inv_inertia_B * (tuple_get<16>(c).dot(tuple_get<16>(c)) - rnB * rnB);
+		tuple_get<9>(c) = 1.0f / kNormal;
 
-		Vector2 tangent = std::get<1>(c).orthogonal();
-		real_t rtA = std::get<15>(c).dot(tangent);
-		real_t rtB = std::get<16>(c).dot(tangent);
+		Vector2 tangent = tuple_get<1>(c).orthogonal();
+		real_t rtA = tuple_get<15>(c).dot(tangent);
+		real_t rtB = tuple_get<16>(c).dot(tangent);
 		real_t kTangent = inv_mass_A + inv_mass_B;
-		kTangent += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rtA * rtA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rtB * rtB);
-		std::get<10>(c) = 1.0f / kTangent;
+		kTangent += inv_inertia_A * (tuple_get<15>(c).dot(tuple_get<15>(c)) - rtA * rtA) + inv_inertia_B * (tuple_get<16>(c).dot(tuple_get<16>(c)) - rtB * rtB);
+		tuple_get<10>(c) = 1.0f / kTangent;
 
-		std::get<11>(c) = -bias * inv_dt * MIN(0.0f, -depth + max_penetration);
-		std::get<12>(c) = depth;
+		tuple_get<11>(c) = -bias * inv_dt * MIN(0.0f, -depth + max_penetration);
+		tuple_get<12>(c) = depth;
 
-		Vector2 P = std::get<5>(c) * std::get<1>(c) + std::get<6>(c) * tangent;
+		Vector2 P = tuple_get<5>(c) * tuple_get<1>(c) + tuple_get<6>(c) * tangent;
 
-		std::get<4>(c) -= P;
+		tuple_get<4>(c) -= P;
 
 		if (report_contacts_only) {
 			collided = false;
@@ -6125,23 +6125,23 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 		{
 			// Apply normal + friction impulse
 			if (collide_A) {
-				_arr[0]->apply_impulse(-P, std::get<15>(c) + _arr[0]->get_center_of_mass());
+				_arr[0]->apply_impulse(-P, tuple_get<15>(c) + _arr[0]->get_center_of_mass());
 			}
 			if (collide_B) {
-				_arr[1]->apply_impulse(P, std::get<16>(c) + _arr[1]->get_center_of_mass());
+				_arr[1]->apply_impulse(P, tuple_get<16>(c) + _arr[1]->get_center_of_mass());
 			}
 		}
 #endif
 
-		std::get<17>(c) = combine_bounce(_arr[0], _arr[1]);
-		if (std::get<17>(c)) {
-			Vector2 crA(-_arr[0]->get_prev_angular_velocity() * std::get<15>(c).y, _arr[0]->get_prev_angular_velocity() * std::get<15>(c).x);
-			Vector2 crB(-_arr[1]->get_prev_angular_velocity() * std::get<16>(c).y, _arr[1]->get_prev_angular_velocity() * std::get<16>(c).x);
+		tuple_get<17>(c) = combine_bounce(_arr[0], _arr[1]);
+		if (tuple_get<17>(c)) {
+			Vector2 crA(-_arr[0]->get_prev_angular_velocity() * tuple_get<15>(c).y, _arr[0]->get_prev_angular_velocity() * tuple_get<15>(c).x);
+			Vector2 crB(-_arr[1]->get_prev_angular_velocity() * tuple_get<16>(c).y, _arr[1]->get_prev_angular_velocity() * tuple_get<16>(c).x);
 			Vector2 dv = _arr[1]->get_prev_linear_velocity() + crB - _arr[0]->get_prev_linear_velocity() - crA;
-			std::get<17>(c) = std::get<17>(c) * dv.dot(std::get<1>(c));
+			tuple_get<17>(c) = tuple_get<17>(c) * dv.dot(tuple_get<1>(c));
 		}
 
-		std::get<13>(c) = true;
+		tuple_get<13>(c) = true;
 		do_process = true;
 	}
 
@@ -6164,50 +6164,50 @@ void GodotConstraint2D::_solve_pair(real_t p_step) {
 	for (int i = 0; i < contact_count; ++i) {
 		Contact &c = contacts[i];
 
-		if (!std::get<13>(c)) {
+		if (!tuple_get<13>(c)) {
 			continue;
 		}
 
 		// Relative velocity at contact
-		Vector2 crA(-_arr[0]->get_angular_velocity() * std::get<15>(c).y, _arr[0]->get_angular_velocity() * std::get<15>(c).x);
-		Vector2 crB(-_arr[1]->get_angular_velocity() * std::get<16>(c).y, _arr[1]->get_angular_velocity() * std::get<16>(c).x);
+		Vector2 crA(-_arr[0]->get_angular_velocity() * tuple_get<15>(c).y, _arr[0]->get_angular_velocity() * tuple_get<15>(c).x);
+		Vector2 crB(-_arr[1]->get_angular_velocity() * tuple_get<16>(c).y, _arr[1]->get_angular_velocity() * tuple_get<16>(c).x);
 		Vector2 dv = _arr[1]->get_linear_velocity() + crB - _arr[0]->get_linear_velocity() - crA;
 
-		Vector2 crbA(-_arr[0]->get_biased_angular_velocity() * std::get<15>(c).y, _arr[0]->get_biased_angular_velocity() * std::get<15>(c).x);
-		Vector2 crbB(-_arr[1]->get_biased_angular_velocity() * std::get<16>(c).y, _arr[1]->get_biased_angular_velocity() * std::get<16>(c).x);
+		Vector2 crbA(-_arr[0]->get_biased_angular_velocity() * tuple_get<15>(c).y, _arr[0]->get_biased_angular_velocity() * tuple_get<15>(c).x);
+		Vector2 crbB(-_arr[1]->get_biased_angular_velocity() * tuple_get<16>(c).y, _arr[1]->get_biased_angular_velocity() * tuple_get<16>(c).x);
 		Vector2 dbv = _arr[1]->get_biased_linear_velocity() + crbB - _arr[0]->get_biased_linear_velocity() - crbA;
 
-		real_t vn = dv.dot(std::get<1>(c));
-		real_t vbn = dbv.dot(std::get<1>(c));
+		real_t vn = dv.dot(tuple_get<1>(c));
+		real_t vbn = dbv.dot(tuple_get<1>(c));
 
-		Vector2 tangent = std::get<1>(c).orthogonal();
+		Vector2 tangent = tuple_get<1>(c).orthogonal();
 		real_t vt = dv.dot(tangent);
 
-		real_t jbn = (std::get<11>(c) - vbn) * std::get<9>(c);
-		real_t jbnOld = std::get<7>(c);
-		std::get<7>(c) = MAX(jbnOld + jbn, 0.0f);
+		real_t jbn = (tuple_get<11>(c) - vbn) * tuple_get<9>(c);
+		real_t jbnOld = tuple_get<7>(c);
+		tuple_get<7>(c) = MAX(jbnOld + jbn, 0.0f);
 
-		Vector2 jb = std::get<1>(c) * (std::get<7>(c) - jbnOld);
+		Vector2 jb = tuple_get<1>(c) * (tuple_get<7>(c) - jbnOld);
 
 		if (collide_A) {
-			_arr[0]->apply_bias_impulse(-jb, std::get<15>(c) + _arr[0]->get_center_of_mass(), max_bias_av);
+			_arr[0]->apply_bias_impulse(-jb, tuple_get<15>(c) + _arr[0]->get_center_of_mass(), max_bias_av);
 		}
 		if (collide_B) {
-			_arr[1]->apply_bias_impulse(jb, std::get<16>(c) + _arr[1]->get_center_of_mass(), max_bias_av);
+			_arr[1]->apply_bias_impulse(jb, tuple_get<16>(c) + _arr[1]->get_center_of_mass(), max_bias_av);
 		}
 
-		crbA = Vector2(-_arr[0]->get_biased_angular_velocity() * std::get<15>(c).y, _arr[0]->get_biased_angular_velocity() * std::get<15>(c).x);
-		crbB = Vector2(-_arr[1]->get_biased_angular_velocity() * std::get<16>(c).y, _arr[1]->get_biased_angular_velocity() * std::get<16>(c).x);
+		crbA = Vector2(-_arr[0]->get_biased_angular_velocity() * tuple_get<15>(c).y, _arr[0]->get_biased_angular_velocity() * tuple_get<15>(c).x);
+		crbB = Vector2(-_arr[1]->get_biased_angular_velocity() * tuple_get<16>(c).y, _arr[1]->get_biased_angular_velocity() * tuple_get<16>(c).x);
 		dbv = _arr[1]->get_biased_linear_velocity() + crbB - _arr[0]->get_biased_linear_velocity() - crbA;
 
-		vbn = dbv.dot(std::get<1>(c));
+		vbn = dbv.dot(tuple_get<1>(c));
 
-		if (Math::abs(-vbn + std::get<11>(c)) > MIN_VELOCITY) {
-			real_t jbn_com = (-vbn + std::get<11>(c)) / (inv_mass_A + inv_mass_B);
-			real_t jbnOld_com = std::get<8>(c);
-			std::get<8>(c) = MAX(jbnOld_com + jbn_com, 0.0f);
+		if (Math::abs(-vbn + tuple_get<11>(c)) > MIN_VELOCITY) {
+			real_t jbn_com = (-vbn + tuple_get<11>(c)) / (inv_mass_A + inv_mass_B);
+			real_t jbnOld_com = tuple_get<8>(c);
+			tuple_get<8>(c) = MAX(jbnOld_com + jbn_com, 0.0f);
 
-			Vector2 jb_com = std::get<1>(c) * (std::get<8>(c) - jbnOld_com);
+			Vector2 jb_com = tuple_get<1>(c) * (tuple_get<8>(c) - jbnOld_com);
 
 			if (collide_A) {
 				_arr[0]->apply_bias_impulse(-jb_com, _arr[0]->get_center_of_mass(), 0.0f);
@@ -6217,26 +6217,26 @@ void GodotConstraint2D::_solve_pair(real_t p_step) {
 			}
 		}
 
-		real_t jn = -(std::get<17>(c) + vn) * std::get<9>(c);
-		real_t jnOld = std::get<5>(c);
-		std::get<5>(c) = MAX(jnOld + jn, 0.0f);
+		real_t jn = -(tuple_get<17>(c) + vn) * tuple_get<9>(c);
+		real_t jnOld = tuple_get<5>(c);
+		tuple_get<5>(c) = MAX(jnOld + jn, 0.0f);
 
 		real_t friction = combine_friction(_arr[0], _arr[1]);
 
-		real_t jtMax = friction * std::get<5>(c);
-		real_t jt = -vt * std::get<10>(c);
-		real_t jtOld = std::get<6>(c);
-		std::get<6>(c) = CLAMP(jtOld + jt, -jtMax, jtMax);
+		real_t jtMax = friction * tuple_get<5>(c);
+		real_t jt = -vt * tuple_get<10>(c);
+		real_t jtOld = tuple_get<6>(c);
+		tuple_get<6>(c) = CLAMP(jtOld + jt, -jtMax, jtMax);
 
-		Vector2 j = std::get<1>(c) * (std::get<5>(c) - jnOld) + tangent * (std::get<6>(c) - jtOld);
+		Vector2 j = tuple_get<1>(c) * (tuple_get<5>(c) - jnOld) + tangent * (tuple_get<6>(c) - jtOld);
 
 		if (collide_A) {
-			_arr[0]->apply_impulse(-j, std::get<15>(c) + _arr[0]->get_center_of_mass());
+			_arr[0]->apply_impulse(-j, tuple_get<15>(c) + _arr[0]->get_center_of_mass());
 		}
 		if (collide_B) {
-			_arr[1]->apply_impulse(j, std::get<16>(c) + _arr[1]->get_center_of_mass());
+			_arr[1]->apply_impulse(j, tuple_get<16>(c) + _arr[1]->get_center_of_mass());
 		}
-		std::get<4>(c) -= j;
+		tuple_get<4>(c) -= j;
 	}
 }
 
@@ -8052,7 +8052,7 @@ void RendererSceneOcclusionCull::HZBuffer::_camera_rays_threaded(
 	uint32_t p_thread, const CameraRayThreadData* p_data)
 {
 	uint32_t total_tiles = camera_rays_tile_count;
-	uint32_t total_threads = std::get<0>(*p_data);
+	uint32_t total_threads = tuple_get<0>(*p_data);
 	uint32_t from = p_thread * total_tiles / total_threads;
 	uint32_t to = (p_thread + 1 == total_threads) ? total_tiles
 												  : ((p_thread + 1) * total_tiles / total_threads);
@@ -8077,30 +8077,30 @@ void RendererSceneOcclusionCull::HZBuffer::_generate_camera_rays(
 			float u = (float(x) + 0.5f) / buffer_size.x;
 			float v = (float(y) + 0.5f) / buffer_size.y;
 			Vector3 pixel_pos =
-				std::get<5>(*p_data) + u * std::get<6>(*p_data) + v * std::get<7>(*p_data);
+				tuple_get<5>(*p_data) + u * tuple_get<6>(*p_data) + v * tuple_get<7>(*p_data);
 
-			tile.ray.tnear[j] = std::get<1>(*p_data);
+			tile.ray.tnear[j] = tuple_get<1>(*p_data);
 
 			Vector3 dir;
-			if (std::get<8>(*p_data)) {
-				dir = std::get<3>(*p_data);
-				tile.ray.org_x[j] = pixel_pos.x - dir.x * std::get<1>(*p_data);
-				tile.ray.org_y[j] = pixel_pos.y - dir.y * std::get<1>(*p_data);
-				tile.ray.org_z[j] = pixel_pos.z - dir.z * std::get<1>(*p_data);
+			if (tuple_get<8>(*p_data)) {
+				dir = tuple_get<3>(*p_data);
+				tile.ray.org_x[j] = pixel_pos.x - dir.x * tuple_get<1>(*p_data);
+				tile.ray.org_y[j] = pixel_pos.y - dir.y * tuple_get<1>(*p_data);
+				tile.ray.org_z[j] = pixel_pos.z - dir.z * tuple_get<1>(*p_data);
 			}
 			else {
-				dir = (pixel_pos - std::get<4>(*p_data)).normalized();
-				tile.ray.org_x[j] = std::get<4>(*p_data).x;
-				tile.ray.org_y[j] = std::get<4>(*p_data).y;
-				tile.ray.org_z[j] = std::get<4>(*p_data).z;
-				tile.ray.tnear[j] /= dir.dot(std::get<3>(*p_data));
+				dir = (pixel_pos - tuple_get<4>(*p_data)).normalized();
+				tile.ray.org_x[j] = tuple_get<4>(*p_data).x;
+				tile.ray.org_y[j] = tuple_get<4>(*p_data).y;
+				tile.ray.org_z[j] = tuple_get<4>(*p_data).z;
+				tile.ray.tnear[j] /= dir.dot(tuple_get<3>(*p_data));
 			}
 
 			tile.ray.dir_x[j] = dir.x;
 			tile.ray.dir_y[j] = dir.y;
 			tile.ray.dir_z[j] = dir.z;
 
-			tile.ray.tfar[j] = std::get<2>(*p_data);
+			tile.ray.tfar[j] = tuple_get<2>(*p_data);
 			tile.ray.time[j] = 0.0f;
 
 			tile.ray.flags[j] = 0;

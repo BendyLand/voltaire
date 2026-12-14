@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -100,10 +101,10 @@ void RendererSceneCull::camera_set_perspective(
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<0>(*camera) = CAMERA_PERSPECTIVE;
-	std::get<1>(*camera) = p_fovy_degrees;
-	std::get<2>(*camera) = p_z_near;
-	std::get<3>(*camera) = p_z_far;
+	tuple_get<0>(*camera) = CAMERA_PERSPECTIVE;
+	tuple_get<1>(*camera) = p_fovy_degrees;
+	tuple_get<2>(*camera) = p_z_near;
+	tuple_get<3>(*camera) = p_z_far;
 }
 
 void RendererSceneCull::camera_set_orthogonal(
@@ -111,10 +112,10 @@ void RendererSceneCull::camera_set_orthogonal(
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<0>(*camera) = CAMERA_ORTHOGONAL;
-	std::get<4>(*camera) = p_size;
-	std::get<2>(*camera) = p_z_near;
-	std::get<3>(*camera) = p_z_far;
+	tuple_get<0>(*camera) = CAMERA_ORTHOGONAL;
+	tuple_get<4>(*camera) = p_size;
+	tuple_get<2>(*camera) = p_z_near;
+	tuple_get<3>(*camera) = p_z_far;
 }
 
 void RendererSceneCull::camera_set_frustum(
@@ -122,11 +123,11 @@ void RendererSceneCull::camera_set_frustum(
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<0>(*camera) = CAMERA_FRUSTUM;
-	std::get<4>(*camera) = p_size;
-	std::get<5>(*camera) = p_offset;
-	std::get<2>(*camera) = p_z_near;
-	std::get<3>(*camera) = p_z_far;
+	tuple_get<0>(*camera) = CAMERA_FRUSTUM;
+	tuple_get<4>(*camera) = p_size;
+	tuple_get<5>(*camera) = p_offset;
+	tuple_get<2>(*camera) = p_z_near;
+	tuple_get<3>(*camera) = p_z_far;
 }
 
 void RendererSceneCull::camera_set_transform(RID p_camera, const Transform3D& p_transform)
@@ -134,7 +135,7 @@ void RendererSceneCull::camera_set_transform(RID p_camera, const Transform3D& p_
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
 
-	std::get<11>(*camera) = p_transform.orthonormalized();
+	tuple_get<11>(*camera) = p_transform.orthonormalized();
 }
 
 void RendererSceneCull::camera_set_cull_mask(RID p_camera, uint32_t p_layers)
@@ -142,35 +143,35 @@ void RendererSceneCull::camera_set_cull_mask(RID p_camera, uint32_t p_layers)
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
 
-	std::get<6>(*camera) = p_layers;
+	tuple_get<6>(*camera) = p_layers;
 }
 
 void RendererSceneCull::camera_set_environment(RID p_camera, RID p_env)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<8>(*camera) = p_env;
+	tuple_get<8>(*camera) = p_env;
 }
 
 void RendererSceneCull::camera_set_camera_attributes(RID p_camera, RID p_attributes)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<9>(*camera) = p_attributes;
+	tuple_get<9>(*camera) = p_attributes;
 }
 
 void RendererSceneCull::camera_set_compositor(RID p_camera, RID p_compositor)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<10>(*camera) = p_compositor;
+	tuple_get<10>(*camera) = p_compositor;
 }
 
 void RendererSceneCull::camera_set_use_vertical_aspect(RID p_camera, bool p_enable)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
 	ERR_FAIL_NULL(camera);
-	std::get<7>(*camera) = p_enable;
+	tuple_get<7>(*camera) = p_enable;
 }
 
 bool RendererSceneCull::is_camera(RID p_camera) { return data->camera_owner.owns(p_camera); }
@@ -1446,11 +1447,11 @@ void RendererSceneCull::instance_geometry_set_visibility_range(RID p_instance, f
 	if (instance->scenario && instance->visibility_index != -1) {
 		InstanceVisibilityData& vd =
 			instance->scenario->instance_visibility[instance->visibility_index];
-		std::get<5>(vd) = instance->visibility_range_begin;
-		std::get<6>(vd) = instance->visibility_range_end;
-		std::get<7>(vd) = instance->visibility_range_begin_margin;
-		std::get<8>(vd) = instance->visibility_range_end_margin;
-		std::get<2>(vd) = p_fade_mode;
+		tuple_get<5>(vd) = instance->visibility_range_begin;
+		tuple_get<6>(vd) = instance->visibility_range_end;
+		tuple_get<7>(vd) = instance->visibility_range_begin_margin;
+		tuple_get<8>(vd) = instance->visibility_range_end_margin;
+		tuple_get<2>(vd) = p_fade_mode;
 	}
 }
 
@@ -1537,14 +1538,14 @@ void RendererSceneCull::_update_instance_visibility_dependencies(Instance* p_ins
 	}
 	else if (needs_visibility_cull && p_instance->visibility_index == -1) {
 		InstanceVisibilityData vd = make_instance_visibility_data();
-		std::get<4>(vd) = p_instance;
-		std::get<5>(vd) = p_instance->visibility_range_begin;
-		std::get<6>(vd) = p_instance->visibility_range_end;
-		std::get<7>(vd) = p_instance->visibility_range_begin_margin;
-		std::get<8>(vd) = p_instance->visibility_range_end_margin;
-		std::get<3>(vd) = p_instance->transformed_aabb.get_center();
-		std::get<1>(vd) = p_instance->array_index;
-		std::get<2>(vd) = p_instance->visibility_range_fade_mode;
+		tuple_get<4>(vd) = p_instance;
+		tuple_get<5>(vd) = p_instance->visibility_range_begin;
+		tuple_get<6>(vd) = p_instance->visibility_range_end;
+		tuple_get<7>(vd) = p_instance->visibility_range_begin_margin;
+		tuple_get<8>(vd) = p_instance->visibility_range_end_margin;
+		tuple_get<3>(vd) = p_instance->transformed_aabb.get_center();
+		tuple_get<1>(vd) = p_instance->array_index;
+		tuple_get<2>(vd) = p_instance->visibility_range_fade_mode;
 
 		p_instance->scenario->instance_visibility.insert(
 			vd, p_instance->visibility_dependencies_depth);
@@ -1954,7 +1955,7 @@ void RendererSceneCull::_update_instance(Instance* p_instance)
 	}
 
 	if (p_instance->visibility_index != -1) {
-		std::get<3>(p_instance->scenario->instance_visibility[p_instance->visibility_index]) =
+		tuple_get<3>(p_instance->scenario->instance_visibility[p_instance->visibility_index]) =
 			p_instance->transformed_aabb.get_center();
 	}
 
@@ -2075,7 +2076,7 @@ void RendererSceneCull::_unpair_instance(Instance* p_instance)
 			p_instance->scenario->instance_aabbs[swap_with_index];
 
 		if (swapped_instance->visibility_index != -1) {
-			std::get<1>(swapped_instance->scenario->instance_visibility[swapped_instance->visibility_index]) =
+			tuple_get<1>(swapped_instance->scenario->instance_visibility[swapped_instance->visibility_index]) =
 				swapped_instance->array_index;
 		}
 
@@ -2347,9 +2348,9 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	bool overlap = RendererLightStorage::light_directional_get_blend_splits(p_instance->base);
 
 	data->cull_shadow_count = p_shadow_index + 1;
-	std::get<3>(data->cull_shadows[p_shadow_index]) = splits;
-	std::get<0>(data->cull_shadows[p_shadow_index]) = light->instance;
-	std::get<1>(data->cull_shadows[p_shadow_index]) =
+	tuple_get<3>(data->cull_shadows[p_shadow_index]) = splits;
+	tuple_get<0>(data->cull_shadows[p_shadow_index]) = light->instance;
+	tuple_get<1>(data->cull_shadows[p_shadow_index]) =
 		RendererLightStorage::light_get_shadow_caster_mask(p_instance->base);
 
 	for (int i = 0; i < splits; i++) {
@@ -2518,17 +2519,17 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 			ortho_transform.origin =
 				x_vec * (x_min_cam + half_x) + y_vec * (y_min_cam + half_y) + z_vec * z_max;
 
-			std::get<0>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = Frustum(light_frustum_planes);
-			std::get<1>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = ortho_camera;
-			std::get<2>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = ortho_transform;
-			std::get<3>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = z_max - z_min_cam;
-			std::get<4>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = distances[i + 1];
-			std::get<5>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) =
+			tuple_get<0>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = Frustum(light_frustum_planes);
+			tuple_get<1>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = ortho_camera;
+			tuple_get<2>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = ortho_transform;
+			tuple_get<3>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = z_max - z_min_cam;
+			tuple_get<4>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = distances[i + 1];
+			tuple_get<5>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) =
 				radius * 2.0 / texture_size;
-			std::get<6>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = (z_max - z_min_cam);
-			std::get<7>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) =
+			tuple_get<6>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = (z_max - z_min_cam);
+			tuple_get<7>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) =
 				z_max - z_vec.dot(p_cam_transform.origin);
-			std::get<8>(std::get<2>(data->cull_shadows[p_shadow_index])[i]) = uv_scale;
+			tuple_get<8>(tuple_get<2>(data->cull_shadows[p_shadow_index])[i]) = uv_scale;
 		}
 	}
 }
@@ -2858,45 +2859,45 @@ template <bool p_fade_check>
 int RendererSceneCull::_visibility_range_check(
 	InstanceVisibilityData& r_vis_data, const Vector3& p_camera_pos, uint64_t p_viewport_mask)
 {
-	float dist = p_camera_pos.distance_to(std::get<3>(r_vis_data));
-	const RSE::VisibilityRangeFadeMode& fade_mode = std::get<2>(r_vis_data);
+	float dist = p_camera_pos.distance_to(tuple_get<3>(r_vis_data));
+	const RSE::VisibilityRangeFadeMode& fade_mode = tuple_get<2>(r_vis_data);
 
-	float begin_offset = -std::get<7>(r_vis_data);
-	float end_offset = std::get<8>(r_vis_data);
+	float begin_offset = -tuple_get<7>(r_vis_data);
+	float end_offset = tuple_get<8>(r_vis_data);
 
 	if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DISABLED &&
-		!(p_viewport_mask & std::get<0>(r_vis_data))) {
+		!(p_viewport_mask & tuple_get<0>(r_vis_data))) {
 		begin_offset = -begin_offset;
 		end_offset = -end_offset;
 	}
 
-	if (std::get<6>(r_vis_data) > 0.0f && dist > std::get<6>(r_vis_data) + end_offset) {
-		std::get<0>(r_vis_data) &= ~p_viewport_mask;
+	if (tuple_get<6>(r_vis_data) > 0.0f && dist > tuple_get<6>(r_vis_data) + end_offset) {
+		tuple_get<0>(r_vis_data) &= ~p_viewport_mask;
 		return -1;
 	}
-	else if (std::get<5>(r_vis_data) > 0.0f && dist < std::get<5>(r_vis_data) + begin_offset) {
-		std::get<0>(r_vis_data) &= ~p_viewport_mask;
+	else if (tuple_get<5>(r_vis_data) > 0.0f && dist < tuple_get<5>(r_vis_data) + begin_offset) {
+		tuple_get<0>(r_vis_data) &= ~p_viewport_mask;
 		return 1;
 	}
 	else {
-		std::get<0>(r_vis_data) |= p_viewport_mask;
+		tuple_get<0>(r_vis_data) |= p_viewport_mask;
 		if (p_fade_check) {
 			if (fade_mode != RSE::VISIBILITY_RANGE_FADE_DISABLED) {
-				std::get<9>(r_vis_data) = 1.0f;
-				if (std::get<6>(r_vis_data) > 0.0f && dist > std::get<6>(r_vis_data) - end_offset) {
+				tuple_get<9>(r_vis_data) = 1.0f;
+				if (tuple_get<6>(r_vis_data) > 0.0f && dist > tuple_get<6>(r_vis_data) - end_offset) {
 					if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DEPENDENCIES) {
-						std::get<9>(r_vis_data) =
-							MIN(1.0f, (dist - (std::get<6>(r_vis_data) - end_offset)) /
-										  (2.0f * std::get<8>(r_vis_data)));
+						tuple_get<9>(r_vis_data) =
+							MIN(1.0f, (dist - (tuple_get<6>(r_vis_data) - end_offset)) /
+										  (2.0f * tuple_get<8>(r_vis_data)));
 					}
 					return 2;
 				}
-				else if (std::get<5>(r_vis_data) > 0.0f &&
-						   dist < std::get<5>(r_vis_data) - begin_offset) {
+				else if (tuple_get<5>(r_vis_data) > 0.0f &&
+						   dist < tuple_get<5>(r_vis_data) - begin_offset) {
 					if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DEPENDENCIES) {
-						std::get<9>(r_vis_data) =
-							MIN(1.0f, 1.0 - (dist - (std::get<5>(r_vis_data) + begin_offset)) /
-												(2.0f * std::get<7>(r_vis_data)));
+						tuple_get<9>(r_vis_data) =
+							MIN(1.0f, 1.0 - (dist - (tuple_get<5>(r_vis_data) + begin_offset)) /
+												(2.0f * tuple_get<7>(r_vis_data)));
 					}
 					return 2;
 				}
@@ -2915,8 +2916,8 @@ void RendererSceneCull::_scene_particles_set_view_axis(
 RID RendererSceneCull::_render_get_environment(RID p_camera, RID p_scenario)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
-	if (camera && data->scene_render->is_environment(std::get<8>(*camera))) {
-		return std::get<8>(*camera);
+	if (camera && data->scene_render->is_environment(tuple_get<8>(*camera))) {
+		return tuple_get<8>(*camera);
 	}
 
 	Scenario* scenario = data->scenario_owner.get_or_null(p_scenario);
@@ -2937,8 +2938,8 @@ RID RendererSceneCull::_render_get_environment(RID p_camera, RID p_scenario)
 RID RendererSceneCull::_render_get_compositor(RID p_camera, RID p_scenario)
 {
 	Camera* camera = data->camera_owner.get_or_null(p_camera);
-	if (camera && data->scene_render->is_compositor(std::get<10>(*camera))) {
-		return std::get<10>(*camera);
+	if (camera && data->scene_render->is_compositor(tuple_get<10>(*camera))) {
+		return tuple_get<10>(*camera);
 	}
 
 	Scenario* scenario = data->scenario_owner.get_or_null(p_scenario);
@@ -3070,30 +3071,30 @@ void RendererSceneCull::render_probes()
 					const InstanceBaseData::LightCache* cache = &caches[idx];
 
 					if (instance_caches[idx] != instance_light->instance ||
-						std::get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
-						std::get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
-						std::get<1>(*cache) != instance->transform ||
-						std::get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
-						std::get<3>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
+						tuple_get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
+						tuple_get<1>(*cache) != instance->transform ||
+						tuple_get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
+						tuple_get<3>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_ENERGY) ||
-						std::get<4>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<4>(*cache) != RendererLightStorage::light_get_param(
 												instance->base, RSE::LIGHT_PARAM_INTENSITY) ||
-						std::get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
+						tuple_get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
 												  RSE::LIGHT_PARAM_INDIRECT_ENERGY) ||
-						std::get<6>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<6>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_RANGE) ||
-						std::get<7>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<7>(*cache) != RendererLightStorage::light_get_param(
 												  instance->base, RSE::LIGHT_PARAM_ATTENUATION) ||
-						std::get<8>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<8>(*cache) != RendererLightStorage::light_get_param(
 												 instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE) ||
-						std::get<9>(*cache) !=
+						tuple_get<9>(*cache) !=
 							RendererLightStorage::light_get_param(
 								instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION) ||
-						std::get<12>(*cache) !=
+						tuple_get<12>(*cache) !=
 							RendererLightStorage::light_area_get_size(instance->base) ||
-						std::get<13>(*cache) !=
+						tuple_get<13>(*cache) !=
 							RendererLightStorage::light_area_get_normalize_energy(instance->base) ||
-						std::get<14>(*cache) !=
+						tuple_get<14>(*cache) !=
 							RendererLightStorage::light_area_get_texture(instance->base)) {
 						cache_dirty = true;
 					}
@@ -3117,26 +3118,26 @@ void RendererSceneCull::render_probes()
 					const InstanceBaseData::LightCache* cache = &caches[idx];
 
 					if (instance_caches[idx] != instance_light->instance ||
-						std::get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
-						std::get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
-						std::get<1>(*cache) != instance->transform ||
-						std::get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
-						std::get<3>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
+						tuple_get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
+						tuple_get<1>(*cache) != instance->transform ||
+						tuple_get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
+						tuple_get<3>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_ENERGY) ||
-						std::get<4>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<4>(*cache) != RendererLightStorage::light_get_param(
 												instance->base, RSE::LIGHT_PARAM_INTENSITY) ||
-						std::get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
+						tuple_get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
 												  RSE::LIGHT_PARAM_INDIRECT_ENERGY) ||
-						std::get<6>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<6>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_RANGE) ||
-						std::get<7>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<7>(*cache) != RendererLightStorage::light_get_param(
 												  instance->base, RSE::LIGHT_PARAM_ATTENUATION) ||
-						std::get<8>(*cache) != RendererLightStorage::light_get_param(
+						tuple_get<8>(*cache) != RendererLightStorage::light_get_param(
 												 instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE) ||
-						std::get<9>(*cache) !=
+						tuple_get<9>(*cache) !=
 							RendererLightStorage::light_get_param(
 								instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION) ||
-						std::get<11>(*cache) !=
+						tuple_get<11>(*cache) !=
 							RendererLightStorage::light_directional_get_sky_mode(instance->base)) {
 						cache_dirty = true;
 					}
@@ -3173,28 +3174,28 @@ void RendererSceneCull::render_probes()
 					InstanceBaseData::LightCache* cache = &caches[idx];
 
 					instance_caches[idx] = instance_light->instance;
-					std::get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
-					std::get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
-					std::get<1>(*cache) = instance->transform;
-					std::get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
-					std::get<3>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
+					tuple_get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
+					tuple_get<1>(*cache) = instance->transform;
+					tuple_get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
+					tuple_get<3>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ENERGY);
-					std::get<4>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<4>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INTENSITY);
-					std::get<5>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<5>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-					std::get<6>(*cache) =
+					tuple_get<6>(*cache) =
 						RendererLightStorage::light_get_param(instance->base, RSE::LIGHT_PARAM_RANGE);
-					std::get<7>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<7>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ATTENUATION);
-					std::get<8>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<8>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE);
-					std::get<9>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<9>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
-					std::get<12>(*cache) = RendererLightStorage::light_area_get_size(instance->base);
-					std::get<13>(*cache) =
+					tuple_get<12>(*cache) = RendererLightStorage::light_area_get_size(instance->base);
+					tuple_get<13>(*cache) =
 						RendererLightStorage::light_area_get_normalize_energy(instance->base);
-					std::get<14>(*cache) =
+					tuple_get<14>(*cache) =
 						RendererLightStorage::light_area_get_texture(instance->base);
 					idx++;
 				}
@@ -3207,25 +3208,25 @@ void RendererSceneCull::render_probes()
 					InstanceBaseData::LightCache* cache = &caches[idx];
 
 					instance_caches[idx] = instance_light->instance;
-					std::get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
-					std::get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
-					std::get<1>(*cache) = instance->transform;
-					std::get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
-					std::get<3>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
+					tuple_get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
+					tuple_get<1>(*cache) = instance->transform;
+					tuple_get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
+					tuple_get<3>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ENERGY);
-					std::get<4>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<4>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INTENSITY);
-					std::get<5>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<5>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-					std::get<6>(*cache) =
+					tuple_get<6>(*cache) =
 						RendererLightStorage::light_get_param(instance->base, RSE::LIGHT_PARAM_RANGE);
-					std::get<7>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<7>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ATTENUATION);
-					std::get<8>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<8>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE);
-					std::get<9>(*cache) = RendererLightStorage::light_get_param(
+					tuple_get<9>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
-					std::get<11>(*cache) =
+					tuple_get<11>(*cache) =
 						RendererLightStorage::light_directional_get_sky_mode(instance->base);
 
 					idx++;
@@ -3700,29 +3701,29 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 					   : 1.0f;
 
 	if (p_xr_interface.is_null()) {
-		Transform3D transform = std::get<11>(*camera);
+		Transform3D transform = tuple_get<11>(*camera);
 		Projection projection;
-		bool vaspect = std::get<7>(*camera);
+		bool vaspect = tuple_get<7>(*camera);
 		bool is_orthogonal = false;
 
-		switch (std::get<0>(*camera)) {
+		switch (tuple_get<0>(*camera)) {
 		case CAMERA_ORTHOGONAL: {
 			projection.set_orthogonal(
-				std::get<4>(*camera), aspect, std::get<2>(*camera), std::get<3>(*camera), vaspect);
+				tuple_get<4>(*camera), aspect, tuple_get<2>(*camera), tuple_get<3>(*camera), vaspect);
 			is_orthogonal = true;
 		} break;
 		case CAMERA_PERSPECTIVE: {
 			projection.set_perspective(
-				std::get<1>(*camera), aspect, std::get<2>(*camera), std::get<3>(*camera), vaspect);
+				tuple_get<1>(*camera), aspect, tuple_get<2>(*camera), tuple_get<3>(*camera), vaspect);
 		} break;
 		case CAMERA_FRUSTUM: {
-			projection.set_frustum(std::get<4>(*camera), aspect, std::get<5>(*camera),
-				std::get<2>(*camera), std::get<3>(*camera), vaspect);
+			projection.set_frustum(tuple_get<4>(*camera), aspect, tuple_get<5>(*camera),
+				tuple_get<2>(*camera), tuple_get<3>(*camera), vaspect);
 		} break;
 		}
 
 		camera_data.set_camera(transform, projection, is_orthogonal, vaspect, jitter,
-			taa_frame_count, std::get<6>(*camera));
+			taa_frame_count, tuple_get<6>(*camera));
 	}
 	else {
 #ifndef XR_DISABLED
@@ -3737,7 +3738,7 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 		for (uint32_t v = 0; v < view_count; v++) {
 			transforms[v] = p_xr_interface->get_transform_for_view(v, world_origin);
 			projections[v] = p_xr_interface->get_projection_for_view(
-				v, aspect, std::get<2>(*camera), std::get<3>(*camera));
+				v, aspect, tuple_get<2>(*camera), tuple_get<3>(*camera));
 		}
 
 		if (unlikely(XRServer::is_camera_locked_to_origin())) {
@@ -3749,17 +3750,17 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 		}
 
 		if (view_count == 1) {
-			camera_data.set_camera(transforms[0], projections[0], false, std::get<7>(*camera),
-				jitter, p_jitter_phase_count, std::get<6>(*camera));
+			camera_data.set_camera(transforms[0], projections[0], false, tuple_get<7>(*camera),
+				jitter, p_jitter_phase_count, tuple_get<6>(*camera));
 		}
 		else if (view_count == 2) {
 			camera_data.set_multiview_camera(view_count, transforms, projections, false,
-				std::get<7>(*camera), std::get<6>(*camera));
+				tuple_get<7>(*camera), tuple_get<6>(*camera));
 		}
 #endif
 	}
 
-	uint32_t visible_layers = std::get<6>(*camera);
+	uint32_t visible_layers = tuple_get<6>(*camera);
 	RID environment = _render_get_environment(p_camera, p_scenario);
 	RID compositor = _render_get_compositor(p_camera, p_scenario);
 
@@ -3786,7 +3787,7 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 			uint64_t to = from + scenario->instance_visibility.get_bin_size(b);
 			for (uint64_t i = from; i < to; i++) {
 				InstanceVisibilityData& vd = scenario->instance_visibility[i];
-				InstanceData& idata = scenario->instance_data[std::get<1>(vd)];
+				InstanceData& idata = scenario->instance_data[tuple_get<1>(vd)];
 
 				if (idata.parent_array_index >= 0) {
 					uint32_t parent_flags = scenario->instance_data[idata.parent_array_index].flags;
@@ -3870,16 +3871,16 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 	uint32_t directional_shadow_map_base[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS] = {};
 	for (uint32_t j = 0; j < data->cull_shadow_count; j++) {
 		directional_shadow_map_base[j] = data->max_shadows_used;
-		uint32_t cascade_count = std::get<3>(data->cull_shadows[j]);
+		uint32_t cascade_count = tuple_get<3>(data->cull_shadows[j]);
 		for (uint32_t k = 0; k < cascade_count; k++) {
 			if (data->max_shadows_used < MAX_UPDATE_SHADOWS) {
-				const ShadowCascade& c = std::get<2>(data->cull_shadows[j])[k];
+				const ShadowCascade& c = tuple_get<2>(data->cull_shadows[j])[k];
 				RendererLightStorage::light_instance_set_shadow_transform(
-					std::get<0>(data->cull_shadows[j]), std::get<1>(c), std::get<2>(c),
-					std::get<3>(c), std::get<4>(c), k, std::get<5>(c), std::get<6>(c),
-					std::get<7>(c), std::get<8>(c));
+					tuple_get<0>(data->cull_shadows[j]), tuple_get<1>(c), tuple_get<2>(c),
+					tuple_get<3>(c), tuple_get<4>(c), k, tuple_get<5>(c), tuple_get<6>(c),
+					tuple_get<7>(c), tuple_get<8>(c));
 				data->render_shadow_data[data->max_shadows_used].first.first =
-					std::get<0>(data->cull_shadows[j]);
+					tuple_get<0>(data->cull_shadows[j]);
 				data->render_shadow_data[data->max_shadows_used].first.second = k;
 				data->render_shadow_data[data->max_shadows_used].second.clear();
 				data->max_shadows_used++;
@@ -4033,7 +4034,7 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 						if (parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN) {
 							const int32_t& parent_idx =
 								scenario->instance_data[idata.parent_array_index].visibility_index;
-							fade = std::get<9>(scenario->instance_visibility[parent_idx]);
+							fade = tuple_get<9>(scenario->instance_visibility[parent_idx]);
 						}
 						idata.instance_geometry->set_parent_fade_alpha(fade);
 					}
@@ -4168,8 +4169,8 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 
 			// Directional shadow cascades culling
 			for (uint32_t j = 0; j < data->cull_shadow_count; j++) {
-				uint32_t cascade_count = std::get<3>(data->cull_shadows[j]);
-				uint32_t caster_mask = std::get<1>(data->cull_shadows[j]);
+				uint32_t cascade_count = tuple_get<3>(data->cull_shadows[j]);
+				uint32_t caster_mask = tuple_get<1>(data->cull_shadows[j]);
 				for (uint32_t k = 0; k < cascade_count; k++) {
 					if (data->light_culler &&
 						!data->light_culler->cull_directional_light(
@@ -4177,7 +4178,7 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 						continue;
 					}
 					const Frustum& shadow_frustum =
-						std::get<0>(std::get<2>(data->cull_shadows[j])[k]);
+						tuple_get<0>(tuple_get<2>(data->cull_shadows[j])[k]);
 					if (scenario->instance_aabbs[i].in_frustum(shadow_frustum) && vis_ok) {
 						uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
 						const bool is_inactive_particle =
@@ -4274,17 +4275,17 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_bu
 	}
 
 	// SDFGI update metadata
-	std::get<0>(data->sdfgi_update_data) = false;
-	std::get<4>(data->sdfgi_update_data) = &directional_lights;
-	std::get<5>(data->sdfgi_update_data) = scenario->dynamic_lights.ptr();
-	std::get<6>(data->sdfgi_update_data) = scenario->dynamic_lights.size();
+	tuple_get<0>(data->sdfgi_update_data) = false;
+	tuple_get<4>(data->sdfgi_update_data) = &directional_lights;
+	tuple_get<5>(data->sdfgi_update_data) = scenario->dynamic_lights.ptr();
+	tuple_get<6>(data->sdfgi_update_data) = scenario->dynamic_lights.size();
 
 	for (int i = 0; i < directional_lights.size(); i++) {
 		data->scene_cull_result.light_instances.push_back(directional_lights[i]);
 	}
 
 	RID camera_attributes =
-		std::get<9>(*camera).is_valid() ? std::get<9>(*camera) : scenario->camera_attributes;
+		tuple_get<9>(*camera).is_valid() ? tuple_get<9>(*camera) : scenario->camera_attributes;
 
 	RID occluders_tex;
 	const RendererSceneRender::CameraData* prev_camera_data = &camera_data;
@@ -8365,7 +8366,7 @@ void RendererCanvasCull::canvas_light_occluder_set_polygon(RID p_occluder, RID p
 		LightOccluderPolygon* occluder_poly =
 			canvas_light_occluder_polygon_owner.get_or_null(occluder->polygon);
 		if (occluder_poly) {
-			std::get<4>(*occluder_poly).erase(occluder);
+			tuple_get<4>(*occluder_poly).erase(occluder);
 		}
 	}
 
@@ -8380,10 +8381,10 @@ void RendererCanvasCull::canvas_light_occluder_set_polygon(RID p_occluder, RID p
 			ERR_FAIL_NULL(occluder_poly);
 		}
 		else {
-			std::get<4>(*occluder_poly).insert(occluder);
-			occluder->occluder = std::get<3>(*occluder_poly);
-			occluder->aabb_cache = std::get<1>(*occluder_poly);
-			occluder->cull_cache = std::get<2>(*occluder_poly);
+			tuple_get<4>(*occluder_poly).insert(occluder);
+			occluder->occluder = tuple_get<3>(*occluder_poly);
+			occluder->aabb_cache = tuple_get<1>(*occluder_poly);
+			occluder->cull_cache = tuple_get<2>(*occluder_poly);
 		}
 	}
 }
@@ -8463,7 +8464,7 @@ void RendererCanvasCull::canvas_occluder_polygon_initialize(RID p_rid)
 {
 	canvas_light_occluder_polygon_owner.initialize_rid(p_rid);
 	LightOccluderPolygon* occluder_poly = canvas_light_occluder_polygon_owner.get_or_null(p_rid);
-	std::get<3>(*occluder_poly) = Renderer::canvas_render->occluder_polygon_create();
+	tuple_get<3>(*occluder_poly) = Renderer::canvas_render->occluder_polygon_create();
 }
 
 void RendererCanvasCull::canvas_occluder_polygon_set_shape(
@@ -8476,21 +8477,21 @@ void RendererCanvasCull::canvas_occluder_polygon_set_shape(
 	uint32_t pc = p_shape.size();
 	ERR_FAIL_COND(pc < 2);
 
-	std::get<1>(*occluder_poly) = Rect2();
+	tuple_get<1>(*occluder_poly) = Rect2();
 	const Vector2* r = p_shape.ptr();
 	for (uint32_t i = 0; i < pc; i++) {
 		if (i == 0) {
-			std::get<1>(*occluder_poly).position = r[i];
+			tuple_get<1>(*occluder_poly).position = r[i];
 		}
 		else {
-			std::get<1>(*occluder_poly).expand_to(r[i]);
+			tuple_get<1>(*occluder_poly).expand_to(r[i]);
 		}
 	}
 
-	Renderer::canvas_render->occluder_polygon_set_shape(std::get<3>(*occluder_poly), p_shape, p_closed);
+	Renderer::canvas_render->occluder_polygon_set_shape(tuple_get<3>(*occluder_poly), p_shape, p_closed);
 
-	for (RendererCanvasRender::LightOccluderInstance* E : std::get<4>(*occluder_poly)) {
-		E->aabb_cache = std::get<1>(*occluder_poly);
+	for (RendererCanvasRender::LightOccluderInstance* E : tuple_get<4>(*occluder_poly)) {
+		E->aabb_cache = tuple_get<1>(*occluder_poly);
 	}
 }
 
@@ -8500,9 +8501,9 @@ void RendererCanvasCull::canvas_occluder_polygon_set_cull_mode(
 	LightOccluderPolygon* occluder_poly =
 		canvas_light_occluder_polygon_owner.get_or_null(p_occluder_polygon);
 	ERR_FAIL_NULL(occluder_poly);
-	std::get<2>(*occluder_poly) = p_mode;
-	Renderer::canvas_render->occluder_polygon_set_cull_mode(std::get<3>(*occluder_poly), p_mode);
-	for (RendererCanvasRender::LightOccluderInstance* E : std::get<4>(*occluder_poly)) {
+	tuple_get<2>(*occluder_poly) = p_mode;
+	Renderer::canvas_render->occluder_polygon_set_cull_mode(tuple_get<3>(*occluder_poly), p_mode);
+	for (RendererCanvasRender::LightOccluderInstance* E : tuple_get<4>(*occluder_poly)) {
 		E->cull_cache = p_mode;
 	}
 }

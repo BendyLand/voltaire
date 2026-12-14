@@ -50,7 +50,6 @@ static_assert(__cplusplus >= 201703L, "Minimum of C++17 required.");
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -251,10 +250,328 @@ constexpr auto CLAMP(const T p_value, const T2 p_min, const T3 p_max)
 // Like std::size, but without requiring any additional includes.
 template <typename T, size_t SIZE> constexpr size_t std_size(const T (&)[SIZE]) { return SIZE; }
 
-// Generic swap template.
+// Generic swap template without <algorithm> / std::swap overhead.
+template <typename T>
+constexpr void vltr_swap(T& p_a, T& p_b) noexcept
+{
+	T tmp = static_cast<T&&>(p_a);
+	p_a = static_cast<T&&>(p_b);
+	p_b = static_cast<T&&>(tmp);
+}
+
 #ifndef SWAP
-#define SWAP(m_x, m_y) std::swap((m_x), (m_y))
+#define SWAP(m_x, m_y) vltr_swap((m_x), (m_y))
 #endif // SWAP
+
+// ---------------------------------------------------------------------------
+// Lightweight C-Style Atomic, FixedArray & Non-Recursive FlatTuple Primitives
+// ---------------------------------------------------------------------------
+
+#if defined(__GNUC__) || defined(__clang__)
+
+enum AtomicMemoryOrder : int
+{
+	ATOMIC_MEM_RELAXED = __ATOMIC_RELAXED,
+	ATOMIC_MEM_ACQUIRE = __ATOMIC_ACQUIRE,
+	ATOMIC_MEM_RELEASE = __ATOMIC_RELEASE,
+	ATOMIC_MEM_ACQ_REL = __ATOMIC_ACQ_REL,
+	ATOMIC_MEM_SEQ_CST = __ATOMIC_SEQ_CST,
+};
+
+inline void atomic_thread_fence_acquire() noexcept { __atomic_thread_fence(__ATOMIC_ACQUIRE); }
+inline void atomic_thread_fence_release() noexcept { __atomic_thread_fence(__ATOMIC_RELEASE); }
+inline void atomic_signal_fence_acquire() noexcept { __atomic_signal_fence(__ATOMIC_ACQUIRE); }
+inline void atomic_signal_fence_release() noexcept { __atomic_signal_fence(__ATOMIC_RELEASE); }
+
+template <typename T>
+struct Atomic
+{
+	static_assert(std::is_trivially_copyable_v<T>, "Atomic<T> requires trivially copyable T.");
+	T _val;
+
+	constexpr Atomic() noexcept : _val{} {}
+	constexpr Atomic(T p_val) noexcept : _val(p_val) {}
+	Atomic(const Atomic&) = delete;
+	Atomic& operator=(const Atomic&) = delete;
+
+	static constexpr int _fail_order(int p_order) noexcept
+	{
+		return (p_order == __ATOMIC_ACQ_REL || p_order == __ATOMIC_RELEASE) ? __ATOMIC_ACQUIRE : p_order;
+	}
+
+	__attribute__((always_inline)) T load(int p_order = __ATOMIC_SEQ_CST) const noexcept
+	{
+		T out;
+		__atomic_load(&_val, &out, p_order);
+		return out;
+	}
+
+	__attribute__((always_inline)) void store(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		__atomic_store(&_val, &p_val, p_order);
+	}
+
+	__attribute__((always_inline)) T exchange(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		T out;
+		__atomic_exchange(&_val, &p_val, &out, p_order);
+		return out;
+	}
+
+	__attribute__((always_inline)) bool compare_exchange_weak(
+		T& p_expected, T p_desired, int p_success = __ATOMIC_SEQ_CST, int p_failure = -1) noexcept
+	{
+		const int fail = (p_failure < 0) ? _fail_order(p_success) : _fail_order(p_failure);
+		return __atomic_compare_exchange(&_val, &p_expected, &p_desired, true, p_success, fail);
+	}
+
+	__attribute__((always_inline)) bool compare_exchange_strong(
+		T& p_expected, T p_desired, int p_success = __ATOMIC_SEQ_CST, int p_failure = -1) noexcept
+	{
+		const int fail = (p_failure < 0) ? _fail_order(p_success) : _fail_order(p_failure);
+		return __atomic_compare_exchange(&_val, &p_expected, &p_desired, false, p_success, fail);
+	}
+
+	__attribute__((always_inline)) T fetch_add(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		return __atomic_fetch_add(&_val, p_val, p_order);
+	}
+
+	__attribute__((always_inline)) T fetch_sub(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		return __atomic_fetch_sub(&_val, p_val, p_order);
+	}
+
+	__attribute__((always_inline)) T fetch_or(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		return __atomic_fetch_or(&_val, p_val, p_order);
+	}
+
+	__attribute__((always_inline)) T fetch_and(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		return __atomic_fetch_and(&_val, p_val, p_order);
+	}
+
+	__attribute__((always_inline)) T fetch_xor(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
+	{
+		return __atomic_fetch_xor(&_val, p_val, p_order);
+	}
+
+	__attribute__((always_inline)) operator T() const noexcept { return load(); }
+	__attribute__((always_inline)) T operator=(T p_val) noexcept { store(p_val); return p_val; }
+	__attribute__((always_inline)) T operator++() noexcept { return __atomic_add_fetch(&_val, 1, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator++(int) noexcept { return __atomic_fetch_add(&_val, 1, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator--() noexcept { return __atomic_sub_fetch(&_val, 1, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator--(int) noexcept { return __atomic_fetch_sub(&_val, 1, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator+=(T p_val) noexcept { return __atomic_add_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator-=(T p_val) noexcept { return __atomic_sub_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator|=(T p_val) noexcept { return __atomic_or_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
+	__attribute__((always_inline)) T operator&=(T p_val) noexcept { return __atomic_and_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
+};
+
+using AtomicBool = Atomic<bool>;
+
+#else // MSVC / non-GNU fallback
+
+#include <atomic>
+
+enum AtomicMemoryOrder : int
+{
+	ATOMIC_MEM_RELAXED = static_cast<int>(std::memory_order_relaxed),
+	ATOMIC_MEM_ACQUIRE = static_cast<int>(std::memory_order_acquire),
+	ATOMIC_MEM_RELEASE = static_cast<int>(std::memory_order_release),
+	ATOMIC_MEM_ACQ_REL = static_cast<int>(std::memory_order_acq_rel),
+	ATOMIC_MEM_SEQ_CST = static_cast<int>(std::memory_order_seq_cst),
+};
+
+inline void atomic_thread_fence_acquire() noexcept { std::atomic_thread_fence(std::memory_order_acquire); }
+inline void atomic_thread_fence_release() noexcept { std::atomic_thread_fence(std::memory_order_release); }
+inline void atomic_signal_fence_acquire() noexcept { std::atomic_signal_fence(std::memory_order_acquire); }
+inline void atomic_signal_fence_release() noexcept { std::atomic_signal_fence(std::memory_order_release); }
+
+template <typename T>
+struct Atomic
+{
+	std::atomic<T> _val;
+	constexpr Atomic() noexcept : _val{} {}
+	constexpr Atomic(T p_val) noexcept : _val(p_val) {}
+	Atomic(const Atomic&) = delete;
+	Atomic& operator=(const Atomic&) = delete;
+	T load(int p_order = ATOMIC_MEM_SEQ_CST) const noexcept { return _val.load(static_cast<std::memory_order>(p_order)); }
+	void store(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { _val.store(p_val, static_cast<std::memory_order>(p_order)); }
+	T exchange(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.exchange(p_val, static_cast<std::memory_order>(p_order)); }
+	bool compare_exchange_weak(T& p_exp, T p_des, int p_succ = ATOMIC_MEM_SEQ_CST, int p_fail = -1) noexcept {
+		if (p_fail < 0) return _val.compare_exchange_weak(p_exp, p_des, static_cast<std::memory_order>(p_succ));
+		return _val.compare_exchange_weak(p_exp, p_des, static_cast<std::memory_order>(p_succ), static_cast<std::memory_order>(p_fail));
+	}
+	bool compare_exchange_strong(T& p_exp, T p_des, int p_succ = ATOMIC_MEM_SEQ_CST, int p_fail = -1) noexcept {
+		if (p_fail < 0) return _val.compare_exchange_strong(p_exp, p_des, static_cast<std::memory_order>(p_succ));
+		return _val.compare_exchange_strong(p_exp, p_des, static_cast<std::memory_order>(p_succ), static_cast<std::memory_order>(p_fail));
+	}
+	T fetch_add(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_add(p_val, static_cast<std::memory_order>(p_order)); }
+	T fetch_sub(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_sub(p_val, static_cast<std::memory_order>(p_order)); }
+	T fetch_or(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_or(p_val, static_cast<std::memory_order>(p_order)); }
+	T fetch_and(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_and(p_val, static_cast<std::memory_order>(p_order)); }
+	T fetch_xor(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_xor(p_val, static_cast<std::memory_order>(p_order)); }
+	operator T() const noexcept { return _val.load(); }
+	T operator=(T p_val) noexcept { _val.store(p_val); return p_val; }
+	T operator++() noexcept { return ++_val; }
+	T operator++(int) noexcept { return _val++; }
+	T operator--() noexcept { return --_val; }
+	T operator--(int) noexcept { return _val--; }
+	T operator+=(T p_val) noexcept { return _val += p_val; }
+	T operator-=(T p_val) noexcept { return _val -= p_val; }
+	T operator|=(T p_val) noexcept { return _val |= p_val; }
+	T operator&=(T p_val) noexcept { return _val &= p_val; }
+};
+
+using AtomicBool = Atomic<bool>;
+
+#endif
+
+// Plain C-style fixed-size aggregate array (drop-in replacement for std::array<T, N>).
+template <typename T, size_t N>
+struct FixedArray
+{
+	T elems[N > 0 ? N : 1];
+
+	constexpr T& operator[](size_t p_idx) noexcept { return elems[p_idx]; }
+	constexpr const T& operator[](size_t p_idx) const noexcept { return elems[p_idx]; }
+	constexpr T* data() noexcept { return elems; }
+	constexpr const T* data() const noexcept { return elems; }
+	constexpr size_t size() const noexcept { return N; }
+	constexpr bool empty() const noexcept { return N == 0; }
+	constexpr T* begin() noexcept { return elems; }
+	constexpr T* end() noexcept { return elems + N; }
+	constexpr const T* begin() const noexcept { return elems; }
+	constexpr const T* end() const noexcept { return elems + N; }
+
+	constexpr void fill(const T& p_val)
+	{
+		for (size_t i = 0; i < N; ++i) {
+			elems[i] = p_val;
+		}
+	}
+
+	constexpr bool operator==(const FixedArray& p_other) const
+	{
+		for (size_t i = 0; i < N; ++i) {
+			if (!(elems[i] == p_other.elems[i])) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	constexpr bool operator!=(const FixedArray& p_other) const { return !(*this == p_other); }
+
+	constexpr bool operator<(const FixedArray& p_other) const
+	{
+		for (size_t i = 0; i < N; ++i) {
+			if (elems[i] < p_other.elems[i]) {
+				return true;
+			}
+			if (p_other.elems[i] < elems[i]) {
+				return false;
+			}
+		}
+		return false;
+	}
+};
+
+// O(1)-depth non-recursive flat tuple (replaces recursive std::tuple + std::get<I>).
+template <size_t I, typename T>
+struct _FlatTupleLeaf
+{
+	T value{};
+	constexpr _FlatTupleLeaf() = default;
+	template <typename U>
+	constexpr explicit _FlatTupleLeaf(U&& p_val) : value(static_cast<U&&>(p_val)) {}
+};
+
+template <typename Seq, typename... Ts>
+struct _FlatTupleImpl;
+
+template <size_t... Is, typename... Ts>
+struct _FlatTupleImpl<std::index_sequence<Is...>, Ts...> : _FlatTupleLeaf<Is, Ts>...
+{
+	constexpr _FlatTupleImpl() = default;
+
+	template <typename... Us,
+		typename = std::enable_if_t<sizeof...(Us) == sizeof...(Ts) && (sizeof...(Ts) >= 1) &&
+			!(sizeof...(Us) == 1 && (std::is_same_v<std::decay_t<Us>, _FlatTupleImpl> && ...))>>
+	constexpr _FlatTupleImpl(Us&&... p_args) : _FlatTupleLeaf<Is, Ts>(static_cast<Us&&>(p_args))... {}
+
+	constexpr bool _eq(const _FlatTupleImpl& p_other) const
+	{
+		return ((static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value ==
+				 static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value) && ...);
+	}
+
+	constexpr bool _lt(const _FlatTupleImpl& p_other) const
+	{
+		int cmp = 0;
+		(void)(((static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value <
+					static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value)
+					? (cmp = -1, true)
+					: ((static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value <
+						   static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value)
+							  ? (cmp = 1, true)
+							  : false)) || ...);
+		return cmp < 0;
+	}
+};
+
+template <typename... Ts>
+struct FlatTuple : _FlatTupleImpl<std::make_index_sequence<sizeof...(Ts)>, Ts...>
+{
+	using _Base = _FlatTupleImpl<std::make_index_sequence<sizeof...(Ts)>, Ts...>;
+
+	constexpr FlatTuple() = default;
+	constexpr FlatTuple(const FlatTuple&) = default;
+	constexpr FlatTuple(FlatTuple&&) = default;
+	constexpr FlatTuple& operator=(const FlatTuple&) = default;
+	constexpr FlatTuple& operator=(FlatTuple&&) = default;
+
+	template <int D = 0,
+		typename = std::enable_if_t<(D == 0) && (sizeof...(Ts) >= 1) &&
+			(std::is_copy_constructible_v<Ts> && ...)>>
+	constexpr FlatTuple(const Ts&... p_args) : _Base(p_args...) {}
+
+	template <typename... Us,
+		typename = std::enable_if_t<sizeof...(Us) == sizeof...(Ts) && (sizeof...(Ts) >= 1) &&
+			!(sizeof...(Us) == 1 && (std::is_same_v<std::decay_t<Us>, FlatTuple> && ...)) &&
+			!(std::is_same_v<const Ts&, Us&&> && ...)>>
+	constexpr FlatTuple(Us&&... p_args) : _Base(static_cast<Us&&>(p_args)...) {}
+
+	constexpr bool operator==(const FlatTuple& p_other) const { return this->_eq(p_other); }
+	constexpr bool operator!=(const FlatTuple& p_other) const { return !this->_eq(p_other); }
+	constexpr bool operator<(const FlatTuple& p_other) const { return this->_lt(p_other); }
+	constexpr bool operator>(const FlatTuple& p_other) const { return p_other._lt(*this); }
+	constexpr bool operator<=(const FlatTuple& p_other) const { return !p_other._lt(*this); }
+	constexpr bool operator>=(const FlatTuple& p_other) const { return !this->_lt(p_other); }
+};
+
+template <size_t I, typename T>
+constexpr T& _flat_tuple_get_leaf(_FlatTupleLeaf<I, T>& p_leaf) noexcept { return p_leaf.value; }
+
+template <size_t I, typename T>
+constexpr const T& _flat_tuple_get_leaf(const _FlatTupleLeaf<I, T>& p_leaf) noexcept { return p_leaf.value; }
+
+template <size_t I, typename T>
+constexpr T&& _flat_tuple_get_leaf(_FlatTupleLeaf<I, T>&& p_leaf) noexcept { return static_cast<T&&>(p_leaf.value); }
+
+template <size_t I, typename... Ts>
+constexpr decltype(auto) tuple_get(FlatTuple<Ts...>& p_tuple) noexcept { return _flat_tuple_get_leaf<I>(p_tuple); }
+
+template <size_t I, typename... Ts>
+constexpr decltype(auto) tuple_get(const FlatTuple<Ts...>& p_tuple) noexcept { return _flat_tuple_get_leaf<I>(p_tuple); }
+
+template <size_t I, typename... Ts>
+constexpr decltype(auto) tuple_get(FlatTuple<Ts...>&& p_tuple) noexcept
+{
+	return _flat_tuple_get_leaf<I>(static_cast<FlatTuple<Ts...>&&>(p_tuple));
+}
 
 // Swap 16, 32 and 64 bits value for endianness.
 #if defined(__GNUC__)
@@ -1382,8 +1699,6 @@ _NO_INLINE_ void _err_flush_stdout();
 // Math Constants & Layout Enums
 // ---------------------------------------------------------------------------
 
-#include <limits>
-
 namespace Math
 {
 inline constexpr double SQRT2 = 1.4142135623730950488016887242;
@@ -1394,8 +1709,8 @@ inline constexpr double LN2 = 0.6931471805599453094172321215;
 inline constexpr double TAU = 6.2831853071795864769252867666;
 inline constexpr double PI = 3.1415926535897932384626433833;
 inline constexpr double E = 2.7182818284590452353602874714;
-inline constexpr double INF = std::numeric_limits<double>::infinity();
-inline constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
+inline constexpr double INF = __builtin_huge_val();
+inline constexpr double NaN = __builtin_nan("");
 } // namespace Math
 
 inline constexpr double CMP_EPSILON = 0.00001;

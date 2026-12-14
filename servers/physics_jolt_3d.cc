@@ -1136,7 +1136,6 @@ public:
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/SoftBody/SoftBodyContactListener.h>
 
-#include <atomic>
 #include <cstdint>
 
 class JoltArea3D;
@@ -1282,7 +1281,7 @@ public:
 
 class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 	class Job final : public JPH::JobSystem::Job {
-		inline static std::atomic<Job *> completed_head = nullptr;
+		inline static Atomic<Job *> completed_head = nullptr;
 
 #ifdef DEBUG_ENABLED
 		const char *name = nullptr;
@@ -1290,7 +1289,7 @@ class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 
 		int64_t task_id = -1;
 
-		std::atomic<Job *> completed_next = nullptr;
+		Atomic<Job *> completed_next = nullptr;
 
 		static void _execute(void *p_user_data);
 
@@ -1408,7 +1407,7 @@ class JoltContactListener3D final : public JPH::ContactListener, public JPH::Sof
 
 #ifdef DEBUG_ENABLED
 	PackedVector3Array debug_contacts;
-	std::atomic_int debug_contact_count = 0;
+	Atomic<int> debug_contact_count = 0;
 #endif
 
 	virtual void OnContactAdded(const JPH::Body &p_body1, const JPH::Body &p_body2, const JPH::ContactManifold &p_manifold, JPH::ContactSettings &p_settings) override;
@@ -1451,7 +1450,7 @@ public:
 
 #ifdef DEBUG_ENABLED
 	const PackedVector3Array &get_debug_contacts() const { return debug_contacts; }
-	int get_debug_contact_count() const { return debug_contact_count.load(std::memory_order_acquire); }
+	int get_debug_contact_count() const { return debug_contact_count.load(ATOMIC_MEM_ACQUIRE); }
 	int get_max_debug_contacts() const { return (int)debug_contacts.size(); }
 	void set_max_debug_contacts(int p_count) { debug_contacts.resize(p_count); }
 #endif
@@ -5680,20 +5679,20 @@ void JoltJobSystem::Job::push_completed(Job *p_job) {
 	Job *prev_head = nullptr;
 
 	do {
-		prev_head = completed_head.load(std::memory_order_relaxed);
-		p_job->completed_next = prev_head;
-	} while (!completed_head.compare_exchange_weak(prev_head, p_job, std::memory_order_release, std::memory_order_relaxed));
+		prev_head = completed_head.load(ATOMIC_MEM_RELAXED);
+		p_job->completed_next.store(prev_head, ATOMIC_MEM_RELAXED);
+	} while (!completed_head.compare_exchange_weak(prev_head, p_job, ATOMIC_MEM_RELEASE, ATOMIC_MEM_RELAXED));
 }
 
 JoltJobSystem::Job *JoltJobSystem::Job::pop_completed() {
 	Job *prev_head = nullptr;
 
 	do {
-		prev_head = completed_head.load(std::memory_order_relaxed);
+		prev_head = completed_head.load(ATOMIC_MEM_RELAXED);
 		if (prev_head == nullptr) {
 			return nullptr;
 		}
-	} while (!completed_head.compare_exchange_weak(prev_head, prev_head->completed_next, std::memory_order_acquire, std::memory_order_relaxed));
+	} while (!completed_head.compare_exchange_weak(prev_head, prev_head->completed_next.load(ATOMIC_MEM_RELAXED), ATOMIC_MEM_ACQUIRE, ATOMIC_MEM_RELAXED));
 
 	return prev_head;
 }
@@ -5782,8 +5781,8 @@ inline bool jolt_broad_phase_should_collide(JPH::BroadPhaseLayer p_layer1, JPH::
 	using namespace JoltBroadPhaseLayer;
 	const auto l1 = (JPH::BroadPhaseLayer::Type)p_layer1;
 	const auto l2 = (JPH::BroadPhaseLayer::Type)p_layer2;
-	static const std::array<uint8_t, COUNT> masks = []() {
-		std::array<uint8_t, COUNT> m = {};
+	static const FixedArray<uint8_t, COUNT> masks = []() {
+		FixedArray<uint8_t, COUNT> m = {};
 		auto allow = [&](JPH::BroadPhaseLayer a, JPH::BroadPhaseLayer b) {
 			m[(JPH::BroadPhaseLayer::Type)a] |= uint8_t(1U << (JPH::BroadPhaseLayer::Type)b);
 		};
@@ -6227,7 +6226,7 @@ bool JoltContactListener3D::_try_add_debug_contacts(const JPH::Body &p_body1, co
 	const int additional_pairs = (int)p_manifold.mRelativeContactPointsOn1.size();
 	const int additional_contacts = additional_pairs * 2;
 
-	int current_count = debug_contact_count.load(std::memory_order_relaxed);
+	int current_count = debug_contact_count.load(ATOMIC_MEM_RELAXED);
 	bool exchanged = false;
 
 	do {
@@ -6237,7 +6236,7 @@ bool JoltContactListener3D::_try_add_debug_contacts(const JPH::Body &p_body1, co
 			return false;
 		}
 
-		exchanged = debug_contact_count.compare_exchange_weak(current_count, new_count, std::memory_order_release, std::memory_order_relaxed);
+		exchanged = debug_contact_count.compare_exchange_weak(current_count, new_count, ATOMIC_MEM_RELEASE, ATOMIC_MEM_RELAXED);
 	} while (!exchanged);
 
 	for (int i = 0; i < additional_pairs; ++i) {
@@ -6267,7 +6266,7 @@ bool JoltContactListener3D::_try_add_debug_contacts(const JPH::Body &p_soft_body
 		}
 	}
 
-	int current_count = debug_contact_count.load(std::memory_order_relaxed);
+	int current_count = debug_contact_count.load(ATOMIC_MEM_RELAXED);
 	bool exchanged = false;
 
 	do {
@@ -6277,7 +6276,7 @@ bool JoltContactListener3D::_try_add_debug_contacts(const JPH::Body &p_soft_body
 			return false;
 		}
 
-		exchanged = debug_contact_count.compare_exchange_weak(current_count, new_count, std::memory_order_release, std::memory_order_relaxed);
+		exchanged = debug_contact_count.compare_exchange_weak(current_count, new_count, ATOMIC_MEM_RELEASE, ATOMIC_MEM_RELAXED);
 	} while (!exchanged);
 
 	int contact_index = current_count;
@@ -7087,13 +7086,13 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JoltPhysicsServer3D *physics_server = PhysicsServer3D::get_driver();
 	ERR_FAIL_NULL_V(physics_server, false);
-	JoltShape3D *shape = physics_server->get_shape(std::get<0>(p_parameters));
+	JoltShape3D *shape = physics_server->get_shape(tuple_get<0>(p_parameters));
 	ERR_FAIL_NULL_V(shape, false);
 
 	const JPH::ShapeRefC jolt_shape = shape->try_build();
 	ERR_FAIL_NULL_V(jolt_shape, false);
 
-	Transform3D transform = std::get<1>(p_parameters);
+	Transform3D transform = tuple_get<1>(p_parameters);
 	JOLT_ENSURE_SCALE_NOT_ZERO(transform, "collide_shape was passed an invalid transform.");
 
 	Vector3 scale;
@@ -7105,11 +7104,11 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JPH::CollideShapeSettings settings;
 	settings.mCollectFacesMode = JPH::ECollectFacesMode::CollectFaces;
-	settings.mMaxSeparationDistance = (float)std::get<3>(p_parameters);
+	settings.mMaxSeparationDistance = (float)tuple_get<3>(p_parameters);
 
 	const Vector3 &base_offset = transform_com.origin;
 
-	const JoltQueryFilter3D query_filter(*this, std::get<5>(p_parameters), std::get<6>(p_parameters), std::get<7>(p_parameters), std::get<4>(p_parameters));
+	const JoltQueryFilter3D query_filter(*this, tuple_get<5>(p_parameters), tuple_get<6>(p_parameters), tuple_get<7>(p_parameters), tuple_get<4>(p_parameters));
 	JoltQueryCollector<JPH::CollideShapeCollector, JoltQueryMode::ANY_MULTI, 32> collector(p_result_max);
 	_collide_shape_queries(space, jolt_shape, to_jolt(scale), to_jolt_r(transform_com), settings, to_jolt_r(base_offset), collector, query_filter, query_filter, query_filter);
 
@@ -7125,7 +7124,7 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 		const JPH::CollideShapeResult &hit = collector.get_hit(i);
 
 		const Vector3 penetration_axis = to_godot(hit.mPenetrationAxis.Normalized());
-		const Vector3 margin_offset = penetration_axis * (float)std::get<3>(p_parameters);
+		const Vector3 margin_offset = penetration_axis * (float)tuple_get<3>(p_parameters);
 
 		JPH::ContactPoints contact_points1;
 		JPH::ContactPoints contact_points2;
@@ -7230,20 +7229,20 @@ Vector3 PhysicsDirectSpaceState3D::get_closest_point_to_object_volume(RID p_obje
 }
 
 bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D &p_body, const PS3DT::MotionParameters &p_parameters, PS3DT::MotionResult *r_result) const {
-	Transform3D transform = std::get<0>(p_parameters);
-	const Vector3 &motion = std::get<1>(p_parameters);
-	const float margin = MAX((float)std::get<2>(p_parameters), 0.0001f);
-	const int max_collisions = CLAMP(std::get<3>(p_parameters), 1, PS3DT::MOTION_MAX_COLLISIONS);
-	const HashSet<RID> &excluded_bodies = std::get<5>(p_parameters);
-	const bool recovery_as_collision = std::get<6>(p_parameters);
+	Transform3D transform = tuple_get<0>(p_parameters);
+	const Vector3 &motion = tuple_get<1>(p_parameters);
+	const float margin = MAX((float)tuple_get<2>(p_parameters), 0.0001f);
+	const int max_collisions = CLAMP(tuple_get<3>(p_parameters), 1, PS3DT::MOTION_MAX_COLLISIONS);
+	const HashSet<RID> &excluded_bodies = tuple_get<5>(p_parameters);
+	const bool recovery_as_collision = tuple_get<6>(p_parameters);
 
 	if (r_result) {
-		std::get<0>(*r_result) = motion;
-		std::get<1>(*r_result) = Vector3();
-		std::get<2>(*r_result) = 0.0f;
-		std::get<3>(*r_result) = 1.0f;
-		std::get<4>(*r_result) = 1.0f;
-		std::get<6>(*r_result) = 0;
+		tuple_get<0>(*r_result) = motion;
+		tuple_get<1>(*r_result) = Vector3();
+		tuple_get<2>(*r_result) = 0.0f;
+		tuple_get<3>(*r_result) = 1.0f;
+		tuple_get<4>(*r_result) = 1.0f;
+		tuple_get<6>(*r_result) = 0;
 	}
 
 	ERR_FAIL_NULL_V(space, false);
@@ -7391,7 +7390,7 @@ bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D &p_body, const
 
 			if (r_result) {
 				const Vector3 contact_pt = contact_com.origin + to_godot(hit.mContactPointOn2);
-				PS3DT::MotionCollision &mc = std::get<5>(*r_result)[out_count];
+				PS3DT::MotionCollision &mc = tuple_get<5>(*r_result)[out_count];
 				mc.first.first[0] = contact_pt;
 				mc.first.first[1] = normal;
 				mc.first.first[2] = collider_body->get_velocity_at_position(contact_pt);
@@ -7406,22 +7405,22 @@ bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D &p_body, const
 		}
 
 		if (collided && r_result) {
-			std::get<0>(*r_result) = recovery + motion * safe_frac;
-			std::get<1>(*r_result) = motion * ((real_t)1.0f - safe_frac);
-			std::get<2>(*r_result) = deepest;
-			std::get<3>(*r_result) = safe_frac;
-			std::get<4>(*r_result) = unsafe_frac;
-			std::get<6>(*r_result) = out_count;
+			tuple_get<0>(*r_result) = recovery + motion * safe_frac;
+			tuple_get<1>(*r_result) = motion * ((real_t)1.0f - safe_frac);
+			tuple_get<2>(*r_result) = deepest;
+			tuple_get<3>(*r_result) = safe_frac;
+			tuple_get<4>(*r_result) = unsafe_frac;
+			tuple_get<6>(*r_result) = out_count;
 		}
 	}
 
 	if (!collided && r_result) {
-		std::get<0>(*r_result) = recovery + motion;
-		std::get<1>(*r_result) = Vector3();
-		std::get<2>(*r_result) = 0.0f;
-		std::get<3>(*r_result) = 1.0f;
-		std::get<4>(*r_result) = 1.0f;
-		std::get<6>(*r_result) = 0;
+		tuple_get<0>(*r_result) = recovery + motion;
+		tuple_get<1>(*r_result) = Vector3();
+		tuple_get<2>(*r_result) = 0.0f;
+		tuple_get<3>(*r_result) = 1.0f;
+		tuple_get<4>(*r_result) = 1.0f;
+		tuple_get<6>(*r_result) = 0;
 	}
 
 	return collided;
@@ -7433,15 +7432,15 @@ bool PhysicsDirectSpaceState3D::intersect_ray(const PS3DT::RayParameters &p_ray_
 
 	space->flush_pending_objects();
 
-	const Vector3 &from = std::get<0>(p_ray_params);
-	const Vector3 &to = std::get<1>(p_ray_params);
-	const HashSet<RID> &exclude = std::get<2>(p_ray_params);
-	const uint32_t collision_mask = std::get<3>(p_ray_params);
-	const bool collide_bodies = std::get<4>(p_ray_params);
-	const bool collide_areas = std::get<5>(p_ray_params);
-	const bool hit_from_inside = std::get<6>(p_ray_params);
-	const bool hit_back_faces = std::get<7>(p_ray_params);
-	const bool pick_ray = std::get<8>(p_ray_params);
+	const Vector3 &from = tuple_get<0>(p_ray_params);
+	const Vector3 &to = tuple_get<1>(p_ray_params);
+	const HashSet<RID> &exclude = tuple_get<2>(p_ray_params);
+	const uint32_t collision_mask = tuple_get<3>(p_ray_params);
+	const bool collide_bodies = tuple_get<4>(p_ray_params);
+	const bool collide_areas = tuple_get<5>(p_ray_params);
+	const bool hit_from_inside = tuple_get<6>(p_ray_params);
+	const bool hit_back_faces = tuple_get<7>(p_ray_params);
+	const bool pick_ray = tuple_get<8>(p_ray_params);
 
 	const Vector3 vector = to - from;
 	if (vector.length_squared() <= 1e-12f) {
@@ -7474,11 +7473,11 @@ bool PhysicsDirectSpaceState3D::intersect_ray(const PS3DT::RayParameters &p_ray_
 		normal = to_godot(jolt_body->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, hit_pos));
 	}
 
-	std::get<0>(r_result) = to_godot(hit_pos);
-	std::get<1>(r_result) = normal;
-	std::get<2>(r_result) = object->get_rid();
-	std::get<3>(r_result) = object->is_shaped() ? object->find_shape_index(hit.mSubShapeID2) : 0;
-	std::get<4>(r_result) = -1;
+	tuple_get<0>(r_result) = to_godot(hit_pos);
+	tuple_get<1>(r_result) = normal;
+	tuple_get<2>(r_result) = object->get_rid();
+	tuple_get<3>(r_result) = object->is_shaped() ? object->find_shape_index(hit.mSubShapeID2) : 0;
+	tuple_get<4>(r_result) = -1;
 	return true;
 }
 

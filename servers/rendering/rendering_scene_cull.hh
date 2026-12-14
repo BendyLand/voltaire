@@ -786,9 +786,9 @@ namespace RendererTextureStorage
 
 namespace Geometry3D
 {
-using MeshDataFace = std::tuple<Plane, LocalVector<int>>;
-using MeshDataEdge = std::tuple<int, int, int, int>;
-using MeshData = std::tuple<LocalVector<MeshDataFace>, LocalVector<MeshDataEdge>, LocalVector<Vector3>>;
+using MeshDataFace = FlatTuple<Plane, LocalVector<int>>;
+using MeshDataEdge = FlatTuple<int, int, int, int>;
+using MeshData = FlatTuple<LocalVector<MeshDataFace>, LocalVector<MeshDataEdge>, LocalVector<Vector3>>;
 }
 
 #ifdef DEBUG_ENABLED
@@ -1926,12 +1926,12 @@ enum ShaderStageChunkType
 	SHADER_STAGE_CHUNK_TEXT
 };
 
-using ShaderStageChunk = std::tuple<ShaderStageChunkType, String, CharString>;
+using ShaderStageChunk = FlatTuple<ShaderStageChunkType, String, CharString>;
 
 class ShaderRD
 {
 public:
-	using VariantDefine = std::tuple<int, CharString, bool>;
+	using VariantDefine = FlatTuple<int, CharString, bool>;
 	static inline VariantDefine make_variant_define(int p_group = 0, const String& p_text = String(), bool p_default_enabled = true)
 	{
 		return VariantDefine(p_group, p_text.utf8(), p_default_enabled);
@@ -1966,7 +1966,7 @@ private:
 	Vector<RD::PipelineImmutableSampler> immutable_samplers;
 	Vector<uint64_t> dynamic_buffers;
 
-	using Version = std::tuple<Mutex*, CharString, CharString, CharString, CharString, CharString, CharString, CharString, CharString, CharString, HashMap<String, CharString>, Vector<CharString>, Vector<bool>, Vector<Vector<uint8_t>>, Vector<RID>, bool, bool, bool, bool>;
+	using Version = FlatTuple<Mutex*, CharString, CharString, CharString, CharString, CharString, CharString, CharString, CharString, CharString, HashMap<String, CharString>, Vector<CharString>, Vector<bool>, Vector<Vector<uint8_t>>, Vector<RID>, bool, bool, bool, bool>;
 
 	using CompileData = Pair<Version*, int>;
 
@@ -2057,25 +2057,25 @@ public:
 		Version* version = version_owner.get_or_null(p_version);
 		ERR_FAIL_NULL_V(version, RID());
 
-		MutexLock lock(*std::get<0>(*version));
+		MutexLock lock(*tuple_get<0>(*version));
 
-		if (std::get<16>(*version)) {
+		if (tuple_get<16>(*version)) {
 			_initialize_version(version);
 		}
 
-		if (!std::get<15>(*version)) {
+		if (!tuple_get<15>(*version)) {
 			return RID();
 		}
 
 		int group = variant_to_group[p_variant];
 		if (!group_enabled[group]) {
-			if (std::get<14>(*version)[p_variant].is_null()) {
-				std::get<14>(*version).write[p_variant] = RD::shader_create_placeholder();
+			if (tuple_get<14>(*version)[p_variant].is_null()) {
+				tuple_get<14>(*version).write[p_variant] = RD::shader_create_placeholder();
 			}
-			return std::get<14>(*version)[p_variant];
+			return tuple_get<14>(*version)[p_variant];
 		}
 
-		if (std::get<13>(*version)[p_variant].is_empty()) {
+		if (tuple_get<13>(*version)[p_variant].is_empty()) {
 			const LocalVector<int>& group_variants = group_to_variant_map[group];
 			for (uint32_t i = 0; i < group_variants.size(); i++) {
 				if (group_variants[i] == p_variant) {
@@ -2083,13 +2083,13 @@ public:
 					break;
 				}
 			}
-			if (std::get<14>(*version)[p_variant].is_null()) {
-				std::get<15>(*version) = false;
+			if (tuple_get<14>(*version)[p_variant].is_null()) {
+				tuple_get<15>(*version) = false;
 				return RID();
 			}
 		}
 
-		return std::get<14>(*version)[p_variant];
+		return tuple_get<14>(*version)[p_variant];
 	}
 
 	RID version_create(bool p_embedded = true);
@@ -4610,7 +4610,7 @@ public:
 		int32_t surface_index = 0;
 	};
 
-	using BVH = std::tuple<AABB, Vector3, int, int, int32_t>;
+	using BVH = FlatTuple<AABB, Vector3, int, int, int32_t>;
 
 protected:
 
@@ -5356,7 +5356,7 @@ namespace RendererSceneOcclusionCull
 	public:
 		static const int TILE_SIZE = 4;
 		static const int TILE_RAYS = TILE_SIZE * TILE_SIZE;
-		using CameraRayThreadData = std::tuple<int, float, float, Vector3, Vector3, Vector3, Vector3, Vector3, bool, Size2i>;
+		using CameraRayThreadData = FlatTuple<int, float, float, Vector3, Vector3, Vector3, Vector3, Vector3, bool, Size2i>;
 
 	protected:
 		LocalVector<float> data;
@@ -5634,7 +5634,6 @@ namespace RendererSceneOcclusionCull
 } // namespace RendererSceneOcclusionCull
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include <algorithm>
 #include "core/os/os.hh"
 #include "core/io/ip.hh"
 
@@ -5680,7 +5679,7 @@ namespace XRServer
 
 	// As we may be updating our main state for our next frame while we're still rendering our
 	// previous frame, we need to keep copies around.
-	using Data = std::tuple<double, bool, double, Transform3D, Transform3D>;
+	using Data = FlatTuple<double, bool, double, Transform3D, Transform3D>;
 	inline Data make_data() { return Data(1.0, false, 1.0, Transform3D(), Transform3D()); }
 
 	inline Data* data = nullptr;
@@ -5723,7 +5722,7 @@ namespace XRServer
 
 	inline bool is_camera_locked_to_origin()
 	{
-		return data ? std::get<1>(*data) : false;
+		return data ? tuple_get<1>(*data) : false;
 	}
 
 	void add_interface(const Ref<XRInterface>& p_interface);
@@ -6162,9 +6161,9 @@ protected:
 	HashMap<String, InputValue> inputs;
 
 private:
-	using BodyData = Pair<uint32_t, Pair<std::array<uint32_t, JOINT_MAX>, std::array<Transform3D, JOINT_MAX>>>;
+	using BodyData = Pair<uint32_t, Pair<FixedArray<uint32_t, JOINT_MAX>, FixedArray<Transform3D, JOINT_MAX>>>;
 
-	using HandData = std::tuple<HandTrackingSource, std::array<uint32_t, HAND_JOINT_MAX>, std::array<Transform3D, HAND_JOINT_MAX>, std::array<float, HAND_JOINT_MAX>, std::array<Vector3, HAND_JOINT_MAX>, std::array<Vector3, HAND_JOINT_MAX>>;
+	using HandData = FlatTuple<HandTrackingSource, FixedArray<uint32_t, HAND_JOINT_MAX>, FixedArray<Transform3D, HAND_JOINT_MAX>, FixedArray<float, HAND_JOINT_MAX>, FixedArray<Vector3, HAND_JOINT_MAX>, FixedArray<Vector3, HAND_JOINT_MAX>>;
 
 	BodyData* body_data = nullptr;
 	HandData* hand_data = nullptr;
@@ -6702,7 +6701,7 @@ private:
 	const String frame_changed_signal_name = "frame_changed";
 
 protected:
-	using FeedFormat = std::tuple<int, int, String, int, int, uint32_t>;
+	using FeedFormat = FlatTuple<int, int, String, int, int, uint32_t>;
 
 	String name;		   // name of our camera feed
 	FeedDataType datatype; // type of texture data stored
@@ -6830,7 +6829,7 @@ namespace RendererSceneCull
 		CAMERA_FRUSTUM
 	};
 
-	using Camera = std::tuple<CameraType, float, float, float, float, Vector2, uint32_t, bool, RID, RID, RID, Transform3D>;
+	using Camera = FlatTuple<CameraType, float, float, float, float, Vector2, uint32_t, bool, RID, RID, RID, Transform3D>;
 	static inline Camera make_camera()
 	{
 		return Camera(CAMERA_PERSPECTIVE, 75.0f, 0.05f, 4000.0f, 1.0f, Vector2(), 0xFFFFFFFF, false, RID(), RID(), RID(), Transform3D());
@@ -7033,7 +7032,7 @@ namespace RendererSceneCull
 		uint64_t occlusion_timeout = 0;
 	};
 
-	using InstanceVisibilityData = std::tuple<uint64_t, int32_t, RSE::VisibilityRangeFadeMode, Vector3, Instance*, float, float, float, float, float>;
+	using InstanceVisibilityData = FlatTuple<uint64_t, int32_t, RSE::VisibilityRangeFadeMode, Vector3, Instance*, float, float, float, float, float>;
 	inline InstanceVisibilityData make_instance_visibility_data()
 	{
 		return InstanceVisibilityData(0, -1, RSE::VISIBILITY_RANGE_FADE_DISABLED, Vector3(), nullptr, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -7263,7 +7262,7 @@ public:
 
 	struct InstanceBaseData
 	{
-		using LightCache = std::tuple<RSE::LightType, Transform3D, Color, float, float, float, float, float, float, float, bool, RSE::LightDirectionalSkyMode, Vector2, bool, RID>;
+		using LightCache = FlatTuple<RSE::LightType, Transform3D, Color, float, float, float, float, float, float, float, bool, RSE::LightDirectionalSkyMode, Vector2, bool, RID>;
 
 		// Shared fields across instance base types
 		Instance* owner = nullptr;
@@ -7590,9 +7589,9 @@ public:
 	};
 
 	_FORCE_INLINE_ void VisibilityArray::_update_idx(InstanceVisibilityData &r_element, uint64_t p_idx) {
-		std::get<4>(r_element)->visibility_index = p_idx;
-		if (std::get<4>(r_element)->scenario && std::get<4>(r_element)->array_index != -1) {
-			std::get<4>(r_element)->scenario->instance_data[std::get<4>(r_element)->array_index].visibility_index = p_idx;
+		tuple_get<4>(r_element)->visibility_index = p_idx;
+		if (tuple_get<4>(r_element)->scenario && tuple_get<4>(r_element)->array_index != -1) {
+			tuple_get<4>(r_element)->scenario->instance_data[tuple_get<4>(r_element)->array_index].visibility_index = p_idx;
 		}
 	}
 
@@ -7763,8 +7762,8 @@ public:
 	RID _render_get_environment(RID p_camera, RID p_scenario);
 	RID _render_get_compositor(RID p_camera, RID p_scenario);
 
-	using ShadowCascade = std::tuple<Frustum, Projection, Transform3D, real_t, real_t, real_t, real_t, real_t, Vector2>;
-	using DirectionalShadow = std::tuple<RID, uint32_t, std::array<ShadowCascade, RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES>, uint32_t>;
+	using ShadowCascade = FlatTuple<Frustum, Projection, Transform3D, real_t, real_t, real_t, real_t, real_t, Vector2>;
+	using DirectionalShadow = FlatTuple<RID, uint32_t, FixedArray<ShadowCascade, RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES>, uint32_t>;
 
 	template <bool p_fade_check>
 	_FORCE_INLINE_ int _visibility_range_check(
@@ -8227,7 +8226,7 @@ private:
 #endif
 	};
 
-	using DirectionalCullPlanes = std::array<LightCullPlanes, 4>;
+	using DirectionalCullPlanes = FixedArray<LightCullPlanes, 4>;
 
 	bool _prepare_light(const RendererSceneCull::Instance &p_instance, int32_t p_directional_light_id = -1);
 

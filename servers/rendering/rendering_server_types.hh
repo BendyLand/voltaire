@@ -1123,7 +1123,7 @@ public:
         uint32_t patch_control_points = 1;
     };
 
-    using PipelineMultisampleState = std::tuple<TextureSamples, bool, float, Vector<uint32_t>, bool, bool>;
+    using PipelineMultisampleState = FlatTuple<TextureSamples, bool, float, Vector<uint32_t>, bool, bool>;
 
     struct PipelineDepthStencilState
     {
@@ -1135,7 +1135,7 @@ public:
         float depth_range_max = 0;
         bool enable_stencil = false;
 
-        using StencilOperationState = std::tuple<StencilOperation, StencilOperation, StencilOperation, CompareOperator, uint32_t, uint32_t, uint32_t>;
+        using StencilOperationState = FlatTuple<StencilOperation, StencilOperation, StencilOperation, CompareOperator, uint32_t, uint32_t, uint32_t>;
         static StencilOperationState make_stencil_op_state()
         {
             return StencilOperationState(STENCIL_OP_ZERO, STENCIL_OP_ZERO, STENCIL_OP_ZERO, COMPARE_OP_ALWAYS, 0, 0, 0);
@@ -1353,7 +1353,7 @@ public:
         SUBGROUP_QUAD_BIT = 128,
     };
 
-    using DriverWorkarounds = std::array<bool, 3>;
+    using DriverWorkarounds = FixedArray<bool, 3>;
 
     /**********************************/
     /**** FORMAT UTILITIES & DATA  ****/
@@ -1661,8 +1661,18 @@ class RenderingShaderContainerFormat;
 // This helps using a single paged allocator for many resource types.
 template <typename... RESOURCE_TYPES> struct VersatileResourceTemplate
 {
-	static constexpr size_t RESOURCE_SIZES[] = {sizeof(RESOURCE_TYPES)...};
-	static constexpr size_t MAX_RESOURCE_SIZE = Span(RESOURCE_SIZES).max();
+	static constexpr size_t _max_resource_size()
+	{
+		constexpr size_t sizes[] = {sizeof(RESOURCE_TYPES)...};
+		size_t m = 0;
+		for (size_t s : sizes) {
+			if (s > m) {
+				m = s;
+			}
+		}
+		return m;
+	}
+	static constexpr size_t MAX_RESOURCE_SIZE = _max_resource_size();
 	uint8_t data[MAX_RESOURCE_SIZE];
 
 	template <typename T>
@@ -1856,7 +1866,7 @@ public:
 	};
 
 	using TextureSubresource = Pair<TextureAspect, Pair<uint32_t, uint32_t>>;
-	using TextureSubresourceLayers = std::array<uint32_t, 4>;
+	using TextureSubresourceLayers = FixedArray<uint32_t, 4>;
 
 	struct TextureSubresourceRange
 	{
@@ -2379,8 +2389,8 @@ public:
 
 	using MultiviewCapabilities = Pair<Pair<bool, Pair<bool, bool>>, Pair<uint32_t, uint32_t>>;
 
-	using FragmentShadingRateCapabilities = std::tuple<Size2i, Size2i, Size2i, bool, bool, bool>;
-	using FragmentDensityMapCapabilities = std::tuple<Size2i, Size2i, Size2i, bool, bool, bool, bool, bool>;
+	using FragmentShadingRateCapabilities = FlatTuple<Size2i, Size2i, Size2i, bool, bool, bool>;
+	using FragmentDensityMapCapabilities = FlatTuple<Size2i, Size2i, Size2i, bool, bool, bool, bool, bool>;
 
 	enum ApiTrait
 	{
@@ -2818,7 +2828,7 @@ class RenderingDeviceGraph
 public:
 	struct ResourceTracker;
 	using FramebufferStorage = Pair<RDD::FramebufferID, RDD::RenderPassID>;
-	using FramebufferCache = std::tuple<uint32_t, uint32_t, LocalVector<RDD::TextureID>, LocalVector<ResourceTracker*>, HashMap<uint64_t, FramebufferStorage>, void*>;
+	using FramebufferCache = FlatTuple<uint32_t, uint32_t, LocalVector<RDD::TextureID>, LocalVector<ResourceTracker*>, HashMap<uint64_t, FramebufferStorage>, void*>;
 
 	struct ComputeListInstruction
 	{
@@ -3160,7 +3170,7 @@ private:
 		}
 	};
 
-	using RecordedCommandSort = std::tuple<uint32_t, uint32_t, int32_t>;
+	using RecordedCommandSort = FlatTuple<uint32_t, uint32_t, int32_t>;
 
 	using RecordedCommandListNode = Pair<int32_t, int32_t>;
 
@@ -3948,7 +3958,7 @@ private:
 
 	using StagingBufferBlock = Pair<Pair<RDD::BufferID, uint8_t*>, Pair<uint64_t, uint32_t>>;
 
-	using StagingBuffers = std::tuple<Vector<StagingBufferBlock>, int, uint32_t, uint64_t, uint32_t, bool>;
+	using StagingBuffers = FlatTuple<Vector<StagingBufferBlock>, int, uint32_t, uint64_t, uint32_t, bool>;
 
 	static Error _staging_buffer_allocate(StagingBuffers& p_staging_buffers, uint32_t p_amount,
 		uint32_t p_required_align, uint32_t& r_alloc_offset, uint32_t& r_alloc_size,
@@ -4195,7 +4205,7 @@ private:
 
 	using FramebufferFormat = Pair<Pair<const RBMap<FramebufferFormatKey, FramebufferFormatID>::Element*, RDD::RenderPassID>, Pair<Vector<RDC::TextureSamples>, uint32_t>>;
 
-	using Framebuffer = std::tuple<FramebufferFormatID, uint32_t, Vector<RID>, InvalidationCallback, void*, RDG::FramebufferCache*, Size2, uint32_t>;
+	using Framebuffer = FlatTuple<FramebufferFormatID, uint32_t, Vector<RID>, InvalidationCallback, void*, RDG::FramebufferCache*, Size2, uint32_t>;
 
 	struct VertexDescriptionKey
 	{
@@ -4241,10 +4251,10 @@ private:
 
 	using VertexDescriptionCache = Pair<Pair<Vector<RDC::VertexAttribute>, RDC::VertexAttributeBindingsMap>, RDD::VertexFormatID>;
 
-	using VertexArray = std::tuple<RID, VertexFormatID, int, uint32_t, Vector<RDD::BufferID>, Vector<RDG::ResourceTracker*>, Vector<uint64_t>, Vector<int32_t>, Vector<uint64_t>, HashSet<RID>>;
+	using VertexArray = FlatTuple<RID, VertexFormatID, int, uint32_t, Vector<RDD::BufferID>, Vector<RDG::ResourceTracker*>, Vector<uint64_t>, Vector<int32_t>, Vector<uint64_t>, HashSet<RID>>;
 	using IndexBuffer = Buffer;
 
-	using IndexArray = std::tuple<uint32_t, RDD::BufferID, RDG::ResourceTracker*, uint32_t, uint32_t, RDC::IndexBufferFormat, bool, int32_t, uint64_t>;
+	using IndexArray = FlatTuple<uint32_t, RDD::BufferID, RDG::ResourceTracker*, uint32_t, uint32_t, RDC::IndexBufferFormat, bool, int32_t, uint64_t>;
 	static inline IndexArray make_index_array()
 	{
 		return IndexArray(0, RDD::BufferID(), nullptr, 0, 0, RDC::INDEX_BUFFER_FORMAT_UINT16, false, -1, 0);
@@ -4289,16 +4299,16 @@ private:
 
 	using AttachableTexture = Pair<uint32_t, RID>;
 	using SharedTexture = Pair<uint32_t, RID>;
-	using UniformSet = std::tuple<uint32_t, RID, uint32_t, RDD::UniformSetID, LocalVector<AttachableTexture>, Vector<RDG::ResourceTracker*>, Vector<RDG::ResourceUsage>, HashMap<RID, RDG::ResourceUsage>, LocalVector<SharedTexture>, LocalVector<RID>, InvalidationCallback, void*>;
+	using UniformSet = FlatTuple<uint32_t, RID, uint32_t, RDD::UniformSetID, LocalVector<AttachableTexture>, Vector<RDG::ResourceTracker*>, Vector<RDG::ResourceUsage>, HashMap<RID, RDG::ResourceUsage>, LocalVector<SharedTexture>, LocalVector<RID>, InvalidationCallback, void*>;
 
 	static void _uniform_set_update_shared(UniformSet* p_uniform_set);
 
-	using RenderPipeline = std::tuple<FramebufferFormatID, uint32_t, uint32_t, VertexFormatID, bool, uint32_t, uint32_t, RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, uint32_t>;
+	using RenderPipeline = FlatTuple<FramebufferFormatID, uint32_t, uint32_t, VertexFormatID, bool, uint32_t, uint32_t, RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, uint32_t>;
 
 	static Vector<uint8_t> _load_pipeline_cache();
 	static void _save_pipeline_cache(void* p_data);
 
-	using ComputePipeline = std::tuple<RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, std::array<uint32_t, 3>>;
+	using ComputePipeline = FlatTuple<RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, FixedArray<uint32_t, 3>>;
 
 	static uint32_t _get_swap_chain_desired_count();
 
@@ -4416,7 +4426,7 @@ private:
 		RID p_id, RDG::ResourceTracker* p_resource_tracker);
 	static bool _dependencies_make_mutable(RID p_id, RDG::ResourceTracker* p_resource_tracker);
 
-	using Frame = std::tuple<List<Buffer>, List<Texture>, List<Framebuffer>, List<RDD::SamplerID>, List<Shader>, List<UniformSet>, List<RenderPipeline>, List<ComputePipeline>, LocalVector<RDD::BufferID>, LocalVector<RDD::BufferCopyRegion>, LocalVector<RDD::BufferID>, LocalVector<RDD::BufferTextureCopyRegion>, LocalVector<uint32_t>, RDD::CommandPoolID, RDD::CommandBufferID, RDD::SemaphoreID, RDD::FenceID, bool, LocalVector<RDD::SemaphoreID>, LocalVector<RDD::SwapChainID>, TightLocalVector<RDD::SemaphoreID>, RDG::CommandBufferPool, RDD::QueryPoolID, TightLocalVector<String>, TightLocalVector<uint64_t>, uint32_t, TightLocalVector<String>, TightLocalVector<uint64_t>, TightLocalVector<uint64_t>, uint32_t, uint64_t>;
+	using Frame = FlatTuple<List<Buffer>, List<Texture>, List<Framebuffer>, List<RDD::SamplerID>, List<Shader>, List<UniformSet>, List<RenderPipeline>, List<ComputePipeline>, LocalVector<RDD::BufferID>, LocalVector<RDD::BufferCopyRegion>, LocalVector<RDD::BufferID>, LocalVector<RDD::BufferTextureCopyRegion>, LocalVector<uint32_t>, RDD::CommandPoolID, RDD::CommandBufferID, RDD::SemaphoreID, RDD::FenceID, bool, LocalVector<RDD::SemaphoreID>, LocalVector<RDD::SwapChainID>, TightLocalVector<RDD::SemaphoreID>, RDG::CommandBufferPool, RDD::QueryPoolID, TightLocalVector<String>, TightLocalVector<uint64_t>, uint32_t, TightLocalVector<String>, TightLocalVector<uint64_t>, TightLocalVector<uint64_t>, uint32_t, uint64_t>;
 
 	static void _free_pending_resources(int p_frame);
 	static void _stall_for_previous_frames();
@@ -4593,7 +4603,7 @@ namespace Utils
 		return base.m_sub.m_member;                                                                \
 	}
 
-using RDShaderSPIRV = Pair<std::array<Vector<uint8_t>, RDC::SHADER_STAGE_MAX>, std::array<String, RDC::SHADER_STAGE_MAX>>;
+using RDShaderSPIRV = Pair<FixedArray<Vector<uint8_t>, RDC::SHADER_STAGE_MAX>, FixedArray<String, RDC::SHADER_STAGE_MAX>>;
 
 class RDShaderFile : public Resource
 {
@@ -4675,7 +4685,7 @@ namespace RenderingServerTypes {
 typedef void (*TextureDetectCallback)(void *);
 typedef void (*TextureDetectRoughnessCallback)(void *, const String &, RSE::TextureDetectRoughnessChannel);
 
-using TextureInfo = std::tuple<RID, uint32_t, uint32_t, uint32_t, Image::Format, int64_t, String, RSE::TextureType>;
+using TextureInfo = FlatTuple<RID, uint32_t, uint32_t, uint32_t, Image::Format, int64_t, String, RSE::TextureType>;
 
 /* SHADER API */
 
@@ -4712,11 +4722,11 @@ struct SurfaceData {
 	RID material;
 };
 
-using MeshInfo = std::tuple<RID, String, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t>;
+using MeshInfo = FlatTuple<RID, String, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t>;
 
 /* COMPOSITOR */
 
-using BlitToScreen = std::tuple<RID, Rect2, Rect2i, bool, uint32_t, bool, Vector2, float, float, float, float>;
+using BlitToScreen = FlatTuple<RID, Rect2, Rect2i, bool, uint32_t, bool, Vector2, float, float, float, float>;
 inline BlitToScreen make_blit_to_screen()
 {
 	return BlitToScreen(RID(), Rect2(0.0, 0.0, 1.0, 1.0), Rect2i(), false, 0, false, Vector2(), 0.0f, 0.0f, 1.0f, 1.0f);
@@ -4784,7 +4794,7 @@ inline Rect2 get_splash_stretched_screen_rect(const Size2 &p_image_size, const S
 
 /* RENDERING METHOD */
 
-using RenderInfo = std::array<int[RSE::VIEWPORT_RENDER_INFO_MAX], RSE::VIEWPORT_RENDER_INFO_TYPE_MAX>;
+using RenderInfo = FixedArray<int[RSE::VIEWPORT_RENDER_INFO_MAX], RSE::VIEWPORT_RENDER_INFO_TYPE_MAX>;
 
 } // namespace RenderingServerTypes
 
@@ -5279,7 +5289,7 @@ namespace RendererCompositorStorage
 namespace RendererEnvironmentStorage
 {
 
-	using TonemapParameters = std::array<float, 4>;
+	using TonemapParameters = FixedArray<float, 4>;
 	inline bool _initialized = false;
 
 	// Environment
@@ -5969,7 +5979,7 @@ public:
 
 	using RenderSDFGIData = Pair<int, PagedArray<RenderGeometryInstance*>>;
 
-	using RenderSDFGIUpdateData = std::tuple<bool, uint32_t, uint32_t*, PagedArray<RID>*, const Vector<RID>*, const RID*, uint32_t>;
+	using RenderSDFGIUpdateData = FlatTuple<bool, uint32_t, uint32_t*, PagedArray<RID>*, const Vector<RID>*, const RID*, uint32_t>;
 
 	struct CameraData
 	{
@@ -6064,11 +6074,6 @@ template <typename T, typename P> T construct_vector(const std::initializer_list
 	}
 	return vector;
 }
-
-template <typename, typename = void> inline constexpr bool is_vector_type_v = false;
-
-template <typename T>
-inline constexpr bool is_vector_type_v<T, std::void_t<decltype(T::AXIS_COUNT)>> = true;
 
 template <typename T> constexpr int std140_elements()
 {
@@ -7462,7 +7467,7 @@ namespace RendererMaterialStorage
 #include "core/io/ip.hh"
 #include "core/string/ustring.hh"
 
-using InterpolationData = Pair<LocalVector<RID>, Pair<std::array<LocalVector<RID>, 2>, uint32_t>>;
+using InterpolationData = Pair<LocalVector<RID>, Pair<FixedArray<LocalVector<RID>, 2>, uint32_t>>;
 inline void interpolation_data_notify_free_multimesh(InterpolationData& r_data, RID p_rid)
 {
 	r_data.first.erase_multiple_unordered(p_rid);
@@ -7537,10 +7542,10 @@ namespace RendererMeshStorage
 
     /* MULTIMESH STRUCTS & BACKEND DISPATCH HOOKS */
 
-    using MultiMeshInterpolator = std::tuple<RSE::MultimeshTransformFormat, bool, bool, int, int, int, int, int, int, bool, bool, bool, Vector<float>, Vector<float>, Vector<float>>;
+    using MultiMeshInterpolator = FlatTuple<RSE::MultimeshTransformFormat, bool, bool, int, int, int, int, int, int, bool, bool, bool, Vector<float>, Vector<float>, Vector<float>>;
     inline MultiMeshInterpolator make_multimesh_interpolator()
     {
-        return MultiMeshInterpolator(RSE::MULTIMESH_TRANSFORM_3D, false, false, 0, 0, 0, 0, 0, 0, false, false, false, {}, {}, {});
+        return MultiMeshInterpolator(RSE::MULTIMESH_TRANSFORM_3D, false, false, 0, 0, 0, 0, 0, 0, false, false, false, Vector<float>(), Vector<float>(), Vector<float>());
     }
 
     inline RID (*_multimesh_allocate)() = nullptr;
@@ -8001,15 +8006,15 @@ struct RendererLight
 	Dependency dependency;
 };
 
-using RendererShadowAtlasShadow = std::tuple<RID, bool, uint64_t, uint64_t, uint64_t>;
+using RendererShadowAtlasShadow = FlatTuple<RID, bool, uint64_t, uint64_t, uint64_t>;
 template <typename GLHandleT = uint32_t>
-using RendererShadowAtlasQuadrantT = std::tuple<uint32_t, Vector<RendererShadowAtlasShadow>, LocalVector<GLHandleT>, LocalVector<GLHandleT>>;
+using RendererShadowAtlasQuadrantT = FlatTuple<uint32_t, Vector<RendererShadowAtlasShadow>, LocalVector<GLHandleT>, LocalVector<GLHandleT>>;
 template <typename GLHandleT = uint32_t>
-using RendererShadowAtlasT = std::tuple<std::array<RendererShadowAtlasQuadrantT<GLHandleT>, 4>, std::array<int, 4>, uint32_t, int, bool, RID, RID, GLHandleT, GLHandleT, HashMap<RID, uint32_t>>;
+using RendererShadowAtlasT = FlatTuple<FixedArray<RendererShadowAtlasQuadrantT<GLHandleT>, 4>, FixedArray<int, 4>, uint32_t, int, bool, RID, RID, GLHandleT, GLHandleT, HashMap<RID, uint32_t>>;
 template <typename GLHandleT = uint32_t>
 inline RendererShadowAtlasT<GLHandleT> make_renderer_shadow_atlas()
 {
-	return RendererShadowAtlasT<GLHandleT>({}, {0, 1, 2, 3}, 0, 0, true, RID(), RID(), 0, 0, {});
+	return RendererShadowAtlasT<GLHandleT>(FixedArray<RendererShadowAtlasQuadrantT<GLHandleT>, 4>{}, FixedArray<int, 4>{{0, 1, 2, 3}}, 0, 0, true, RID(), RID(), 0, 0, HashMap<RID, uint32_t>());
 }
 
 struct RendererCanvasLightUniform
@@ -8052,17 +8057,17 @@ struct RendererSkeletonT
 	Dependency dependency;
 };
 
-using RendererReflectionProbeInstance = std::tuple<RID, int, RID, bool, bool, int, uint64_t, uint32_t, int32_t, Transform3D>;
+using RendererReflectionProbeInstance = FlatTuple<RID, int, RID, bool, bool, int, uint64_t, uint32_t, int32_t, Transform3D>;
 inline RendererReflectionProbeInstance make_reflection_probe_instance()
 {
 	return RendererReflectionProbeInstance(RID(), -1, RID(), true, false, 0, 0, 0, -1, Transform3D());
 }
 
 template <typename HandleT>
-using RendererCanvasOccluderPolygonT = std::tuple<RSE::CanvasOccluderPolygonCullMode, int, HandleT, HandleT, HandleT, HandleT, int, int, HandleT, HandleT, HandleT, HandleT, bool>;
+using RendererCanvasOccluderPolygonT = FlatTuple<RSE::CanvasOccluderPolygonCullMode, int, HandleT, HandleT, HandleT, HandleT, int, int, HandleT, HandleT, HandleT, HandleT, bool>;
 
 template <typename TexHandleT>
-using RendererParticlesCollisionT = std::tuple<RSE::ParticlesCollisionType, uint32_t, float, Vector3, float, float, float, TexHandleT, TexHandleT, TexHandleT, Size2i, uint32_t, RSE::ParticlesCollisionHeightfieldResolution, Dependency>;
+using RendererParticlesCollisionT = FlatTuple<RSE::ParticlesCollisionType, uint32_t, float, Vector3, float, float, float, TexHandleT, TexHandleT, TexHandleT, Size2i, uint32_t, RSE::ParticlesCollisionHeightfieldResolution, Dependency>;
 template <typename TexHandleT>
 inline RendererParticlesCollisionT<TexHandleT> make_renderer_particles_collision()
 {
@@ -8077,10 +8082,10 @@ template <typename ShaderT>
 using PushConstantUbershaderT = Pair<typename ShaderT::ShaderSpecialization, typename ShaderT::UbershaderConstants>;
 
 template <typename PassModeT>
-using SceneShadowPassT = std::tuple<uint32_t, uint32_t, PassModeT, RID, float, float, RID, Rect2i, bool, bool, uint32_t>;
+using SceneShadowPassT = FlatTuple<uint32_t, uint32_t, PassModeT, RID, float, float, RID, Rect2i, bool, bool, uint32_t>;
 
 template <typename ShaderDataT>
-using SurfacePipelineDataT = std::tuple<void*, void*, ShaderDataT*, ShaderDataT*, bool, bool, bool, bool, bool>;
+using SurfacePipelineDataT = FlatTuple<void*, void*, ShaderDataT*, ShaderDataT*, bool, bool, bool, bool, bool>;
 
 template <typename T, typename BaseT = T>
 struct InstanceSort

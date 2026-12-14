@@ -435,7 +435,7 @@ private:
 	RID self;
 	bool pickable = true;
 
-	using Shape = std::tuple<Transform2D, Transform2D, uint32_t, Rect2, GodotShape2D*, bool, bool, real_t, Vector2>;
+	using Shape = FlatTuple<Transform2D, Transform2D, uint32_t, Rect2, GodotShape2D*, bool, bool, real_t, Vector2>;
 
 	Vector<Shape> shapes;
 	GodotSpace2D* space = nullptr;
@@ -492,25 +492,25 @@ public:
 	_FORCE_INLINE_ GodotShape2D* get_shape(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return std::get<4>(shapes[p_index]);
+		return tuple_get<4>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_shape_transform(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return std::get<0>(shapes[p_index]);
+		return tuple_get<0>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_shape_inv_transform(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return std::get<1>(shapes[p_index]);
+		return tuple_get<1>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Rect2& get_shape_aabb(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return std::get<3>(shapes[p_index]);
+		return tuple_get<3>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_transform() const { return transform; }
@@ -524,34 +524,34 @@ public:
 	_FORCE_INLINE_ bool is_shape_disabled(int p_idx) const
 	{
 		ERR_FAIL_INDEX_V(p_idx, shapes.size(), false);
-		return std::get<5>(shapes[p_idx]);
+		return tuple_get<5>(shapes[p_idx]);
 	}
 
 	_FORCE_INLINE_ void set_shape_as_one_way_collision(
 		int p_idx, bool p_one_way_collision, real_t p_margin, const Vector2& p_direction)
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		std::get<6>(shapes.write[p_idx]) = p_one_way_collision;
-		std::get<7>(shapes.write[p_idx]) = p_margin;
-		std::get<8>(shapes.write[p_idx]) = p_direction;
+		tuple_get<6>(shapes.write[p_idx]) = p_one_way_collision;
+		tuple_get<7>(shapes.write[p_idx]) = p_margin;
+		tuple_get<8>(shapes.write[p_idx]) = p_direction;
 	}
 
 	_FORCE_INLINE_ bool is_shape_set_as_one_way_collision(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return std::get<6>(shapes[p_idx]);
+		return tuple_get<6>(shapes[p_idx]);
 	}
 
 	_FORCE_INLINE_ real_t get_shape_one_way_collision_margin(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return std::get<7>(shapes[p_idx]);
+		return tuple_get<7>(shapes[p_idx]);
 	}
 
 	Vector2 get_shape_one_way_collision_direction(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return std::get<8>(shapes[p_idx]);
+		return tuple_get<8>(shapes[p_idx]);
 	}
 
 	void set_collision_mask(uint32_t p_mask)
@@ -824,7 +824,7 @@ class GodotBody2D final : public GodotCollisionObject2D
 
 	List<Pair<GodotConstraint2D*, int>> constraint_list;
 
-	using Contact = std::tuple<Vector2, Vector2, Vector2, real_t, int, Vector2, int, RID, Vector2, Vector2>;
+	using Contact = FlatTuple<Vector2, Vector2, Vector2, real_t, int, Vector2, int, RID, Vector2, Vector2>;
 
 	Vector<Contact> contacts; // no contacts by default
 	int contact_count = 0;
@@ -1084,9 +1084,9 @@ _FORCE_INLINE_ void GodotBody2D::add_contact(const Vector2& p_local_pos, const V
 		real_t least_depth = 1e20;
 		int least_deep = -1;
 		for (int i = 0; i < c_max; i++) {
-			if (i == 0 || std::get<3>(c[i]) < least_depth) {
+			if (i == 0 || tuple_get<3>(c[i]) < least_depth) {
 				least_deep = i;
-				least_depth = std::get<3>(c[i]);
+				least_depth = tuple_get<3>(c[i]);
 			}
 		}
 
@@ -1098,16 +1098,16 @@ _FORCE_INLINE_ void GodotBody2D::add_contact(const Vector2& p_local_pos, const V
 		}
 	}
 
-	std::get<0>(c[idx]) = p_local_pos;
-	std::get<1>(c[idx]) = p_local_normal;
-	std::get<2>(c[idx]) = p_local_velocity_at_pos;
-	std::get<3>(c[idx]) = p_depth;
-	std::get<4>(c[idx]) = p_local_shape;
-	std::get<5>(c[idx]) = p_collider_pos;
-	std::get<6>(c[idx]) = p_collider_shape;
-	std::get<7>(c[idx]) = p_collider;
-	std::get<8>(c[idx]) = p_collider_velocity_at_pos;
-	std::get<9>(c[idx]) = p_impulse;
+	tuple_get<0>(c[idx]) = p_local_pos;
+	tuple_get<1>(c[idx]) = p_local_normal;
+	tuple_get<2>(c[idx]) = p_local_velocity_at_pos;
+	tuple_get<3>(c[idx]) = p_depth;
+	tuple_get<4>(c[idx]) = p_local_shape;
+	tuple_get<5>(c[idx]) = p_collider_pos;
+	tuple_get<6>(c[idx]) = p_collider_shape;
+	tuple_get<7>(c[idx]) = p_collider;
+	tuple_get<8>(c[idx]) = p_collider_velocity_at_pos;
+	tuple_get<9>(c[idx]) = p_impulse;
 }
 
 class GodotConstraint2D final {
@@ -1131,7 +1131,7 @@ class GodotConstraint2D final {
 	bool collide_B = false;
 	GodotSpace2D *space = nullptr;
 
-	using Contact = std::tuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, real_t, real_t, real_t, real_t, real_t, bool, bool, Vector2, Vector2, real_t>;
+	using Contact = FlatTuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, real_t, real_t, real_t, real_t, real_t, bool, bool, Vector2, Vector2, real_t>;
 
 	Vector2 offset_B;
 	Vector2 sep_axis;
@@ -1953,8 +1953,14 @@ private:
 
 #include <climits> // INT_MAX
 
+struct _BVHOptionalLock {
+	const Mutex *m = nullptr;
+	_BVHOptionalLock(const Mutex *p_m) : m(p_m) { if (m) { m->lock(); } }
+	~_BVHOptionalLock() { if (m) { m->unlock(); } }
+};
+
 #define BVHTREE_CLASS BVH_Tree<T, NUM_TREES, 2, MAX_ITEMS, USE_PAIRS, BOUNDS, POINT>
-#define BVH_LOCKED_FUNCTION THREADING_NAMESPACE::unique_lock<Mutex> _lock_guard(_mutex, THREADING_NAMESPACE::defer_lock); if (BVH_THREAD_SAFE && _thread_safe) { _lock_guard.lock(); }
+#define BVH_LOCKED_FUNCTION _BVHOptionalLock _lock_guard((BVH_THREAD_SAFE && _thread_safe) ? &_mutex : nullptr);
 
 template <typename T, int NUM_TREES = 1, bool USE_PAIRS = false, int MAX_ITEMS = 32, typename BOUNDS = AABB, typename POINT = Vector3, bool BVH_THREAD_SAFE = true>
 class BVH_Manager {
@@ -2687,7 +2693,7 @@ class GodotConstraint2D;
 using GodotBroadPhase2D_ID = uint32_t;
 using GodotBroadPhase2D_PairCallback = void* (*)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_userdata);
 using GodotBroadPhase2D_UnpairCallback = void (*)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_data, void* p_userdata);
-using GodotBroadPhase2D = std::tuple<
+using GodotBroadPhase2D = FlatTuple<
 	BVH_Manager<GodotCollisionObject2D, 2, true, 128, Rect2, Vector2>,
 	GodotBroadPhase2D_PairCallback, void*,
 	GodotBroadPhase2D_UnpairCallback, void*>;
@@ -2886,7 +2892,7 @@ public:
 	~GodotSpace2D();
 };
 
-using GodotStep2D = std::tuple<
+using GodotStep2D = FlatTuple<
 	uint64_t, int, real_t,
 	LocalVector<LocalVector<GodotBody2D*>>,
 	LocalVector<LocalVector<GodotConstraint2D*>>,
@@ -2925,7 +2931,7 @@ class GodotPhysicsServer2D final
 	RID _shape_create(PS2DE::ShapeType p_shape);
 
 public:
-	using CollCbkData = Pair<Pair<Vector2, real_t>, Pair<std::array<int, 4>, Vector2*>>;
+	using CollCbkData = Pair<Pair<Vector2, real_t>, Pair<FixedArray<int, 4>, Vector2*>>;
 
 	RID world_boundary_shape_create();
 	RID separation_ray_shape_create();
@@ -3953,7 +3959,7 @@ struct CollisionState2D {
 	using ShapeSlot = CollisionShapeSlotT<Transform2D, Shape2D>;
 
 	using ShapeEntry = Pair<Ref<Shape2D>, int>;
-	using ShapeData = std::tuple<Transform2D, Node*, Vector<ShapeEntry>, bool, bool, real_t, Vector2>;
+	using ShapeData = FlatTuple<Transform2D, Node*, Vector<ShapeEntry>, bool, bool, real_t, Vector2>;
 	static inline ShapeData make_shape_data(Node *p_owner = nullptr) {
 		return ShapeData(Transform2D(), p_owner, Vector<ShapeEntry>(), false, false, 0.0f, Vector2(0.0f, 1.0f));
 	}
@@ -4833,7 +4839,7 @@ public:
 		MODIFICATION_STACKHOLDER,
 	};
 
-	using JointData = std::tuple<int, NodePath, NodePath, bool, bool, float, float, bool, bool, bool, Vector2, bool, bool, float, float, float, bool, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, bool>;
+	using JointData = FlatTuple<int, NodePath, NodePath, bool, bool, float, float, bool, bool, bool, Vector2, bool, bool, float, float, float, bool, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, bool>;
 	static inline JointData make_joint_data() {
 		return JointData(-1, NodePath(), NodePath(), false, false, 0.0f, float(Math::TAU), false, true, true, Vector2(), false, false, 3.0f, 0.75f, 0.75f, false, Vector2(0, 6.0f), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), false);
 	}
@@ -5150,7 +5156,7 @@ class Skeleton2D : public Node2D
 #ifdef TOOLS_ENABLED
 #endif
 
-	using Bone = std::tuple<Bone2D*, int, Transform2D, Transform2D, Transform2D, real_t, bool>;
+	using Bone = FlatTuple<Bone2D*, int, Transform2D, Transform2D, Transform2D, real_t, bool>;
 
 	LocalVector<Bone> bones;
 
@@ -7792,15 +7798,15 @@ using ShapeParameters = PhysicsShapeParametersT<Vector3, Transform3D>;
 
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector3>;
 
-using MotionParameters = std::tuple<Transform3D, Vector3, real_t, int, bool, HashSet<RID>, bool>;
+using MotionParameters = FlatTuple<Transform3D, Vector3, real_t, int, bool, HashSet<RID>, bool>;
 inline MotionParameters make_motion_params(const Transform3D& p_from = Transform3D(), const Vector3& p_motion = Vector3(), real_t p_margin = 0.001)
 {
 	return MotionParameters(p_from, p_motion, p_margin, 1, false, HashSet<RID>(), false);
 }
 
-using MotionCollision = Pair<Pair<std::array<Vector3, 4>, real_t>, Pair<RID, Pair<int, int>>>;
+using MotionCollision = Pair<Pair<FixedArray<Vector3, 4>, real_t>, Pair<RID, Pair<int, int>>>;
 inline constexpr int MOTION_MAX_COLLISIONS = 32;
-using MotionResult = std::tuple<Vector3, Vector3, real_t, real_t, real_t, std::array<MotionCollision, MOTION_MAX_COLLISIONS>, int>;
+using MotionResult = FlatTuple<Vector3, Vector3, real_t, real_t, real_t, FixedArray<MotionCollision, MOTION_MAX_COLLISIONS>, int>;
 
 #ifndef DISABLE_DEPRECATED
 // Graveyard.
@@ -8193,8 +8199,8 @@ enum ProcessInfo
 #include "core/math/vector2.hh"
 #include "core/string/ustring.hh"
 
-using PhysicsServer3DRenderingServerHandler = std::tuple<RID, int, Vector<uint8_t>, uint32_t, uint32_t, uint32_t, uint32_t, uint8_t*>;
-inline bool ps3d_rsh_is_ready(const PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid) { return std::get<0>(r_h).is_valid() && std::get<0>(r_h) == p_mesh_rid; }
+using PhysicsServer3DRenderingServerHandler = FlatTuple<RID, int, Vector<uint8_t>, uint32_t, uint32_t, uint32_t, uint32_t, uint8_t*>;
+inline bool ps3d_rsh_is_ready(const PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid) { return tuple_get<0>(r_h).is_valid() && tuple_get<0>(r_h) == p_mesh_rid; }
 void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid, int p_surface);
 void ps3d_rsh_clear(PhysicsServer3DRenderingServerHandler& r_h);
 void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h);

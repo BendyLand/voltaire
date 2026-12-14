@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -4764,17 +4765,17 @@ void RendererViewport::draw_viewports(bool p_swap_buffers)
 		if (v->viewport_to_screen != DisplayServerEnums::INVALID_WINDOW_ID &&
 			v->render_target.is_valid()) {
 			RenderingServerTypes::BlitToScreen blit = RenderingServerTypes::make_blit_to_screen();
-			std::get<0>(blit) = v->render_target;
-			std::get<1>(blit) = Rect2(0, 0, v->size.x, v->size.y);
+			tuple_get<0>(blit) = v->render_target;
+			tuple_get<1>(blit) = Rect2(0, 0, v->size.x, v->size.y);
 
 			if (v->viewport_to_screen_rect.size.x > 0.0f &&
 				v->viewport_to_screen_rect.size.y > 0.0f &&
 				v->viewport_to_screen_rect.size.x <= 16384.0f &&
 				v->viewport_to_screen_rect.size.y <= 16384.0f) {
-				std::get<2>(blit) = v->viewport_to_screen_rect;
+				tuple_get<2>(blit) = v->viewport_to_screen_rect;
 			}
 			else {
-				std::get<2>(blit) = Rect2(0, 0, v->size.x, v->size.y);
+				tuple_get<2>(blit) = Rect2(0, 0, v->size.x, v->size.y);
 			}
 
 			blit_to_screen[v->viewport_to_screen].push_back(blit);
@@ -7594,21 +7595,21 @@ void RendererMeshStorage::multimesh_allocate_data(RID p_multimesh, int p_instanc
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		std::get<0>(*mmi) = p_transform_format;
-		std::get<1>(*mmi) = p_use_colors;
-		std::get<2>(*mmi) = p_use_custom_data;
-		std::get<7>(*mmi) = p_instances;
+		tuple_get<0>(*mmi) = p_transform_format;
+		tuple_get<1>(*mmi) = p_use_colors;
+		tuple_get<2>(*mmi) = p_use_custom_data;
+		tuple_get<7>(*mmi) = p_instances;
 
-		std::get<4>(*mmi) = p_transform_format == RSE::MULTIMESH_TRANSFORM_2D ? 8 : 12;
-		std::get<5>(*mmi) = p_use_colors ? 4 : 0;
-		std::get<6>(*mmi) = p_use_custom_data ? 4 : 0;
+		tuple_get<4>(*mmi) = p_transform_format == RSE::MULTIMESH_TRANSFORM_2D ? 8 : 12;
+		tuple_get<5>(*mmi) = p_use_colors ? 4 : 0;
+		tuple_get<6>(*mmi) = p_use_custom_data ? 4 : 0;
 
-		std::get<3>(*mmi) = std::get<4>(*mmi) + std::get<5>(*mmi) + std::get<6>(*mmi);
+		tuple_get<3>(*mmi) = tuple_get<4>(*mmi) + tuple_get<5>(*mmi) + tuple_get<6>(*mmi);
 
-		int size_in_floats = p_instances * std::get<3>(*mmi);
-		std::get<13>(*mmi).resize_initialized(size_in_floats);
-		std::get<12>(*mmi).resize_initialized(size_in_floats);
-		std::get<14>(*mmi).resize_initialized(size_in_floats);
+		int size_in_floats = p_instances * tuple_get<3>(*mmi);
+		tuple_get<13>(*mmi).resize_initialized(size_in_floats);
+		tuple_get<12>(*mmi).resize_initialized(size_in_floats);
+		tuple_get<14>(*mmi).resize_initialized(size_in_floats);
 	}
 
 	_multimesh_allocate_data(p_multimesh, p_instances, p_transform_format, p_use_colors,
@@ -7629,12 +7630,12 @@ void RendererMeshStorage::multimesh_instance_set_transform(
 	RID p_multimesh, int p_index, const Transform3D& p_transform)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<9>(*mmi)) {
-		ERR_FAIL_COND(p_index >= std::get<7>(*mmi));
-		ERR_FAIL_COND(std::get<4>(*mmi) != 12);
+	if (mmi && tuple_get<9>(*mmi)) {
+		ERR_FAIL_COND(p_index >= tuple_get<7>(*mmi));
+		ERR_FAIL_COND(tuple_get<4>(*mmi) != 12);
 
-		int start = p_index * std::get<3>(*mmi);
-		float* ptr = std::get<13>(*mmi).ptrw();
+		int start = p_index * tuple_get<3>(*mmi);
+		float* ptr = tuple_get<13>(*mmi).ptrw();
 		ptr += start;
 
 		const Transform3D& t = p_transform;
@@ -7663,12 +7664,12 @@ void RendererMeshStorage::multimesh_instance_set_transform_2d(
 	RID p_multimesh, int p_index, const Transform2D& p_transform)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<9>(*mmi)) {
-		ERR_FAIL_COND(p_index >= std::get<7>(*mmi));
-		ERR_FAIL_COND(std::get<4>(*mmi) != 8);
+	if (mmi && tuple_get<9>(*mmi)) {
+		ERR_FAIL_COND(p_index >= tuple_get<7>(*mmi));
+		ERR_FAIL_COND(tuple_get<4>(*mmi) != 8);
 
-		int start = p_index * std::get<3>(*mmi);
-		float* ptr = std::get<13>(*mmi).ptrw();
+		int start = p_index * tuple_get<3>(*mmi);
+		float* ptr = tuple_get<13>(*mmi).ptrw();
 		ptr += start;
 
 		const Transform2D& t = p_transform;
@@ -7694,15 +7695,15 @@ void RendererMeshStorage::multimesh_instance_set_color(
 	RID p_multimesh, int p_index, const Color& p_color)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<9>(*mmi)) {
-		ERR_FAIL_COND(p_index >= std::get<7>(*mmi));
-		ERR_FAIL_COND(std::get<5>(*mmi) == 0);
+	if (mmi && tuple_get<9>(*mmi)) {
+		ERR_FAIL_COND(p_index >= tuple_get<7>(*mmi));
+		ERR_FAIL_COND(tuple_get<5>(*mmi) == 0);
 
-		int start = (p_index * std::get<3>(*mmi)) + std::get<4>(*mmi);
-		float* ptr = std::get<13>(*mmi).ptrw();
+		int start = (p_index * tuple_get<3>(*mmi)) + tuple_get<4>(*mmi);
+		float* ptr = tuple_get<13>(*mmi).ptrw();
 		ptr += start;
 
-		if (std::get<5>(*mmi) == 4) {
+		if (tuple_get<5>(*mmi) == 4) {
 			for (int n = 0; n < 4; n++) {
 				ptr[n] = p_color[n];
 			}
@@ -7710,7 +7711,7 @@ void RendererMeshStorage::multimesh_instance_set_color(
 		else {
 #ifdef DEV_ENABLED
 			// The options are currently 4 or zero, but just in case this changes in future...
-			ERR_FAIL_COND(std::get<5>(*mmi) != 0);
+			ERR_FAIL_COND(tuple_get<5>(*mmi) != 0);
 #endif
 		}
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
@@ -7724,15 +7725,15 @@ void RendererMeshStorage::multimesh_instance_set_custom_data(
 	RID p_multimesh, int p_index, const Color& p_color)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<9>(*mmi)) {
-		ERR_FAIL_COND(p_index >= std::get<7>(*mmi));
-		ERR_FAIL_COND(std::get<6>(*mmi) == 0);
+	if (mmi && tuple_get<9>(*mmi)) {
+		ERR_FAIL_COND(p_index >= tuple_get<7>(*mmi));
+		ERR_FAIL_COND(tuple_get<6>(*mmi) == 0);
 
-		int start = (p_index * std::get<3>(*mmi)) + std::get<4>(*mmi) + std::get<5>(*mmi);
-		float* ptr = std::get<13>(*mmi).ptrw();
+		int start = (p_index * tuple_get<3>(*mmi)) + tuple_get<4>(*mmi) + tuple_get<5>(*mmi);
+		float* ptr = tuple_get<13>(*mmi).ptrw();
 		ptr += start;
 
-		if (std::get<6>(*mmi) == 4) {
+		if (tuple_get<6>(*mmi) == 4) {
 			for (int n = 0; n < 4; n++) {
 				ptr[n] = p_color[n];
 			}
@@ -7740,7 +7741,7 @@ void RendererMeshStorage::multimesh_instance_set_custom_data(
 		else {
 #ifdef DEV_ENABLED
 			// The options are currently 4 or zero, but just in case this changes in future...
-			ERR_FAIL_COND(std::get<6>(*mmi) != 0);
+			ERR_FAIL_COND(tuple_get<6>(*mmi) != 0);
 #endif
 		}
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
@@ -7790,12 +7791,12 @@ Color RendererMeshStorage::multimesh_instance_get_custom_data(RID p_multimesh, i
 void RendererMeshStorage::multimesh_set_buffer(RID p_multimesh, const Vector<float>& p_buffer)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<9>(*mmi)) {
-		ERR_FAIL_COND_MSG(p_buffer.size() != std::get<13>(*mmi).size(),
-			"Buffer should have " + itos(std::get<13>(*mmi).size()) + " elements, got " +
+	if (mmi && tuple_get<9>(*mmi)) {
+		ERR_FAIL_COND_MSG(p_buffer.size() != tuple_get<13>(*mmi).size(),
+			"Buffer should have " + itos(tuple_get<13>(*mmi).size()) + " elements, got " +
 				itos(p_buffer.size()) + " instead.");
 
-		std::get<13>(*mmi) = p_buffer;
+		tuple_get<13>(*mmi) = p_buffer;
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 
 		return;
@@ -7824,18 +7825,18 @@ void RendererMeshStorage::multimesh_set_buffer_interpolated(
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		ERR_FAIL_COND_MSG(p_buffer.size() != std::get<13>(*mmi).size(),
-			"Buffer for current frame should have " + itos(std::get<13>(*mmi).size()) +
+		ERR_FAIL_COND_MSG(p_buffer.size() != tuple_get<13>(*mmi).size(),
+			"Buffer for current frame should have " + itos(tuple_get<13>(*mmi).size()) +
 				" elements, got " + itos(p_buffer.size()) + " instead.");
-		ERR_FAIL_COND_MSG(p_buffer_prev.size() != std::get<12>(*mmi).size(),
-			"Buffer for previous frame should have " + itos(std::get<12>(*mmi).size()) +
+		ERR_FAIL_COND_MSG(p_buffer_prev.size() != tuple_get<12>(*mmi).size(),
+			"Buffer for previous frame should have " + itos(tuple_get<12>(*mmi).size()) +
 				" elements, got " + itos(p_buffer_prev.size()) + " instead.");
 
-		// We are assuming that std::get<9>(*mmi) is the case. (Can possibly assert this?)
+		// We are assuming that tuple_get<9>(*mmi) is the case. (Can possibly assert this?)
 		// Even if this flag hasn't been set - just calling this function suggests interpolation is
 		// desired.
-		std::get<12>(*mmi) = p_buffer_prev;
-		std::get<13>(*mmi) = p_buffer;
+		tuple_get<12>(*mmi) = p_buffer_prev;
+		tuple_get<13>(*mmi) = p_buffer;
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 	}
 }
@@ -7844,19 +7845,19 @@ void RendererMeshStorage::multimesh_set_physics_interpolated(RID p_multimesh, bo
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		if (p_interpolated == std::get<9>(*mmi)) {
+		if (p_interpolated == tuple_get<9>(*mmi)) {
 			return;
 		}
 
-		std::get<9>(*mmi) = p_interpolated;
+		tuple_get<9>(*mmi) = p_interpolated;
 
 		// If we are turning on physics interpolation, as a convenience,
 		// we want to get the current buffer data from the backend,
 		// and reset all the instances.
 		if (p_interpolated) {
-			std::get<13>(*mmi) = _multimesh_get_buffer(p_multimesh);
-			std::get<12>(*mmi) = std::get<13>(*mmi);
-			std::get<14>(*mmi) = std::get<13>(*mmi);
+			tuple_get<13>(*mmi) = _multimesh_get_buffer(p_multimesh);
+			tuple_get<12>(*mmi) = tuple_get<13>(*mmi);
+			tuple_get<14>(*mmi) = tuple_get<13>(*mmi);
 		}
 	}
 }
@@ -7867,7 +7868,7 @@ void RendererMeshStorage::multimesh_set_physics_interpolation_quality(
 	ERR_FAIL_COND((p_quality < 0) || (p_quality > 1));
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		std::get<8>(*mmi) = (int)p_quality;
+		tuple_get<8>(*mmi) = (int)p_quality;
 	}
 }
 
@@ -7876,13 +7877,13 @@ void RendererMeshStorage::multimesh_instance_reset_physics_interpolation(
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		ERR_FAIL_INDEX(p_index, std::get<7>(*mmi));
+		ERR_FAIL_INDEX(p_index, tuple_get<7>(*mmi));
 
-		float* w = std::get<12>(*mmi).ptrw();
-		const float* r = std::get<13>(*mmi).ptr();
-		int start = p_index * std::get<3>(*mmi);
+		float* w = tuple_get<12>(*mmi).ptrw();
+		const float* r = tuple_get<13>(*mmi).ptr();
+		int start = p_index * tuple_get<3>(*mmi);
 
-		for (int n = 0; n < std::get<3>(*mmi); n++) {
+		for (int n = 0; n < tuple_get<3>(*mmi); n++) {
 			w[start + n] = r[start + n];
 		}
 	}
@@ -7891,12 +7892,12 @@ void RendererMeshStorage::multimesh_instance_reset_physics_interpolation(
 void RendererMeshStorage::multimesh_instances_reset_physics_interpolation(RID p_multimesh)
 {
 	MultiMeshInterpolator* mmi = _multimesh_get_interpolator(p_multimesh);
-	if (mmi && std::get<13>(*mmi).size()) {
+	if (mmi && tuple_get<13>(*mmi).size()) {
 		// We don't want to invoke COW here, so copy the data directly.
-		ERR_FAIL_COND(std::get<12>(*mmi).size() != std::get<13>(*mmi).size());
-		float* w = std::get<12>(*mmi).ptrw();
-		const float* r = std::get<13>(*mmi).ptr();
-		memcpy(w, r, sizeof(float) * std::get<13>(*mmi).size());
+		ERR_FAIL_COND(tuple_get<12>(*mmi).size() != tuple_get<13>(*mmi).size());
+		float* w = tuple_get<12>(*mmi).ptrw();
+		const float* r = tuple_get<13>(*mmi).ptr();
+		memcpy(w, r, sizeof(float) * tuple_get<13>(*mmi).size());
 	}
 }
 
@@ -7918,13 +7919,13 @@ AABB RendererMeshStorage::multimesh_get_aabb(RID p_multimesh)
 void RendererMeshStorage::_multimesh_add_to_interpolation_lists(
 	RID p_multimesh, MultiMeshInterpolator& r_mmi)
 {
-	if (!std::get<10>(r_mmi)) {
-		std::get<10>(r_mmi) = true;
+	if (!tuple_get<10>(r_mmi)) {
+		tuple_get<10>(r_mmi) = true;
 		_interpolation_data.first.push_back(p_multimesh);
 	}
 
-	if (!std::get<11>(r_mmi)) {
-		std::get<11>(r_mmi) = true;
+	if (!tuple_get<11>(r_mmi)) {
+		tuple_get<11>(r_mmi) = true;
 		_interpolation_data.second.first[_interpolation_data.second.second].push_back(p_multimesh);
 	}
 }
@@ -7942,19 +7943,19 @@ void RendererMeshStorage::update_interpolation_tick(bool p_process)
 		// No longer active? (Either the instance deleted or no longer being transformed.)
 
 		MultiMeshInterpolator* mmi = _multimesh_get_interpolator(rid);
-		if (mmi && !std::get<11>(*mmi)) {
+		if (mmi && !tuple_get<11>(*mmi)) {
 			active = false;
-			std::get<10>(*mmi) = false;
+			tuple_get<10>(*mmi) = false;
 
 			// Make sure the most recent transform is set...
-			std::get<14>(*mmi) =
-				std::get<13>(*mmi); // TODO: Copy data rather than use Packed = function?
+			tuple_get<14>(*mmi) =
+				tuple_get<13>(*mmi); // TODO: Copy data rather than use Packed = function?
 
 			// ... and that both prev and current are the same, just in case of any interpolations.
-			std::get<12>(*mmi) = std::get<13>(*mmi);
+			tuple_get<12>(*mmi) = tuple_get<13>(*mmi);
 
 			// Update the actual stable buffer to the backend.
-			_multimesh_set_buffer(rid, std::get<14>(*mmi));
+			_multimesh_set_buffer(rid, tuple_get<14>(*mmi));
 		}
 
 		if (!mmi) {
@@ -7974,8 +7975,8 @@ void RendererMeshStorage::update_interpolation_tick(bool p_process)
 			MultiMeshInterpolator* mmi = _multimesh_get_interpolator(rid);
 			if (mmi) {
 				// Reset for next tick.
-				std::get<11>(*mmi) = false;
-				std::get<12>(*mmi) = std::get<13>(*mmi);
+				tuple_get<11>(*mmi) = false;
+				tuple_get<12>(*mmi) = tuple_get<13>(*mmi);
 			}
 		}
 	}
@@ -8002,21 +8003,21 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 			MultiMeshInterpolator* mmi = _multimesh_get_interpolator(rid);
 			if (mmi) {
 				// Make sure arrays are the correct size.
-				DEV_ASSERT(std::get<12>(*mmi).size() == std::get<13>(*mmi).size());
+				DEV_ASSERT(tuple_get<12>(*mmi).size() == tuple_get<13>(*mmi).size());
 
-				if (std::get<14>(*mmi).size() < std::get<13>(*mmi).size()) {
-					std::get<14>(*mmi).resize(std::get<13>(*mmi).size());
+				if (tuple_get<14>(*mmi).size() < tuple_get<13>(*mmi).size()) {
+					tuple_get<14>(*mmi).resize(tuple_get<13>(*mmi).size());
 				}
-				DEV_ASSERT(std::get<14>(*mmi).size() >= std::get<13>(*mmi).size());
+				DEV_ASSERT(tuple_get<14>(*mmi).size() >= tuple_get<13>(*mmi).size());
 
-				DEV_ASSERT((std::get<13>(*mmi).size() % std::get<3>(*mmi)) == 0);
-				int num = std::get<13>(*mmi).size() / std::get<3>(*mmi);
+				DEV_ASSERT((tuple_get<13>(*mmi).size() % tuple_get<3>(*mmi)) == 0);
+				int num = tuple_get<13>(*mmi).size() / tuple_get<3>(*mmi);
 
-				const float* pf_prev = std::get<12>(*mmi).ptr();
-				const float* pf_curr = std::get<13>(*mmi).ptr();
-				float* pf_int = std::get<14>(*mmi).ptrw();
+				const float* pf_prev = tuple_get<12>(*mmi).ptr();
+				const float* pf_curr = tuple_get<13>(*mmi).ptr();
+				float* pf_int = tuple_get<14>(*mmi).ptrw();
 
-				bool use_lerp = std::get<8>(*mmi) == 0;
+				bool use_lerp = tuple_get<8>(*mmi) == 0;
 
 				// Temporary transform (needed for swizzling).
 				Transform3D tp, tc, tr; // (transform prev, curr and result)
@@ -8025,7 +8026,7 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 				for (int n = 0; n < num; n++) {
 					// Transform.
 					if (use_lerp) {
-						for (int i = 0; i < std::get<4>(*mmi); i++) {
+						for (int i = 0; i < tuple_get<4>(*mmi); i++) {
 							pf_int[i] = Math::lerp(pf_prev[i], pf_curr[i], f);
 						}
 					}
@@ -8075,12 +8076,12 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 						pf_int[11] = tr.origin.z;
 					}
 
-					pf_prev += std::get<4>(*mmi);
-					pf_curr += std::get<4>(*mmi);
-					pf_int += std::get<4>(*mmi);
+					pf_prev += tuple_get<4>(*mmi);
+					pf_curr += tuple_get<4>(*mmi);
+					pf_int += tuple_get<4>(*mmi);
 
 					// Color.
-					if (std::get<5>(*mmi) == 4) {
+					if (tuple_get<5>(*mmi) == 4) {
 						for (int i = 0; i < 4; i++) {
 							pf_int[i] = Math::lerp(pf_prev[i], pf_curr[i], f);
 						}
@@ -8091,7 +8092,7 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 					}
 
 					// Custom data.
-					if (std::get<6>(*mmi) == 4) {
+					if (tuple_get<6>(*mmi) == 4) {
 						for (int i = 0; i < 4; i++) {
 							pf_int[i] = Math::lerp(pf_prev[i], pf_curr[i], f);
 						}
@@ -8102,7 +8103,7 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 					}
 				}
 
-				_multimesh_set_buffer(rid, std::get<14>(*mmi));
+				_multimesh_set_buffer(rid, tuple_get<14>(*mmi));
 
 				// TODO: Make sure AABBs are constantly up to date through the interpolation?
 				// NYI.
@@ -8225,7 +8226,7 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
 
     for (int i = 0; i < p_amount; i++) {
         RID rd_texture = RendererRD::TextureStorage::render_target_get_rd_texture(
-            std::get<0>(p_render_targets[i]));
+            tuple_get<0>(p_render_targets[i]));
         ERR_CONTINUE(rd_texture.is_null());
 
         RDC::TextureFormat tex_format = RD::texture_get_format(rd_texture);
@@ -8236,9 +8237,9 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
             continue;
         }
 
-        BlitMode mode = std::get<5>(p_render_targets[i])
+        BlitMode mode = tuple_get<5>(p_render_targets[i])
                             ? BLIT_MODE_LENS
-                            : (std::get<3>(p_render_targets[i]) ? BLIT_MODE_USE_LAYER
+                            : (tuple_get<3>(p_render_targets[i]) ? BLIT_MODE_USE_LAYER
                                                                         : BLIT_MODE_NORMAL);
 
         HashMap<RID, RID>::Iterator it = render_target_descriptors.find(rd_texture);
@@ -8282,10 +8283,10 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
             continue;
         }
 
-        Rect2 dst_rect = Rect2((float)std::get<2>(p_render_targets[i]).position.x,
-            (float)std::get<2>(p_render_targets[i]).position.y,
-            (float)std::get<2>(p_render_targets[i]).size.width,
-            (float)std::get<2>(p_render_targets[i]).size.height);
+        Rect2 dst_rect = Rect2((float)tuple_get<2>(p_render_targets[i]).position.x,
+            (float)tuple_get<2>(p_render_targets[i]).position.y,
+            (float)tuple_get<2>(p_render_targets[i]).size.width,
+            (float)tuple_get<2>(p_render_targets[i]).size.height);
 
         if (dst_rect.size.width <= 0.0f || dst_rect.size.height <= 0.0f ||
             dst_rect.position.x > 32768.0f || dst_rect.position.x < -32768.0f ||
@@ -8293,10 +8294,10 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
             dst_rect = Rect2(Point2(), screen_size);
         }
 
-        Rect2 src_rect = Rect2((float)std::get<1>(p_render_targets[i]).position.x,
-            (float)std::get<1>(p_render_targets[i]).position.y,
-            (float)std::get<1>(p_render_targets[i]).size.width,
-            (float)std::get<1>(p_render_targets[i]).size.height);
+        Rect2 src_rect = Rect2((float)tuple_get<1>(p_render_targets[i]).position.x,
+            (float)tuple_get<1>(p_render_targets[i]).position.y,
+            (float)tuple_get<1>(p_render_targets[i]).size.width,
+            (float)tuple_get<1>(p_render_targets[i]).size.height);
 
         if (src_rect.size.width <= 0.0f || src_rect.size.height <= 0.0f ||
             src_rect.position.x > 32768.0f || src_rect.position.x < -32768.0f ||
@@ -8327,17 +8328,17 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
         blit->push_constant.dst_rect[2] = dst_rect.size.width / screen_size.width;
         blit->push_constant.dst_rect[3] = dst_rect.size.height / screen_size.height;
 
-        blit->push_constant.layer = std::get<4>(p_render_targets[i]);
-        blit->push_constant.eye_center[0] = std::get<6>(p_render_targets[i]).x;
-        blit->push_constant.eye_center[1] = std::get<6>(p_render_targets[i]).y;
-        blit->push_constant.k1 = std::get<7>(p_render_targets[i]);
-        blit->push_constant.k2 = std::get<8>(p_render_targets[i]);
-        blit->push_constant.upscale = std::get<9>(p_render_targets[i]);
-        blit->push_constant.aspect_ratio = std::get<10>(p_render_targets[i]);
+        blit->push_constant.layer = tuple_get<4>(p_render_targets[i]);
+        blit->push_constant.eye_center[0] = tuple_get<6>(p_render_targets[i]).x;
+        blit->push_constant.eye_center[1] = tuple_get<6>(p_render_targets[i]).y;
+        blit->push_constant.k1 = tuple_get<7>(p_render_targets[i]);
+        blit->push_constant.k2 = tuple_get<8>(p_render_targets[i]);
+        blit->push_constant.upscale = tuple_get<9>(p_render_targets[i]);
+        blit->push_constant.aspect_ratio = tuple_get<10>(p_render_targets[i]);
         blit->push_constant.source_is_srgb =
-            !RendererRD::TextureStorage::render_target_is_using_hdr(std::get<0>(p_render_targets[i]));
+            !RendererRD::TextureStorage::render_target_is_using_hdr(tuple_get<0>(p_render_targets[i]));
         blit->push_constant.use_debanding =
-            RendererRD::TextureStorage::render_target_is_using_debanding(std::get<0>(p_render_targets[i]));
+            RendererRD::TextureStorage::render_target_is_using_debanding(tuple_get<0>(p_render_targets[i]));
         blit->push_constant.target_color_space = color_space;
         blit->push_constant.reference_multiplier = reference_multiplier;
         blit->push_constant.output_max_value = output_max_value;
@@ -8897,7 +8898,7 @@ void RasterizerDummy::shader_set_code(RID p_shader, const String& p_code)
 		ERR_FAIL_MSG("Shader type " + mode_string + " not supported in Dummy renderer.");
 	}
 	ShaderCompiler::IdentifierActions actions;
-	std::get<7>(actions) = shader;
+	tuple_get<7>(actions) = shader;
 	ShaderCompiler::GeneratedCode gen_code;
 	Error err = d->dummy_compiler->compile(new_mode, p_code, &actions, "", gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");

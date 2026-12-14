@@ -34,9 +34,7 @@
 
 #include "servers/display/display_server.hh"
 
-#include <array>
 #include <cstdlib>
-#include <tuple>
 #include "core/os/os.hh"
 #include "core/io/ip.hh"
 #include "core/io/ip.hh"
@@ -1353,7 +1351,7 @@ class SceneState : public RefCounted
 		NAME_MASK = (1 << NAME_INDEX_BITS) - 1,
 	};
 
-	using NodeData = Pair<std::array<int, 6>, Pair<Vector<int>, Vector<int>>>;
+	using NodeData = Pair<FixedArray<int, 6>, Pair<Vector<int>, Vector<int>>>;
 
 
 	Vector<NodeData> nodes;
@@ -1676,7 +1674,6 @@ public:
 	~VideoStream();
 };
 
-#include <memory>
 #include "core/io/ip.hh"
 #include "core/string/ustring.hh"
 
@@ -2322,7 +2319,7 @@ public:
 
 	using AnimationData = Pair<Ref<Animation>, String>;
 
-	using PlaybackInfo = std::tuple<double, double, double, double, bool, bool, Animation::LoopedFlag, real_t, LocalVector<real_t>*>;
+	using PlaybackInfo = FlatTuple<double, double, double, double, bool, bool, Animation::LoopedFlag, real_t, LocalVector<real_t>*>;
 
 	using AnimationInstance = Pair<Ref<Animation>, PlaybackInfo>;
 
@@ -2813,20 +2810,20 @@ public:
 	HashSet<NodePath> filter;
 	bool filter_enabled = false;
 
-	using NodeTimeInfo = std::tuple<double, double, double, Animation::LoopMode, bool, bool>;
+	using NodeTimeInfo = FlatTuple<double, double, double, Animation::LoopMode, bool, bool>;
 	static _FORCE_INLINE_ bool _nti_is_looping(const NodeTimeInfo& p_nti)
 	{
-		return std::get<3>(p_nti) != Animation::LOOP_NONE;
+		return tuple_get<3>(p_nti) != Animation::LOOP_NONE;
 	}
 	static _FORCE_INLINE_ double _nti_get_remain(const NodeTimeInfo& p_nti, bool p_break_loop = false)
 	{
-		if ((_nti_is_looping(p_nti) && !p_break_loop) || std::get<5>(p_nti)) {
+		if ((_nti_is_looping(p_nti) && !p_break_loop) || tuple_get<5>(p_nti)) {
 			return HUGE_LENGTH;
 		}
-		if (_nti_is_looping(p_nti) && p_break_loop && std::get<4>(p_nti)) {
+		if (_nti_is_looping(p_nti) && p_break_loop && tuple_get<4>(p_nti)) {
 			return 0;
 		}
-		double remain = std::get<0>(p_nti) - std::get<1>(p_nti);
+		double remain = tuple_get<0>(p_nti) - tuple_get<1>(p_nti);
 		if (Math::is_zero_approx(remain)) {
 			return 0;
 		}
@@ -2835,7 +2832,7 @@ public:
 
 	using InputError = Pair<int, String>;
 	using InvalidInstance = Pair<LocalVector<String>, LocalVector<InputError>>;
-	using ProcessState = std::tuple<AnimationTree*, const AHashMap<NodePath, int>*, bool, bool, bool, AHashMap<String, InvalidInstance>, uint64_t>;
+	using ProcessState = FlatTuple<AnimationTree*, const AHashMap<NodePath, int>*, bool, bool, bool, AHashMap<String, InvalidInstance>, uint64_t>;
 
 	static thread_local ProcessState* tls_process_state;
 	static thread_local AnimationNodeInstance* current_instance;
@@ -2909,7 +2906,7 @@ public:
 	_FORCE_INLINE_ double get_process_delta(AnimationNodeInstance& p_instance,
 		const AnimationMixer::PlaybackInfo& p_playback_info) const
 	{
-		return std::get<1>(p_playback_info);
+		return tuple_get<1>(p_playback_info);
 	}
 
 	NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
@@ -4047,7 +4044,7 @@ class SceneTree final
 public:
 	typedef void (*IdleCallback)();
 
-	using ProcessGroup = Pair<Pair<Vector<Node*>, Vector<Node*>>, Pair<std::array<bool, 3>, Pair<Node*, uint64_t>>>;
+	using ProcessGroup = Pair<Pair<Vector<Node*>, Vector<Node*>>, Pair<FixedArray<bool, 3>, Pair<Node*, uint64_t>>>;
 
 
 
@@ -7972,7 +7969,7 @@ using BlendShape = Pair<uint32_t, uint32_t>;
 class ImporterMesh : public Resource
 {
 	using SurfaceLOD = Pair<Vector<int>, float>;
-	using Surface = std::tuple<Mesh::PrimitiveType, Vector<BlendShape>, Vector<SurfaceLOD>, Ref<Material>, String, uint64_t>;
+	using Surface = FlatTuple<Mesh::PrimitiveType, Vector<BlendShape>, Vector<SurfaceLOD>, Ref<Material>, String, uint64_t>;
 
 	Vector<Surface> surfaces;
 	Vector<String> blend_shapes;
@@ -8054,7 +8051,7 @@ public:
 	using ShapeData = Pair<Ref<Shape3D>, Transform3D>;
 #endif // PHYSICS_3D_DISABLED
 
-	using Item = std::tuple<String, String, Ref<Mesh>, Transform3D, RSE::ShadowCastingSetting, Vector<ShapeData>, Ref<Texture2D>, Ref<NavigationMesh>, Transform3D, uint32_t>;
+	using Item = FlatTuple<String, String, Ref<Mesh>, Transform3D, RSE::ShadowCastingSetting, Vector<ShapeData>, Ref<Texture2D>, Ref<NavigationMesh>, Transform3D, uint32_t>;
 	static inline Item make_item()
 	{
 		return Item(String(), String(), Ref<Mesh>(), Transform3D(), RSE::SHADOW_CASTING_SETTING_ON, Vector<ShapeData>(), Ref<Texture2D>(), Ref<NavigationMesh>(), Transform3D(), 1);
@@ -8123,7 +8120,7 @@ public:
 #include "core/math/vector2.hh"
 
 template <typename VecT>
-using PhysicsRayParametersT = std::tuple<VecT, VecT, HashSet<RID>, uint32_t, bool, bool, bool, bool, bool>;
+using PhysicsRayParametersT = FlatTuple<VecT, VecT, HashSet<RID>, uint32_t, bool, bool, bool, bool, bool>;
 template <typename VecT>
 inline PhysicsRayParametersT<VecT> make_physics_ray_params()
 {
@@ -8131,7 +8128,7 @@ inline PhysicsRayParametersT<VecT> make_physics_ray_params()
 }
 
 template <typename VecT>
-using PhysicsRayResultT = std::tuple<VecT, VecT, RID, int, int>;
+using PhysicsRayResultT = FlatTuple<VecT, VecT, RID, int, int>;
 template <typename VecT>
 inline PhysicsRayResultT<VecT> make_physics_ray_result()
 {
@@ -8141,7 +8138,7 @@ inline PhysicsRayResultT<VecT> make_physics_ray_result()
 using PhysicsShapeResult = Pair<RID, int>;
 
 template <typename VecT, typename XformT = Transform2D>
-using PhysicsShapeParametersT = std::tuple<RID, XformT, VecT, real_t, HashSet<RID>, uint32_t, bool, bool>;
+using PhysicsShapeParametersT = FlatTuple<RID, XformT, VecT, real_t, HashSet<RID>, uint32_t, bool, bool>;
 template <typename VecT, typename XformT = Transform2D>
 inline PhysicsShapeParametersT<VecT, XformT> make_physics_shape_params()
 {
@@ -8149,7 +8146,7 @@ inline PhysicsShapeParametersT<VecT, XformT> make_physics_shape_params()
 }
 
 template <typename VecT>
-using PhysicsPointParametersT = std::tuple<VecT, HashSet<RID>, uint32_t, bool, bool, bool>;
+using PhysicsPointParametersT = FlatTuple<VecT, HashSet<RID>, uint32_t, bool, bool, bool>;
 template <typename VecT>
 inline PhysicsPointParametersT<VecT> make_physics_point_params()
 {
@@ -8157,7 +8154,7 @@ inline PhysicsPointParametersT<VecT> make_physics_point_params()
 }
 
 template <typename VecT>
-using PhysicsShapeRestInfoT = std::tuple<VecT, VecT, RID, int, VecT>;
+using PhysicsShapeRestInfoT = FlatTuple<VecT, VecT, RID, int, VecT>;
 
 namespace PhysicsServer2DTypes
 {
@@ -8169,13 +8166,13 @@ using PointParameters = PhysicsPointParametersT<Vector2>;
 using ShapeParameters = PhysicsShapeParametersT<Vector2, Transform2D>;
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector2>;
 
-using MotionParameters = std::tuple<Vector2, real_t, bool, HashSet<RID>, bool>;
+using MotionParameters = FlatTuple<Vector2, real_t, bool, HashSet<RID>, bool>;
 inline MotionParameters make_motion_params(const Vector2& p_motion = Vector2(), real_t p_margin = 0.08, bool p_recovery = false)
 {
 	return MotionParameters(p_motion, p_margin, false, HashSet<RID>(), p_recovery);
 }
 
-using MotionResult = std::tuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, int, RID, int>;
+using MotionResult = FlatTuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, int, RID, int>;
 
 #ifndef DISABLE_DEPRECATED
 // Graveyard.

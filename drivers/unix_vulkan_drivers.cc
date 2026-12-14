@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cstdio>
 #include <cstdlib>
@@ -431,9 +432,19 @@ public:
 private:
 	static const uint32_t MAX_UNIFORM_POOL_ELEMENT = 65535;
 
-	using DescriptorSetPoolKey = std::array<uint16_t, RDC::UNIFORM_TYPE_MAX>;
+	using DescriptorSetPoolKey = FixedArray<uint16_t, RDC::UNIFORM_TYPE_MAX>;
+	struct DescriptorSetPoolKeyComparator {
+		_ALWAYS_INLINE_ bool operator()(const DescriptorSetPoolKey& p_a, const DescriptorSetPoolKey& p_b) const {
+			for (size_t i = 0; i < RDC::UNIFORM_TYPE_MAX; ++i) {
+				if (p_a[i] != p_b[i]) {
+					return p_a[i] < p_b[i];
+				}
+			}
+			return false;
+		}
+	};
 
-	using DescriptorSetPools = RBMap<DescriptorSetPoolKey, HashMap<VkDescriptorPool, uint32_t>>;
+	using DescriptorSetPools = RBMap<DescriptorSetPoolKey, HashMap<VkDescriptorPool, uint32_t>, DescriptorSetPoolKeyComparator>;
 	DescriptorSetPools descriptor_set_pools;
 	uint32_t max_descriptor_sets_per_pool = 64;
 
@@ -1781,21 +1792,21 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 		}
 
 		if (enabled_device_extension_names.has(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) {
-			std::get<3>(fsr_capabilities) = fsr_features.pipelineFragmentShadingRate;
-			std::get<4>(fsr_capabilities) = fsr_features.primitiveFragmentShadingRate;
-			std::get<5>(fsr_capabilities) = fsr_features.attachmentFragmentShadingRate;
+			tuple_get<3>(fsr_capabilities) = fsr_features.pipelineFragmentShadingRate;
+			tuple_get<4>(fsr_capabilities) = fsr_features.primitiveFragmentShadingRate;
+			tuple_get<5>(fsr_capabilities) = fsr_features.attachmentFragmentShadingRate;
 		}
 
 		if (enabled_device_extension_names.has(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME)) {
-			std::get<3>(fdm_capabilities) = fdm_features.fragmentDensityMap;
-			std::get<4>(fdm_capabilities) = fdm_features.fragmentDensityMapDynamic;
-			std::get<5>(fdm_capabilities) =
+			tuple_get<3>(fdm_capabilities) = fdm_features.fragmentDensityMap;
+			tuple_get<4>(fdm_capabilities) = fdm_features.fragmentDensityMapDynamic;
+			tuple_get<5>(fdm_capabilities) =
 				fdm_features.fragmentDensityMapNonSubsampledImages;
 		}
 
 		if (enabled_device_extension_names.has(
 				VK_QCOM_FRAGMENT_DENSITY_MAP_OFFSET_EXTENSION_NAME)) {
-			std::get<7>(fdm_capabilities) = fdmo_features_qcom.fragmentDensityMapOffset;
+			tuple_get<7>(fdm_capabilities) = fdmo_features_qcom.fragmentDensityMapOffset;
 		}
 
 		// Multiple VRS techniques can't co-exist during the existence of one device, so we must
@@ -1883,21 +1894,21 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			next_properties = &multiview_properties;
 		}
 
-		if (std::get<5>(fsr_capabilities)) {
+		if (tuple_get<5>(fsr_capabilities)) {
 			fsr_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR;
 			fsr_properties.pNext = next_properties;
 			next_properties = &fsr_properties;
 		}
 
-		if (std::get<3>(fdm_capabilities)) {
+		if (tuple_get<3>(fdm_capabilities)) {
 			fdm_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_PROPERTIES_EXT;
 			fdm_properties.pNext = next_properties;
 			next_properties = &fdm_properties;
 		}
 
-		if (std::get<7>(fdm_capabilities)) {
+		if (tuple_get<7>(fdm_capabilities)) {
 			fdmo_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_PROPERTIES_QCOM;
 			fdmo_properties.pNext = next_properties;
@@ -1941,38 +1952,38 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			subgroup_capabilities_max_size = subgroup_size_control_properties.maxSubgroupSize;
 		}
 
-		if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) ||
-			std::get<5>(fsr_capabilities)) {
+		if (tuple_get<3>(fsr_capabilities) || tuple_get<4>(fsr_capabilities) ||
+			tuple_get<5>(fsr_capabilities)) {
 			print_verbose("- Vulkan Fragment Shading Rate supported:");
-			if (std::get<3>(fsr_capabilities)) {
+			if (tuple_get<3>(fsr_capabilities)) {
 				print_verbose("  Pipeline fragment shading rate");
 			}
-			if (std::get<4>(fsr_capabilities)) {
+			if (tuple_get<4>(fsr_capabilities)) {
 				print_verbose("  Primitive fragment shading rate");
 			}
-			if (std::get<5>(fsr_capabilities)) {
+			if (tuple_get<5>(fsr_capabilities)) {
 				// TODO: Expose these somehow to the end user.
-				std::get<0>(fsr_capabilities).x =
+				tuple_get<0>(fsr_capabilities).x =
 					fsr_properties.minFragmentShadingRateAttachmentTexelSize.width;
-				std::get<0>(fsr_capabilities).y =
+				tuple_get<0>(fsr_capabilities).y =
 					fsr_properties.minFragmentShadingRateAttachmentTexelSize.height;
-				std::get<1>(fsr_capabilities).x =
+				tuple_get<1>(fsr_capabilities).x =
 					fsr_properties.maxFragmentShadingRateAttachmentTexelSize.width;
-				std::get<1>(fsr_capabilities).y =
+				tuple_get<1>(fsr_capabilities).y =
 					fsr_properties.maxFragmentShadingRateAttachmentTexelSize.height;
-				std::get<2>(fsr_capabilities).x =
+				tuple_get<2>(fsr_capabilities).x =
 					fsr_properties.maxFragmentSize.width; // either 4 or 8
-				std::get<2>(fsr_capabilities).y =
+				tuple_get<2>(fsr_capabilities).y =
 					fsr_properties.maxFragmentSize.height; // generally the same as width
 
 				print_verbose(
 					String("  Attachment fragment shading rate") + String(", min texel size: (") +
-					itos(std::get<0>(fsr_capabilities).x) + String(", ") +
-					itos(std::get<0>(fsr_capabilities).y) + String(")") +
-					String(", max texel size: (") + itos(std::get<1>(fsr_capabilities).x) +
-					String(", ") + itos(std::get<1>(fsr_capabilities).y) + String(")") +
-					String(", max fragment size: (") + itos(std::get<2>(fsr_capabilities).x) +
-					String(", ") + itos(std::get<2>(fsr_capabilities).y) + String(")"));
+					itos(tuple_get<0>(fsr_capabilities).x) + String(", ") +
+					itos(tuple_get<0>(fsr_capabilities).y) + String(")") +
+					String(", max texel size: (") + itos(tuple_get<1>(fsr_capabilities).x) +
+					String(", ") + itos(tuple_get<1>(fsr_capabilities).y) + String(")") +
+					String(", max fragment size: (") + itos(tuple_get<2>(fsr_capabilities).x) +
+					String(", ") + itos(tuple_get<2>(fsr_capabilities).y) + String(")"));
 			}
 
 		}
@@ -1980,26 +1991,26 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			print_verbose("- Vulkan Variable Rate Shading not supported");
 		}
 
-		if (std::get<3>(fdm_capabilities) ||
-			std::get<4>(fdm_capabilities) ||
-			std::get<5>(fdm_capabilities)) {
-			std::get<0>(fdm_capabilities).x = fdm_properties.minFragmentDensityTexelSize.width;
-			std::get<0>(fdm_capabilities).y = fdm_properties.minFragmentDensityTexelSize.height;
-			std::get<1>(fdm_capabilities).x = fdm_properties.maxFragmentDensityTexelSize.width;
-			std::get<1>(fdm_capabilities).y = fdm_properties.maxFragmentDensityTexelSize.height;
-			std::get<6>(fdm_capabilities) = fdm_properties.fragmentDensityInvocations;
+		if (tuple_get<3>(fdm_capabilities) ||
+			tuple_get<4>(fdm_capabilities) ||
+			tuple_get<5>(fdm_capabilities)) {
+			tuple_get<0>(fdm_capabilities).x = fdm_properties.minFragmentDensityTexelSize.width;
+			tuple_get<0>(fdm_capabilities).y = fdm_properties.minFragmentDensityTexelSize.height;
+			tuple_get<1>(fdm_capabilities).x = fdm_properties.maxFragmentDensityTexelSize.width;
+			tuple_get<1>(fdm_capabilities).y = fdm_properties.maxFragmentDensityTexelSize.height;
+			tuple_get<6>(fdm_capabilities) = fdm_properties.fragmentDensityInvocations;
 
 			print_verbose(String("- Vulkan Fragment Density Map supported") +
-						  String(", min texel size: (") + itos(std::get<0>(fdm_capabilities).x) +
-						  String(", ") + itos(std::get<0>(fdm_capabilities).y) + String(")") +
-						  String(", max texel size: (") + itos(std::get<1>(fdm_capabilities).x) +
-						  String(", ") + itos(std::get<1>(fdm_capabilities).y) + String(")"));
+						  String(", min texel size: (") + itos(tuple_get<0>(fdm_capabilities).x) +
+						  String(", ") + itos(tuple_get<0>(fdm_capabilities).y) + String(")") +
+						  String(", max texel size: (") + itos(tuple_get<1>(fdm_capabilities).x) +
+						  String(", ") + itos(tuple_get<1>(fdm_capabilities).y) + String(")"));
 
-			if (std::get<4>(fdm_capabilities)) {
+			if (tuple_get<4>(fdm_capabilities)) {
 				print_verbose("  - dynamic fragment density map supported");
 			}
 
-			if (std::get<5>(fdm_capabilities)) {
+			if (tuple_get<5>(fdm_capabilities)) {
 				print_verbose("  - non-subsampled images supported");
 			}
 		}
@@ -2007,16 +2018,16 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			print_verbose("- Vulkan Fragment Density Map not supported");
 		}
 
-		if (std::get<7>(fdm_capabilities)) {
+		if (tuple_get<7>(fdm_capabilities)) {
 			print_verbose("- Vulkan Fragment Density Map Offset supported");
 
-			std::get<2>(fdm_capabilities).x =
+			tuple_get<2>(fdm_capabilities).x =
 				fdmo_properties.fragmentDensityOffsetGranularity.width;
-			std::get<2>(fdm_capabilities).y =
+			tuple_get<2>(fdm_capabilities).y =
 				fdmo_properties.fragmentDensityOffsetGranularity.height;
 
 			print_verbose(vformat("  Offset granularity: (%d, %d)",
-				std::get<2>(fdm_capabilities).x, std::get<2>(fdm_capabilities).y));
+				tuple_get<2>(fdm_capabilities).x, tuple_get<2>(fdm_capabilities).y));
 		}
 		else if (use_fdm_offsets) {
 			print_verbose("- Vulkan Fragment Density Map Offset not supported");
@@ -2089,14 +2100,14 @@ void RenderingDeviceDriverVulkan::_choose_vrs_capabilities()
 {
 	bool prefer_fdm_on_qualcomm =
 		physical_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM;
-	if (std::get<3>(fdm_capabilities) &&
-		(!std::get<5>(fsr_capabilities) || prefer_fdm_on_qualcomm)) {
+	if (tuple_get<3>(fdm_capabilities) &&
+		(!tuple_get<5>(fsr_capabilities) || prefer_fdm_on_qualcomm)) {
 		// If available, we prefer using fragment density maps on Qualcomm as they adjust tile
 		// distribution when using this technique. Performance as a result is higher than when using
 		// fragment shading rate.
 		fsr_capabilities = FragmentShadingRateCapabilities();
 	}
-	else if (std::get<5>(fsr_capabilities)) {
+	else if (tuple_get<5>(fsr_capabilities)) {
 		// Disable any possibility of fragment density maps being used.
 		fdm_capabilities = FragmentDensityMapCapabilities();
 	}
@@ -2177,30 +2188,30 @@ Error RenderingDeviceDriverVulkan::_initialize_device(
 	}
 
 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr_features = {};
-	if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) ||
-		std::get<5>(fsr_capabilities)) {
+	if (tuple_get<3>(fsr_capabilities) || tuple_get<4>(fsr_capabilities) ||
+		tuple_get<5>(fsr_capabilities)) {
 		fsr_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR;
 		fsr_features.pNext = create_info_next;
-		fsr_features.pipelineFragmentShadingRate = std::get<3>(fsr_capabilities);
-		fsr_features.primitiveFragmentShadingRate = std::get<4>(fsr_capabilities);
-		fsr_features.attachmentFragmentShadingRate = std::get<5>(fsr_capabilities);
+		fsr_features.pipelineFragmentShadingRate = tuple_get<3>(fsr_capabilities);
+		fsr_features.primitiveFragmentShadingRate = tuple_get<4>(fsr_capabilities);
+		fsr_features.attachmentFragmentShadingRate = tuple_get<5>(fsr_capabilities);
 		create_info_next = &fsr_features;
 	}
 
 	VkPhysicalDeviceFragmentDensityMapFeaturesEXT fdm_features = {};
-	if (std::get<3>(fdm_capabilities) || std::get<4>(fdm_capabilities) ||
-		std::get<5>(fdm_capabilities)) {
+	if (tuple_get<3>(fdm_capabilities) || tuple_get<4>(fdm_capabilities) ||
+		tuple_get<5>(fdm_capabilities)) {
 		fdm_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT;
 		fdm_features.pNext = create_info_next;
-		fdm_features.fragmentDensityMap = std::get<3>(fdm_capabilities);
-		fdm_features.fragmentDensityMapDynamic = std::get<4>(fdm_capabilities);
+		fdm_features.fragmentDensityMap = tuple_get<3>(fdm_capabilities);
+		fdm_features.fragmentDensityMapDynamic = tuple_get<4>(fdm_capabilities);
 		fdm_features.fragmentDensityMapNonSubsampledImages =
-			std::get<5>(fdm_capabilities);
+			tuple_get<5>(fdm_capabilities);
 		create_info_next = &fdm_features;
 	}
 
 	VkPhysicalDeviceFragmentDensityMapOffsetFeaturesQCOM fdm_offset_features = {};
-	if (std::get<7>(fdm_capabilities)) {
+	if (tuple_get<7>(fdm_capabilities)) {
 		fdm_offset_features.sType =
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_FEATURES_QCOM;
 		fdm_offset_features.pNext = create_info_next;
@@ -3280,7 +3291,7 @@ void RenderingDeviceDriverVulkan::print_lost_device_info()
 			// The one with the smallest difference is the closest to breadcrumb_id, which means
 			// it's the last written command.
 			uint32_t biggest_id = 0u;
-			uint32_t smallest_id_diff = std::numeric_limits<uint32_t>::max();
+			uint32_t smallest_id_diff = UINT32_MAX;
 			const uint32_t* breadcrumb_ptr32 = reinterpret_cast<const uint32_t*>(breadcrumb_ptr);
 			for (size_t i = 0u; i < BREADCRUMB_BUFFER_ENTRIES; ++i) {
 				const uint32_t id = breadcrumb_ptr32[i * 2u];
@@ -4220,14 +4231,14 @@ RDD::TextureID RenderingDeviceDriverVulkan::texture_create(
 
 	bool use_subsampled_images =
 		VulkanHooks::is_bound() && VulkanHooks::use_subsampled_images();
-	if (std::get<3>(fdm_capabilities) && use_subsampled_images && p_format.is_subsampled &&
+	if (tuple_get<3>(fdm_capabilities) && use_subsampled_images && p_format.is_subsampled &&
 		(p_format.usage_bits &
 			(RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
 				RDC::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT))) {
 		create_info.flags = Utils::set_flag(create_info.flags, VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT);
 	}
 
-	if (std::get<7>(fdm_capabilities) &&
+	if (tuple_get<7>(fdm_capabilities) &&
 		(p_format.usage_bits &
 			(RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
 				RDC::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT |
@@ -5015,7 +5026,7 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
 		vk_subpasses[i].pPreserveAttachments = p_subpasses[i].preserve_attachments.ptr();
 
 		// Fragment shading rate.
-		if (std::get<5>(fsr_capabilities) &&
+		if (tuple_get<5>(fsr_capabilities) &&
 			p_subpasses[i].fragment_shading_rate_reference.attachment !=
 				AttachmentReference::UNUSED) {
 			VkAttachmentReference2KHR* vk_subpass_fsr_attachment =
@@ -5123,7 +5134,7 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
 
 	// Fragment density map.
 	bool uses_fragment_density_map =
-		std::get<3>(fdm_capabilities) &&
+		tuple_get<3>(fdm_capabilities) &&
 		p_fragment_density_map_attachment.attachment != AttachmentReference::UNUSED;
 	if (uses_fragment_density_map) {
 		VkRenderPassFragmentDensityMapCreateInfoEXT* vk_fdm_info =
@@ -6430,19 +6441,19 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	VkPipelineMultisampleStateCreateInfo multisample_state_create_info = {};
 	multisample_state_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
 	multisample_state_create_info.rasterizationSamples =
-		_ensure_supported_sample_count(std::get<0>(p_multisample_state));
-	multisample_state_create_info.sampleShadingEnable = std::get<1>(p_multisample_state);
-	multisample_state_create_info.minSampleShading = std::get<2>(p_multisample_state);
-	if (std::get<3>(p_multisample_state).size()) {
+		_ensure_supported_sample_count(tuple_get<0>(p_multisample_state));
+	multisample_state_create_info.sampleShadingEnable = tuple_get<1>(p_multisample_state);
+	multisample_state_create_info.minSampleShading = tuple_get<2>(p_multisample_state);
+	if (tuple_get<3>(p_multisample_state).size()) {
 		static_assert(ARRAYS_COMPATIBLE(uint32_t, VkSampleMask));
-		multisample_state_create_info.pSampleMask = std::get<3>(p_multisample_state).ptr();
+		multisample_state_create_info.pSampleMask = tuple_get<3>(p_multisample_state).ptr();
 	}
 	else {
 		multisample_state_create_info.pSampleMask = nullptr;
 	}
 	multisample_state_create_info.alphaToCoverageEnable =
-		std::get<4>(p_multisample_state);
-	multisample_state_create_info.alphaToOneEnable = std::get<5>(p_multisample_state);
+		tuple_get<4>(p_multisample_state);
+	multisample_state_create_info.alphaToOneEnable = tuple_get<5>(p_multisample_state);
 
 	// Depth stencil.
 
@@ -6457,25 +6468,25 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 		p_depth_stencil_state.enable_depth_range;
 	depth_stencil_state_create_info.stencilTestEnable = p_depth_stencil_state.enable_stencil;
 
-	depth_stencil_state_create_info.front.failOp = (VkStencilOp)std::get<0>(p_depth_stencil_state.front_op);
-	depth_stencil_state_create_info.front.passOp = (VkStencilOp)std::get<1>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.failOp = (VkStencilOp)tuple_get<0>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.passOp = (VkStencilOp)tuple_get<1>(p_depth_stencil_state.front_op);
 	depth_stencil_state_create_info.front.depthFailOp =
-		(VkStencilOp)std::get<2>(p_depth_stencil_state.front_op);
+		(VkStencilOp)tuple_get<2>(p_depth_stencil_state.front_op);
 	depth_stencil_state_create_info.front.compareOp =
-		(VkCompareOp)std::get<3>(p_depth_stencil_state.front_op);
-	depth_stencil_state_create_info.front.compareMask = std::get<4>(p_depth_stencil_state.front_op);
-	depth_stencil_state_create_info.front.writeMask = std::get<5>(p_depth_stencil_state.front_op);
-	depth_stencil_state_create_info.front.reference = std::get<6>(p_depth_stencil_state.front_op);
+		(VkCompareOp)tuple_get<3>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.compareMask = tuple_get<4>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.writeMask = tuple_get<5>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.reference = tuple_get<6>(p_depth_stencil_state.front_op);
 
-	depth_stencil_state_create_info.back.failOp = (VkStencilOp)std::get<0>(p_depth_stencil_state.back_op);
-	depth_stencil_state_create_info.back.passOp = (VkStencilOp)std::get<1>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.failOp = (VkStencilOp)tuple_get<0>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.passOp = (VkStencilOp)tuple_get<1>(p_depth_stencil_state.back_op);
 	depth_stencil_state_create_info.back.depthFailOp =
-		(VkStencilOp)std::get<2>(p_depth_stencil_state.back_op);
+		(VkStencilOp)tuple_get<2>(p_depth_stencil_state.back_op);
 	depth_stencil_state_create_info.back.compareOp =
-		(VkCompareOp)std::get<3>(p_depth_stencil_state.back_op);
-	depth_stencil_state_create_info.back.compareMask = std::get<4>(p_depth_stencil_state.back_op);
-	depth_stencil_state_create_info.back.writeMask = std::get<5>(p_depth_stencil_state.back_op);
-	depth_stencil_state_create_info.back.reference = std::get<6>(p_depth_stencil_state.back_op);
+		(VkCompareOp)tuple_get<3>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.compareMask = tuple_get<4>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.writeMask = tuple_get<5>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.reference = tuple_get<6>(p_depth_stencil_state.back_op);
 
 	depth_stencil_state_create_info.minDepthBounds = p_depth_stencil_state.depth_range_min;
 	depth_stencil_state_create_info.maxDepthBounds = p_depth_stencil_state.depth_range_max;
@@ -6581,7 +6592,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 	void* graphics_pipeline_nextptr = nullptr;
 
-	if (std::get<5>(fsr_capabilities)) {
+	if (tuple_get<5>(fsr_capabilities)) {
 		// Fragment shading rate.
 		// If FSR is used, this defines how the different FSR types are combined.
 		// combinerOps[0] decides how we use the output of pipeline and primitive (drawcall) FSR.
@@ -7613,12 +7624,12 @@ void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_
 	DEV_ASSERT(command_buffer->second.first != nullptr && "A framebuffer must be active.");
 	DEV_ASSERT(command_buffer->second.second != nullptr && "A render pass must be active.");
 
-	if (device_functions_EndRenderPass2KHR != nullptr && std::get<7>(fdm_capabilities) &&
+	if (device_functions_EndRenderPass2KHR != nullptr && tuple_get<7>(fdm_capabilities) &&
 		command_buffer->second.second->second) {
 		LocalVector<VkOffset2D> fragment_density_offsets;
 		if (VulkanHooks::is_bound()) {
 			VulkanHooks::get_fragment_density_offsets(
-				fragment_density_offsets, std::get<2>(fdm_capabilities));
+				fragment_density_offsets, tuple_get<2>(fdm_capabilities));
 		}
 		if (fragment_density_offsets.size() > 0) {
 			VkSubpassFragmentDensityMapOffsetEndInfoQCOM offset_info = {};
@@ -8130,13 +8141,13 @@ bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(
 	// systems.
 	while (true) {
 		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, nullptr);
+			physical_device, tuple_get<0>(*surface), &format_count, nullptr);
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
 			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
 
 		formats.resize(format_count);
 		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
+			physical_device, tuple_get<0>(*surface), &format_count, formats.ptr());
 		if (err == VK_SUCCESS) {
 			break;
 		}
@@ -8310,7 +8321,7 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 		(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
 	VkSurfaceCapabilitiesKHR surface_capabilities = {};
 	VkResult err = functions.GetPhysicalDeviceSurfaceCapabilitiesKHR(
-		physical_device, std::get<0>(*surface), &surface_capabilities);
+		physical_device, tuple_get<0>(*surface), &surface_capabilities);
 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
 		vformat("Couldn't get Vulkan surface capabilities (VkResult error %d).", err));
 
@@ -8322,10 +8333,10 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 			// surface_capabilities.currentExtent.width so that the same check further below does
 			// not clamp to the unswapped surface dimensions on the first run of this function.
 			surface_capabilities.currentExtent.width =
-				CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
+				CLAMP(tuple_get<1>(*surface), surface_capabilities.minImageExtent.width,
 					surface_capabilities.maxImageExtent.width);
 			surface_capabilities.currentExtent.height =
-				CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
+				CLAMP(tuple_get<2>(*surface), surface_capabilities.minImageExtent.height,
 					surface_capabilities.maxImageExtent.height);
 		}
 
@@ -8345,19 +8356,19 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 		// be clamped to the surface's capabilities. We can only be here on the second call to
 		// swap_chain_resize(), by which time the surface dimensions should already be swapped if
 		// needed.
-		extent.width = CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
+		extent.width = CLAMP(tuple_get<1>(*surface), surface_capabilities.minImageExtent.width,
 			surface_capabilities.maxImageExtent.width);
-		extent.height = CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
+		extent.height = CLAMP(tuple_get<2>(*surface), surface_capabilities.minImageExtent.height,
 			surface_capabilities.maxImageExtent.height);
 	}
 	else {
 		// Grab the dimensions from the current extent.
 		extent = surface_capabilities.currentExtent;
-		std::get<1>(*surface) = extent.width;
-		std::get<2>(*surface) = extent.height;
+		tuple_get<1>(*surface) = extent.width;
+		tuple_get<2>(*surface) = extent.height;
 	}
 
-	if (std::get<1>(*surface) == 0 || std::get<2>(*surface) == 0) {
+	if (tuple_get<1>(*surface) == 0 || tuple_get<2>(*surface) == 0) {
 		// The surface doesn't have valid dimensions, so we can't create a swap chain.
 		return ERR_SKIP;
 	}
@@ -8366,20 +8377,20 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 	TightLocalVector<VkPresentModeKHR> present_modes;
 	uint32_t present_modes_count = 0;
 	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
-		physical_device, std::get<0>(*surface), &present_modes_count, nullptr);
+		physical_device, tuple_get<0>(*surface), &present_modes_count, nullptr);
 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
 		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
 
 	present_modes.resize(present_modes_count);
 	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
-		physical_device, std::get<0>(*surface), &present_modes_count, present_modes.ptr());
+		physical_device, tuple_get<0>(*surface), &present_modes_count, present_modes.ptr());
 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
 		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
 
 	// Choose the present mode based on the display server setting.
 	VkPresentModeKHR present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
 	String present_mode_name = "Enabled";
-	switch (std::get<3>(*surface)) {
+	switch (tuple_get<3>(*surface)) {
 	case DisplayServerEnums::VSYNC_MAILBOX:
 		present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
 		present_mode_name = "Mailbox";
@@ -8404,7 +8415,7 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 		WARN_PRINT(vformat(
 			"The requested V-Sync mode %s is not available. Falling back to V-Sync mode Enabled.",
 			present_mode_name));
-		std::get<3>(*surface) = DisplayServerEnums::VSYNC_ENABLED;
+		tuple_get<3>(*surface) = DisplayServerEnums::VSYNC_ENABLED;
 		present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
 	}
 
@@ -8454,7 +8465,7 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 
 	VkSwapchainCreateInfoKHR swap_create_info = {};
 	swap_create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
-	swap_create_info.surface = std::get<0>(*surface);
+	swap_create_info.surface = tuple_get<0>(*surface);
 	swap_create_info.minImageCount = desired_swapchain_images;
 	swap_create_info.imageFormat = swap_chain->format;
 	swap_create_info.imageColorSpace = swap_chain->color_space;
@@ -8611,8 +8622,8 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 	fb_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
 	fb_create_info.renderPass = vk_render_pass;
 	fb_create_info.attachmentCount = 1;
-	fb_create_info.width = std::get<1>(*surface);
-	fb_create_info.height = std::get<2>(*surface);
+	fb_create_info.width = tuple_get<1>(*surface);
+	fb_create_info.height = tuple_get<2>(*surface);
 	fb_create_info.layers = 1;
 
 	VkFramebuffer vk_framebuffer;
@@ -8785,13 +8796,13 @@ bool RenderingDeviceDriverVulkan::swap_chain_get_hdr_output_supported(SwapChainI
 	TightLocalVector<VkSurfaceFormatKHR> formats;
 	while (true) {
 		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, nullptr);
+			physical_device, tuple_get<0>(*surface), &format_count, nullptr);
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
 			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
 
 		formats.resize(format_count);
 		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
+			physical_device, tuple_get<0>(*surface), &format_count, formats.ptr());
 		if (err == VK_SUCCESS) {
 			break;
 		}

@@ -1750,7 +1750,7 @@ private:
 	bool emitting = false;
 	bool active = false;
 
-	using Particle = std::tuple<Transform2D, Color, std::array<real_t, 4>, real_t, Vector2, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
+	using Particle = FlatTuple<Transform2D, Color, FixedArray<real_t, 4>, real_t, Vector2, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
 
 	double time = 0.0;
 	double frame_remainder = 0.0;
@@ -2009,7 +2009,7 @@ void CPUParticles2D::set_amount(int p_amount)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < p_amount; i++) {
-			std::get<5>(w[i]) = false;
+			tuple_get<5>(w[i]) = false;
 		}
 	}
 
@@ -2106,7 +2106,7 @@ void CPUParticles2D::restart(bool p_keep_seed)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < pc; i++) {
-			std::get<5>(w[i]) = false;
+			tuple_get<5>(w[i]) = false;
 		}
 	}
 	if (!p_keep_seed && !use_fixed_seed) {
@@ -2425,7 +2425,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 	for (int i = 0; i < pcount; i++) {
 		Particle& p = parray[i];
 
-		if (!emitting && !std::get<5>(p)) {
+		if (!emitting && !tuple_get<5>(p)) {
 			continue;
 		}
 
@@ -2479,7 +2479,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 		}
 
-		if (std::get<11>(p) * (1.0 - explosiveness_ratio) > std::get<12>(p)) {
+		if (tuple_get<11>(p) * (1.0 - explosiveness_ratio) > tuple_get<12>(p)) {
 			restart = true;
 		}
 
@@ -2487,10 +2487,10 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 		if (restart) {
 			if (!emitting) {
-				std::get<5>(p) = false;
+				tuple_get<5>(p) = false;
 				continue;
 			}
-			std::get<5>(p) = true;
+			tuple_get<5>(p) = true;
 
 			real_t tex_angle = 1.0;
 			if (curve_parameters[PARAM_ANGLE].is_valid()) {
@@ -2502,41 +2502,41 @@ void CPUParticles2D::_particles_process(double p_delta)
 				tex_anim_offset = curve_parameters[PARAM_ANGLE]->sample(tv);
 			}
 
-			std::get<14>(p) = seed + uint32_t(i) + i + cycle;
-			rng->set_seed(std::get<14>(p));
+			tuple_get<14>(p) = seed + uint32_t(i) + i + cycle;
+			rng->set_seed(tuple_get<14>(p));
 
-			std::get<6>(p) = rng->randf();
-			std::get<7>(p) = rng->randf();
-			std::get<8>(p) = rng->randf();
-			std::get<9>(p) = rng->randf();
+			tuple_get<6>(p) = rng->randf();
+			tuple_get<7>(p) = rng->randf();
+			tuple_get<8>(p) = rng->randf();
+			tuple_get<9>(p) = rng->randf();
 
 			if (color_initial_ramp.is_valid()) {
-				std::get<10>(p) = color_initial_ramp->get_color_at_offset(rng->randf());
+				tuple_get<10>(p) = color_initial_ramp->get_color_at_offset(rng->randf());
 			}
 			else {
-				std::get<10>(p) = Color(1, 1, 1, 1);
+				tuple_get<10>(p) = Color(1, 1, 1, 1);
 			}
 
 			real_t angle1_rad =
 				direction.angle() + Math::deg_to_rad((rng->randf() * 2.0 - 1.0) * spread);
 			Vector2 rot = Vector2(Math::cos(angle1_rad), Math::sin(angle1_rad));
-			std::get<4>(p) = rot * Math::lerp(parameters_min[PARAM_INITIAL_LINEAR_VELOCITY],
+			tuple_get<4>(p) = rot * Math::lerp(parameters_min[PARAM_INITIAL_LINEAR_VELOCITY],
 								   parameters_max[PARAM_INITIAL_LINEAR_VELOCITY], rng->randf());
 
 			real_t base_angle = tex_angle * Math::lerp(parameters_min[PARAM_ANGLE],
-												parameters_max[PARAM_ANGLE], std::get<6>(p));
-			std::get<3>(p) = Math::deg_to_rad(base_angle);
+												parameters_max[PARAM_ANGLE], tuple_get<6>(p));
+			tuple_get<3>(p) = Math::deg_to_rad(base_angle);
 
-			std::get<2>(p)[0] = 0.0; // unused
-			std::get<2>(p)[1] = 0.0; // phase [0..1]
-			std::get<2>(p)[2] =
+			tuple_get<2>(p)[0] = 0.0; // unused
+			tuple_get<2>(p)[1] = 0.0; // phase [0..1]
+			tuple_get<2>(p)[2] =
 				tex_anim_offset * Math::lerp(parameters_min[PARAM_ANIM_OFFSET],
-									  parameters_max[PARAM_ANIM_OFFSET], std::get<9>(p));
-			std::get<2>(p)[3] = (1.0 - rng->randf() * lifetime_randomness);
-			std::get<0>(p) = Transform2D();
-			std::get<11>(p) = 0;
-			std::get<12>(p) = lifetime * std::get<2>(p)[3];
-			std::get<13>(p) = Color(1, 1, 1, 1);
+									  parameters_max[PARAM_ANIM_OFFSET], tuple_get<9>(p));
+			tuple_get<2>(p)[3] = (1.0 - rng->randf() * lifetime_randomness);
+			tuple_get<0>(p) = Transform2D();
+			tuple_get<11>(p) = 0;
+			tuple_get<12>(p) = lifetime * tuple_get<2>(p)[3];
+			tuple_get<13>(p) = Color(1, 1, 1, 1);
 
 			switch (emission_shape) {
 			case EMISSION_SHAPE_POINT: {
@@ -2545,15 +2545,15 @@ void CPUParticles2D::_particles_process(double p_delta)
 			case EMISSION_SHAPE_SPHERE: {
 				real_t t = Math::TAU * rng->randf();
 				real_t radius = emission_sphere_radius * rng->randf();
-				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				tuple_get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_SPHERE_SURFACE: {
 				real_t s = rng->randf(), t = Math::TAU * rng->randf();
 				real_t radius = emission_sphere_radius * Math::sqrt(1.0 - s * s);
-				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				tuple_get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_RECTANGLE: {
-				std::get<0>(p)[2] = Vector2(rng->randf() * 2.0 - 1.0, rng->randf() * 2.0 - 1.0) *
+				tuple_get<0>(p)[2] = Vector2(rng->randf() * 2.0 - 1.0, rng->randf() * 2.0 - 1.0) *
 								 emission_rect_extents;
 			} break;
 			case EMISSION_SHAPE_POINTS:
@@ -2565,7 +2565,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 				int random_idx = Math::rand() % pc;
 
-				std::get<0>(p)[2] = emission_points.get(random_idx);
+				tuple_get<0>(p)[2] = emission_points.get(random_idx);
 
 				if (emission_shape == EMISSION_SHAPE_DIRECTED_POINTS &&
 					emission_normals.size() == pc) {
@@ -2573,11 +2573,11 @@ void CPUParticles2D::_particles_process(double p_delta)
 					Transform2D m2;
 					m2.columns[0] = normal;
 					m2.columns[1] = normal.orthogonal();
-					std::get<4>(p) = m2.basis_xform(std::get<4>(p));
+					tuple_get<4>(p) = m2.basis_xform(tuple_get<4>(p));
 				}
 
 				if (emission_colors.size() == pc) {
-					std::get<13>(p) = emission_colors.get(random_idx);
+					tuple_get<13>(p) = emission_colors.get(random_idx);
 				}
 			} break;
 			case EMISSION_SHAPE_RING: {
@@ -2585,7 +2585,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 				real_t outer_sq = emission_ring_radius * emission_ring_radius;
 				real_t inner_sq = emission_ring_inner_radius * emission_ring_inner_radius;
 				real_t radius = Math::sqrt(Math::randf() * (outer_sq - inner_sq) + inner_sq);
-				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				tuple_get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_MAX: { // Max value for validity check.
 				break;
@@ -2593,23 +2593,23 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 
 			if (!local_coords) {
-				std::get<4>(p) = velocity_xform.xform(std::get<4>(p));
-				std::get<0>(p) = emission_xform * std::get<0>(p);
+				tuple_get<4>(p) = velocity_xform.xform(tuple_get<4>(p));
+				tuple_get<0>(p) = emission_xform * tuple_get<0>(p);
 			}
 
 		}
-		else if (!std::get<5>(p)) {
+		else if (!tuple_get<5>(p)) {
 			continue;
 		}
-		else if (std::get<11>(p) >= std::get<12>(p)) {
-			std::get<5>(p) = false;
+		else if (tuple_get<11>(p) >= tuple_get<12>(p)) {
+			tuple_get<5>(p) = false;
 			tv = 1.0;
 		}
 		else {
-			uint32_t _seed = std::get<14>(p);
-			std::get<11>(p) += local_delta;
-			std::get<2>(p)[1] = std::get<11>(p) / lifetime;
-			tv = std::get<11>(p) / std::get<12>(p);
+			uint32_t _seed = tuple_get<14>(p);
+			tuple_get<11>(p) += local_delta;
+			tuple_get<2>(p)[1] = tuple_get<11>(p) / lifetime;
+			tv = tuple_get<11>(p) / tuple_get<12>(p);
 
 			real_t tex_linear_velocity = 1.0;
 			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
@@ -2661,11 +2661,11 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 
 			Vector2 force = gravity;
-			Vector2 pos = std::get<0>(p)[2];
+			Vector2 pos = tuple_get<0>(p)[2];
 
 			// apply linear acceleration
-			force += std::get<4>(p).length() > 0.0f
-						 ? std::get<4>(p).normalized() * tex_linear_accel *
+			force += tuple_get<4>(p).length() > 0.0f
+						 ? tuple_get<4>(p).normalized() * tex_linear_accel *
 							   Math::lerp(parameters_min[PARAM_LINEAR_ACCEL],
 								   parameters_max[PARAM_LINEAR_ACCEL], rand_from_seed(_seed))
 						 : Vector2();
@@ -2687,7 +2687,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 													  rand_from_seed(_seed)))
 					: Vector2();
 			// apply attractor forces
-			std::get<4>(p) += force * local_delta;
+			tuple_get<4>(p) += force * local_delta;
 			// orbit velocity
 			real_t orbit_amount = tex_orbit_velocity *
 								  Math::lerp(parameters_min[PARAM_ORBIT_VELOCITY],
@@ -2697,35 +2697,35 @@ void CPUParticles2D::_particles_process(double p_delta)
 				// Not sure why the ParticleProcessMaterial code uses a clockwise rotation matrix,
 				// but we use -ang here to reproduce its behavior.
 				Transform2D rot = Transform2D(-ang, Vector2());
-				std::get<0>(p)[2] -= diff;
-				std::get<0>(p)[2] += rot.basis_xform(diff);
+				tuple_get<0>(p)[2] -= diff;
+				tuple_get<0>(p)[2] += rot.basis_xform(diff);
 			}
 			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
-				std::get<4>(p) = std::get<4>(p).normalized() * tex_linear_velocity;
+				tuple_get<4>(p) = tuple_get<4>(p).normalized() * tex_linear_velocity;
 			}
 
 			if (parameters_max[PARAM_DAMPING] + tex_damping > 0.0) {
-				real_t v = std::get<4>(p).length();
+				real_t v = tuple_get<4>(p).length();
 				real_t damp =
 					tex_damping * Math::lerp(parameters_min[PARAM_DAMPING],
 									  parameters_max[PARAM_DAMPING], rand_from_seed(_seed));
 				v -= damp * local_delta;
 				if (v < 0.0) {
-					std::get<4>(p) = Vector2();
+					tuple_get<4>(p) = Vector2();
 				}
 				else {
-					std::get<4>(p) = std::get<4>(p).normalized() * v;
+					tuple_get<4>(p) = tuple_get<4>(p).normalized() * v;
 				}
 			}
 			real_t base_angle = (tex_angle)*Math::lerp(
-				parameters_min[PARAM_ANGLE], parameters_max[PARAM_ANGLE], std::get<6>(p));
-			base_angle += std::get<2>(p)[1] * lifetime * tex_angular_velocity *
+				parameters_min[PARAM_ANGLE], parameters_max[PARAM_ANGLE], tuple_get<6>(p));
+			base_angle += tuple_get<2>(p)[1] * lifetime * tex_angular_velocity *
 						  Math::lerp(parameters_min[PARAM_ANGULAR_VELOCITY],
 							  parameters_max[PARAM_ANGULAR_VELOCITY], rand_from_seed(_seed));
-			std::get<3>(p) = Math::deg_to_rad(base_angle); // angle
-			std::get<2>(p)[2] =
+			tuple_get<3>(p) = Math::deg_to_rad(base_angle); // angle
+			tuple_get<2>(p)[2] =
 				tex_anim_offset * Math::lerp(parameters_min[PARAM_ANIM_OFFSET],
-									  parameters_max[PARAM_ANIM_OFFSET], std::get<9>(p)) +
+									  parameters_max[PARAM_ANIM_OFFSET], tuple_get<9>(p)) +
 				tv * tex_anim_speed *
 					Math::lerp(parameters_min[PARAM_ANIM_SPEED], parameters_max[PARAM_ANIM_SPEED],
 						rand_from_seed(_seed));
@@ -2763,7 +2763,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 		real_t hue_rot_angle = (tex_hue_variation)*Math::TAU *
 							   Math::lerp(parameters_min[PARAM_HUE_VARIATION],
-								   parameters_max[PARAM_HUE_VARIATION], std::get<8>(p));
+								   parameters_max[PARAM_HUE_VARIATION], tuple_get<8>(p));
 		real_t hue_rot_c = Math::cos(hue_rot_angle);
 		real_t hue_rot_s = Math::sin(hue_rot_angle);
 
@@ -2779,45 +2779,45 @@ void CPUParticles2D::_particles_process(double p_delta)
 		}
 
 		if (color_ramp.is_valid()) {
-			std::get<1>(p) = color_ramp->get_color_at_offset(tv) * color;
+			tuple_get<1>(p) = color_ramp->get_color_at_offset(tv) * color;
 		}
 		else {
-			std::get<1>(p) = color;
+			tuple_get<1>(p) = color;
 		}
 
-		Vector3 color_rgb = hue_rot_mat.xform_inv(Vector3(std::get<1>(p).r, std::get<1>(p).g, std::get<1>(p).b));
-		std::get<1>(p).r = color_rgb.x;
-		std::get<1>(p).g = color_rgb.y;
-		std::get<1>(p).b = color_rgb.z;
+		Vector3 color_rgb = hue_rot_mat.xform_inv(Vector3(tuple_get<1>(p).r, tuple_get<1>(p).g, tuple_get<1>(p).b));
+		tuple_get<1>(p).r = color_rgb.x;
+		tuple_get<1>(p).g = color_rgb.y;
+		tuple_get<1>(p).b = color_rgb.z;
 
-		std::get<1>(p) *= std::get<13>(p) * std::get<10>(p);
+		tuple_get<1>(p) *= tuple_get<13>(p) * tuple_get<10>(p);
 
 		if (particle_flags[PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY]) {
-			if (std::get<4>(p).length() > 0.0f) {
-				std::get<0>(p).columns[1] = std::get<4>(p);
+			if (tuple_get<4>(p).length() > 0.0f) {
+				tuple_get<0>(p).columns[1] = tuple_get<4>(p);
 			}
 
-			std::get<0>(p).columns[1] = std::get<0>(p).columns[1].normalized();
-			std::get<0>(p).columns[0] = std::get<0>(p).columns[1].orthogonal();
+			tuple_get<0>(p).columns[1] = tuple_get<0>(p).columns[1].normalized();
+			tuple_get<0>(p).columns[0] = tuple_get<0>(p).columns[1].orthogonal();
 		}
 		else {
-			std::get<0>(p).columns[0] = Vector2(Math::cos(std::get<3>(p)), -Math::sin(std::get<3>(p)));
-			std::get<0>(p).columns[1] = Vector2(Math::sin(std::get<3>(p)), Math::cos(std::get<3>(p)));
+			tuple_get<0>(p).columns[0] = Vector2(Math::cos(tuple_get<3>(p)), -Math::sin(tuple_get<3>(p)));
+			tuple_get<0>(p).columns[1] = Vector2(Math::sin(tuple_get<3>(p)), Math::cos(tuple_get<3>(p)));
 		}
 
 		// scale by scale
 		Vector2 base_scale = tex_scale * Math::lerp(parameters_min[PARAM_SCALE],
-											 parameters_max[PARAM_SCALE], std::get<7>(p));
+											 parameters_max[PARAM_SCALE], tuple_get<7>(p));
 		if (base_scale.x < 0.00001) {
 			base_scale.x = 0.00001;
 		}
 		if (base_scale.y < 0.00001) {
 			base_scale.y = 0.00001;
 		}
-		std::get<0>(p).columns[0] *= base_scale.x;
-		std::get<0>(p).columns[1] *= base_scale.y;
+		tuple_get<0>(p).columns[0] *= base_scale.x;
+		tuple_get<0>(p).columns[1] *= base_scale.y;
 
-		std::get<0>(p)[2] += std::get<4>(p) * local_delta;
+		tuple_get<0>(p)[2] += tuple_get<4>(p) * local_delta;
 
 		should_be_active = true;
 	}
@@ -2847,7 +2847,7 @@ void CPUParticles2D::_update_particle_data_buffer()
 			order[i] = i;
 		}
 		if (draw_order == DRAW_ORDER_LIFETIME) {
-			auto life_cmp = [r](int p_a, int p_b) { return std::get<11>(r[p_a]) > std::get<11>(r[p_b]); };
+			auto life_cmp = [r](int p_a, int p_b) { return tuple_get<11>(r[p_a]) > tuple_get<11>(r[p_b]); };
 			SortArray<int, decltype(life_cmp)> sorter{ life_cmp };
 			sorter.sort(order, pc);
 		}
@@ -2856,13 +2856,13 @@ void CPUParticles2D::_update_particle_data_buffer()
 	for (int i = 0; i < pc; i++) {
 		int idx = order ? order[i] : i;
 
-		Transform2D t = std::get<0>(r[idx]);
+		Transform2D t = tuple_get<0>(r[idx]);
 
 		if (!local_coords) {
 			t = inv_emission_transform * t;
 		}
 
-		if (std::get<5>(r[idx])) {
+		if (tuple_get<5>(r[idx])) {
 			ptr[0] = t.columns[0][0];
 			ptr[1] = t.columns[1][0];
 			ptr[2] = 0;
@@ -2877,17 +2877,17 @@ void CPUParticles2D::_update_particle_data_buffer()
 			memset(ptr, 0, sizeof(float) * 8);
 		}
 
-		Color c = std::get<1>(r[idx]);
+		Color c = tuple_get<1>(r[idx]);
 
 		ptr[8] = c.r;
 		ptr[9] = c.g;
 		ptr[10] = c.b;
 		ptr[11] = c.a;
 
-		ptr[12] = std::get<2>(r[idx])[0];
-		ptr[13] = std::get<2>(r[idx])[1];
-		ptr[14] = std::get<2>(r[idx])[2];
-		ptr[15] = std::get<2>(r[idx])[3];
+		ptr[12] = tuple_get<2>(r[idx])[0];
+		ptr[13] = tuple_get<2>(r[idx])[1];
+		ptr[14] = tuple_get<2>(r[idx])[2];
+		ptr[15] = tuple_get<2>(r[idx])[3];
 
 		ptr += 16;
 	}
@@ -5838,18 +5838,18 @@ void Skeleton2D::_update_transform()
 	transform_dirty = false;
 
 	for (uint32_t i = 0; i < bones.size(); i++) {
-		ERR_CONTINUE(std::get<1>(bones[i]) >= (int)i);
-		if (std::get<1>(bones[i]) >= 0) {
-			std::get<2>(bones[i]) =
-				std::get<2>(bones[std::get<1>(bones[i])]) * std::get<0>(bones[i])->get_transform();
+		ERR_CONTINUE(tuple_get<1>(bones[i]) >= (int)i);
+		if (tuple_get<1>(bones[i]) >= 0) {
+			tuple_get<2>(bones[i]) =
+				tuple_get<2>(bones[tuple_get<1>(bones[i])]) * tuple_get<0>(bones[i])->get_transform();
 		}
 		else {
-			std::get<2>(bones[i]) = std::get<0>(bones[i])->get_transform();
+			tuple_get<2>(bones[i]) = tuple_get<0>(bones[i])->get_transform();
 		}
 	}
 
 	for (uint32_t i = 0; i < bones.size(); i++) {
-		Transform2D final_xform = std::get<2>(bones[i]) * std::get<3>(bones[i]);
+		Transform2D final_xform = tuple_get<2>(bones[i]) * tuple_get<3>(bones[i]);
 		Renderer::skeleton_bone_set_transform_2d(skeleton, i, final_xform);
 	}
 }
@@ -5871,7 +5871,7 @@ Bone2D* Skeleton2D::get_bone(int p_idx)
 	ERR_FAIL_COND_V(!is_inside_tree(), nullptr);
 	ERR_FAIL_INDEX_V(p_idx, (int)bones.size(), nullptr);
 
-	return std::get<0>(bones[p_idx]);
+	return tuple_get<0>(bones[p_idx]);
 }
 
 void Skeleton2D::_update_process_mode()
@@ -5988,16 +5988,16 @@ void Skeleton2D::set_bone_local_pose_override(
 	int p_bone_idx, Transform2D p_override, real_t p_amount, bool p_persistent)
 {
 	ERR_FAIL_INDEX_MSG(p_bone_idx, (int)bones.size(), "Bone index is out of range!");
-	std::get<4>(bones[p_bone_idx]) = p_override;
-	std::get<5>(bones[p_bone_idx]) = p_amount;
-	std::get<6>(bones[p_bone_idx]) = p_persistent;
+	tuple_get<4>(bones[p_bone_idx]) = p_override;
+	tuple_get<5>(bones[p_bone_idx]) = p_amount;
+	tuple_get<6>(bones[p_bone_idx]) = p_persistent;
 }
 
 Transform2D Skeleton2D::get_bone_local_pose_override(int p_bone_idx)
 {
 	ERR_FAIL_INDEX_V_MSG(
 		p_bone_idx, (int)bones.size(), Transform2D(), "Bone index is out of range!");
-	return std::get<4>(bones[p_bone_idx]);
+	return tuple_get<4>(bones[p_bone_idx]);
 }
 
 void Skeleton2D::set_modification_stack(Ref<SkeletonModificationStack2D> p_stack)

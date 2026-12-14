@@ -4530,56 +4530,56 @@ void Curve3D::set_point_position(int p_index, const Vector3& p_position)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	std::get<2>(points[p_index]) = p_position;
+	tuple_get<2>(points[p_index]) = p_position;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_position(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return std::get<2>(points[p_index]);
+	return tuple_get<2>(points[p_index]);
 }
 
 void Curve3D::set_point_tilt(int p_index, real_t p_tilt)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	std::get<3>(points[p_index]) = p_tilt;
+	tuple_get<3>(points[p_index]) = p_tilt;
 	mark_dirty();
 }
 
 real_t Curve3D::get_point_tilt(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), 0);
-	return std::get<3>(points[p_index]);
+	return tuple_get<3>(points[p_index]);
 }
 
 void Curve3D::set_point_in(int p_index, const Vector3& p_in)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	std::get<0>(points[p_index]) = p_in;
+	tuple_get<0>(points[p_index]) = p_in;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_in(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return std::get<0>(points[p_index]);
+	return tuple_get<0>(points[p_index]);
 }
 
 void Curve3D::set_point_out(int p_index, const Vector3& p_out)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	std::get<1>(points[p_index]) = p_out;
+	tuple_get<1>(points[p_index]) = p_out;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_out(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return std::get<1>(points[p_index]);
+	return tuple_get<1>(points[p_index]);
 }
 
 void Curve3D::_remove_point(int p_index)
@@ -4596,26 +4596,26 @@ Vector3 Curve3D::sample(int p_index, real_t p_offset) const
 
 	if (p_index >= pc - 1) {
 		if (!closed) {
-			return std::get<2>(points[pc - 1]);
+			return tuple_get<2>(points[pc - 1]);
 		}
 		else {
 			p_index = pc - 1;
 		}
 	}
 	else if (p_index < 0) {
-		return std::get<2>(points[0]);
+		return tuple_get<2>(points[0]);
 	}
 
-	Vector3 p0 = std::get<2>(points[p_index]);
-	Vector3 p1 = p0 + std::get<1>(points[p_index]);
+	Vector3 p0 = tuple_get<2>(points[p_index]);
+	Vector3 p1 = p0 + tuple_get<1>(points[p_index]);
 	Vector3 p3, p2;
 	if (!closed || p_index < pc - 1) {
-		p3 = std::get<2>(points[p_index + 1]);
-		p2 = p3 + std::get<0>(points[p_index + 1]);
+		p3 = tuple_get<2>(points[p_index + 1]);
+		p2 = p3 + tuple_get<0>(points[p_index + 1]);
 	}
 	else {
-		p3 = std::get<2>(points[0]);
-		p2 = p3 + std::get<0>(points[0]);
+		p3 = tuple_get<2>(points[0]);
+		p2 = p3 + tuple_get<0>(points[0]);
 	}
 
 	return p0.bezier_interpolate(p1, p2, p3, p_offset);
@@ -4744,9 +4744,9 @@ void Curve3D::_bake() const
 #endif
 
 		baked_point_cache.resize(1);
-		baked_point_cache.set(0, std::get<2>(points[0]));
+		baked_point_cache.set(0, tuple_get<2>(points[0]));
 		baked_tilt_cache.resize(1);
-		baked_tilt_cache.set(0, std::get<3>(points[0]));
+		baked_tilt_cache.set(0, tuple_get<3>(points[0]));
 		baked_dist_cache.resize(1);
 		baked_dist_cache.set(0, 0.0);
 		baked_forward_vector_cache.resize(1);
@@ -4794,10 +4794,10 @@ void Curve3D::_bake() const
 		Vector3* bfw = baked_forward_vector_cache.ptrw();
 
 		// Collect positions and sample tilts and tangents for each baked points.
-		bpw[0] = std::get<2>(points[0]);
-		bfw[0] = _calculate_tangent(std::get<2>(points[0]), std::get<2>(points[0]) + std::get<1>(points[0]),
-			std::get<2>(points[1]) + std::get<0>(points[1]), std::get<2>(points[1]), 0.0);
-		btw[0] = std::get<3>(points[0]);
+		bpw[0] = tuple_get<2>(points[0]);
+		bfw[0] = _calculate_tangent(tuple_get<2>(points[0]), tuple_get<2>(points[0]) + tuple_get<1>(points[0]),
+			tuple_get<2>(points[1]) + tuple_get<0>(points[1]), tuple_get<2>(points[1]), 0.0);
+		btw[0] = tuple_get<3>(points[0]);
 		int pidx = 0;
 
 		for (int i = 0; i < num_intervals; i++) {
@@ -4805,33 +4805,33 @@ void Curve3D::_bake() const
 				pidx++;
 				bpw[pidx] = E.value;
 				if (!closed || i < num_intervals - 1) {
-					bfw[pidx] = _calculate_tangent(std::get<2>(points[i]),
-						std::get<2>(points[i]) + std::get<1>(points[i]),
-						std::get<2>(points[i + 1]) + std::get<0>(points[i + 1]), std::get<2>(points[i + 1]), E.key);
-					btw[pidx] = Math::lerp(std::get<3>(points[i]), std::get<3>(points[i + 1]), E.key);
+					bfw[pidx] = _calculate_tangent(tuple_get<2>(points[i]),
+						tuple_get<2>(points[i]) + tuple_get<1>(points[i]),
+						tuple_get<2>(points[i + 1]) + tuple_get<0>(points[i + 1]), tuple_get<2>(points[i + 1]), E.key);
+					btw[pidx] = Math::lerp(tuple_get<3>(points[i]), tuple_get<3>(points[i + 1]), E.key);
 				}
 				else {
 					bfw[pidx] =
-						_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
-							std::get<2>(points[0]) + std::get<0>(points[0]), std::get<2>(points[0]), E.key);
-					btw[pidx] = Math::lerp(std::get<3>(points[i]), std::get<3>(points[0]), E.key);
+						_calculate_tangent(tuple_get<2>(points[i]), tuple_get<2>(points[i]) + tuple_get<1>(points[i]),
+							tuple_get<2>(points[0]) + tuple_get<0>(points[0]), tuple_get<2>(points[0]), E.key);
+					btw[pidx] = Math::lerp(tuple_get<3>(points[i]), tuple_get<3>(points[0]), E.key);
 				}
 			}
 
 			pidx++;
 			if (!closed || i < num_intervals - 1) {
-				bpw[pidx] = std::get<2>(points[i + 1]);
+				bpw[pidx] = tuple_get<2>(points[i + 1]);
 				bfw[pidx] =
-					_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
-						std::get<2>(points[i + 1]) + std::get<0>(points[i + 1]), std::get<2>(points[i + 1]), 1.0);
-				btw[pidx] = std::get<3>(points[i + 1]);
+					_calculate_tangent(tuple_get<2>(points[i]), tuple_get<2>(points[i]) + tuple_get<1>(points[i]),
+						tuple_get<2>(points[i + 1]) + tuple_get<0>(points[i + 1]), tuple_get<2>(points[i + 1]), 1.0);
+				btw[pidx] = tuple_get<3>(points[i + 1]);
 			}
 			else {
-				bpw[pidx] = std::get<2>(points[0]);
+				bpw[pidx] = tuple_get<2>(points[0]);
 				bfw[pidx] =
-					_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
-						std::get<2>(points[0]) + std::get<0>(points[0]), std::get<2>(points[0]), 1.0);
-				btw[pidx] = std::get<3>(points[0]);
+					_calculate_tangent(tuple_get<2>(points[i]), tuple_get<2>(points[i]) + tuple_get<1>(points[i]),
+						tuple_get<2>(points[0]) + tuple_get<0>(points[0]), tuple_get<2>(points[0]), 1.0);
+				btw[pidx] = tuple_get<3>(points[0]);
 			}
 		}
 
@@ -5081,7 +5081,7 @@ Basis Curve3D::get_point_baked_posture(int p_index, bool p_apply_tilt) const
 	}
 
 	// Applying tilt.
-	const real_t tilt = std::get<3>(points[p_index]);
+	const real_t tilt = tuple_get<3>(points[p_index]);
 	Vector3 tangent = -frame.get_column(2);
 	const Basis twist(tangent, tilt);
 
@@ -5345,12 +5345,12 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 	int pc = 1;
 	for (int i = 0; i < num_intervals; i++) {
 		if (!closed || i < num_intervals - 1) {
-			_bake_segment3d(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
-				std::get<2>(points[i + 1]), std::get<0>(points[i + 1]), 0, p_max_stages, p_tolerance);
+			_bake_segment3d(midpoints.write[i], 0, 1, tuple_get<2>(points[i]), tuple_get<1>(points[i]),
+				tuple_get<2>(points[i + 1]), tuple_get<0>(points[i + 1]), 0, p_max_stages, p_tolerance);
 		}
 		else {
-			_bake_segment3d(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
-				std::get<2>(points[0]), std::get<0>(points[0]), 0, p_max_stages, p_tolerance);
+			_bake_segment3d(midpoints.write[i], 0, 1, tuple_get<2>(points[i]), tuple_get<1>(points[i]),
+				tuple_get<2>(points[0]), tuple_get<0>(points[0]), 0, p_max_stages, p_tolerance);
 		}
 		pc++;
 		pc += midpoints[i].size();
@@ -5358,7 +5358,7 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 
 	tess.resize(pc);
 	Vector3* bpw = tess.ptrw();
-	bpw[0] = std::get<2>(points[0]);
+	bpw[0] = tuple_get<2>(points[0]);
 	int pidx = 0;
 
 	for (int i = 0; i < num_intervals; i++) {
@@ -5369,10 +5369,10 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 
 		pidx++;
 		if (!closed || i < num_intervals - 1) {
-			bpw[pidx] = std::get<2>(points[i + 1]);
+			bpw[pidx] = tuple_get<2>(points[i + 1]);
 		}
 		else {
-			bpw[pidx] = std::get<2>(points[0]);
+			bpw[pidx] = tuple_get<2>(points[0]);
 		}
 	}
 
@@ -5390,12 +5390,12 @@ Vector<RBMap<real_t, Vector3>> Curve3D::_tessellate_even_length(
 
 	for (int i = 0; i < num_intervals; i++) {
 		if (!closed || i < num_intervals - 1) {
-			_bake_segment3d_even_length(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
-				std::get<2>(points[i + 1]), std::get<0>(points[i + 1]), 0, p_max_stages, p_length);
+			_bake_segment3d_even_length(midpoints.write[i], 0, 1, tuple_get<2>(points[i]), tuple_get<1>(points[i]),
+				tuple_get<2>(points[i + 1]), tuple_get<0>(points[i + 1]), 0, p_max_stages, p_length);
 		}
 		else {
-			_bake_segment3d_even_length(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
-				std::get<2>(points[0]), std::get<0>(points[0]), 0, p_max_stages, p_length);
+			_bake_segment3d_even_length(midpoints.write[i], 0, 1, tuple_get<2>(points[i]), tuple_get<1>(points[i]),
+				tuple_get<2>(points[0]), tuple_get<0>(points[0]), 0, p_max_stages, p_length);
 		}
 	}
 	return midpoints;
@@ -5431,7 +5431,7 @@ PackedVector3Array Curve3D::tessellate_even_length(int p_max_stages, real_t p_le
 
 	tess.resize(pc);
 	Vector3* bpw = tess.ptrw();
-	bpw[0] = std::get<2>(points[0]);
+	bpw[0] = tuple_get<2>(points[0]);
 	int pidx = 0;
 
 	for (int i = 0; i < num_intervals; i++) {
@@ -5442,10 +5442,10 @@ PackedVector3Array Curve3D::tessellate_even_length(int p_max_stages, real_t p_le
 
 		pidx++;
 		if (!closed || i < num_intervals - 1) {
-			bpw[pidx] = std::get<2>(points[i + 1]);
+			bpw[pidx] = tuple_get<2>(points[i + 1]);
 		}
 		else {
-			bpw[pidx] = std::get<2>(points[0]);
+			bpw[pidx] = tuple_get<2>(points[0]);
 		}
 	}
 

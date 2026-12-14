@@ -3431,17 +3431,17 @@ void MenuBar::unbind_global_menu()
 	Vector<PopupMenu*> popups = _get_popups();
 	for (int i = menu_cache.size() - 1; i >= 0; i--) {
 		if (!popups[i]->is_system_menu()) {
-			if (std::get<5>(menu_cache[i]).is_valid()) {
+			if (tuple_get<5>(menu_cache[i]).is_valid()) {
 				int item_idx =
-					NativeMenu::find_item_index_with_submenu(main_menu, std::get<5>(menu_cache[i]));
+					NativeMenu::find_item_index_with_submenu(main_menu, tuple_get<5>(menu_cache[i]));
 				if (item_idx >= 0) {
 					NativeMenu::remove_item(main_menu, item_idx);
 				}
 			}
 			popups[i]->unbind_global_menu();
-			std::get<5>(menu_cache.write[i]) = RID();
+			tuple_get<5>(menu_cache.write[i]) = RID();
 		}
-		std::get<6>(menu_cache.write[i]) = NativeMenu::INVALID_MENU_ID;
+		tuple_get<6>(menu_cache.write[i]) = NativeMenu::INVALID_MENU_ID;
 	}
 
 	global_menu_tag = String();
@@ -3457,10 +3457,10 @@ int MenuBar::_get_index_at_point(const Point2& p_point) const
 	}
 
 	for (int i = 0; i < menu_cache.size(); i++) {
-		if (std::get<3>(menu_cache[i])) {
+		if (tuple_get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 size = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
+		Size2 size = tuple_get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		if (point.x > offset && point.x < offset + size.x) {
 			if (point.y > 0 && point.y < size.y) {
 				return i;
@@ -3479,14 +3479,14 @@ Rect2 MenuBar::_get_menu_item_rect(int p_index) const
 
 	int offset = 0;
 	for (int i = 0; i < p_index; i++) {
-		if (std::get<3>(menu_cache[i])) {
+		if (tuple_get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 size = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
+		Size2 size = tuple_get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		offset += size.x + tc_h_separation;
 	}
 
-	Size2 size = std::get<2>(menu_cache[p_index])->get_size() + style->get_minimum_size();
+	Size2 size = tuple_get<2>(menu_cache[p_index])->get_size() + style->get_minimum_size();
 	if (is_layout_rtl()) {
 		return Rect2(Point2(get_size().x - offset - size.x, 0), size);
 	}
@@ -3504,7 +3504,7 @@ void MenuBar::_draw_menu_item(int p_index)
 	bool pressed = (active_menu == p_index);
 	bool rtl = is_layout_rtl();
 
-	if (std::get<3>(menu_cache[p_index])) {
+	if (tuple_get<3>(menu_cache[p_index])) {
 		return;
 	}
 
@@ -3512,7 +3512,7 @@ void MenuBar::_draw_menu_item(int p_index)
 	Ref<StyleBox> style;
 	Rect2 item_rect = _get_menu_item_rect(p_index);
 
-	if (std::get<4>(menu_cache[p_index])) {
+	if (tuple_get<4>(menu_cache[p_index])) {
 		if (rtl && has_theme_stylebox(SNAME("disabled_mirrored"))) {
 			style = tc_disabled_mirrored;
 		}
@@ -3592,9 +3592,9 @@ void MenuBar::_draw_menu_item(int p_index)
 	Color font_outline_color = tc_font_outline_color;
 	int outline_size = tc_outline_size;
 	if (outline_size > 0 && font_outline_color.a > 0) {
-		std::get<2>(menu_cache[p_index])->draw_outline(ci, text_ofs, outline_size, font_outline_color);
+		tuple_get<2>(menu_cache[p_index])->draw_outline(ci, text_ofs, outline_size, font_outline_color);
 	}
-	std::get<2>(menu_cache[p_index])->draw(ci, text_ofs, color);
+	tuple_get<2>(menu_cache[p_index])->draw(ci, text_ofs, color);
 }
 
 int MenuBar::get_menu_idx_from_control(PopupMenu* p_child) const
@@ -3663,10 +3663,10 @@ Size2 MenuBar::get_minimum_size() const
 
 	Vector2 size;
 	for (int i = 0; i < menu_cache.size(); i++) {
-		if (std::get<3>(menu_cache[i])) {
+		if (tuple_get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 sz = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
+		Size2 sz = tuple_get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		size.y = MAX(size.y, sz.y);
 		size.x += sz.x;
 	}
@@ -3681,23 +3681,23 @@ int MenuBar::get_menu_count() const { return menu_cache.size(); }
 String MenuBar::get_menu_title(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), String());
-	return std::get<0>(menu_cache[p_menu]);
+	return tuple_get<0>(menu_cache[p_menu]);
 }
 
 String MenuBar::get_menu_tooltip(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), String());
-	return std::get<1>(menu_cache[p_menu]);
+	return tuple_get<1>(menu_cache[p_menu]);
 }
 
 void MenuBar::set_menu_disabled(int p_menu, bool p_disabled)
 {
 	ERR_FAIL_INDEX(p_menu, menu_cache.size());
-	std::get<4>(menu_cache.write[p_menu]) = p_disabled;
-	if (!global_menu_tag.is_empty() && std::get<5>(menu_cache[p_menu]).is_valid()) {
+	tuple_get<4>(menu_cache.write[p_menu]) = p_disabled;
+	if (!global_menu_tag.is_empty() && tuple_get<5>(menu_cache[p_menu]).is_valid()) {
 		RID main_menu = NativeMenu::get_system_menu(NativeMenu::MAIN_MENU_ID);
 		int item_idx =
-			NativeMenu::find_item_index_with_submenu(main_menu, std::get<5>(menu_cache[p_menu]));
+			NativeMenu::find_item_index_with_submenu(main_menu, tuple_get<5>(menu_cache[p_menu]));
 		if (item_idx >= 0) {
 			NativeMenu::set_item_disabled(main_menu, item_idx, p_disabled);
 		}
@@ -3707,13 +3707,13 @@ void MenuBar::set_menu_disabled(int p_menu, bool p_disabled)
 bool MenuBar::is_menu_disabled(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), false);
-	return std::get<4>(menu_cache[p_menu]);
+	return tuple_get<4>(menu_cache[p_menu]);
 }
 
 bool MenuBar::is_menu_hidden(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), false);
-	return std::get<3>(menu_cache[p_menu]);
+	return tuple_get<3>(menu_cache[p_menu]);
 }
 
 PopupMenu* MenuBar::get_menu_popup(int p_idx) const
@@ -3731,7 +3731,7 @@ String MenuBar::get_tooltip(const Point2& p_pos) const
 {
 	int index = _get_index_at_point(p_pos);
 	if (index >= 0 && index < menu_cache.size()) {
-		return std::get<1>(menu_cache[index]);
+		return tuple_get<1>(menu_cache[index]);
 	}
 	else {
 		return String();
@@ -4376,123 +4376,123 @@ double num_range_calc_value(const NumericRange& r_r, double p_val, double p_step
 	}
 
 	if (p_step > 0) {
-		if (Math::abs(std::get<1>(r_r)) > p_step * 1e14) {
+		if (Math::abs(tuple_get<1>(r_r)) > p_step * 1e14) {
 			p_val = num_range_snapped_r128(p_val, p_step);
 		}
 		else {
-			p_val = num_range_snapped_r128(p_val - std::get<1>(r_r), p_step) + std::get<1>(r_r);
+			p_val = num_range_snapped_r128(p_val - tuple_get<1>(r_r), p_step) + tuple_get<1>(r_r);
 		}
 	}
 
-	if (std::get<8>(r_r)) {
+	if (tuple_get<8>(r_r)) {
 		p_val = Math::round(p_val);
 	}
 
-	if (!std::get<6>(r_r) && p_val > std::get<2>(r_r) - std::get<4>(r_r)) {
-		p_val = std::get<2>(r_r) - std::get<4>(r_r);
+	if (!tuple_get<6>(r_r) && p_val > tuple_get<2>(r_r) - tuple_get<4>(r_r)) {
+		p_val = tuple_get<2>(r_r) - tuple_get<4>(r_r);
 	}
 
-	if (!std::get<7>(r_r) && p_val < std::get<1>(r_r)) {
-		p_val = std::get<1>(r_r);
+	if (!tuple_get<7>(r_r) && p_val < tuple_get<1>(r_r)) {
+		p_val = tuple_get<1>(r_r);
 	}
 	return p_val;
 }
 
 bool num_range_set_value(NumericRange& r_r, double p_val)
 {
-	double prev_val = std::get<0>(r_r);
-	std::get<0>(r_r) = num_range_calc_value(r_r, p_val, std::get<3>(r_r));
-	return std::get<0>(r_r) != prev_val && !(Math::is_nan(std::get<0>(r_r)) && Math::is_nan(prev_val));
+	double prev_val = tuple_get<0>(r_r);
+	tuple_get<0>(r_r) = num_range_calc_value(r_r, p_val, tuple_get<3>(r_r));
+	return tuple_get<0>(r_r) != prev_val && !(Math::is_nan(tuple_get<0>(r_r)) && Math::is_nan(prev_val));
 }
 
 bool num_range_set_min(NumericRange& r_r, double p_min)
 {
-	if (std::get<1>(r_r) == p_min) {
+	if (tuple_get<1>(r_r) == p_min) {
 		return false;
 	}
-	std::get<1>(r_r) = p_min;
-	std::get<2>(r_r) = MAX(std::get<2>(r_r), std::get<1>(r_r));
-	std::get<4>(r_r) = CLAMP(std::get<4>(r_r), 0.0, std::get<2>(r_r) - std::get<1>(r_r));
-	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
+	tuple_get<1>(r_r) = p_min;
+	tuple_get<2>(r_r) = MAX(tuple_get<2>(r_r), tuple_get<1>(r_r));
+	tuple_get<4>(r_r) = CLAMP(tuple_get<4>(r_r), 0.0, tuple_get<2>(r_r) - tuple_get<1>(r_r));
+	tuple_get<0>(r_r) = num_range_calc_value(r_r, tuple_get<0>(r_r), tuple_get<3>(r_r));
 	return true;
 }
 
 bool num_range_set_max(NumericRange& r_r, double p_max)
 {
-	double max_validated = MAX(p_max, std::get<1>(r_r));
-	if (std::get<2>(r_r) == max_validated) {
+	double max_validated = MAX(p_max, tuple_get<1>(r_r));
+	if (tuple_get<2>(r_r) == max_validated) {
 		return false;
 	}
-	std::get<2>(r_r) = max_validated;
-	std::get<4>(r_r) = CLAMP(std::get<4>(r_r), 0.0, std::get<2>(r_r) - std::get<1>(r_r));
-	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
+	tuple_get<2>(r_r) = max_validated;
+	tuple_get<4>(r_r) = CLAMP(tuple_get<4>(r_r), 0.0, tuple_get<2>(r_r) - tuple_get<1>(r_r));
+	tuple_get<0>(r_r) = num_range_calc_value(r_r, tuple_get<0>(r_r), tuple_get<3>(r_r));
 	return true;
 }
 
 bool num_range_set_step(NumericRange& r_r, double p_step)
 {
-	if (std::get<3>(r_r) == p_step) {
+	if (tuple_get<3>(r_r) == p_step) {
 		return false;
 	}
-	std::get<3>(r_r) = p_step;
+	tuple_get<3>(r_r) = p_step;
 	return true;
 }
 
 bool num_range_set_page(NumericRange& r_r, double p_page)
 {
-	double page_validated = CLAMP(p_page, 0.0, std::get<2>(r_r) - std::get<1>(r_r));
-	if (std::get<4>(r_r) == page_validated) {
+	double page_validated = CLAMP(p_page, 0.0, tuple_get<2>(r_r) - tuple_get<1>(r_r));
+	if (tuple_get<4>(r_r) == page_validated) {
 		return false;
 	}
-	std::get<4>(r_r) = page_validated;
-	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
+	tuple_get<4>(r_r) = page_validated;
+	tuple_get<0>(r_r) = num_range_calc_value(r_r, tuple_get<0>(r_r), tuple_get<3>(r_r));
 	return true;
 }
 
 bool num_range_set_as_ratio(NumericRange& r_r, double p_ratio)
 {
 	double v;
-	if (std::get<5>(r_r) && std::get<1>(r_r) >= 0) {
-		double exp_min = std::get<1>(r_r) == 0 ? 0.0 : Math::log(std::get<1>(r_r)) / Math::log(2.0);
-		double exp_max = Math::log(std::get<2>(r_r)) / Math::log(2.0);
+	if (tuple_get<5>(r_r) && tuple_get<1>(r_r) >= 0) {
+		double exp_min = tuple_get<1>(r_r) == 0 ? 0.0 : Math::log(tuple_get<1>(r_r)) / Math::log(2.0);
+		double exp_max = Math::log(tuple_get<2>(r_r)) / Math::log(2.0);
 		v = Math::pow(2.0, exp_min + (exp_max - exp_min) * p_ratio);
 	}
 	else {
-		double percent = (std::get<2>(r_r) - std::get<1>(r_r)) * p_ratio;
-		if (std::get<3>(r_r) > 0) {
-			double steps = std::round(percent / std::get<3>(r_r));
-			v = steps * std::get<3>(r_r) + std::get<1>(r_r);
+		double percent = (tuple_get<2>(r_r) - tuple_get<1>(r_r)) * p_ratio;
+		if (tuple_get<3>(r_r) > 0) {
+			double steps = std::round(percent / tuple_get<3>(r_r));
+			v = steps * tuple_get<3>(r_r) + tuple_get<1>(r_r);
 		}
 		else {
-			v = percent + std::get<1>(r_r);
+			v = percent + tuple_get<1>(r_r);
 		}
 	}
-	v = CLAMP(v, std::get<1>(r_r), std::get<2>(r_r));
+	v = CLAMP(v, tuple_get<1>(r_r), tuple_get<2>(r_r));
 	return num_range_set_value(r_r, v);
 }
 
 double num_range_get_as_ratio(const NumericRange& r_r)
 {
-	if (Math::is_equal_approx(std::get<2>(r_r), std::get<1>(r_r))) {
+	if (Math::is_equal_approx(tuple_get<2>(r_r), tuple_get<1>(r_r))) {
 		return 1.0;
 	}
 
-	if (std::get<5>(r_r) && std::get<1>(r_r) >= 0) {
-		double exp_min = std::get<1>(r_r) == 0 ? 0.0 : Math::log(std::get<1>(r_r)) / Math::log(2.0);
-		double exp_max = Math::log(std::get<2>(r_r)) / Math::log(2.0);
-		double clamped = CLAMP(std::get<0>(r_r), std::get<1>(r_r), std::get<2>(r_r));
+	if (tuple_get<5>(r_r) && tuple_get<1>(r_r) >= 0) {
+		double exp_min = tuple_get<1>(r_r) == 0 ? 0.0 : Math::log(tuple_get<1>(r_r)) / Math::log(2.0);
+		double exp_max = Math::log(tuple_get<2>(r_r)) / Math::log(2.0);
+		double clamped = CLAMP(tuple_get<0>(r_r), tuple_get<1>(r_r), tuple_get<2>(r_r));
 		double v = Math::log(clamped) / Math::log(2.0);
 		return CLAMP((v - exp_min) / (exp_max - exp_min), 0.0, 1.0);
 	}
 	else {
-		double clamped = CLAMP(std::get<0>(r_r), std::get<1>(r_r), std::get<2>(r_r));
-		return CLAMP((clamped - std::get<1>(r_r)) / (std::get<2>(r_r) - std::get<1>(r_r)), 0.0, 1.0);
+		double clamped = CLAMP(tuple_get<0>(r_r), tuple_get<1>(r_r), tuple_get<2>(r_r));
+		return CLAMP((clamped - tuple_get<1>(r_r)) / (tuple_get<2>(r_r) - tuple_get<1>(r_r)), 0.0, 1.0);
 	}
 }
 
 void num_range_append_configuration_warnings(const NumericRange& r_r, PackedStringArray& r_warnings)
 {
-	if (std::get<5>(r_r) && std::get<1>(r_r) < 0) {
+	if (tuple_get<5>(r_r) && tuple_get<1>(r_r) < 0) {
 		r_warnings.push_back(
 			RTR("If \"Exp Edit\" is enabled, \"Min Value\" must be greater or equal to 0."));
 	}
@@ -4533,11 +4533,11 @@ public:
 
 	NumericRange range = make_numeric_range();
 
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
+	double get_value() const { return tuple_get<0>(range); }
+	double get_min() const { return tuple_get<1>(range); }
+	double get_max() const { return tuple_get<2>(range); }
+	double get_step() const { return tuple_get<3>(range); }
+	double get_page() const { return tuple_get<4>(range); }
 	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
@@ -6193,9 +6193,9 @@ void TreeItem::clear_buttons()
 	for (Cell& cell : cells) {
 		if (!cell.buttons.is_empty()) {
 			for (Cell::Button& btn : cell.buttons) {
-				if (std::get<0>(btn).is_valid()) {
+				if (tuple_get<0>(btn).is_valid()) {
 					AccessibilityServer::free_element(
-						std::get<0>(btn));
+						tuple_get<0>(btn));
 				}
 			}
 			cell.buttons.clear();
@@ -6216,28 +6216,28 @@ Ref<Texture2D> TreeItem::get_button(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), Ref<Texture2D>());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), Ref<Texture2D>());
-	return std::get<3>(cells[p_column].buttons[p_index]);
+	return tuple_get<3>(cells[p_column].buttons[p_index]);
 }
 
 String TreeItem::get_button_tooltip_text(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), String());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), String());
-	return std::get<5>(cells[p_column].buttons[p_index]);
+	return tuple_get<5>(cells[p_column].buttons[p_index]);
 }
 
 int TreeItem::get_button_id(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), -1);
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), -1);
-	return std::get<1>(cells[p_column].buttons[p_index]);
+	return tuple_get<1>(cells[p_column].buttons[p_index]);
 }
 
 int TreeItem::get_button_by_id(int p_column, int p_id) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), -1);
 	for (int i = 0; i < cells[p_column].buttons.size(); i++) {
-		if (std::get<1>(cells[p_column].buttons[i]) == p_id) {
+		if (tuple_get<1>(cells[p_column].buttons[i]) == p_id) {
 			return i;
 		}
 	}
@@ -6249,7 +6249,7 @@ Color TreeItem::get_button_color(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), Color());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), Color());
-	return std::get<4>(cells[p_column].buttons[p_index]);
+	return tuple_get<4>(cells[p_column].buttons[p_index]);
 }
 
 void TreeItem::set_button_tooltip_text(int p_column, int p_index, const String& p_tooltip)
@@ -6260,7 +6260,7 @@ void TreeItem::set_button_tooltip_text(int p_column, int p_index, const String& 
 	}
 
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
-	std::get<5>(cells.write[p_column].buttons.write[p_index]) = p_tooltip;
+	tuple_get<5>(cells.write[p_column].buttons.write[p_index]) = p_tooltip;
 
 	_changed_notify(p_column);
 }
@@ -6274,11 +6274,11 @@ void TreeItem::set_button(int p_column, int p_index, const Ref<Texture2D>& p_but
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (std::get<3>(cells[p_column].buttons[p_index]) == p_button) {
+	if (tuple_get<3>(cells[p_column].buttons[p_index]) == p_button) {
 		return;
 	}
 
-	std::get<3>(cells.write[p_column].buttons.write[p_index]) = p_button;
+	tuple_get<3>(cells.write[p_column].buttons.write[p_index]) = p_button;
 	cells.write[p_column].cached_minimum_size_dirty = true;
 
 	_changed_notify(p_column);
@@ -6292,11 +6292,11 @@ void TreeItem::set_button_color(int p_column, int p_index, const Color& p_color)
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (std::get<4>(cells[p_column].buttons[p_index]) == p_color) {
+	if (tuple_get<4>(cells[p_column].buttons[p_index]) == p_color) {
 		return;
 	}
 
-	std::get<4>(cells.write[p_column].buttons.write[p_index]) = p_color;
+	tuple_get<4>(cells.write[p_column].buttons.write[p_index]) = p_color;
 	_changed_notify(p_column);
 }
 
@@ -6308,11 +6308,11 @@ void TreeItem::set_button_disabled(int p_column, int p_index, bool p_disabled)
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (std::get<2>(cells[p_column].buttons[p_index]) == p_disabled) {
+	if (tuple_get<2>(cells[p_column].buttons[p_index]) == p_disabled) {
 		return;
 	}
 
-	std::get<2>(cells.write[p_column].buttons.write[p_index]) = p_disabled;
+	tuple_get<2>(cells.write[p_column].buttons.write[p_index]) = p_disabled;
 	cells.write[p_column].cached_minimum_size_dirty = true;
 
 	_changed_notify(p_column);
@@ -6323,7 +6323,7 @@ bool TreeItem::is_button_disabled(int p_column, int p_index) const
 	ERR_FAIL_INDEX_V(p_column, cells.size(), false);
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), false);
 
-	return std::get<2>(cells[p_column].buttons[p_index]);
+	return tuple_get<2>(cells[p_column].buttons[p_index]);
 }
 
 void TreeItem::set_editable(int p_column, bool p_editable)
@@ -6589,7 +6589,7 @@ Size2 TreeItem::get_minimum_size(int p_column)
 
 		// Buttons.
 		for (int i = 0; i < cell.buttons.size(); i++) {
-			Ref<Texture2D> texture = std::get<3>(cell.buttons[i]);
+			Ref<Texture2D> texture = tuple_get<3>(cell.buttons[i]);
 			if (texture.is_valid()) {
 				Size2 button_size = texture->get_size();
 				button_size.width +=
@@ -7087,7 +7087,7 @@ int Tree::_get_title_button_height() const
 	int h = 0;
 	if (show_column_titles) {
 		for (int i = 0; i < columns.size(); i++) {
-			h = MAX(h, std::get<9>(columns[i])->get_size().y +
+			h = MAX(h, tuple_get<9>(columns[i])->get_size().y +
 						   tc_title_button->get_minimum_size().height);
 		}
 	}
@@ -7104,7 +7104,7 @@ void Tree::_check_item_accessibility(
 				RTR("Cell %d x %d: either text or alternative text must not be empty."), r_row, i));
 		}
 		for (int j = 0; j < cell.buttons.size(); j++) {
-			if (std::get<6>(cell.buttons[j]).strip_edges().is_empty()) {
+			if (tuple_get<6>(cell.buttons[j]).strip_edges().is_empty()) {
 				r_warnings.push_back(vformat(
 					RTR("Button %d in %d x %d: alternative text must not be empty."), j, r_row, i));
 			}
@@ -7139,7 +7139,7 @@ RID Tree::get_focused_accessibility_element() const
 	if (selected_item) {
 		if (selected_col >= 0) {
 			if (selected_button >= 0) {
-				return std::get<0>(selected_item->cells[selected_col]
+				return tuple_get<0>(selected_item->cells[selected_col]
 					.buttons[selected_button]);
 			}
 			else {
@@ -7161,7 +7161,7 @@ void Tree::_accessibility_clean_info(TreeItem* p_item)
 	for (TreeItem::Cell& cell : p_item->cells) {
 		cell.accessibility_cell_element = RID();
 		for (TreeItem::Cell::Button& btn : cell.buttons) {
-			std::get<0>(btn) = RID();
+			tuple_get<0>(btn) = RID();
 		}
 	}
 
@@ -7289,35 +7289,35 @@ void Tree::_accessibility_update_item(Point2& r_ofs, TreeItem* p_item, int& r_ro
 
 				Vector2 ofst = Vector2(col_offset + cw, 0);
 				for (int j = cell.buttons.size() - 1; j >= 0; j--) {
-					if (std::get<0>(cell.buttons[j]).is_null()) {
-						std::get<0>(cell.buttons.write[j]) =
+					if (tuple_get<0>(cell.buttons[j]).is_null()) {
+						tuple_get<0>(cell.buttons.write[j]) =
 							AccessibilityServer::create_sub_element(
 								cell.accessibility_cell_element,
 								AccessibilityServerEnums::AccessibilityRole::ROLE_BUTTON);
 					}
 
 					AccessibilityServer::update_set_flag(
-						std::get<0>(cell.buttons[j]),
+						tuple_get<0>(cell.buttons[j]),
 						AccessibilityServerEnums::AccessibilityFlags::FLAG_DISABLED,
-						std::get<2>(cell.buttons[j]));
+						tuple_get<2>(cell.buttons[j]));
 					AccessibilityServer::update_set_tooltip(
-						std::get<0>(cell.buttons[j]), std::get<5>(cell.buttons[j]));
-					if (std::get<6>(cell.buttons[j]).is_empty()) {
+						tuple_get<0>(cell.buttons[j]), tuple_get<5>(cell.buttons[j]));
+					if (tuple_get<6>(cell.buttons[j]).is_empty()) {
 						AccessibilityServer::update_set_name(
-							std::get<0>(cell.buttons[j]), std::get<5>(cell.buttons[j]));
+							tuple_get<0>(cell.buttons[j]), tuple_get<5>(cell.buttons[j]));
 					}
 					else {
 						AccessibilityServer::update_set_name(
-							std::get<0>(cell.buttons[j]),
-							std::get<6>(cell.buttons[j]));
+							tuple_get<0>(cell.buttons[j]),
+							tuple_get<6>(cell.buttons[j]));
 					}
 
-					Ref<Texture2D> b = std::get<3>(cell.buttons[j]);
+					Ref<Texture2D> b = tuple_get<3>(cell.buttons[j]);
 					Size2 b_size = b->get_size() + tc_button_pressed->get_minimum_size();
 					ofst.x -= b_size.x;
 
 					AccessibilityServer::update_set_bounds(
-						std::get<0>(cell.buttons[j]), Rect2(ofst, b_size));
+						tuple_get<0>(cell.buttons[j]), Rect2(ofst, b_size));
 				}
 				col_offset += cw;
 			}
@@ -7441,21 +7441,21 @@ bool Tree::is_column_expanding(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), false);
 
-	return std::get<3>(columns[p_column]);
+	return tuple_get<3>(columns[p_column]);
 }
 
 int Tree::get_column_expand_ratio(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), 1);
 
-	return std::get<2>(columns[p_column]);
+	return tuple_get<2>(columns[p_column]);
 }
 
 bool Tree::is_column_clipping_content(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), false);
 
-	return std::get<4>(columns[p_column]);
+	return tuple_get<4>(columns[p_column]);
 }
 
 TreeItem* Tree::get_selected() const { return selected_item; }
@@ -7521,23 +7521,23 @@ int Tree::get_column_minimum_width(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), -1);
 
-	if (std::get<13>(columns[p_column])) {
+	if (tuple_get<13>(columns[p_column])) {
 		// Use the custom minimum width.
-		int min_width = std::get<1>(columns[p_column]);
+		int min_width = tuple_get<1>(columns[p_column]);
 
 		// Check if the visible title of the column is wider.
 		if (show_column_titles) {
 			const float padding = tc_title_button->get_margin(SIDE_LEFT) +
 								  tc_title_button->get_margin(SIDE_RIGHT);
 			min_width = MAX(tc_font
-									->get_string_size(std::get<7>(columns[p_column]),
+									->get_string_size(tuple_get<7>(columns[p_column]),
 										HORIZONTAL_ALIGNMENT_LEFT, -1, tc_font_size)
 									.width +
 								padding,
 				min_width);
 		}
 
-		if (root && !std::get<4>(columns[p_column])) {
+		if (root && !tuple_get<4>(columns[p_column])) {
 			int depth = 1;
 
 			TreeItem* last = nullptr;
@@ -7572,11 +7572,11 @@ int Tree::get_column_minimum_width(int p_column) const
 			}
 		}
 
-		std::get<12>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = min_width;
-		std::get<13>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = false;
+		tuple_get<12>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = min_width;
+		tuple_get<13>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = false;
 	}
 
-	return std::get<12>(columns[p_column]);
+	return tuple_get<12>(columns[p_column]);
 }
 
 int Tree::get_column_width(int p_column) const
@@ -7585,19 +7585,19 @@ int Tree::get_column_width(int p_column) const
 
 	int column_width = get_column_minimum_width(p_column);
 
-	if (std::get<3>(columns[p_column])) {
+	if (tuple_get<3>(columns[p_column])) {
 		int expand_area = _get_content_rect().size.width;
 		int expanding_total = 0;
 
 		for (int i = 0; i < columns.size(); i++) {
 			expand_area -= get_column_minimum_width(i);
-			if (std::get<3>(columns[i])) {
-				expanding_total += std::get<2>(columns[i]);
+			if (tuple_get<3>(columns[i])) {
+				expanding_total += tuple_get<2>(columns[i]);
 			}
 		}
 
 		if (expand_area >= expanding_total && expanding_total > 0) {
-			column_width += expand_area * std::get<2>(columns[p_column]) / expanding_total;
+			column_width += expand_area * tuple_get<2>(columns[p_column]) / expanding_total;
 		}
 	}
 
@@ -7614,10 +7614,10 @@ void Tree::propagate_set_columns(TreeItem* p_item)
 			cell.accessibility_cell_element = RID();
 		}
 		for (TreeItem::Cell::Button& btn : cell.buttons) {
-			if (std::get<0>(btn).is_valid()) {
+			if (tuple_get<0>(btn).is_valid()) {
 				AccessibilityServer::free_element(
-					std::get<0>(btn));
-				std::get<0>(btn) = RID();
+					tuple_get<0>(btn));
+				tuple_get<0>(btn) = RID();
 			}
 		}
 	}
@@ -7807,12 +7807,12 @@ Rect2 Tree::get_item_rect(TreeItem* p_item, int p_column, int p_button) const
 			// Compute total width of buttons block including spacings.
 			int buttons_width = 0;
 			for (int j = c.buttons.size() - 1; j >= 0; j--) {
-				Ref<Texture2D> b = std::get<3>(c.buttons[j]);
+				Ref<Texture2D> b = tuple_get<3>(c.buttons[j]);
 				Size2 size = b->get_size() + tc_button_pressed->get_minimum_size();
 				buttons_width += size.width + tc_button_margin;
 			}
 			for (int j = c.buttons.size() - 1; j >= 0; j--) {
-				Ref<Texture2D> b = std::get<3>(c.buttons[j]);
+				Ref<Texture2D> b = tuple_get<3>(c.buttons[j]);
 				Size2 size = b->get_size() + tc_button_pressed->get_minimum_size();
 				ofst.x -= size.x + tc_button_margin;
 
@@ -7855,37 +7855,37 @@ bool Tree::are_column_titles_visible() const { return show_column_titles; }
 String Tree::get_column_title(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return std::get<6>(columns[p_column]);
+	return tuple_get<6>(columns[p_column]);
 }
 
 void Tree::set_column_title_tooltip_text(int p_column, const String& p_tooltip)
 {
 	ERR_FAIL_INDEX(p_column, columns.size());
-	std::get<5>(columns.write[p_column]) = p_tooltip;
+	tuple_get<5>(columns.write[p_column]) = p_tooltip;
 }
 
 String Tree::get_column_title_tooltip_text(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return std::get<5>(columns[p_column]);
+	return tuple_get<5>(columns[p_column]);
 }
 
 HorizontalAlignment Tree::get_column_title_alignment(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), HorizontalAlignment::HORIZONTAL_ALIGNMENT_CENTER);
-	return std::get<8>(columns[p_column]);
+	return tuple_get<8>(columns[p_column]);
 }
 
 Control::TextDirection Tree::get_column_title_direction(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), TEXT_DIRECTION_INHERITED);
-	return std::get<11>(columns[p_column]);
+	return tuple_get<11>(columns[p_column]);
 }
 
 String Tree::get_column_title_language(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return std::get<10>(columns[p_column]);
+	return tuple_get<10>(columns[p_column]);
 }
 
 Point2 Tree::get_scroll() const
@@ -8336,7 +8336,7 @@ int Tree::_find_column_and_button_at_pos(
 		if (!cache_rtl && !p_item->cells[col].buttons.is_empty()) {
 			int button_w = 0;
 			for (int j = p_item->cells[col].buttons.size() - 1; j >= 0; j--) {
-				const Ref<Texture2D>& b = std::get<3>(p_item->cells[col].buttons[j]);
+				const Ref<Texture2D>& b = tuple_get<3>(p_item->cells[col].buttons[j]);
 				button_w += b->get_size().width +
 							tc_button_pressed->get_minimum_size().width +
 							tc_button_margin;
@@ -8351,7 +8351,7 @@ int Tree::_find_column_and_button_at_pos(
 		const int offset_button_width = tc_button_margin / 2;
 		const TreeItem::Cell& c = p_item->cells[col];
 		for (int j = c.buttons.size() - 1; j >= 0; j--) {
-			const Ref<Texture2D>& b = std::get<3>(c.buttons[j]);
+			const Ref<Texture2D>& b = tuple_get<3>(c.buttons[j]);
 			int w = b->get_size().width + tc_button_pressed->get_minimum_size().width;
 
 			if (x >= col_width - w - offset_button_width - 1) {
@@ -8482,7 +8482,7 @@ int Tree::get_button_id_at_position(const Point2& p_pos) const
 
 	if (p_pos == Vector2(Math::INF, Math::INF)) {
 		if (selected_item && selected_button >= 0) {
-			return std::get<1>(selected_item->cells[selected_col].buttons[selected_button]);
+			return tuple_get<1>(selected_item->cells[selected_col].buttons[selected_button]);
 		}
 	}
 	else {
@@ -8497,7 +8497,7 @@ int Tree::get_button_id_at_position(const Point2& p_pos) const
 		if (index == -1) {
 			return -1;
 		}
-		return std::get<1>(it->cells[col].buttons[index]);
+		return tuple_get<1>(it->cells[col].buttons[index]);
 	}
 	return -1;
 }

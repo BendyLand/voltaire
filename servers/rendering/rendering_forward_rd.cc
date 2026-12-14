@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -54,6 +55,7 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+#include "main/splash.gen.h"
 
 
 // ---------------------------------------------------------------------------
@@ -1957,7 +1959,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 	// global scope bindings
 	RD::draw_list_bind_uniform_set(draw_list, data->render_base_uniform_set, SCENE_UNIFORM_SET);
 	RD::draw_list_bind_uniform_set(
-		draw_list, std::get<8>(*p_params), RENDER_PASS_UNIFORM_SET);
+		draw_list, tuple_get<8>(*p_params), RENDER_PASS_UNIFORM_SET);
 	RD::draw_list_bind_uniform_set(
 		draw_list, SceneShaderForwardClustered::data->default_vec4_xform_uniform_set, TRANSFORMS_UNIFORM_SET);
 
@@ -1978,8 +1980,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 	SceneState::PushConstant push_constant;
 
 	if constexpr (p_pass_mode == PASS_MODE_DEPTH_MATERIAL) {
-		push_constant.uv_offset = Math::make_half_float(std::get<10>(*p_params).y) << 16;
-		push_constant.uv_offset |= Math::make_half_float(std::get<10>(*p_params).x);
+		push_constant.uv_offset = Math::make_half_float(tuple_get<10>(*p_params).y) << 16;
+		push_constant.uv_offset |= Math::make_half_float(tuple_get<10>(*p_params).x);
 	}
 	else {
 		push_constant.uv_offset = 0;
@@ -1988,8 +1990,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 	bool should_request_redraw = false;
 
 	for (uint32_t i = p_from_element; i < p_to_element; i++) {
-		const GeometryInstanceSurfaceDataCache* surf = std::get<0>(*p_params)[i];
-		const RenderElementInfo& element_info = std::get<1>(*p_params)[i];
+		const GeometryInstanceSurfaceDataCache* surf = tuple_get<0>(*p_params)[i];
+		const RenderElementInfo& element_info = tuple_get<1>(*p_params)[i];
 
 		if (p_pass_mode == PASS_MODE_COLOR && surf->color_pass_inclusion_mask &&
 			(p_color_pass_flags & surf->color_pass_inclusion_mask) == 0) {
@@ -2003,7 +2005,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			continue;
 		}
 
-		push_constant.base_index = i + std::get<14>(*p_params);
+		push_constant.base_index = i + tuple_get<14>(*p_params);
 
 		RID material_uniform_set;
 		void* mesh_surface;
@@ -2068,7 +2070,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 
 			if (cull_variant == SceneShaderForwardClustered::ShaderData::CULL_VARIANT_MAX) {
 				bool mirror = surf->owner->mirror;
-				if (std::get<3>(*p_params)) {
+				if (tuple_get<3>(*p_params)) {
 					mirror = !mirror;
 				}
 
@@ -2083,7 +2085,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		RID xforms_uniform_set = surf->owner->transforms_uniform_set;
 
 		SceneShaderForwardClustered::ShaderSpecialization pipeline_specialization =
-			std::get<16>(*p_params);
+			tuple_get<16>(*p_params);
 		pipeline_specialization.set_multimesh(
 			bool(surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH));
 		pipeline_specialization.set_multimesh_format_2d(
@@ -2097,7 +2099,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			pipeline_specialization.set_use_light_soft_shadows(uint32_t((element_info >> 8) & 1u));
 			pipeline_specialization.set_use_light_projector(uint32_t((element_info >> 9) & 1u));
 			pipeline_specialization.set_use_directional_soft_shadows(
-				std::get<15>(*p_params));
+				tuple_get<15>(*p_params));
 		}
 
 		pipeline_key.color_pass_flags = 0;
@@ -2137,18 +2139,18 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		case PASS_MODE_SHADOW:
 		case PASS_MODE_DEPTH: {
 			pipeline_key.version =
-				std::get<7>(*p_params) > 1
+				tuple_get<7>(*p_params) > 1
 					? SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW
 					: SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		} break;
 		case PASS_MODE_SHADOW_DP: {
 			ERR_FAIL_COND_MSG(
-				std::get<7>(*p_params) > 1, "Multiview not supported for shadow DP pass");
+				tuple_get<7>(*p_params) > 1, "Multiview not supported for shadow DP pass");
 			pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_DP;
 		} break;
 		case PASS_MODE_DEPTH_NORMAL_ROUGHNESS: {
 			pipeline_key.version =
-				std::get<7>(*p_params) > 1
+				tuple_get<7>(*p_params) > 1
 					? SceneShaderForwardClustered::
 						  PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW
 					: SceneShaderForwardClustered::
@@ -2156,7 +2158,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		} break;
 		case PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI: {
 			pipeline_key.version =
-				std::get<7>(*p_params) > 1
+				tuple_get<7>(*p_params) > 1
 					? SceneShaderForwardClustered::
 						  PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW
 					: SceneShaderForwardClustered::
@@ -2164,21 +2166,21 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		} break;
 		case PASS_MODE_DEPTH_MATERIAL: {
 			ERR_FAIL_COND_MSG(
-				std::get<7>(*p_params) > 1, "Multiview not supported for material pass");
+				tuple_get<7>(*p_params) > 1, "Multiview not supported for material pass");
 			pipeline_key.version =
 				SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL;
 		} break;
 		case PASS_MODE_SDF: {
 			// Note, SDF is prepared in world space, this shouldn't be a multiview buffer even when
 			// stereoscopic rendering is used.
-			ERR_FAIL_COND_MSG(std::get<7>(*p_params) > 1, "Multiview not supported for SDF pass");
+			ERR_FAIL_COND_MSG(tuple_get<7>(*p_params) > 1, "Multiview not supported for SDF pass");
 			pipeline_key.version =
 				SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_SDF;
 		} break;
 		}
 
 		pipeline_key.framebuffer_format_id = framebuffer_format;
-		pipeline_key.wireframe = std::get<9>(*p_params);
+		pipeline_key.wireframe = tuple_get<9>(*p_params);
 		pipeline_key.ubershader = 0;
 
 		bool emulate_point_size = shader->uses_point_size && SceneShaderForwardClustered::data->emulate_point_size;
@@ -2355,7 +2357,7 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
 {
 	// use template for faster performance (pass mode comparisons are inlined)
 
-	switch (std::get<4>(*p_params)) {
+	switch (tuple_get<4>(*p_params)) {
 #define VALID_FLAG_COMBINATION(f)                                                                  \
 	case f: {                                                                                      \
 		_render_list_template<PASS_MODE_COLOR, f>(                                                 \
@@ -2363,7 +2365,7 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
 	} break;
 
 	case PASS_MODE_COLOR: {
-		switch (std::get<5>(*p_params)) {
+		switch (tuple_get<5>(*p_params)) {
 			VALID_FLAG_COMBINATION(0);
 			VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_TRANSPARENT);
 			VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_TRANSPARENT | COLOR_PASS_FLAG_MULTIVIEW);
@@ -2380,7 +2382,7 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
 			VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_TRANSPARENT | COLOR_PASS_FLAG_MULTIVIEW |
 								   COLOR_PASS_FLAG_MOTION_VECTORS);
 		default: {
-			ERR_FAIL_MSG("Invalid color pass flag combination " + itos(std::get<5>(*p_params)));
+			ERR_FAIL_MSG("Invalid color pass flag combination " + itos(tuple_get<5>(*p_params)));
 		}
 		}
 
@@ -2991,11 +2993,11 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD* p_render_data)
 			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].first,
 				p_render_data->render_sdfgi_regions[i].second, exposure_normalization);
 		}
-		if (std::get<0>(*(p_render_data->sdfgi_update_data))) {
+		if (tuple_get<0>(*(p_render_data->sdfgi_update_data))) {
 			sdfgi->render_static_lights(p_render_data, rb,
-				std::get<1>(*(p_render_data->sdfgi_update_data)),
-				std::get<2>(*(p_render_data->sdfgi_update_data)),
-				std::get<3>(*(p_render_data->sdfgi_update_data)));
+				tuple_get<1>(*(p_render_data->sdfgi_update_data)),
+				tuple_get<2>(*(p_render_data->sdfgi_update_data)),
+				tuple_get<3>(*(p_render_data->sdfgi_update_data)));
 		}
 	}
 }
@@ -3102,41 +3104,41 @@ void RenderForwardClustered::_update_volumetric_fog(Ref<RenderSceneBuffersRD> p_
 		Ref<RendererRD::Fog::VolumetricFog> fog = p_render_buffers->get_custom_data(RB_SCOPE_FOG);
 
 		RendererRD::Fog::VolumetricFogSettings settings;
-		std::get<0>(settings) = size;
-		std::get<1>(settings) = RendererSceneRenderRD::data->time;
-		std::get<2>(settings) =
+		tuple_get<0>(settings) = size;
+		tuple_get<1>(settings) = RendererSceneRenderRD::data->time;
+		tuple_get<2>(settings) =
 			RendererSceneRenderRD::is_using_radiance_octmap_array();
-		std::get<3>(settings) =
+		tuple_get<3>(settings) =
 			RendererRD::LightStorage::get_max_cluster_elements();
-		std::get<4>(settings) =
+		tuple_get<4>(settings) =
 			RendererSceneRenderRD::get_volumetric_fog_filter_active();
 
-		std::get<5>(settings) = data->shadow_sampler;
-		std::get<7>(settings) =
+		tuple_get<5>(settings) = data->shadow_sampler;
+		tuple_get<7>(settings) =
 			RendererRD::LightStorage::owns_shadow_atlas(p_shadow_atlas)
 				? RendererRD::LightStorage::shadow_atlas_get_texture(
 					  p_shadow_atlas)
 				: RID();
-		std::get<6>(settings) = rbgi->get_voxel_gi_buffer();
-		std::get<8>(settings) =
+		tuple_get<6>(settings) = rbgi->get_voxel_gi_buffer();
+		tuple_get<8>(settings) =
 			RendererRD::LightStorage::get_omni_light_buffer();
-		std::get<9>(settings) =
+		tuple_get<9>(settings) =
 			RendererRD::LightStorage::get_spot_light_buffer();
-		std::get<10>(settings) =
+		tuple_get<10>(settings) =
 			RendererRD::LightStorage::get_area_light_buffer();
-		std::get<11>(settings) =
+		tuple_get<11>(settings) =
 			RendererRD::TextureStorage::area_light_atlas_get_texture();
-		std::get<12>(settings) =
+		tuple_get<12>(settings) =
 			RendererRD::LightStorage::directional_shadow_get_texture();
-		std::get<13>(settings) =
+		tuple_get<13>(settings) =
 			RendererRD::LightStorage::get_directional_light_buffer();
 
-		std::get<14>(settings) = fog;
-		std::get<15>(settings) = rb_data->cluster_builder;
-		std::get<17>(settings) = rbgi;
-		std::get<16>(settings) = sdfgi;
-		std::get<18>(settings) = p_environment;
-		std::get<19>(settings) = &RendererSceneRenderRD::data->sky;
+		tuple_get<14>(settings) = fog;
+		tuple_get<15>(settings) = rb_data->cluster_builder;
+		tuple_get<17>(settings) = rbgi;
+		tuple_get<16>(settings) = sdfgi;
+		tuple_get<18>(settings) = p_environment;
+		tuple_get<19>(settings) = &RendererSceneRenderRD::data->sky;
 
 		RendererRD::Fog::volumetric_fog_update(settings, p_cam_projection,
 			p_cam_transform, p_prev_cam_inv_transform, p_shadow_atlas, p_directional_light_count,
@@ -4437,21 +4439,21 @@ void RenderForwardClustered::_render_scene(
 				Vector2 jitter =
 					p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
 				RendererRD::FSR2Effect::Parameters params;
-				std::get<0>(params) = rb_data->get_fsr2_context();
-				std::get<1>(params) = rb->get_internal_size();
-				std::get<13>(params) = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
-				std::get<2>(params) = rb->get_internal_texture(v);
-				std::get<3>(params) = rb->get_depth_texture(v);
-				std::get<4>(params) = rb->get_velocity_buffer(false, v);
-				std::get<5>(params) = rb->get_internal_texture_reactive(v);
-				std::get<6>(params) = exposure;
-				std::get<7>(params) = rb->get_upscaled_texture(v);
-				std::get<8>(params) = p_render_data->scene_data->z_near;
-				std::get<9>(params) = p_render_data->scene_data->z_far;
-				std::get<10>(params) = fovy;
-				std::get<11>(params) = jitter;
-				std::get<12>(params) = float(RendererSceneRenderRD::data->time_step);
-				std::get<14>(params) =
+				tuple_get<0>(params) = rb_data->get_fsr2_context();
+				tuple_get<1>(params) = rb->get_internal_size();
+				tuple_get<13>(params) = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
+				tuple_get<2>(params) = rb->get_internal_texture(v);
+				tuple_get<3>(params) = rb->get_depth_texture(v);
+				tuple_get<4>(params) = rb->get_velocity_buffer(false, v);
+				tuple_get<5>(params) = rb->get_internal_texture_reactive(v);
+				tuple_get<6>(params) = exposure;
+				tuple_get<7>(params) = rb->get_upscaled_texture(v);
+				tuple_get<8>(params) = p_render_data->scene_data->z_near;
+				tuple_get<9>(params) = p_render_data->scene_data->z_far;
+				tuple_get<10>(params) = fovy;
+				tuple_get<11>(params) = jitter;
+				tuple_get<12>(params) = float(RendererSceneRenderRD::data->time_step);
+				tuple_get<14>(params) =
 					false; // FIXME: The engine does not provide a way to reset the accumulation.
 
 				Projection correction;
@@ -4461,7 +4463,7 @@ void RenderForwardClustered::_render_scene(
 				const Projection& cur_proj = p_render_data->scene_data->cam_projection;
 				const Transform3D& prev_transform = p_render_data->scene_data->prev_cam_transform;
 				const Transform3D& cur_transform = p_render_data->scene_data->cam_transform;
-				std::get<15>(params) = (correction * prev_proj) * prev_transform.affine_inverse() *
+				tuple_get<15>(params) = (correction * prev_proj) * prev_transform.affine_inverse() *
 									  cur_transform * (correction * cur_proj).inverse();
 
 				data->fsr2_effect->upscale(params);
@@ -4486,13 +4488,13 @@ void RenderForwardClustered::_render_scene(
 
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				RendererRD::MFXTemporalEffect::Params params;
-				std::get<0>(params) = rb->get_internal_texture(v);
-				std::get<1>(params) = rb->get_depth_texture(v);
-				std::get<2>(params) = rb->get_velocity_buffer(false, v);
-				std::get<3>(params) = exposure;
-				std::get<4>(params) = rb->get_upscaled_texture(v);
-				std::get<5>(params) = jitter;
-				std::get<6>(params) = reset;
+				tuple_get<0>(params) = rb->get_internal_texture(v);
+				tuple_get<1>(params) = rb->get_depth_texture(v);
+				tuple_get<2>(params) = rb->get_velocity_buffer(false, v);
+				tuple_get<3>(params) = exposure;
+				tuple_get<4>(params) = rb->get_upscaled_texture(v);
+				tuple_get<5>(params) = jitter;
+				tuple_get<6>(params) = reset;
 
 				data->mfx_temporal_effect->process(rb_data->get_mfx_temporal_context(), params);
 			}
@@ -4887,20 +4889,20 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer,
 			flip_cull = !flip_cull;
 		}
 
-		std::get<0>(shadow_pass) = render_list_from;
-		std::get<1>(shadow_pass) = render_list_size;
-		std::get<9>(shadow_pass) = flip_cull;
-		std::get<2>(shadow_pass) = pass_mode;
+		tuple_get<0>(shadow_pass) = render_list_from;
+		tuple_get<1>(shadow_pass) = render_list_size;
+		tuple_get<9>(shadow_pass) = flip_cull;
+		tuple_get<2>(shadow_pass) = pass_mode;
 
-		std::get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
-		std::get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
-		std::get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
+		tuple_get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
+		tuple_get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
+		tuple_get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
 
-		std::get<6>(shadow_pass) = p_framebuffer;
-		std::get<8>(shadow_pass) = p_begin || p_clear_region;
-		std::get<7>(shadow_pass) = p_rect;
+		tuple_get<6>(shadow_pass) = p_framebuffer;
+		tuple_get<8>(shadow_pass) = p_begin || p_clear_region;
+		tuple_get<7>(shadow_pass) = p_rect;
 
-		std::get<10>(shadow_pass) = uniform_buffer_index;
+		tuple_get<10>(shadow_pass) = uniform_buffer_index;
 
 		data->scene_state.shadow_passes.push_back(shadow_pass);
 	}
@@ -4919,9 +4921,9 @@ void RenderForwardClustered::_render_shadow_process()
 		// render passes need to be configured after instance buffer is done, since they need the
 		// latest version
 		SceneState::ShadowPass& shadow_pass = data->scene_state.shadow_passes[i];
-		std::get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
+		tuple_get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
 			false, RID(), RendererRD::MaterialStorage::samplers_rd_get_default(),
-			std::get<10>(shadow_pass), false);
+			tuple_get<10>(shadow_pass), false);
 	}
 
 	RD::draw_command_end_label();
@@ -4933,14 +4935,14 @@ void RenderForwardClustered::_render_shadow_end()
 
 	for (SceneState::ShadowPass& shadow_pass : data->scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters = make_render_list_params(
-			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + std::get<0>(shadow_pass),
-			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + std::get<0>(shadow_pass),
-			std::get<1>(shadow_pass), std::get<9>(shadow_pass), std::get<2>(shadow_pass), 0, true, false,
-			std::get<3>(shadow_pass), false, Vector2(), std::get<4>(shadow_pass),
-			std::get<5>(shadow_pass), 1, std::get<0>(shadow_pass));
-		_render_list_with_draw_list(&render_list_parameters, std::get<6>(shadow_pass),
-			std::get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
-			0.0f, 0, std::get<7>(shadow_pass));
+			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + tuple_get<0>(shadow_pass),
+			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + tuple_get<0>(shadow_pass),
+			tuple_get<1>(shadow_pass), tuple_get<9>(shadow_pass), tuple_get<2>(shadow_pass), 0, true, false,
+			tuple_get<3>(shadow_pass), false, Vector2(), tuple_get<4>(shadow_pass),
+			tuple_get<5>(shadow_pass), 1, tuple_get<0>(shadow_pass));
+		_render_list_with_draw_list(&render_list_parameters, tuple_get<6>(shadow_pass),
+			tuple_get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
+			0.0f, 0, tuple_get<7>(shadow_pass));
 	}
 
 	RD::draw_command_end_label();
@@ -6960,17 +6962,17 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 	// Set the attributes common to all pipelines.
 	SceneShaderForwardClustered::ShaderData::PipelineKey pipeline_key;
 	pipeline_key.cull_mode = RDC::POLYGON_CULL_DISABLED;
-	pipeline_key.primitive_type = RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<0>(p_surface));
+	pipeline_key.primitive_type = RendererRD::MeshStorage::mesh_surface_get_primitive(tuple_get<0>(p_surface));
 	pipeline_key.wireframe = false;
 
 	// Grab the shader and surface used for most passes.
 	const uint32_t multiview_iterations = multiview_enabled ? 2 : 1;
 	const uint32_t lightmap_iterations =
-		bool(p_global & GPD_USE_LIGHTMAPS) && std::get<8>(p_surface) ? 2 : 1;
-	const uint32_t alpha_iterations = std::get<6>(p_surface) ? 2 : 1;
+		bool(p_global & GPD_USE_LIGHTMAPS) && tuple_get<8>(p_surface) ? 2 : 1;
+	const uint32_t alpha_iterations = tuple_get<6>(p_surface) ? 2 : 1;
 	for (uint32_t multiview = 0; multiview < multiview_iterations; multiview++) {
 		for (uint32_t lightmap = 0; lightmap < lightmap_iterations; lightmap++) {
-			for (uint32_t alpha = std::get<5>(p_surface) ? 0 : 1; alpha < alpha_iterations;
+			for (uint32_t alpha = tuple_get<5>(p_surface) ? 0 : 1; alpha < alpha_iterations;
 				 alpha++) {
 				// Generate all the possible variants used during the color pass.
 				pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_COLOR_PASS;
@@ -6995,8 +6997,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 					pipeline_key.framebuffer_format_id =
 						_get_reflection_probe_color_framebuffer_format_for_pipeline(
 							octmap_use_storage);
-					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-						true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+						true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 				}
 
 				// View count is assumed to be 2 as the configuration is dependent on the viewport.
@@ -7005,8 +7007,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(
 					buffers_color_format, buffers_can_be_storage,
 					RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), false, false, view_count);
-				_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
-					std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+				_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface), true,
+					tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 				// Generate all the possible variants used during the advanced color passes.
 				const uint32_t separate_specular_iterations =
@@ -7039,15 +7041,15 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 								buffers_can_be_storage,
 								RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), separate_specular,
 								motion_vectors, view_count);
-						_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-							true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+						_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+							true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 					}
 				}
 			}
 		}
 	}
 
-	if (!std::get<7>(p_surface)) {
+	if (!tuple_get<7>(p_surface)) {
 		return;
 	}
 
@@ -7062,8 +7064,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 			SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), true, false);
-		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface), true,
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (bool(p_global & GPD_USE_VOXELGI)) {
@@ -7072,8 +7074,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 			PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), true, true);
-		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface), true,
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (bool(p_global & GPD_USE_SDFGI)) {
@@ -7081,35 +7083,35 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_SDF;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), false, false);
-		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface), true,
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		// Depth pass with SDFGI support for an empty framebuffer.
 		pipeline_key.framebuffer_format_id = RD::framebuffer_format_create_empty();
-		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface), true,
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	// The dedicated depth passes use a different version of the surface and the shader.
 	pipeline_key.primitive_type =
-		RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<1>(p_surface));
+		RendererRD::MeshStorage::mesh_surface_get_primitive(tuple_get<1>(p_surface));
 	pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 	pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 		buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)), false, false);
-	_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface), true,
-		std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+	_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface), true,
+		tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 	if (bool(p_global & GPD_USE_SHADOW_DUAL_PARABOLOID)) {
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_DP;
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (bool(p_global & GPD_USE_SHADOW_CUBEMAPS)) {
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id = _get_shadow_cubemap_framebuffer_format_for_pipeline();
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	// Atlas shadowmaps (omni lights) can be in both 16-bit and 32-bit versions.
@@ -7120,13 +7122,13 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_shadow_atlas_framebuffer_format_for_pipeline(use_16_bits);
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		if (bool(p_global & GPD_USE_SHADOW_DUAL_PARABOLOID)) {
 			pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_DP;
-			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
-				std::get<1>(p_surface), true, std::get<4>(p_surface), p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface),
+				tuple_get<1>(p_surface), true, tuple_get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 	}
@@ -7137,8 +7139,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_reflection_probe_depth_framebuffer_format_for_pipeline();
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			true, tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 }
 
@@ -7152,18 +7154,18 @@ void RenderForwardClustered::_mesh_generate_all_pipelines_for_surface_cache(
 	bool uses_fade = (multiplied_fade_alpha < FADE_ALPHA_PASS_THRESHOLD) ||
 					 p_surface_cache->owner->fade_near || p_surface_cache->owner->fade_far;
 	SurfacePipelineData surface;
-	std::get<0>(surface) = p_surface_cache->surface;
-	std::get<1>(surface) = p_surface_cache->surface_shadow;
-	std::get<2>(surface) = p_surface_cache->shader;
-	std::get<3>(surface) = p_surface_cache->shader_shadow;
-	std::get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
-	std::get<5>(surface) = !uses_alpha_pass;
-	std::get<6>(surface) = uses_alpha_pass || uses_fade;
-	std::get<7>(surface) =
+	tuple_get<0>(surface) = p_surface_cache->surface;
+	tuple_get<1>(surface) = p_surface_cache->surface_shadow;
+	tuple_get<2>(surface) = p_surface_cache->shader;
+	tuple_get<3>(surface) = p_surface_cache->shader_shadow;
+	tuple_get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
+	tuple_get<5>(surface) = !uses_alpha_pass;
+	tuple_get<6>(surface) = uses_alpha_pass || uses_fade;
+	tuple_get<7>(surface) =
 		(p_surface_cache->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) != 0;
-	std::get<8>(surface) =
+	tuple_get<8>(surface) =
 		p_surface_cache->owner->lightmap_instance.is_valid() || p_surface_cache->owner->lightmap_sh;
 	_mesh_compile_pipelines_for_surface(surface, p_global, RSE::PIPELINE_SOURCE_SURFACE);
 }
@@ -7309,17 +7311,17 @@ void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_backgrou
 		}
 
 		SurfacePipelineData surface;
-		std::get<0>(surface) = mesh_surface;
-		std::get<1>(surface) = mesh_surface_shadow;
-		std::get<2>(surface) = shader;
-		std::get<3>(surface) = shader_shadow;
-		std::get<4>(surface) = RendererRD::MeshStorage::mesh_needs_instance(p_mesh, true);
-		std::get<5>(surface) = !material->shader_data->uses_alpha_pass();
-		std::get<6>(surface) = material->shader_data->uses_alpha_pass();
-		std::get<7>(surface) =
-			std::get<5>(surface) ||
-			(std::get<6>(surface) && material->shader_data->uses_depth_in_alpha_pass());
-		std::get<8>(surface) =
+		tuple_get<0>(surface) = mesh_surface;
+		tuple_get<1>(surface) = mesh_surface_shadow;
+		tuple_get<2>(surface) = shader;
+		tuple_get<3>(surface) = shader_shadow;
+		tuple_get<4>(surface) = RendererRD::MeshStorage::mesh_needs_instance(p_mesh, true);
+		tuple_get<5>(surface) = !material->shader_data->uses_alpha_pass();
+		tuple_get<6>(surface) = material->shader_data->uses_alpha_pass();
+		tuple_get<7>(surface) =
+			tuple_get<5>(surface) ||
+			(tuple_get<6>(surface) && material->shader_data->uses_depth_in_alpha_pass());
+		tuple_get<8>(surface) =
 			RendererRD::MeshStorage::mesh_surface_get_format(mesh_surface) & RSE::ARRAY_FORMAT_TEX_UV2;
 		_mesh_compile_pipelines_for_surface(
 			surface, data->global_pipeline_data_required, RSE::PIPELINE_SOURCE_MESH, &pipeline_pairs);
@@ -7659,11 +7661,11 @@ void RendererSceneRenderImplementation::RenderForwardClustered::_render_list_wit
 	uint32_t p_clear_stencil_value, const Rect2& p_region)
 {
 	RD::FramebufferFormatID fb_format = RD::framebuffer_get_format(p_framebuffer);
-	std::get<13>(*p_params) = fb_format;
+	tuple_get<13>(*p_params) = fb_format;
 
 	RD::DrawListID draw_list = RD::draw_list_begin(p_framebuffer, RD::DrawFlags(p_draw_flags),
 		p_clear_color_values, p_clear_depth_value, p_clear_stencil_value, p_region);
-	_render_list(draw_list, fb_format, p_params, 0, std::get<2>(*p_params));
+	_render_list(draw_list, fb_format, p_params, 0, tuple_get<2>(*p_params));
 	RD::draw_list_end();
 }
 
@@ -7860,26 +7862,26 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 		uint32_t stencil_mask = 255;
 
 		RDC::PipelineDepthStencilState::StencilOperationState op = RDC::PipelineDepthStencilState::make_stencil_op_state();
-		std::get<0>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<1>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<2>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<3>(op) = stencil_compare_rd_table[stencil_compare];
-		std::get<4>(op) = 0;
-		std::get<5>(op) = 0;
-		std::get<6>(op) = stencil_reference;
+		tuple_get<0>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<1>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<2>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<3>(op) = stencil_compare_rd_table[stencil_compare];
+		tuple_get<4>(op) = 0;
+		tuple_get<5>(op) = 0;
+		tuple_get<6>(op) = stencil_reference;
 
 		if (stencil_flags & STENCIL_FLAG_READ) {
-			std::get<4>(op) = stencil_mask;
+			tuple_get<4>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE) {
-			std::get<1>(op) = RDC::STENCIL_OP_REPLACE;
-			std::get<5>(op) = stencil_mask;
+			tuple_get<1>(op) = RDC::STENCIL_OP_REPLACE;
+			tuple_get<5>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
-			std::get<2>(op) = RDC::STENCIL_OP_REPLACE;
-			std::get<5>(op) = stencil_mask;
+			tuple_get<2>(op) = RDC::STENCIL_OP_REPLACE;
+			tuple_get<5>(op) = stencil_mask;
 		}
 
 		depth_stencil_state.front_op = op;
@@ -7914,18 +7916,18 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
 
 	RDC::PipelineMultisampleState multisample_state;
-	std::get<0>(multisample_state) = RD::framebuffer_format_get_texture_samples(
+	tuple_get<0>(multisample_state) = RD::framebuffer_format_get_texture_samples(
 		p_pipeline_key.framebuffer_format_id, 0);
 
 	RDC::PipelineColorBlendState blend_state;
 	if (p_pipeline_key.version == PIPELINE_VERSION_COLOR_PASS) {
 		if (p_pipeline_key.color_pass_flags & PIPELINE_COLOR_PASS_FLAG_TRANSPARENT) {
 			if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
-				std::get<4>(multisample_state) = true;
+				tuple_get<4>(multisample_state) = true;
 			}
 			else if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
-				std::get<4>(multisample_state) = true;
-				std::get<5>(multisample_state) = true;
+				tuple_get<4>(multisample_state) = true;
+				tuple_get<5>(multisample_state) = true;
 			}
 
 			blend_state = blend_state_color_blend;
@@ -8035,13 +8037,13 @@ uint64_t SceneShaderForwardClustered::ShaderData::get_vertex_input_mask(
 	// expensive due to high contention and the necessary mutex, we cache the result instead.
 	uint16_t shader_version =
 		_get_shader_version(p_pipeline_version, p_color_pass_flags, p_ubershader);
-	uint64_t input_mask = vertex_input_masks[shader_version].load(std::memory_order_relaxed);
+	uint64_t input_mask = vertex_input_masks[shader_version].load(ATOMIC_MEM_RELAXED);
 	if (input_mask == 0) {
 		RID shader_rid = _get_shader_variant(shader_version);
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
 
 		input_mask = RD::shader_get_vertex_input_attribute_mask(shader_rid);
-		vertex_input_masks[shader_version].store(input_mask, std::memory_order_relaxed);
+		vertex_input_masks[shader_version].store(input_mask, ATOMIC_MEM_RELAXED);
 	}
 
 	return input_mask;
@@ -8143,76 +8145,76 @@ void RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData:
 	int stencil_referencei = -1;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<6>(actions) = &stencil_referencei;
+	tuple_get<6>(actions) = &stencil_referencei;
 
-	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_premul_alpha"] = Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
+	tuple_get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
+	tuple_get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
+	tuple_get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
+	tuple_get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
+	tuple_get<1>(actions)["blend_premul_alpha"] = Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
 
-	std::get<1>(actions)["alpha_to_coverage"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
-	std::get<1>(actions)["alpha_to_coverage_and_one"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
+	tuple_get<1>(actions)["alpha_to_coverage"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
+	tuple_get<1>(actions)["alpha_to_coverage_and_one"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
 
-	std::get<1>(actions)["depth_draw_never"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_DISABLED);
-	std::get<1>(actions)["depth_draw_opaque"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_OPAQUE);
-	std::get<1>(actions)["depth_draw_always"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_ALWAYS);
+	tuple_get<1>(actions)["depth_draw_never"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_DISABLED);
+	tuple_get<1>(actions)["depth_draw_opaque"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_OPAQUE);
+	tuple_get<1>(actions)["depth_draw_always"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_ALWAYS);
 
-	std::get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
-	std::get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
+	tuple_get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
+	tuple_get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
 
-	std::get<1>(actions)["cull_disabled"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_DISABLED);
-	std::get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
-	std::get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
+	tuple_get<1>(actions)["cull_disabled"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_DISABLED);
+	tuple_get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
+	tuple_get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
 
-	std::get<2>(actions)["unshaded"] = &unshaded;
-	std::get<2>(actions)["wireframe"] = &wireframe;
-	std::get<2>(actions)["particle_trails"] = &uses_particle_trails;
-	std::get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
-	std::get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
+	tuple_get<2>(actions)["unshaded"] = &unshaded;
+	tuple_get<2>(actions)["wireframe"] = &wireframe;
+	tuple_get<2>(actions)["particle_trails"] = &uses_particle_trails;
+	tuple_get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
+	tuple_get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
 
-	std::get<3>(actions)["ALPHA"] = &uses_alpha;
-	std::get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha_clip;
-	std::get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha_clip;
-	std::get<3>(actions)["ALPHA_ANTIALIASING_EDGE"] = &uses_alpha_antialiasing;
-	std::get<3>(actions)["ALPHA_TEXTURE_COORDINATE"] = &uses_alpha_antialiasing;
-	std::get<3>(actions)["ROUGHNESS"] = &uses_roughness;
-	std::get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
-	std::get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
-	std::get<3>(actions)["POINT_SIZE"] = &uses_point_size;
-	std::get<3>(actions)["TIME"] = &uses_time;
-	std::get<3>(actions)["NORMAL"] = &uses_normal;
-	std::get<3>(actions)["NORMAL_MAP"] = &uses_normal_map;
-	std::get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_map;
-	std::get<3>(actions)["TANGENT"] = &uses_tangent;
-	std::get<3>(actions)["BINORMAL"] = &uses_tangent;
-	std::get<3>(actions)["ANISOTROPY"] = &uses_tangent;
-	std::get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
+	tuple_get<3>(actions)["ALPHA"] = &uses_alpha;
+	tuple_get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha_clip;
+	tuple_get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha_clip;
+	tuple_get<3>(actions)["ALPHA_ANTIALIASING_EDGE"] = &uses_alpha_antialiasing;
+	tuple_get<3>(actions)["ALPHA_TEXTURE_COORDINATE"] = &uses_alpha_antialiasing;
+	tuple_get<3>(actions)["ROUGHNESS"] = &uses_roughness;
+	tuple_get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
+	tuple_get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
+	tuple_get<3>(actions)["POINT_SIZE"] = &uses_point_size;
+	tuple_get<3>(actions)["TIME"] = &uses_time;
+	tuple_get<3>(actions)["NORMAL"] = &uses_normal;
+	tuple_get<3>(actions)["NORMAL_MAP"] = &uses_normal_map;
+	tuple_get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_map;
+	tuple_get<3>(actions)["TANGENT"] = &uses_tangent;
+	tuple_get<3>(actions)["BINORMAL"] = &uses_tangent;
+	tuple_get<3>(actions)["ANISOTROPY"] = &uses_tangent;
+	tuple_get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
 
-	std::get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
-	std::get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
-	std::get<4>(actions)["VERTEX"] = &uses_vertex;
-	std::get<4>(actions)["POSITION"] = &uses_position;
-	std::get<4>(actions)["TANGENT"] = &writes_tangent;
-	std::get<4>(actions)["BINORMAL"] = &writes_tangent;
-	std::get<4>(actions)["Z_CLIP_SCALE"] = &uses_z_clip_scale;
+	tuple_get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
+	tuple_get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
+	tuple_get<4>(actions)["VERTEX"] = &uses_vertex;
+	tuple_get<4>(actions)["POSITION"] = &uses_position;
+	tuple_get<4>(actions)["TANGENT"] = &writes_tangent;
+	tuple_get<4>(actions)["BINORMAL"] = &writes_tangent;
+	tuple_get<4>(actions)["Z_CLIP_SCALE"] = &uses_z_clip_scale;
 
-	std::get<5>(actions)["read"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_READ);
-	std::get<5>(actions)["write"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE);
-	std::get<5>(actions)["write_depth_fail"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL);
-	std::get<5>(actions)["compare_less"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS);
-	std::get<5>(actions)["compare_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_EQUAL);
-	std::get<5>(actions)["compare_less_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS_OR_EQUAL);
-	std::get<5>(actions)["compare_greater"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER);
-	std::get<5>(actions)["compare_not_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_NOT_EQUAL);
-	std::get<5>(actions)["compare_greater_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER_OR_EQUAL);
-	std::get<5>(actions)["compare_always"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_ALWAYS);
+	tuple_get<5>(actions)["read"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_READ);
+	tuple_get<5>(actions)["write"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE);
+	tuple_get<5>(actions)["write_depth_fail"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL);
+	tuple_get<5>(actions)["compare_less"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS);
+	tuple_get<5>(actions)["compare_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_EQUAL);
+	tuple_get<5>(actions)["compare_less_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS_OR_EQUAL);
+	tuple_get<5>(actions)["compare_greater"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER);
+	tuple_get<5>(actions)["compare_not_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_NOT_EQUAL);
+	tuple_get<5>(actions)["compare_greater_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER_OR_EQUAL);
+	tuple_get<5>(actions)["compare_always"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_ALWAYS);
 
-	std::get<7>(actions) = &uniforms;
+	tuple_get<7>(actions) = &uniforms;
 
 	ERR_FAIL_NULL(SceneShaderForwardClustered::data);
 	MutexLock lock(SceneShaderForwardClustered::shader_mutex);
@@ -8242,13 +8244,13 @@ void RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData:
 		depth_test = DEPTH_TEST_ENABLED;
 	}
 	cull_mode = RSE::CullMode(cull_modei);
-	uses_vertex_time = std::get<9>(gen_code);
-	uses_fragment_time = std::get<8>(gen_code);
-	uses_screen_texture_mipmaps = std::get<10>(gen_code);
-	uses_screen_texture = std::get<11>(gen_code);
-	uses_depth_texture = std::get<12>(gen_code);
-	uses_normal_texture = std::get<13>(gen_code);
-	uses_discard = std::get<7>(gen_code);
+	uses_vertex_time = tuple_get<9>(gen_code);
+	uses_fragment_time = tuple_get<8>(gen_code);
+	uses_screen_texture_mipmaps = tuple_get<10>(gen_code);
+	uses_screen_texture = tuple_get<11>(gen_code);
+	uses_depth_texture = tuple_get<12>(gen_code);
+	uses_normal_texture = tuple_get<13>(gen_code);
+	uses_discard = tuple_get<7>(gen_code);
 	uses_blend_alpha = (blend_mode != BLEND_MODE_MIX && blend_mode != BLEND_MODE_DISABLED);
 	uses_normal |= uses_normal_map;
 	uses_normal |= uses_bent_normal_map;
@@ -8265,13 +8267,13 @@ void RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData:
 	pipeline_hash_map.clear_pipelines();
 
 	SceneShaderForwardClustered::data->shader.version_set_code(
-		version, std::get<6>(gen_code), std::get<4>(gen_code),
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+		version, tuple_get<6>(gen_code), tuple_get<4>(gen_code),
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 	valid = true;
 }
 
@@ -8419,204 +8421,204 @@ void SceneShaderForwardClustered::init(const String p_defines)
 		// shader compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["MODEL_MATRIX"] = "read_model_matrix";
-		std::get<0>(actions)["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
-		std::get<0>(actions)["VIEW_MATRIX"] = "read_view_matrix";
-		std::get<0>(actions)["INV_VIEW_MATRIX"] = "inv_view_matrix";
-		std::get<0>(actions)["PROJECTION_MATRIX"] = "projection_matrix";
-		std::get<0>(actions)["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
-		std::get<0>(actions)["MODELVIEW_MATRIX"] = "modelview";
-		std::get<0>(actions)["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
-		std::get<0>(actions)["MAIN_CAM_INV_VIEW_MATRIX"] = "scene_data.main_cam_inv_view_matrix";
+		tuple_get<0>(actions)["MODEL_MATRIX"] = "read_model_matrix";
+		tuple_get<0>(actions)["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
+		tuple_get<0>(actions)["VIEW_MATRIX"] = "read_view_matrix";
+		tuple_get<0>(actions)["INV_VIEW_MATRIX"] = "inv_view_matrix";
+		tuple_get<0>(actions)["PROJECTION_MATRIX"] = "projection_matrix";
+		tuple_get<0>(actions)["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+		tuple_get<0>(actions)["MODELVIEW_MATRIX"] = "modelview";
+		tuple_get<0>(actions)["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
+		tuple_get<0>(actions)["MAIN_CAM_INV_VIEW_MATRIX"] = "scene_data.main_cam_inv_view_matrix";
 
-		std::get<0>(actions)["VERTEX"] = "vertex";
-		std::get<0>(actions)["NORMAL"] = "normal_highp";
-		std::get<0>(actions)["TANGENT"] = "tangent";
-		std::get<0>(actions)["BINORMAL"] = "binormal";
-		std::get<0>(actions)["POSITION"] = "position";
-		std::get<0>(actions)["UV"] = "uv_interp";
-		std::get<0>(actions)["UV2"] = "uv2_interp";
-		std::get<0>(actions)["COLOR"] = "color_interp";
-		std::get<0>(actions)["POINT_SIZE"] = "point_size";
-		std::get<0>(actions)["INSTANCE_ID"] = "INSTANCE_INDEX";
-		std::get<0>(actions)["VERTEX_ID"] = "VERTEX_INDEX";
-		std::get<0>(actions)["Z_CLIP_SCALE"] = "z_clip_scale";
+		tuple_get<0>(actions)["VERTEX"] = "vertex";
+		tuple_get<0>(actions)["NORMAL"] = "normal_highp";
+		tuple_get<0>(actions)["TANGENT"] = "tangent";
+		tuple_get<0>(actions)["BINORMAL"] = "binormal";
+		tuple_get<0>(actions)["POSITION"] = "position";
+		tuple_get<0>(actions)["UV"] = "uv_interp";
+		tuple_get<0>(actions)["UV2"] = "uv2_interp";
+		tuple_get<0>(actions)["COLOR"] = "color_interp";
+		tuple_get<0>(actions)["POINT_SIZE"] = "point_size";
+		tuple_get<0>(actions)["INSTANCE_ID"] = "INSTANCE_INDEX";
+		tuple_get<0>(actions)["VERTEX_ID"] = "VERTEX_INDEX";
+		tuple_get<0>(actions)["Z_CLIP_SCALE"] = "z_clip_scale";
 
-		std::get<0>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "alpha_scissor_threshold";
-		std::get<0>(actions)["ALPHA_HASH_SCALE"] = "alpha_hash_scale";
-		std::get<0>(actions)["ALPHA_ANTIALIASING_EDGE"] = "alpha_antialiasing_edge";
-		std::get<0>(actions)["ALPHA_TEXTURE_COORDINATE"] = "alpha_texture_coordinate";
+		tuple_get<0>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "alpha_scissor_threshold";
+		tuple_get<0>(actions)["ALPHA_HASH_SCALE"] = "alpha_hash_scale";
+		tuple_get<0>(actions)["ALPHA_ANTIALIASING_EDGE"] = "alpha_antialiasing_edge";
+		tuple_get<0>(actions)["ALPHA_TEXTURE_COORDINATE"] = "alpha_texture_coordinate";
 
 		// builtins
 
-		std::get<0>(actions)["TIME"] = "global_time";
-		std::get<0>(actions)["EXPOSURE"] =
+		tuple_get<0>(actions)["TIME"] = "global_time";
+		tuple_get<0>(actions)["EXPOSURE"] =
 			"(1.0 / scene_data_block.data.emissive_exposure_normalization)";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["OUTPUT_IS_SRGB"] = "SHADER_IS_SRGB";
-		std::get<0>(actions)["CLIP_SPACE_FAR"] = "SHADER_SPACE_FAR";
-		std::get<0>(actions)["IN_SHADOW_PASS"] =
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["OUTPUT_IS_SRGB"] = "SHADER_IS_SRGB";
+		tuple_get<0>(actions)["CLIP_SPACE_FAR"] = "SHADER_SPACE_FAR";
+		tuple_get<0>(actions)["IN_SHADOW_PASS"] =
 			"bool(scene_data_block.data.flags & SCENE_DATA_FLAGS_IN_SHADOW_PASS)";
-		std::get<0>(actions)["VIEWPORT_SIZE"] = "read_viewport_size";
+		tuple_get<0>(actions)["VIEWPORT_SIZE"] = "read_viewport_size";
 
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
-		std::get<0>(actions)["FRONT_FACING"] = "gl_FrontFacing";
-		std::get<0>(actions)["NORMAL_MAP"] = "normal_map";
-		std::get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
-		std::get<0>(actions)["BENT_NORMAL_MAP"] = "bent_normal_map";
-		std::get<0>(actions)["ALBEDO"] = "albedo_highp";
-		std::get<0>(actions)["ALPHA"] = "alpha_highp";
-		std::get<0>(actions)["PREMUL_ALPHA_FACTOR"] = "premul_alpha";
-		std::get<0>(actions)["METALLIC"] = "metallic_highp";
-		std::get<0>(actions)["SPECULAR"] = "specular";
-		std::get<0>(actions)["ROUGHNESS"] = "roughness_highp";
-		std::get<0>(actions)["RIM"] = "rim";
-		std::get<0>(actions)["RIM_TINT"] = "rim_tint";
-		std::get<0>(actions)["CLEARCOAT"] = "clearcoat";
-		std::get<0>(actions)["CLEARCOAT_ROUGHNESS"] = "clearcoat_roughness";
-		std::get<0>(actions)["ANISOTROPY"] = "anisotropy";
-		std::get<0>(actions)["ANISOTROPY_FLOW"] = "anisotropy_flow";
-		std::get<0>(actions)["SSS_STRENGTH"] = "sss_strength";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_COLOR"] = "transmittance_color";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "transmittance_depth";
-		std::get<0>(actions)["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
-		std::get<0>(actions)["BACKLIGHT"] = "backlight";
-		std::get<0>(actions)["AO"] = "ao";
-		std::get<0>(actions)["AO_LIGHT_AFFECT"] = "ao_light_affect";
-		std::get<0>(actions)["EMISSION"] = "emission";
-		std::get<0>(actions)["POINT_COORD"] = "point_coord";
-		std::get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
-		std::get<0>(actions)["SCREEN_UV"] = "screen_uv";
-		std::get<0>(actions)["DEPTH"] = "gl_FragDepth";
-		std::get<0>(actions)["FOG"] = "fog";
-		std::get<0>(actions)["RADIANCE"] = "custom_radiance";
-		std::get<0>(actions)["IRRADIANCE"] = "custom_irradiance";
-		std::get<0>(actions)["BONE_INDICES"] = "bone_attrib";
-		std::get<0>(actions)["BONE_WEIGHTS"] = "weight_attrib";
-		std::get<0>(actions)["CUSTOM0"] = "custom0_attrib";
-		std::get<0>(actions)["CUSTOM1"] = "custom1_attrib";
-		std::get<0>(actions)["CUSTOM2"] = "custom2_attrib";
-		std::get<0>(actions)["CUSTOM3"] = "custom3_attrib";
-		std::get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["FRONT_FACING"] = "gl_FrontFacing";
+		tuple_get<0>(actions)["NORMAL_MAP"] = "normal_map";
+		tuple_get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
+		tuple_get<0>(actions)["BENT_NORMAL_MAP"] = "bent_normal_map";
+		tuple_get<0>(actions)["ALBEDO"] = "albedo_highp";
+		tuple_get<0>(actions)["ALPHA"] = "alpha_highp";
+		tuple_get<0>(actions)["PREMUL_ALPHA_FACTOR"] = "premul_alpha";
+		tuple_get<0>(actions)["METALLIC"] = "metallic_highp";
+		tuple_get<0>(actions)["SPECULAR"] = "specular";
+		tuple_get<0>(actions)["ROUGHNESS"] = "roughness_highp";
+		tuple_get<0>(actions)["RIM"] = "rim";
+		tuple_get<0>(actions)["RIM_TINT"] = "rim_tint";
+		tuple_get<0>(actions)["CLEARCOAT"] = "clearcoat";
+		tuple_get<0>(actions)["CLEARCOAT_ROUGHNESS"] = "clearcoat_roughness";
+		tuple_get<0>(actions)["ANISOTROPY"] = "anisotropy";
+		tuple_get<0>(actions)["ANISOTROPY_FLOW"] = "anisotropy_flow";
+		tuple_get<0>(actions)["SSS_STRENGTH"] = "sss_strength";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_COLOR"] = "transmittance_color";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "transmittance_depth";
+		tuple_get<0>(actions)["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
+		tuple_get<0>(actions)["BACKLIGHT"] = "backlight";
+		tuple_get<0>(actions)["AO"] = "ao";
+		tuple_get<0>(actions)["AO_LIGHT_AFFECT"] = "ao_light_affect";
+		tuple_get<0>(actions)["EMISSION"] = "emission";
+		tuple_get<0>(actions)["POINT_COORD"] = "point_coord";
+		tuple_get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
+		tuple_get<0>(actions)["SCREEN_UV"] = "screen_uv";
+		tuple_get<0>(actions)["DEPTH"] = "gl_FragDepth";
+		tuple_get<0>(actions)["FOG"] = "fog";
+		tuple_get<0>(actions)["RADIANCE"] = "custom_radiance";
+		tuple_get<0>(actions)["IRRADIANCE"] = "custom_irradiance";
+		tuple_get<0>(actions)["BONE_INDICES"] = "bone_attrib";
+		tuple_get<0>(actions)["BONE_WEIGHTS"] = "weight_attrib";
+		tuple_get<0>(actions)["CUSTOM0"] = "custom0_attrib";
+		tuple_get<0>(actions)["CUSTOM1"] = "custom1_attrib";
+		tuple_get<0>(actions)["CUSTOM2"] = "custom2_attrib";
+		tuple_get<0>(actions)["CUSTOM3"] = "custom3_attrib";
+		tuple_get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
 
-		std::get<0>(actions)["NODE_POSITION_WORLD"] = "read_model_matrix[3].xyz";
-		std::get<0>(actions)["CAMERA_POSITION_WORLD"] = "inv_view_matrix[3].xyz";
-		std::get<0>(actions)["CAMERA_DIRECTION_WORLD"] = "inv_view_matrix[2].xyz";
-		std::get<0>(actions)["CAMERA_VISIBLE_LAYERS"] = "scene_data.camera_visible_layers";
-		std::get<0>(actions)["NODE_POSITION_VIEW"] = "(read_view_matrix * read_model_matrix)[3].xyz";
+		tuple_get<0>(actions)["NODE_POSITION_WORLD"] = "read_model_matrix[3].xyz";
+		tuple_get<0>(actions)["CAMERA_POSITION_WORLD"] = "inv_view_matrix[3].xyz";
+		tuple_get<0>(actions)["CAMERA_DIRECTION_WORLD"] = "inv_view_matrix[2].xyz";
+		tuple_get<0>(actions)["CAMERA_VISIBLE_LAYERS"] = "scene_data.camera_visible_layers";
+		tuple_get<0>(actions)["NODE_POSITION_VIEW"] = "(read_view_matrix * read_model_matrix)[3].xyz";
 
-		std::get<0>(actions)["IS_MULTIVIEW"] = "OUTPUT_IS_MULTIVIEW";
-		std::get<0>(actions)["VIEW_INDEX"] = "ViewIndex";
-		std::get<0>(actions)["VIEW_MONO_LEFT"] = "0";
-		std::get<0>(actions)["VIEW_RIGHT"] = "1";
-		std::get<0>(actions)["EYE_OFFSET"] = "eye_offset";
+		tuple_get<0>(actions)["IS_MULTIVIEW"] = "OUTPUT_IS_MULTIVIEW";
+		tuple_get<0>(actions)["VIEW_INDEX"] = "ViewIndex";
+		tuple_get<0>(actions)["VIEW_MONO_LEFT"] = "0";
+		tuple_get<0>(actions)["VIEW_RIGHT"] = "1";
+		tuple_get<0>(actions)["EYE_OFFSET"] = "eye_offset";
 
 		// for light
-		std::get<0>(actions)["VIEW"] = "view_highp";
-		std::get<0>(actions)["SPECULAR_AMOUNT"] = "specular_amount_highp";
-		std::get<0>(actions)["LIGHT_COLOR"] = "light_color_highp";
-		std::get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
-		std::get<0>(actions)["LIGHT_IS_AREA"] = "is_area";
-		std::get<0>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
-		std::get<0>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
-		std::get<0>(actions)["LIGHT"] = "light_highp";
-		std::get<0>(actions)["ATTENUATION"] = "attenuation_highp";
-		std::get<0>(actions)["DIFFUSE_LIGHT"] = "diffuse_light_highp";
-		std::get<0>(actions)["SPECULAR_LIGHT"] = "specular_light_highp";
+		tuple_get<0>(actions)["VIEW"] = "view_highp";
+		tuple_get<0>(actions)["SPECULAR_AMOUNT"] = "specular_amount_highp";
+		tuple_get<0>(actions)["LIGHT_COLOR"] = "light_color_highp";
+		tuple_get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
+		tuple_get<0>(actions)["LIGHT_IS_AREA"] = "is_area";
+		tuple_get<0>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
+		tuple_get<0>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
+		tuple_get<0>(actions)["LIGHT"] = "light_highp";
+		tuple_get<0>(actions)["ATTENUATION"] = "attenuation_highp";
+		tuple_get<0>(actions)["DIFFUSE_LIGHT"] = "diffuse_light_highp";
+		tuple_get<0>(actions)["SPECULAR_LIGHT"] = "specular_light_highp";
 
-		std::get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
-		std::get<2>(actions)["TANGENT"] = "#define TANGENT_USED\n";
-		std::get<2>(actions)["BINORMAL"] = "@TANGENT";
-		std::get<2>(actions)["RIM"] = "#define LIGHT_RIM_USED\n";
-		std::get<2>(actions)["RIM_TINT"] = "@RIM";
-		std::get<2>(actions)["CLEARCOAT"] = "#define LIGHT_CLEARCOAT_USED\n";
-		std::get<2>(actions)["CLEARCOAT_ROUGHNESS"] = "@CLEARCOAT";
-		std::get<2>(actions)["ANISOTROPY"] = "#define LIGHT_ANISOTROPY_USED\n";
-		std::get<2>(actions)["ANISOTROPY_FLOW"] = "@ANISOTROPY";
-		std::get<2>(actions)["AO"] = "#define AO_USED\n";
-		std::get<2>(actions)["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
-		std::get<2>(actions)["UV"] = "#define UV_USED\n";
-		std::get<2>(actions)["UV2"] = "#define UV2_USED\n";
-		std::get<2>(actions)["BONE_INDICES"] = "#define BONES_USED\n";
-		std::get<2>(actions)["BONE_WEIGHTS"] = "#define WEIGHTS_USED\n";
-		std::get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
-		std::get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
-		std::get<2>(actions)["CUSTOM2"] = "#define CUSTOM2_USED\n";
-		std::get<2>(actions)["CUSTOM3"] = "#define CUSTOM3_USED\n";
-		std::get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
-		std::get<2>(actions)["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
-		std::get<2>(actions)["BENT_NORMAL_MAP"] = "#define BENT_NORMAL_MAP_USED\n";
-		std::get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
-		std::get<2>(actions)["INSTANCE_CUSTOM"] = "#define ENABLE_INSTANCE_CUSTOM\n";
-		std::get<2>(actions)["POSITION"] = "#define OVERRIDE_POSITION\n";
-		std::get<2>(actions)["LIGHT_VERTEX"] = "#define LIGHT_VERTEX_USED\n";
-		std::get<2>(actions)["Z_CLIP_SCALE"] = "#define Z_CLIP_SCALE_USED\n";
-		std::get<2>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
-		std::get<2>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
-		std::get<2>(actions)["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		tuple_get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
+		tuple_get<2>(actions)["TANGENT"] = "#define TANGENT_USED\n";
+		tuple_get<2>(actions)["BINORMAL"] = "@TANGENT";
+		tuple_get<2>(actions)["RIM"] = "#define LIGHT_RIM_USED\n";
+		tuple_get<2>(actions)["RIM_TINT"] = "@RIM";
+		tuple_get<2>(actions)["CLEARCOAT"] = "#define LIGHT_CLEARCOAT_USED\n";
+		tuple_get<2>(actions)["CLEARCOAT_ROUGHNESS"] = "@CLEARCOAT";
+		tuple_get<2>(actions)["ANISOTROPY"] = "#define LIGHT_ANISOTROPY_USED\n";
+		tuple_get<2>(actions)["ANISOTROPY_FLOW"] = "@ANISOTROPY";
+		tuple_get<2>(actions)["AO"] = "#define AO_USED\n";
+		tuple_get<2>(actions)["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
+		tuple_get<2>(actions)["UV"] = "#define UV_USED\n";
+		tuple_get<2>(actions)["UV2"] = "#define UV2_USED\n";
+		tuple_get<2>(actions)["BONE_INDICES"] = "#define BONES_USED\n";
+		tuple_get<2>(actions)["BONE_WEIGHTS"] = "#define WEIGHTS_USED\n";
+		tuple_get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
+		tuple_get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
+		tuple_get<2>(actions)["CUSTOM2"] = "#define CUSTOM2_USED\n";
+		tuple_get<2>(actions)["CUSTOM3"] = "#define CUSTOM3_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
+		tuple_get<2>(actions)["BENT_NORMAL_MAP"] = "#define BENT_NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
+		tuple_get<2>(actions)["INSTANCE_CUSTOM"] = "#define ENABLE_INSTANCE_CUSTOM\n";
+		tuple_get<2>(actions)["POSITION"] = "#define OVERRIDE_POSITION\n";
+		tuple_get<2>(actions)["LIGHT_VERTEX"] = "#define LIGHT_VERTEX_USED\n";
+		tuple_get<2>(actions)["Z_CLIP_SCALE"] = "#define Z_CLIP_SCALE_USED\n";
+		tuple_get<2>(actions)["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
+		tuple_get<2>(actions)["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		tuple_get<2>(actions)["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
 
-		std::get<2>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
-		std::get<2>(actions)["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
-		std::get<2>(actions)["ALPHA_ANTIALIASING_EDGE"] = "#define ALPHA_ANTIALIASING_EDGE_USED\n";
-		std::get<2>(actions)["ALPHA_TEXTURE_COORDINATE"] = "@ALPHA_ANTIALIASING_EDGE";
-		std::get<2>(actions)["PREMUL_ALPHA_FACTOR"] = "#define PREMUL_ALPHA_USED\n";
+		tuple_get<2>(actions)["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
+		tuple_get<2>(actions)["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
+		tuple_get<2>(actions)["ALPHA_ANTIALIASING_EDGE"] = "#define ALPHA_ANTIALIASING_EDGE_USED\n";
+		tuple_get<2>(actions)["ALPHA_TEXTURE_COORDINATE"] = "@ALPHA_ANTIALIASING_EDGE";
+		tuple_get<2>(actions)["PREMUL_ALPHA_FACTOR"] = "#define PREMUL_ALPHA_USED\n";
 
-		std::get<2>(actions)["SSS_STRENGTH"] = "#define ENABLE_SSS\n";
-		std::get<2>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "#define ENABLE_TRANSMITTANCE\n";
-		std::get<2>(actions)["BACKLIGHT"] = "#define LIGHT_BACKLIGHT_USED\n";
-		std::get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
+		tuple_get<2>(actions)["SSS_STRENGTH"] = "#define ENABLE_SSS\n";
+		tuple_get<2>(actions)["SSS_TRANSMITTANCE_DEPTH"] = "#define ENABLE_TRANSMITTANCE\n";
+		tuple_get<2>(actions)["BACKLIGHT"] = "#define LIGHT_BACKLIGHT_USED\n";
+		tuple_get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
 
-		std::get<2>(actions)["FOG"] = "#define CUSTOM_FOG_USED\n";
-		std::get<2>(actions)["RADIANCE"] = "#define CUSTOM_RADIANCE_USED\n";
-		std::get<2>(actions)["IRRADIANCE"] = "#define CUSTOM_IRRADIANCE_USED\n";
+		tuple_get<2>(actions)["FOG"] = "#define CUSTOM_FOG_USED\n";
+		tuple_get<2>(actions)["RADIANCE"] = "#define CUSTOM_RADIANCE_USED\n";
+		tuple_get<2>(actions)["IRRADIANCE"] = "#define CUSTOM_IRRADIANCE_USED\n";
 
-		std::get<2>(actions)["MODEL_MATRIX"] = "#define MODEL_MATRIX_USED\n";
+		tuple_get<2>(actions)["MODEL_MATRIX"] = "#define MODEL_MATRIX_USED\n";
 
-		std::get<2>(actions)["POINT_SIZE"] = "#define POINT_SIZE_USED\n";
-		std::get<2>(actions)["POINT_COORD"] = "#define POINT_COORD_USED\n";
+		tuple_get<2>(actions)["POINT_SIZE"] = "#define POINT_SIZE_USED\n";
+		tuple_get<2>(actions)["POINT_COORD"] = "#define POINT_COORD_USED\n";
 
-		std::get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
-		std::get<1>(actions)["world_vertex_coords"] = "#define VERTEX_WORLD_COORDS_USED\n";
-		std::get<1>(actions)["ensure_correct_normals"] = "#define ENSURE_CORRECT_NORMALS\n";
-		std::get<1>(actions)["cull_front"] = "#define DO_SIDE_CHECK\n";
-		std::get<1>(actions)["cull_disabled"] = "#define DO_SIDE_CHECK\n";
-		std::get<1>(actions)["particle_trails"] = "#define USE_PARTICLE_TRAILS\n";
-		std::get<1>(actions)["depth_prepass_alpha"] = "#define USE_OPAQUE_PREPASS\n";
+		tuple_get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
+		tuple_get<1>(actions)["world_vertex_coords"] = "#define VERTEX_WORLD_COORDS_USED\n";
+		tuple_get<1>(actions)["ensure_correct_normals"] = "#define ENSURE_CORRECT_NORMALS\n";
+		tuple_get<1>(actions)["cull_front"] = "#define DO_SIDE_CHECK\n";
+		tuple_get<1>(actions)["cull_disabled"] = "#define DO_SIDE_CHECK\n";
+		tuple_get<1>(actions)["particle_trails"] = "#define USE_PARTICLE_TRAILS\n";
+		tuple_get<1>(actions)["depth_prepass_alpha"] = "#define USE_OPAQUE_PREPASS\n";
 
-		std::get<1>(actions)["diffuse_lambert_wrap"] = "#define DIFFUSE_LAMBERT_WRAP\n";
-		std::get<1>(actions)["diffuse_toon"] = "#define DIFFUSE_TOON\n";
+		tuple_get<1>(actions)["diffuse_lambert_wrap"] = "#define DIFFUSE_LAMBERT_WRAP\n";
+		tuple_get<1>(actions)["diffuse_toon"] = "#define DIFFUSE_TOON\n";
 
-		std::get<1>(actions)["sss_mode_skin"] = "#define SSS_MODE_SKIN\n";
+		tuple_get<1>(actions)["sss_mode_skin"] = "#define SSS_MODE_SKIN\n";
 
-		std::get<1>(actions)["specular_schlick_ggx"] = "#define SPECULAR_SCHLICK_GGX\n";
+		tuple_get<1>(actions)["specular_schlick_ggx"] = "#define SPECULAR_SCHLICK_GGX\n";
 
-		std::get<1>(actions)["specular_toon"] = "#define SPECULAR_TOON\n";
-		std::get<1>(actions)["specular_disabled"] = "#define SPECULAR_DISABLED\n";
-		std::get<1>(actions)["shadows_disabled"] = "#define SHADOWS_DISABLED\n";
-		std::get<1>(actions)["ambient_light_disabled"] = "#define AMBIENT_LIGHT_DISABLED\n";
-		std::get<1>(actions)["shadow_to_opacity"] = "#define USE_SHADOW_TO_OPACITY\n";
-		std::get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
+		tuple_get<1>(actions)["specular_toon"] = "#define SPECULAR_TOON\n";
+		tuple_get<1>(actions)["specular_disabled"] = "#define SPECULAR_DISABLED\n";
+		tuple_get<1>(actions)["shadows_disabled"] = "#define SHADOWS_DISABLED\n";
+		tuple_get<1>(actions)["ambient_light_disabled"] = "#define AMBIENT_LIGHT_DISABLED\n";
+		tuple_get<1>(actions)["shadow_to_opacity"] = "#define USE_SHADOW_TO_OPACITY\n";
+		tuple_get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
 
-		std::get<1>(actions)["debug_shadow_splits"] = "#define DEBUG_DRAW_PSSM_SPLITS\n";
-		std::get<1>(actions)["fog_disabled"] = "#define FOG_DISABLED\n";
+		tuple_get<1>(actions)["debug_shadow_splits"] = "#define DEBUG_DRAW_PSSM_SPLITS\n";
+		tuple_get<1>(actions)["fog_disabled"] = "#define FOG_DISABLED\n";
 
-		std::get<1>(actions)["specular_occlusion_disabled"] =
+		tuple_get<1>(actions)["specular_occlusion_disabled"] =
 			"#define SPECULAR_OCCLUSION_DISABLED\n";
 
-		std::get<6>(actions) = 1;
-		std::get<7>(actions) = RenderForwardClustered::MATERIAL_UNIFORM_SET;
-		std::get<8>(actions) = "material.";
-		std::get<11>(actions) = 15;
+		tuple_get<6>(actions) = 1;
+		tuple_get<7>(actions) = RenderForwardClustered::MATERIAL_UNIFORM_SET;
+		tuple_get<8>(actions) = "material.";
+		tuple_get<11>(actions) = 15;
 
-		std::get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
-		std::get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
-		std::get<9>(actions) = "global_shader_uniforms.data";
-		std::get<10>(actions) =
+		tuple_get<4>(actions) = ShaderLanguage::FILTER_LINEAR_MIPMAP;
+		tuple_get<5>(actions) = ShaderLanguage::REPEAT_ENABLE;
+		tuple_get<9>(actions) = "global_shader_uniforms.data";
+		tuple_get<10>(actions) =
 			"instances.data[instance_index_interp].instance_uniforms_ofs";
 
-		std::get<13>(actions) = true;
+		tuple_get<13>(actions) = true;
 
 		data->compiler.initialize(actions);
 	}

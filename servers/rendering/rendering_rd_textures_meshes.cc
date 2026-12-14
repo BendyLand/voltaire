@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -526,10 +527,10 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		}
 		ShaderCompiler::GeneratedCode gen_code;
 		ShaderCompiler::IdentifierActions actions;
-		std::get<0>(actions)["fog"] = ShaderCompiler::STAGE_COMPUTE;
+		tuple_get<0>(actions)["fog"] = ShaderCompiler::STAGE_COMPUTE;
 		uses_time = false;
-		std::get<3>(actions)["TIME"] = &uses_time;
-		std::get<7>(actions) = &uniforms;
+		tuple_get<3>(actions)["TIME"] = &uses_time;
+		tuple_get<7>(actions) = &uniforms;
 		Error err = Fog::volumetric_fog_compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
 		ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
 		if (version.is_null()) {
@@ -538,12 +539,12 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		else {
 			pipeline.free();
 		}
-		Fog::volumetric_fog_shader.version_set_compute_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-			std::get<5>(gen_code)[ShaderCompiler::STAGE_COMPUTE], std::get<0>(gen_code));
+		Fog::volumetric_fog_shader.version_set_compute_code(version, tuple_get<6>(gen_code), tuple_get<4>(gen_code),
+			tuple_get<5>(gen_code)[ShaderCompiler::STAGE_COMPUTE], tuple_get<0>(gen_code));
 		ERR_FAIL_COND(!Fog::volumetric_fog_shader.version_is_valid(version));
-		ubo_size = std::get<3>(gen_code);
-		ubo_offsets = std::get<2>(gen_code);
-		texture_uniforms = std::get<1>(gen_code);
+		ubo_size = tuple_get<3>(gen_code);
+		ubo_offsets = tuple_get<2>(gen_code);
+		texture_uniforms = tuple_get<1>(gen_code);
 		valid = true;
 	}
 	else if (shader_type == SHADER_TYPE_SKY) {
@@ -559,37 +560,37 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		}
 		ShaderCompiler::GeneratedCode gen_code;
 		ShaderCompiler::IdentifierActions actions;
-		std::get<0>(actions)["sky"] = ShaderCompiler::STAGE_FRAGMENT;
+		tuple_get<0>(actions)["sky"] = ShaderCompiler::STAGE_FRAGMENT;
 		uses_time = false;
 		uses_position = false;
 		uses_half_res = false;
 		uses_quarter_res = false;
 		uses_light = false;
-		std::get<2>(actions)["use_half_res"] = &uses_half_res;
-		std::get<2>(actions)["use_quarter_res"] = &uses_quarter_res;
-		std::get<3>(actions)["TIME"] = &uses_time;
-		std::get<3>(actions)["POSITION"] = &uses_position;
-		std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
-		std::get<7>(actions) = &uniforms;
+		tuple_get<2>(actions)["use_half_res"] = &uses_half_res;
+		tuple_get<2>(actions)["use_quarter_res"] = &uses_quarter_res;
+		tuple_get<3>(actions)["TIME"] = &uses_time;
+		tuple_get<3>(actions)["POSITION"] = &uses_position;
+		tuple_get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
+		tuple_get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
+		tuple_get<7>(actions) = &uniforms;
 
 		SkyRD& sky = RendererSceneRenderRD::data->sky;
 		Error err = sky.sky_shader_compiler.compile(RSE::SHADER_SKY, code, &actions, path, gen_code);
@@ -597,8 +598,8 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		if (version.is_null()) {
 			version = sky.sky_shader.version_create();
 		}
-		sky.sky_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-			String(), std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+		sky.sky_shader.version_set_code(version, tuple_get<6>(gen_code), tuple_get<4>(gen_code),
+			String(), tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code));
 		ERR_FAIL_COND(!sky.sky_shader.version_is_valid(version));
 
 		for (int i = 0; i < 9; i++) {
@@ -610,9 +611,9 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 			}
 		}
 
-		ubo_size = std::get<3>(gen_code);
-		ubo_offsets = std::get<2>(gen_code);
-		texture_uniforms = std::get<1>(gen_code);
+		ubo_size = tuple_get<3>(gen_code);
+		ubo_offsets = tuple_get<2>(gen_code);
+		texture_uniforms = tuple_get<1>(gen_code);
 		valid = true;
 	}
 }
@@ -631,7 +632,7 @@ RendererRD::MaterialStorage::MaterialData::~MaterialData()
 			GlobalShaderUniforms::Variable* v =
 				MaterialStorage::global_shader_uniforms.variables.getptr(E.key);
 			if (v) {
-				std::get<0>(*v).erase(self);
+				tuple_get<0>(*v).erase(self);
 			}
 		}
 		// unregister material from those using global textures
@@ -861,8 +862,8 @@ void RendererRD::MaterialStorage::global_shader_parameter_remove(const String& p
 	}
 	const GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
-	if (std::get<2>(gv) >= 0) {
-		global_shader_uniforms.buffer_usage[std::get<2>(gv)] = 0;
+	if (tuple_get<2>(gv) >= 0) {
+		global_shader_uniforms.buffer_usage[tuple_get<2>(gv)] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -895,7 +896,7 @@ RSE::GlobalShaderParameterType RendererRD::MaterialStorage::global_shader_parame
 		return RSE::GLOBAL_VAR_TYPE_MAX;
 	}
 
-	return std::get<1>(global_shader_uniforms.variables[p_name]);
+	return tuple_get<1>(global_shader_uniforms.variables[p_name]);
 }
 
 RSE::GlobalShaderParameterType RendererRD::MaterialStorage::global_shader_parameter_get_type(
@@ -997,10 +998,10 @@ RID RendererRD::MaterialStorage::shader_allocate() { return shader_owner.allocat
 void RendererRD::MaterialStorage::shader_initialize(RID p_rid, bool p_embedded)
 {
 	Shader shader;
-	std::get<0>(shader) = memnew(Mutex);
-	std::get<1>(shader) = nullptr;
-	std::get<4>(shader) = SHADER_TYPE_MAX;
-	std::get<7>(shader) = p_embedded;
+	tuple_get<0>(shader) = memnew(Mutex);
+	tuple_get<1>(shader) = nullptr;
+	tuple_get<4>(shader) = SHADER_TYPE_MAX;
+	tuple_get<7>(shader) = p_embedded;
 
 	shader_owner.initialize_rid(p_rid, shader);
 
@@ -1017,33 +1018,33 @@ void RendererRD::MaterialStorage::shader_free(RID p_rid)
 	ERR_FAIL_NULL(shader);
 
 	{
-		MutexLock lock(*std::get<0>(*shader));
+		MutexLock lock(*tuple_get<0>(*shader));
 
 		// make material unreference this
-		while (std::get<6>(*shader).size()) {
-			material_set_shader((*std::get<6>(*shader).begin())->self, RID());
+		while (tuple_get<6>(*shader).size()) {
+			material_set_shader((*tuple_get<6>(*shader).begin())->self, RID());
 		}
 
 		// clear data if exists
-		if (std::get<1>(*shader)) {
-			if (std::get<4>(*shader) == SHADER_TYPE_3D) {
-				Pair<ShaderRD*, RID> native = std::get<1>(*shader)->get_native_shader_and_version();
-				std::get<1>(*shader)->set_code(String());
+		if (tuple_get<1>(*shader)) {
+			if (tuple_get<4>(*shader) == SHADER_TYPE_3D) {
+				Pair<ShaderRD*, RID> native = tuple_get<1>(*shader)->get_native_shader_and_version();
+				tuple_get<1>(*shader)->set_code(String());
 				if (native.first && native.second.is_valid()) {
 					native.first->version_free(native.second);
 				}
 			}
-			memdelete(std::get<1>(*shader));
+			memdelete(tuple_get<1>(*shader));
 		}
 	}
 
-	if (std::get<7>(*shader)) {
+	if (tuple_get<7>(*shader)) {
 		// Remove from the global embedded set.
 		MutexLock lock(embedded_set_mutex);
 		embedded_set.erase(p_rid);
 	}
 
-	memdelete(std::get<0>(*shader));
+	memdelete(tuple_get<0>(*shader));
 
 	shader_owner.free(p_rid);
 }
@@ -1053,9 +1054,9 @@ void RendererRD::MaterialStorage::shader_set_code(RID p_shader, const String& p_
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
 
-	MutexLock lock(*std::get<0>(*shader));
+	MutexLock lock(*tuple_get<0>(*shader));
 
-	std::get<2>(*shader) = p_code;
+	tuple_get<2>(*shader) = p_code;
 	String mode_string = ShaderLanguage::get_shader_type(p_code);
 
 	ShaderType new_type;
@@ -1081,13 +1082,13 @@ void RendererRD::MaterialStorage::shader_set_code(RID p_shader, const String& p_
 		new_type = SHADER_TYPE_MAX;
 	}
 
-	if (new_type != std::get<4>(*shader)) {
-		if (std::get<1>(*shader)) {
-			memdelete(std::get<1>(*shader));
-			std::get<1>(*shader) = nullptr;
+	if (new_type != tuple_get<4>(*shader)) {
+		if (tuple_get<1>(*shader)) {
+			memdelete(tuple_get<1>(*shader));
+			tuple_get<1>(*shader) = nullptr;
 		}
 
-		for (Material* E : std::get<6>(*shader)) {
+		for (Material* E : tuple_get<6>(*shader)) {
 			Material* material = E;
 			material->shader_type = new_type;
 			if (material->data) {
@@ -1096,19 +1097,19 @@ void RendererRD::MaterialStorage::shader_set_code(RID p_shader, const String& p_
 			}
 		}
 
-		std::get<4>(*shader) = new_type;
+		tuple_get<4>(*shader) = new_type;
 
 		if (new_type < SHADER_TYPE_MAX && shader_data_request_func[new_type]) {
-			std::get<1>(*shader) = shader_data_request_func[new_type]();
+			tuple_get<1>(*shader) = shader_data_request_func[new_type]();
 		}
 		else {
-			std::get<4>(*shader) = SHADER_TYPE_MAX; // invalid
+			tuple_get<4>(*shader) = SHADER_TYPE_MAX; // invalid
 		}
 
-		for (Material* E : std::get<6>(*shader)) {
+		for (Material* E : tuple_get<6>(*shader)) {
 			Material* material = E;
-			if (std::get<1>(*shader)) {
-				material->data = material_get_data_request_function(new_type)(std::get<1>(*shader));
+			if (tuple_get<1>(*shader)) {
+				material->data = material_get_data_request_function(new_type)(tuple_get<1>(*shader));
 				material->data->self = material->self;
 				material->data->set_next_pass(material->next_pass);
 				material->data->set_render_priority(material->priority);
@@ -1116,22 +1117,22 @@ void RendererRD::MaterialStorage::shader_set_code(RID p_shader, const String& p_
 			material->shader_type = new_type;
 		}
 
-		if (std::get<1>(*shader)) {
+		if (tuple_get<1>(*shader)) {
 			for (const KeyValue<String, HashMap<int, RID>>& E :
-				std::get<5>(*shader)) {
+				tuple_get<5>(*shader)) {
 				for (const KeyValue<int, RID>& E2 : E.value) {
-					std::get<1>(*shader)->set_default_texture_parameter(E.key, E2.value, E2.key);
+					tuple_get<1>(*shader)->set_default_texture_parameter(E.key, E2.value, E2.key);
 				}
 			}
 		}
 	}
 
-	if (std::get<1>(*shader)) {
-		std::get<1>(*shader)->set_path_hint(std::get<3>(*shader));
-		std::get<1>(*shader)->set_code(p_code);
+	if (tuple_get<1>(*shader)) {
+		tuple_get<1>(*shader)->set_path_hint(tuple_get<3>(*shader));
+		tuple_get<1>(*shader)->set_code(p_code);
 	}
 
-	for (Material* E : std::get<6>(*shader)) {
+	for (Material* E : tuple_get<6>(*shader)) {
 		Material* material = E;
 		material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
 		_material_queue_update(material, true, true);
@@ -1143,9 +1144,9 @@ void RendererRD::MaterialStorage::shader_set_path_hint(RID p_shader, const Strin
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
 
-	std::get<3>(*shader) = p_path;
-	if (std::get<1>(*shader)) {
-		std::get<1>(*shader)->set_path_hint(p_path);
+	tuple_get<3>(*shader) = p_path;
+	if (tuple_get<1>(*shader)) {
+		tuple_get<1>(*shader)->set_path_hint(p_path);
 	}
 }
 
@@ -1153,7 +1154,7 @@ String RendererRD::MaterialStorage::shader_get_code(RID p_shader)
 {
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, String());
-	return std::get<2>(*shader);
+	return tuple_get<2>(*shader);
 }
 
 void RendererRD::MaterialStorage::shader_set_default_texture_parameter(
@@ -1163,29 +1164,29 @@ void RendererRD::MaterialStorage::shader_set_default_texture_parameter(
 	ERR_FAIL_NULL(shader);
 
 	if (p_texture.is_valid() && TextureStorage::owns_texture(p_texture)) {
-		if (!std::get<5>(*shader).has(p_name)) {
-			std::get<5>(*shader)[p_name] = HashMap<int, RID>();
+		if (!tuple_get<5>(*shader).has(p_name)) {
+			tuple_get<5>(*shader)[p_name] = HashMap<int, RID>();
 		}
-		std::get<5>(*shader)[p_name][p_index] = p_texture;
+		tuple_get<5>(*shader)[p_name][p_index] = p_texture;
 	}
 	else {
-		if (std::get<5>(*shader).has(p_name) &&
-			std::get<5>(*shader)[p_name].has(p_index)) {
-			std::get<5>(*shader)[p_name].erase(p_index);
+		if (tuple_get<5>(*shader).has(p_name) &&
+			tuple_get<5>(*shader)[p_name].has(p_index)) {
+			tuple_get<5>(*shader)[p_name].erase(p_index);
 
-			if (std::get<5>(*shader)[p_name].is_empty()) {
-				std::get<5>(*shader).erase(p_name);
+			if (tuple_get<5>(*shader)[p_name].is_empty()) {
+				tuple_get<5>(*shader).erase(p_name);
 			}
 		}
 	}
-	if (std::get<1>(*shader)) {
-		std::get<1>(*shader)->set_default_texture_parameter(p_name, p_texture, p_index);
+	if (tuple_get<1>(*shader)) {
+		tuple_get<1>(*shader)->set_default_texture_parameter(p_name, p_texture, p_index);
 	}
 
 	{
-		MutexLock lock(*std::get<0>(*shader));
+		MutexLock lock(*tuple_get<0>(*shader));
 
-		for (Material* E : std::get<6>(*shader)) {
+		for (Material* E : tuple_get<6>(*shader)) {
 			Material* material = E;
 			_material_queue_update(material, false, true);
 		}
@@ -1197,9 +1198,9 @@ RID RendererRD::MaterialStorage::shader_get_default_texture_parameter(
 {
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, RID());
-	if (std::get<5>(*shader).has(p_name) &&
-		std::get<5>(*shader)[p_name].has(p_index)) {
-		return std::get<5>(*shader)[p_name][p_index];
+	if (tuple_get<5>(*shader).has(p_name) &&
+		tuple_get<5>(*shader)[p_name].has(p_index)) {
+		return tuple_get<5>(*shader)[p_name][p_index];
 	}
 
 	return RID();
@@ -1216,7 +1217,7 @@ RendererRD::MaterialStorage::ShaderData* RendererRD::MaterialStorage::shader_get
 {
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, nullptr);
-	return std::get<1>(*shader);
+	return tuple_get<1>(*shader);
 }
 
 RenderingServerTypes::ShaderNativeSourceCode RendererRD::MaterialStorage::shader_get_native_source_code(
@@ -1224,8 +1225,8 @@ RenderingServerTypes::ShaderNativeSourceCode RendererRD::MaterialStorage::shader
 {
 	Shader* shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, RenderingServerTypes::ShaderNativeSourceCode());
-	if (std::get<1>(*shader)) {
-		return std::get<1>(*shader)->get_native_source_code();
+	if (tuple_get<1>(*shader)) {
+		return tuple_get<1>(*shader)->get_native_source_code();
 	}
 	return RenderingServerTypes::ShaderNativeSourceCode();
 }
@@ -1284,8 +1285,8 @@ void RendererRD::MaterialStorage::material_set_shader(RID p_material, RID p_shad
 
 	if (material->shader) {
 		{
-			MutexLock lock(*std::get<0>(*material->shader));
-			std::get<6>(*material->shader).erase(material);
+			MutexLock lock(*tuple_get<0>(*material->shader));
+			tuple_get<6>(*material->shader).erase(material);
 		}
 
 		material->shader = nullptr;
@@ -1301,20 +1302,20 @@ void RendererRD::MaterialStorage::material_set_shader(RID p_material, RID p_shad
 	Shader* shader = get_shader(p_shader);
 	ERR_FAIL_NULL(shader);
 
-	MutexLock lock(*std::get<0>(*shader));
+	MutexLock lock(*tuple_get<0>(*shader));
 
 	material->shader = shader;
-	material->shader_type = std::get<4>(*shader);
+	material->shader_type = tuple_get<4>(*shader);
 	material->shader_id = p_shader.get_local_index();
-	std::get<6>(*shader).insert(material);
+	tuple_get<6>(*shader).insert(material);
 
-	if (std::get<4>(*shader) == SHADER_TYPE_MAX) {
+	if (tuple_get<4>(*shader) == SHADER_TYPE_MAX) {
 		return;
 	}
 
-	ERR_FAIL_NULL(std::get<1>(*shader));
+	ERR_FAIL_NULL(tuple_get<1>(*shader));
 
-	material->data = material_data_request_func[std::get<4>(*shader)](std::get<1>(*shader));
+	material->data = material_data_request_func[tuple_get<4>(*shader)](tuple_get<1>(*shader));
 	material->data->self = p_material;
 	material->data->set_next_pass(material->next_pass);
 	material->data->set_render_priority(material->priority);
@@ -1326,8 +1327,8 @@ void RendererRD::MaterialStorage::material_set_shader(RID p_material, RID p_shad
 RendererRD::MaterialStorage::ShaderData* RendererRD::MaterialStorage::material_get_shader_data(RID p_material)
 {
 	const MaterialStorage::Material* material = MaterialStorage::get_material(p_material);
-	if (material && material->shader && std::get<1>(*material->shader)) {
-		return std::get<1>(*material->shader);
+	if (material && material->shader && tuple_get<1>(*material->shader)) {
+		return tuple_get<1>(*material->shader);
 	}
 
 	return nullptr;
@@ -1365,8 +1366,8 @@ bool RendererRD::MaterialStorage::material_is_animated(RID p_material)
 {
 	Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, false);
-	if (material->shader && std::get<1>(*material->shader)) {
-		if (std::get<1>(*material->shader)->is_animated()) {
+	if (material->shader && tuple_get<1>(*material->shader)) {
+		if (tuple_get<1>(*material->shader)->is_animated()) {
 			return true;
 		}
 		else if (material->next_pass.is_valid()) {
@@ -1380,8 +1381,8 @@ bool RendererRD::MaterialStorage::material_casts_shadows(RID p_material)
 {
 	Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, true);
-	if (material->shader && std::get<1>(*material->shader)) {
-		if (std::get<1>(*material->shader)->casts_shadows()) {
+	if (material->shader && tuple_get<1>(*material->shader)) {
+		if (tuple_get<1>(*material->shader)->casts_shadows()) {
 			return true;
 		}
 		else if (material->next_pass.is_valid()) {
@@ -1396,8 +1397,8 @@ RSE::CullMode RendererRD::MaterialStorage::material_get_cull_mode(RID p_material
 	Material* material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, RSE::CULL_MODE_DISABLED);
 	ERR_FAIL_NULL_V(material->shader, RSE::CULL_MODE_DISABLED);
-	if (std::get<4>(*material->shader) == ShaderType::SHADER_TYPE_3D && std::get<1>(*material->shader)) {
-		ShaderData* base_sd = std::get<1>(*material->shader);
+	if (tuple_get<4>(*material->shader) == ShaderType::SHADER_TYPE_3D && tuple_get<1>(*material->shader)) {
+		ShaderData* base_sd = tuple_get<1>(*material->shader);
 		if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_CLUSTERED) {
 			RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData* sd_clustered =
 				static_cast<RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(base_sd);
@@ -1425,8 +1426,8 @@ void RendererRD::MaterialStorage::material_set_param_ubo(
 		nullptr;
 	RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData* sd_mobile = nullptr;
 	if (material->shader_type == ShaderType::SHADER_TYPE_3D && material->shader &&
-		std::get<1>(*material->shader)) {
-		ShaderData* base_sd = std::get<1>(*material->shader);
+		tuple_get<1>(*material->shader)) {
+		ShaderData* base_sd = tuple_get<1>(*material->shader);
 		if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_CLUSTERED) {
 			sd_clustered = static_cast<
 				RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(base_sd);
@@ -1835,22 +1836,22 @@ void RendererRD::TextureStorage::finalize()
 
 	free_decal_data();
 
-	if (std::get<0>(decal_atlas).size()) {
-		ERR_PRINT("Decal Atlas: " + itos(std::get<0>(decal_atlas).size()) +
+	if (tuple_get<0>(decal_atlas).size()) {
+		ERR_PRINT("Decal Atlas: " + itos(tuple_get<0>(decal_atlas).size()) +
 				  " textures were not removed from the atlas.");
 	}
 
-	if (std::get<1>(decal_atlas).is_valid()) {
-		RD::free_rid(std::get<1>(decal_atlas));
+	if (tuple_get<1>(decal_atlas).is_valid()) {
+		RD::free_rid(tuple_get<1>(decal_atlas));
 	}
 
-	if (std::get<0>(area_light_atlas).size()) {
-		ERR_PRINT("Area Light Atlas: " + itos(std::get<0>(area_light_atlas).size()) +
+	if (tuple_get<0>(area_light_atlas).size()) {
+		ERR_PRINT("Area Light Atlas: " + itos(tuple_get<0>(area_light_atlas).size()) +
 				  " textures were not removed from the atlas.");
 	}
 
-	if (std::get<1>(area_light_atlas).is_valid()) {
-		RD::free_rid(std::get<1>(area_light_atlas));
+	if (tuple_get<1>(area_light_atlas).is_valid()) {
+		RD::free_rid(tuple_get<1>(area_light_atlas));
 	}
 
 	// def textures
@@ -1886,24 +1887,24 @@ void RendererRD::TextureStorage::_tex_blit_shader_initialize()
 		// Setup TextureBlit compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["TIME"] = "data.time";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["TIME"] = "data.time";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
 
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
 
-		std::get<0>(actions)["UV"] = "uv";
-		std::get<0>(actions)["MODULATE"] = "data.modulate";
+		tuple_get<0>(actions)["UV"] = "uv";
+		tuple_get<0>(actions)["MODULATE"] = "data.modulate";
 
-		std::get<0>(actions)["COLOR0"] = "color0";
-		std::get<0>(actions)["COLOR1"] = "color1";
-		std::get<0>(actions)["COLOR2"] = "color2";
-		std::get<0>(actions)["COLOR3"] = "color3";
+		tuple_get<0>(actions)["COLOR0"] = "color0";
+		tuple_get<0>(actions)["COLOR1"] = "color1";
+		tuple_get<0>(actions)["COLOR2"] = "color2";
+		tuple_get<0>(actions)["COLOR3"] = "color3";
 
-		std::get<8>(actions) = "material.";
-		std::get<6>(actions) = 1;
-		std::get<7>(actions) = 1;
+		tuple_get<8>(actions) = "material.";
+		tuple_get<6>(actions) = 1;
+		tuple_get<7>(actions) = 1;
 
 		tex_blit_shader_compiler.initialize(actions);
 	}
@@ -2127,14 +2128,14 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 	}
 
 	CanvasTextureInfo res;
-	std::get<0>(res) = ctc[0];
-	std::get<1>(res) = ctc[1];
-	std::get<2>(res) = ctc[2];
-	std::get<3>(res) = MaterialStorage::sampler_rd_get_default(filter, repeat);
-	std::get<4>(res) = ct->size_cache;
-	std::get<5>(res) = ct->specular_color;
-	std::get<7>(res) = ct->use_normal_cache;
-	std::get<8>(res) = ct->use_specular_cache;
+	tuple_get<0>(res) = ctc[0];
+	tuple_get<1>(res) = ctc[1];
+	tuple_get<2>(res) = ctc[2];
+	tuple_get<3>(res) = MaterialStorage::sampler_rd_get_default(filter, repeat);
+	tuple_get<4>(res) = ct->size_cache;
+	tuple_get<5>(res) = ct->specular_color;
+	tuple_get<7>(res) = ct->use_normal_cache;
+	tuple_get<8>(res) = ct->use_specular_cache;
 
 	return res;
 }
@@ -2742,26 +2743,26 @@ void RendererRD::TextureStorage::texture_debug_usage(
 			continue;
 		}
 		RenderingServerTypes::TextureInfo tinfo;
-		std::get<6>(tinfo) = t->path;
-		std::get<4>(tinfo) = t->format;
-		std::get<1>(tinfo) = t->width;
-		std::get<2>(tinfo) = t->height;
-		std::get<5>(tinfo) = Image::get_image_data_size(t->width, t->height, t->format, t->mipmaps > 1);
-		std::get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
+		tuple_get<6>(tinfo) = t->path;
+		tuple_get<4>(tinfo) = t->format;
+		tuple_get<1>(tinfo) = t->width;
+		tuple_get<2>(tinfo) = t->height;
+		tuple_get<5>(tinfo) = Image::get_image_data_size(t->width, t->height, t->format, t->mipmaps > 1);
+		tuple_get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
 
 		switch (t->type) {
 		case TextureType::TYPE_3D:
-			std::get<3>(tinfo) = t->depth;
-			std::get<5>(tinfo) *= t->depth;
+			tuple_get<3>(tinfo) = t->depth;
+			tuple_get<5>(tinfo) *= t->depth;
 			break;
 
 		case TextureType::TYPE_LAYERED:
-			std::get<3>(tinfo) = t->layers;
-			std::get<5>(tinfo) *= t->layers;
+			tuple_get<3>(tinfo) = t->layers;
+			tuple_get<5>(tinfo) *= t->layers;
 			break;
 
 		default:
-			std::get<3>(tinfo) = 0;
+			tuple_get<3>(tinfo) = 0;
 			break;
 		}
 
@@ -2793,7 +2794,7 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 
 	TextureFromRDFormat imfmt = make_texture_from_rd_format();
 	_texture_format_from_rd(tf.format, imfmt);
-	ERR_FAIL_COND(std::get<2>(imfmt) == Image::FORMAT_MAX);
+	ERR_FAIL_COND(tuple_get<2>(imfmt) == Image::FORMAT_MAX);
 
 	Texture texture;
 
@@ -2825,22 +2826,22 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 	texture.depth = tf.depth;
 	texture.layers = tf.array_layers;
 	texture.mipmaps = tf.mipmaps;
-	texture.format = std::get<2>(imfmt);
+	texture.format = tuple_get<2>(imfmt);
 	texture.validated_format = texture.format; // ??
 
 	RD::TextureView rd_view;
-	rd_view.format_override = std::get<0>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : std::get<0>(imfmt);
-	rd_view.swizzle_r = std::get<3>(imfmt);
-	rd_view.swizzle_g = std::get<4>(imfmt);
-	rd_view.swizzle_b = std::get<5>(imfmt);
-	rd_view.swizzle_a = std::get<6>(imfmt);
+	rd_view.format_override = tuple_get<0>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : tuple_get<0>(imfmt);
+	rd_view.swizzle_r = tuple_get<3>(imfmt);
+	rd_view.swizzle_g = tuple_get<4>(imfmt);
+	rd_view.swizzle_b = tuple_get<5>(imfmt);
+	rd_view.swizzle_a = tuple_get<6>(imfmt);
 
 	texture.rd_type = tf.texture_type;
-	texture.rd_format = std::get<0>(imfmt);
-	texture.rd_format_srgb = std::get<1>(imfmt);
+	texture.rd_format = tuple_get<0>(imfmt);
+	texture.rd_format_srgb = tuple_get<1>(imfmt);
 	texture.rd_view = rd_view;
 
-	if (std::get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
+	if (tuple_get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
 		// Allow creating a shared sRGB texture even if users didn't explicitly add them.
 		RD::_texture_ensure_shareable_format(p_rd_texture, texture.rd_format);
 		RD::_texture_ensure_shareable_format(p_rd_texture, texture.rd_format_srgb);
@@ -2848,11 +2849,11 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 
 	// We create a shared texture here even if our view matches, so we don't obtain ownership.
 	texture.rd_texture = RD::texture_create_shared(rd_view, p_rd_texture);
-	if (std::get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
+	if (tuple_get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
 		// The texture supports sRGB override, create it for 3D usage.
 		rd_view.format_override =
-			std::get<1>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : std::get<1>(imfmt);
-		texture.rd_format_srgb = std::get<1>(imfmt);
+			tuple_get<1>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : tuple_get<1>(imfmt);
+		texture.rd_format_srgb = tuple_get<1>(imfmt);
 		texture.rd_texture_srgb = RD::texture_create_shared(rd_view, p_rd_texture);
 	}
 
@@ -2898,484 +2899,484 @@ void RendererRD::TextureStorage::_texture_format_from_rd(
 {
 	switch (p_rd_format) {
 	case RDC::DATA_FORMAT_R8_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_L8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_L8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // luminance
 	case RDC::DATA_FORMAT_R8G8_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_LA8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<2>(r_format) = Image::FORMAT_LA8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_G;
 	} break; // luminance-alpha
 	/* already maps to L8/LA8
 	case RD::DATA_FORMAT_R8_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_R8;
-		std::get<0>(r_format) = RD::DATA_FORMAT_R8_UNORM;
-		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_R8;
+		tuple_get<0>(r_format) = RD::DATA_FORMAT_R8_UNORM;
+		tuple_get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RD::DATA_FORMAT_R8G8_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_RG8;
-		std::get<0>(r_format) = RD::DATA_FORMAT_R8G8_UNORM;
-		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RG8;
+		tuple_get<0>(r_format) = RD::DATA_FORMAT_R8G8_UNORM;
+		tuple_get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RD::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	*/
 	case RDC::DATA_FORMAT_R8G8B8_UNORM:
 	case RDC::DATA_FORMAT_R8G8B8_SRGB: {
-		std::get<2>(r_format) = Image::FORMAT_RGB8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8_SRGB;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGB8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8_UNORM;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8_SRGB;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_R8G8B8A8_UNORM:
 	case RDC::DATA_FORMAT_R8G8B8A8_SRGB: {
-		std::get<2>(r_format) = Image::FORMAT_RGBA8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBA8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B8G8R8A8_UNORM:
 	case RDC::DATA_FORMAT_B8G8R8A8_SRGB: {
-		std::get<2>(r_format) = Image::FORMAT_RGBA8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_SRGB;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBA8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_UNORM;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_SRGB;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16: {
-		std::get<2>(r_format) = Image::FORMAT_RGBA4444;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B; // needs swizzle
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBA4444;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B; // needs swizzle
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16: {
-		std::get<2>(r_format) = Image::FORMAT_RGB565;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGB565;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_R32_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R32_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // float
 	case RDC::DATA_FORMAT_R32G32_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R32G32_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R32G32B32_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGBF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R32G32B32A32_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGBAF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBAF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_R16_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RH;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RH;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // half float
 	case RDC::DATA_FORMAT_R16G16_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGH;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGH;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGBH;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBH;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RGBAH;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBAH;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32: {
-		std::get<2>(r_format) = Image::FORMAT_RGBE9995;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBE9995;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32;
 		// TODO: Need to make a function in Image to swap bits for this.
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
 	} break;
 	case RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_DXT1;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_DXT1;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // s3tc bc1
 	case RDC::DATA_FORMAT_BC2_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC2_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_DXT3;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC2_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_BC2_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_DXT3;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC2_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_BC2_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break; // bc2
 	case RDC::DATA_FORMAT_BC3_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC3_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_DXT5;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC3_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_BC3_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_DXT5;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC3_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_BC3_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // bc3
 	case RDC::DATA_FORMAT_BC4_UNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_RGTC_R;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC4_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGTC_R;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC4_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_BC5_UNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_RGTC_RG;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC5_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGTC_RG;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC5_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_BC7_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC7_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBA;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC7_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_BC7_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_BPTC_RGBA;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC7_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_BC7_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break; // btpc bc7
 	case RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_BPTC_RGBF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // float bc6h
 	case RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBFU;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_BPTC_RGBFU;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // unsigned float bc6hu
 	case RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_R11;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_R11;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // etc2
 	case RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_R11S;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_R11S;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // signed: {} break; NOT srgb.
 	case RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RG11;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RG11;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RG11S;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RG11S;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RGB8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RGB8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RGBA8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RGBA8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RGB8A1;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RGB8A1;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	/* already maps to FORMAT_ETC2_RGBA8
 	case RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:
 	case RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ETC2_RA_AS_RG;
-		std::get<0>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
-		std::get<1>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
-		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
-		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_ETC2_RA_AS_RG;
+		tuple_get<0>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
+		tuple_get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;*/
 	/* already maps to FORMAT_DXT5
 	case RD::DATA_FORMAT_BC3_UNORM_BLOCK:
 	case RD::DATA_FORMAT_BC3_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_DXT5_RA_AS_RG;
-		std::get<0>(r_format) = RD::DATA_FORMAT_BC3_UNORM_BLOCK;
-		std::get<1>(r_format) = RD::DATA_FORMAT_BC3_SRGB_BLOCK;
-		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
-		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_DXT5_RA_AS_RG;
+		tuple_get<0>(r_format) = RD::DATA_FORMAT_BC3_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RD::DATA_FORMAT_BC3_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
+		tuple_get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	*/
 	case RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK: {
 		// Q: Do we do as we do below, just create the sRGB variant?
-		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_4x4;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_4x4;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4_HDR;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_4x4_HDR;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 4x4
 	case RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_6x6;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_6x6;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6_HDR;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_6x6_HDR;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 8x8
 	case RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK: {
 		// Q: Do we do as we do below, just create the sRGB variant?
-		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_8x8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_8x8;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
+		tuple_get<1>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK: {
-		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8_HDR;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_ASTC_8x8_HDR;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 8x8
 	case RDC::DATA_FORMAT_D16_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_R16;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_D16_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_R16;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_D16_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_D32_SFLOAT: {
-		std::get<2>(r_format) = Image::FORMAT_RF;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_D32_SFLOAT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RF;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_D32_SFLOAT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_R16;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_R16;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // unorm16
 	case RDC::DATA_FORMAT_R16G16_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_RG16;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RG16;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_RGB16;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGB16;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_UNORM: {
-		std::get<2>(r_format) = Image::FORMAT_RGBA16;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UNORM;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBA16;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UNORM;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_R16_UINT: {
-		std::get<2>(r_format) = Image::FORMAT_R16I;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_UINT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_R16I;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16_UINT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // uint16
 	case RDC::DATA_FORMAT_R16G16_UINT: {
-		std::get<2>(r_format) = Image::FORMAT_RG16I;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UINT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RG16I;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UINT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_UINT: {
-		std::get<2>(r_format) = Image::FORMAT_RGB16I;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UINT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		tuple_get<2>(r_format) = Image::FORMAT_RGB16I;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UINT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_UINT: {
-		std::get<2>(r_format) = Image::FORMAT_RGBA16I;
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UINT;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		tuple_get<2>(r_format) = Image::FORMAT_RGBA16I;
+		tuple_get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UINT;
+		tuple_get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		tuple_get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		tuple_get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		tuple_get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 
 	default: {
@@ -3384,21 +3385,21 @@ void RendererRD::TextureStorage::_texture_format_from_rd(
 	}
 }
 
-RID RendererRD::TextureStorage::area_light_atlas_get_texture() { return std::get<1>(area_light_atlas); }
+RID RendererRD::TextureStorage::area_light_atlas_get_texture() { return tuple_get<1>(area_light_atlas); }
 
 void RendererRD::TextureStorage::area_light_atlas_mark_dirty_on_texture(RID p_texture)
 {
-	if (std::get<0>(area_light_atlas).has(p_texture)) {
+	if (tuple_get<0>(area_light_atlas).has(p_texture)) {
 		// belongs to area light atlas..
 
-		std::get<6>(area_light_atlas) = true; // mark it dirty since it was most likely modified
+		tuple_get<6>(area_light_atlas) = true; // mark it dirty since it was most likely modified
 	}
 }
 
 void RendererRD::TextureStorage::area_light_atlas_remove_texture(RID p_texture)
 {
-	if (std::get<0>(area_light_atlas).has(p_texture)) {
-		std::get<0>(area_light_atlas).erase(p_texture);
+	if (tuple_get<0>(area_light_atlas).has(p_texture)) {
+		tuple_get<0>(area_light_atlas).erase(p_texture);
 	}
 }
 
@@ -3406,29 +3407,29 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 {
 	ERR_FAIL_COND(!CopyEffects::is_initialized());
 
-	if (!std::get<6>(area_light_atlas)) {
+	if (!tuple_get<6>(area_light_atlas)) {
 		return; // nothing to do
 	}
 
-	std::get<6>(area_light_atlas) = false;
+	tuple_get<6>(area_light_atlas) = false;
 
-	if (std::get<1>(area_light_atlas).is_valid()) {
-		RD::free_rid(std::get<1>(area_light_atlas));
-		std::get<1>(area_light_atlas) = RID();
-		std::get<3>(area_light_atlas).clear();
+	if (tuple_get<1>(area_light_atlas).is_valid()) {
+		RD::free_rid(tuple_get<1>(area_light_atlas));
+		tuple_get<1>(area_light_atlas) = RID();
+		tuple_get<3>(area_light_atlas).clear();
 	}
 
-	int border = 1 << (std::get<4>(area_light_atlas) - 1);
+	int border = 1 << (tuple_get<4>(area_light_atlas) - 1);
 
-	if (std::get<0>(area_light_atlas).size()) {
+	if (tuple_get<0>(area_light_atlas).size()) {
 		// generate atlas
 		Vector<TextureAtlasSortItem> itemsv;
-		itemsv.resize(std::get<0>(area_light_atlas).size());
+		itemsv.resize(tuple_get<0>(area_light_atlas).size());
 		uint32_t base_size = 1;
 
 		int idx = 0;
 
-		for (const KeyValue<RID, TextureAtlasTexture>& E : std::get<0>(area_light_atlas)) {
+		for (const KeyValue<RID, TextureAtlasTexture>& E : tuple_get<0>(area_light_atlas)) {
 			TextureAtlasSortItem& si = itemsv.write[idx];
 
 			Texture* src_tex = get_texture(E.key);
@@ -3516,62 +3517,62 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 			base_size *= 2;
 		}
 
-		std::get<5>(area_light_atlas).width = base_size * border;
-		std::get<5>(area_light_atlas).height = Math::nearest_power_of_2_templated(atlas_height * border);
+		tuple_get<5>(area_light_atlas).width = base_size * border;
+		tuple_get<5>(area_light_atlas).height = Math::nearest_power_of_2_templated(atlas_height * border);
 
 		for (int i = 0; i < item_count; i++) {
-			TextureAtlasTexture* t = std::get<0>(area_light_atlas).getptr(items[i].texture);
+			TextureAtlasTexture* t = tuple_get<0>(area_light_atlas).getptr(items[i].texture);
 			t->second.position = items[i].pos * border;
-			t->second.position /= Size2(std::get<5>(area_light_atlas));
+			t->second.position /= Size2(tuple_get<5>(area_light_atlas));
 			t->second.size = items[i].pixel_size;
-			t->second.size /= Size2(std::get<5>(area_light_atlas));
+			t->second.size /= Size2(tuple_get<5>(area_light_atlas));
 		}
 	}
 	else {
 		// use border as size, so it at least has enough mipmaps
-		std::get<5>(area_light_atlas).width = border;
-		std::get<5>(area_light_atlas).height = border;
+		tuple_get<5>(area_light_atlas).width = border;
+		tuple_get<5>(area_light_atlas).height = border;
 	}
 
 	// blit textures
 
 	RDC::TextureFormat tformat;
 	tformat.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-	tformat.width = std::get<5>(area_light_atlas).width;
-	tformat.height = std::get<5>(area_light_atlas).height;
+	tformat.width = tuple_get<5>(area_light_atlas).width;
+	tformat.height = tuple_get<5>(area_light_atlas).height;
 	tformat.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT |
 						 RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT;
 	tformat.texture_type = RDC::TEXTURE_TYPE_2D;
-	tformat.mipmaps = std::get<4>(area_light_atlas);
+	tformat.mipmaps = tuple_get<4>(area_light_atlas);
 	tformat.shareable_formats.push_back(RDC::DATA_FORMAT_R8G8B8A8_UNORM);
 
-	std::get<1>(area_light_atlas) = RD::texture_create(tformat, RDD::TextureView());
+	tuple_get<1>(area_light_atlas) = RD::texture_create(tformat, RDD::TextureView());
 	RD::texture_clear(
-		std::get<1>(area_light_atlas), Color(0, 0, 0, 0), 0, std::get<4>(area_light_atlas), 0, 1);
+		tuple_get<1>(area_light_atlas), Color(0, 0, 0, 0), 0, tuple_get<4>(area_light_atlas), 0, 1);
 
 	{
 		// create the framebuffer
 
-		Size2i s = std::get<5>(area_light_atlas);
+		Size2i s = tuple_get<5>(area_light_atlas);
 
-		for (int i = 0; i < std::get<4>(area_light_atlas); i++) {
+		for (int i = 0; i < tuple_get<4>(area_light_atlas); i++) {
 			TextureAtlasMipMap mm;
 			mm.first.first = RD::texture_create_shared_from_slice(
-				RD::TextureView(), std::get<1>(area_light_atlas), 0, i);
+				RD::TextureView(), tuple_get<1>(area_light_atlas), 0, i);
 			Vector<RID> fb;
 			fb.push_back(mm.first.first);
 			mm.first.second = RD::framebuffer_create(fb);
 			mm.second = s;
-			std::get<3>(area_light_atlas).push_back(mm);
+			tuple_get<3>(area_light_atlas).push_back(mm);
 
 			s = Vector2i(s.width >> 1, s.height >> 1).maxi(1);
 		}
 	}
 
 	Color clear_color(0, 0, 0, 0);
-	if (std::get<0>(area_light_atlas).is_empty()) {
-		for (int i = 0; i < std::get<3>(area_light_atlas).size(); i++) {
-			const TextureAtlasMipMap& mm = std::get<3>(area_light_atlas)[i];
+	if (tuple_get<0>(area_light_atlas).is_empty()) {
+		for (int i = 0; i < tuple_get<3>(area_light_atlas).size(); i++) {
+			const TextureAtlasMipMap& mm = tuple_get<3>(area_light_atlas)[i];
 			RD::texture_clear(mm.first.first, clear_color, 0, 1, 0, 1);
 		}
 	}
@@ -3579,29 +3580,29 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 
 void RendererRD::TextureStorage::texture_add_to_area_light_atlas(RID p_texture)
 {
-	if (!std::get<0>(area_light_atlas).has(p_texture)) {
-		std::get<0>(area_light_atlas)[p_texture] = {{1u, 0u}, Rect2()};
-		std::get<6>(area_light_atlas) = true;
+	if (!tuple_get<0>(area_light_atlas).has(p_texture)) {
+		tuple_get<0>(area_light_atlas)[p_texture] = {{1u, 0u}, Rect2()};
+		tuple_get<6>(area_light_atlas) = true;
 	}
 	else {
-		TextureAtlasTexture* t = std::get<0>(area_light_atlas).getptr(p_texture);
+		TextureAtlasTexture* t = tuple_get<0>(area_light_atlas).getptr(p_texture);
 		t->first.first++;
 	}
 }
 
 void RendererRD::TextureStorage::texture_remove_from_area_light_atlas(RID p_texture)
 {
-	TextureAtlasTexture* t = std::get<0>(area_light_atlas).getptr(p_texture);
+	TextureAtlasTexture* t = tuple_get<0>(area_light_atlas).getptr(p_texture);
 	ERR_FAIL_NULL(t);
 	t->first.first--;
 	if (t->first.first == 0) {
-		std::get<0>(area_light_atlas).erase(p_texture);
+		tuple_get<0>(area_light_atlas).erase(p_texture);
 	}
 }
 
-RID RendererRD::TextureStorage::decal_atlas_get_texture() { return std::get<1>(decal_atlas); }
+RID RendererRD::TextureStorage::decal_atlas_get_texture() { return tuple_get<1>(decal_atlas); }
 
-RID RendererRD::TextureStorage::decal_atlas_get_texture_srgb() { return std::get<2>(decal_atlas); }
+RID RendererRD::TextureStorage::decal_atlas_get_texture_srgb() { return tuple_get<2>(decal_atlas); }
 
 RID RendererRD::TextureStorage::decal_allocate() { return decal_owner.allocate_rid(); }
 
@@ -3614,11 +3615,11 @@ void RendererRD::TextureStorage::decal_free(RID p_rid)
 {
 	Decal* decal = decal_owner.get_or_null(p_rid);
 	for (int i = 0; i < RSE::DECAL_TEXTURE_MAX; i++) {
-		if (std::get<2>(*decal)[i].is_valid() && owns_texture(std::get<2>(*decal)[i])) {
-			texture_remove_from_decal_atlas(std::get<2>(*decal)[i]);
+		if (tuple_get<2>(*decal)[i].is_valid() && owns_texture(tuple_get<2>(*decal)[i])) {
+			texture_remove_from_decal_atlas(tuple_get<2>(*decal)[i]);
 		}
 	}
-	std::get<0>(*decal).deleted_notify(p_rid);
+	tuple_get<0>(*decal).deleted_notify(p_rid);
 	decal_owner.free(p_rid);
 }
 
@@ -3626,8 +3627,8 @@ void RendererRD::TextureStorage::decal_set_size(RID p_decal, const Vector3& p_si
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<1>(*decal) = p_size;
-	std::get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<1>(*decal) = p_size;
+	tuple_get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void RendererRD::TextureStorage::decal_set_texture(
@@ -3637,52 +3638,52 @@ void RendererRD::TextureStorage::decal_set_texture(
 	ERR_FAIL_NULL(decal);
 	ERR_FAIL_INDEX(p_type, RSE::DECAL_TEXTURE_MAX);
 
-	if (std::get<2>(*decal)[p_type] == p_texture) {
+	if (tuple_get<2>(*decal)[p_type] == p_texture) {
 		return;
 	}
 
 	ERR_FAIL_COND(p_texture.is_valid() && !owns_texture(p_texture));
 
-	if (std::get<2>(*decal)[p_type].is_valid() && owns_texture(std::get<2>(*decal)[p_type])) {
-		texture_remove_from_decal_atlas(std::get<2>(*decal)[p_type]);
+	if (tuple_get<2>(*decal)[p_type].is_valid() && owns_texture(tuple_get<2>(*decal)[p_type])) {
+		texture_remove_from_decal_atlas(tuple_get<2>(*decal)[p_type]);
 	}
 
-	std::get<2>(*decal)[p_type] = p_texture;
+	tuple_get<2>(*decal)[p_type] = p_texture;
 
-	if (std::get<2>(*decal)[p_type].is_valid()) {
-		texture_add_to_decal_atlas(std::get<2>(*decal)[p_type]);
+	if (tuple_get<2>(*decal)[p_type].is_valid()) {
+		texture_add_to_decal_atlas(tuple_get<2>(*decal)[p_type]);
 	}
 
-	std::get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_DECAL);
+	tuple_get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_DECAL);
 }
 
 void RendererRD::TextureStorage::decal_set_emission_energy(RID p_decal, float p_energy)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<3>(*decal) = p_energy;
+	tuple_get<3>(*decal) = p_energy;
 }
 
 void RendererRD::TextureStorage::decal_set_albedo_mix(RID p_decal, float p_mix)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<4>(*decal) = p_mix;
+	tuple_get<4>(*decal) = p_mix;
 }
 
 void RendererRD::TextureStorage::decal_set_modulate(RID p_decal, const Color& p_modulate)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<5>(*decal) = p_modulate;
+	tuple_get<5>(*decal) = p_modulate;
 }
 
 void RendererRD::TextureStorage::decal_set_cull_mask(RID p_decal, uint32_t p_layers)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<6>(*decal) = p_layers;
-	std::get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
+	tuple_get<6>(*decal) = p_layers;
+	tuple_get<0>(*decal).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
 }
 
 void RendererRD::TextureStorage::decal_set_distance_fade(
@@ -3690,39 +3691,39 @@ void RendererRD::TextureStorage::decal_set_distance_fade(
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<7>(*decal) = p_enabled;
-	std::get<8>(*decal) = p_begin;
-	std::get<9>(*decal) = p_length;
+	tuple_get<7>(*decal) = p_enabled;
+	tuple_get<8>(*decal) = p_begin;
+	tuple_get<9>(*decal) = p_length;
 }
 
 void RendererRD::TextureStorage::decal_set_fade(RID p_decal, float p_above, float p_below)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<10>(*decal) = p_above;
-	std::get<11>(*decal) = p_below;
+	tuple_get<10>(*decal) = p_above;
+	tuple_get<11>(*decal) = p_below;
 }
 
 void RendererRD::TextureStorage::decal_set_normal_fade(RID p_decal, float p_fade)
 {
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL(decal);
-	std::get<12>(*decal) = p_fade;
+	tuple_get<12>(*decal) = p_fade;
 }
 
 void RendererRD::TextureStorage::decal_atlas_mark_dirty_on_texture(RID p_texture)
 {
-	if (std::get<0>(decal_atlas).has(p_texture)) {
+	if (tuple_get<0>(decal_atlas).has(p_texture)) {
 		// belongs to decal atlas..
 
-		std::get<6>(decal_atlas) = true; // mark it dirty since it was most likely modified
+		tuple_get<6>(decal_atlas) = true; // mark it dirty since it was most likely modified
 	}
 }
 
 void RendererRD::TextureStorage::decal_atlas_remove_texture(RID p_texture)
 {
-	if (std::get<0>(decal_atlas).has(p_texture)) {
-		std::get<0>(decal_atlas).erase(p_texture);
+	if (tuple_get<0>(decal_atlas).has(p_texture)) {
+		tuple_get<0>(decal_atlas).erase(p_texture);
 		// there is not much a point of making it dirty, just let it be.
 	}
 }
@@ -3732,7 +3733,7 @@ AABB RendererRD::TextureStorage::decal_get_aabb(RID p_decal)
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL_V(decal, AABB());
 
-	return AABB(-std::get<1>(*decal) / 2, std::get<1>(*decal));
+	return AABB(-tuple_get<1>(*decal) / 2, tuple_get<1>(*decal));
 }
 
 uint32_t RendererRD::TextureStorage::decal_get_cull_mask(RID p_decal)
@@ -3740,7 +3741,7 @@ uint32_t RendererRD::TextureStorage::decal_get_cull_mask(RID p_decal)
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL_V(decal, 0);
 
-	return std::get<6>(*decal);
+	return tuple_get<6>(*decal);
 }
 
 Dependency* RendererRD::TextureStorage::decal_get_dependency(RID p_decal)
@@ -3748,37 +3749,37 @@ Dependency* RendererRD::TextureStorage::decal_get_dependency(RID p_decal)
 	Decal* decal = decal_owner.get_or_null(p_decal);
 	ERR_FAIL_NULL_V(decal, nullptr);
 
-	return &std::get<0>(*decal);
+	return &tuple_get<0>(*decal);
 }
 
 void RendererRD::TextureStorage::update_decal_atlas()
 {
 	ERR_FAIL_COND(!CopyEffects::is_initialized());
 
-	if (!std::get<6>(decal_atlas)) {
+	if (!tuple_get<6>(decal_atlas)) {
 		return; // nothing to do
 	}
 
-	std::get<6>(decal_atlas) = false;
+	tuple_get<6>(decal_atlas) = false;
 
-	if (std::get<1>(decal_atlas).is_valid()) {
-		RD::free_rid(std::get<1>(decal_atlas));
-		std::get<1>(decal_atlas) = RID();
-		std::get<2>(decal_atlas) = RID();
-		std::get<3>(decal_atlas).clear();
+	if (tuple_get<1>(decal_atlas).is_valid()) {
+		RD::free_rid(tuple_get<1>(decal_atlas));
+		tuple_get<1>(decal_atlas) = RID();
+		tuple_get<2>(decal_atlas) = RID();
+		tuple_get<3>(decal_atlas).clear();
 	}
 
-	int border = 1 << std::get<4>(decal_atlas);
+	int border = 1 << tuple_get<4>(decal_atlas);
 
-	if (std::get<0>(decal_atlas).size()) {
+	if (tuple_get<0>(decal_atlas).size()) {
 		// generate atlas
 		Vector<TextureAtlasSortItem> itemsv;
-		itemsv.resize(std::get<0>(decal_atlas).size());
+		itemsv.resize(tuple_get<0>(decal_atlas).size());
 		uint32_t base_size = 8;
 
 		int idx = 0;
 
-		for (const KeyValue<RID, TextureAtlasTexture>& E : std::get<0>(decal_atlas)) {
+		for (const KeyValue<RID, TextureAtlasTexture>& E : tuple_get<0>(decal_atlas)) {
 			TextureAtlasSortItem& si = itemsv.write[idx];
 
 			Texture* src_tex = get_texture(E.key);
@@ -3858,54 +3859,54 @@ void RendererRD::TextureStorage::update_decal_atlas()
 			base_size *= 2;
 		}
 
-		std::get<5>(decal_atlas).width = base_size * border;
-		std::get<5>(decal_atlas).height = Math::nearest_power_of_2_templated(atlas_height * border);
+		tuple_get<5>(decal_atlas).width = base_size * border;
+		tuple_get<5>(decal_atlas).height = Math::nearest_power_of_2_templated(atlas_height * border);
 
 		for (int i = 0; i < item_count; i++) {
-			TextureAtlasTexture* t = std::get<0>(decal_atlas).getptr(items[i].texture);
+			TextureAtlasTexture* t = tuple_get<0>(decal_atlas).getptr(items[i].texture);
 			t->second.position = items[i].pos * border + Vector2i(border / 2, border / 2);
 			t->second.size = items[i].pixel_size;
 
-			t->second.position /= Size2(std::get<5>(decal_atlas));
-			t->second.size /= Size2(std::get<5>(decal_atlas));
+			t->second.position /= Size2(tuple_get<5>(decal_atlas));
+			t->second.size /= Size2(tuple_get<5>(decal_atlas));
 		}
 	}
 	else {
 		// use border as size, so it at least has enough mipmaps
-		std::get<5>(decal_atlas).width = border;
-		std::get<5>(decal_atlas).height = border;
+		tuple_get<5>(decal_atlas).width = border;
+		tuple_get<5>(decal_atlas).height = border;
 	}
 
 	// blit textures
 
 	RDC::TextureFormat tformat;
 	tformat.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-	tformat.width = std::get<5>(decal_atlas).width;
-	tformat.height = std::get<5>(decal_atlas).height;
+	tformat.width = tuple_get<5>(decal_atlas).width;
+	tformat.height = tuple_get<5>(decal_atlas).height;
 	tformat.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT |
 						 RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT;
 	tformat.texture_type = RDC::TEXTURE_TYPE_2D;
-	tformat.mipmaps = std::get<4>(decal_atlas);
+	tformat.mipmaps = tuple_get<4>(decal_atlas);
 	tformat.shareable_formats.push_back(RDC::DATA_FORMAT_R8G8B8A8_UNORM);
 	tformat.shareable_formats.push_back(RDC::DATA_FORMAT_R8G8B8A8_SRGB);
 
-	std::get<1>(decal_atlas) = RD::texture_create(tformat, RDD::TextureView());
-	RD::texture_clear(std::get<1>(decal_atlas), Color(0, 0, 0, 0), 0, std::get<4>(decal_atlas), 0, 1);
+	tuple_get<1>(decal_atlas) = RD::texture_create(tformat, RDD::TextureView());
+	RD::texture_clear(tuple_get<1>(decal_atlas), Color(0, 0, 0, 0), 0, tuple_get<4>(decal_atlas), 0, 1);
 
 	{
 		// create the framebuffer
 
-		Size2i s = std::get<5>(decal_atlas);
+		Size2i s = tuple_get<5>(decal_atlas);
 
-		for (int i = 0; i < std::get<4>(decal_atlas); i++) {
+		for (int i = 0; i < tuple_get<4>(decal_atlas); i++) {
 			TextureAtlasMipMap mm;
 			mm.first.first =
-				RD::texture_create_shared_from_slice(RD::TextureView(), std::get<1>(decal_atlas), 0, i);
+				RD::texture_create_shared_from_slice(RD::TextureView(), tuple_get<1>(decal_atlas), 0, i);
 			Vector<RID> fb;
 			fb.push_back(mm.first.first);
 			mm.first.second = RD::framebuffer_create(fb);
 			mm.second = s;
-			std::get<3>(decal_atlas).push_back(mm);
+			tuple_get<3>(decal_atlas).push_back(mm);
 
 			s = Vector2i(s.width >> 1, s.height >> 1).maxi(1);
 		}
@@ -3913,19 +3914,19 @@ void RendererRD::TextureStorage::update_decal_atlas()
 			// create the SRGB variant
 			RD::TextureView rd_view;
 			rd_view.format_override = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
-			std::get<2>(decal_atlas) = RD::texture_create_shared(rd_view, std::get<1>(decal_atlas));
+			tuple_get<2>(decal_atlas) = RD::texture_create_shared(rd_view, tuple_get<1>(decal_atlas));
 		}
 	}
 }
 
 void RendererRD::TextureStorage::texture_add_to_decal_atlas(RID p_texture, bool p_panorama_to_dp)
 {
-	if (!std::get<0>(decal_atlas).has(p_texture)) {
-		std::get<0>(decal_atlas)[p_texture] = {{1u, p_panorama_to_dp ? 1u : 0u}, Rect2()};
-		std::get<6>(decal_atlas) = true;
+	if (!tuple_get<0>(decal_atlas).has(p_texture)) {
+		tuple_get<0>(decal_atlas)[p_texture] = {{1u, p_panorama_to_dp ? 1u : 0u}, Rect2()};
+		tuple_get<6>(decal_atlas) = true;
 	}
 	else {
-		TextureAtlasTexture* t = std::get<0>(decal_atlas).getptr(p_texture);
+		TextureAtlasTexture* t = tuple_get<0>(decal_atlas).getptr(p_texture);
 		t->first.first++;
 		if (p_panorama_to_dp) {
 			t->first.second++;
@@ -3936,7 +3937,7 @@ void RendererRD::TextureStorage::texture_add_to_decal_atlas(RID p_texture, bool 
 void RendererRD::TextureStorage::texture_remove_from_decal_atlas(
 	RID p_texture, bool p_panorama_to_dp)
 {
-	TextureAtlasTexture* t = std::get<0>(decal_atlas).getptr(p_texture);
+	TextureAtlasTexture* t = tuple_get<0>(decal_atlas).getptr(p_texture);
 	ERR_FAIL_NULL(t);
 	t->first.first--;
 	if (p_panorama_to_dp) {
@@ -3944,7 +3945,7 @@ void RendererRD::TextureStorage::texture_remove_from_decal_atlas(
 		t->first.second--;
 	}
 	if (t->first.first == 0) {
-		std::get<0>(decal_atlas).erase(p_texture);
+		tuple_get<0>(decal_atlas).erase(p_texture);
 		// do not mark it dirty, there is no need to since it remains working
 	}
 }
@@ -4034,9 +4035,9 @@ void RendererRD::TextureStorage::update_decal_buffer(
 
 		real_t distance = p_camera_xform.origin.distance_to(xform.origin);
 
-		if (std::get<7>(*decal)) {
-			float fade_begin = std::get<8>(*decal);
-			float fade_length = std::get<9>(*decal);
+		if (tuple_get<7>(*decal)) {
+			float fade_begin = tuple_get<8>(*decal);
+			float fade_length = tuple_get<9>(*decal);
 
 			if (distance > fade_begin) {
 				if (distance > fade_begin + fade_length) {
@@ -4066,14 +4067,14 @@ void RendererRD::TextureStorage::update_decal_buffer(
 				RendererCompositor::get_frame_number());
 		}
 
-		decal_instance->second.second.second = std::get<6>(*decal);
+		decal_instance->second.second.second = tuple_get<6>(*decal);
 
 		float fade = 1.0;
 
-		if (std::get<7>(*decal)) {
+		if (tuple_get<7>(*decal)) {
 			const real_t distance = decal_sort[i].depth + decal_instance->second.first;
-			const float fade_begin = std::get<8>(*decal);
-			const float fade_length = std::get<9>(*decal);
+			const float fade_begin = tuple_get<8>(*decal);
+			const float fade_length = tuple_get<9>(*decal);
 
 			if (distance > fade_begin) {
 				// Use `smoothstep()` to make opacity changes more gradual and less noticeable to
@@ -4085,7 +4086,7 @@ void RendererRD::TextureStorage::update_decal_buffer(
 
 		DecalData& dd = decals[i];
 
-		Vector3 decal_extents = std::get<1>(*decal) / 2;
+		Vector3 decal_extents = tuple_get<1>(*decal) / 2;
 
 		Transform3D scale_xform;
 		scale_xform.basis.scale(decal_extents);
@@ -4104,10 +4105,10 @@ void RendererRD::TextureStorage::update_decal_buffer(
 		dd.normal[0] = normal.x;
 		dd.normal[1] = normal.y;
 		dd.normal[2] = normal.z;
-		dd.normal_fade = std::get<12>(*decal);
+		dd.normal_fade = tuple_get<12>(*decal);
 
-		RID albedo_tex = std::get<2>(*decal)[RSE::DECAL_TEXTURE_ALBEDO];
-		RID emission_tex = std::get<2>(*decal)[RSE::DECAL_TEXTURE_EMISSION];
+		RID albedo_tex = tuple_get<2>(*decal)[RSE::DECAL_TEXTURE_ALBEDO];
+		RID emission_tex = tuple_get<2>(*decal)[RSE::DECAL_TEXTURE_EMISSION];
 		if (albedo_tex.is_valid()) {
 			Rect2 rect = decal_atlas_get_texture_rect(albedo_tex);
 			dd.albedo_rect[0] = rect.position.x;
@@ -4125,7 +4126,7 @@ void RendererRD::TextureStorage::update_decal_buffer(
 			dd.albedo_rect[3] = 0;
 		}
 
-		RID normal_tex = std::get<2>(*decal)[RSE::DECAL_TEXTURE_NORMAL];
+		RID normal_tex = tuple_get<2>(*decal)[RSE::DECAL_TEXTURE_NORMAL];
 
 		if (normal_tex.is_valid()) {
 			Rect2 rect = decal_atlas_get_texture_rect(normal_tex);
@@ -4144,7 +4145,7 @@ void RendererRD::TextureStorage::update_decal_buffer(
 			dd.normal_rect[3] = 0;
 		}
 
-		RID orm_tex = std::get<2>(*decal)[RSE::DECAL_TEXTURE_ORM];
+		RID orm_tex = tuple_get<2>(*decal)[RSE::DECAL_TEXTURE_ORM];
 		if (orm_tex.is_valid()) {
 			Rect2 rect = decal_atlas_get_texture_rect(orm_tex);
 			dd.orm_rect[0] = rect.position.x;
@@ -4173,16 +4174,16 @@ void RendererRD::TextureStorage::update_decal_buffer(
 			dd.emission_rect[3] = 0;
 		}
 
-		Color modulate = std::get<5>(*decal).srgb_to_linear();
+		Color modulate = tuple_get<5>(*decal).srgb_to_linear();
 		dd.modulate[0] = modulate.r;
 		dd.modulate[1] = modulate.g;
 		dd.modulate[2] = modulate.b;
 		dd.modulate[3] = modulate.a * fade;
-		dd.emission_energy = std::get<3>(*decal) * fade;
-		dd.albedo_mix = std::get<4>(*decal);
-		dd.mask = std::get<6>(*decal);
-		dd.upper_fade = std::get<10>(*decal);
-		dd.lower_fade = std::get<11>(*decal);
+		dd.emission_energy = tuple_get<3>(*decal) * fade;
+		dd.albedo_mix = tuple_get<4>(*decal);
+		dd.mask = tuple_get<6>(*decal);
+		dd.upper_fade = tuple_get<10>(*decal);
+		dd.lower_fade = tuple_get<11>(*decal);
 
 		// hook for subclass to do further processing.
 		if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
@@ -6020,8 +6021,8 @@ void RendererRD::TextureStorage::initialize()
 
 		Vector<Vector<uint8_t>> vpv;
 		vpv.push_back(pv);
-		std::get<1>(decal_atlas) = RD::texture_create(tformat, RDD::TextureView(), vpv);
-		std::get<2>(decal_atlas) = std::get<1>(decal_atlas);
+		tuple_get<1>(decal_atlas) = RD::texture_create(tformat, RDD::TextureView(), vpv);
+		tuple_get<2>(decal_atlas) = tuple_get<1>(decal_atlas);
 	}
 
 	{ // default area light atlas texture
@@ -6043,7 +6044,7 @@ void RendererRD::TextureStorage::initialize()
 
 		Vector<Vector<uint8_t>> vpv;
 		vpv.push_back(pv);
-		std::get<1>(area_light_atlas) = RD::texture_create(tformat, RDD::TextureView(), vpv);
+		tuple_get<1>(area_light_atlas) = RD::texture_create(tformat, RDD::TextureView(), vpv);
 	}
 
 	{
@@ -6478,14 +6479,14 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
 				uint32_t indices = new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
-				std::get<2>(s->lods[i]) = RD::index_buffer_create(indices,
+				tuple_get<2>(s->lods[i]) = RD::index_buffer_create(indices,
 					is_index_16 ? RDC::INDEX_BUFFER_FORMAT_UINT16 : RDC::INDEX_BUFFER_FORMAT_UINT32,
 					new_surface.lods[i].second);
-				std::get<3>(s->lods[i]) = new_surface.lods[i].second.size();
-				std::get<4>(s->lods[i]) =
-					RD::index_array_create(std::get<2>(s->lods[i]), 0, indices);
-				std::get<0>(s->lods[i]) = new_surface.lods[i].first;
-				std::get<1>(s->lods[i]) = indices;
+				tuple_get<3>(s->lods[i]) = new_surface.lods[i].second.size();
+				tuple_get<4>(s->lods[i]) =
+					RD::index_array_create(tuple_get<2>(s->lods[i]), 0, indices);
+				tuple_get<0>(s->lods[i]) = new_surface.lods[i].first;
+				tuple_get<1>(s->lods[i]) = indices;
 			}
 		}
 	}
@@ -6602,7 +6603,7 @@ void MeshStorage::_mesh_surface_clear(Mesh* p_mesh, int p_surface)
 
 	if (s.lod_count) {
 		for (uint32_t j = 0; j < s.lod_count; j++) {
-			RD::free_rid(std::get<2>(s.lods[j]));
+			RD::free_rid(tuple_get<2>(s.lods[j]));
 		}
 		memdelete_arr(s.lods);
 	}
@@ -6726,8 +6727,8 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	sd.uv_scale = s.uv_scale;
 	for (uint32_t i = 0; i < s.lod_count; i++) {
 		RenderingServerTypes::SurfaceData::LOD lod;
-		lod.first = std::get<0>(s.lods[i]);
-		lod.second = RD::buffer_get_data(std::get<2>(s.lods[i]));
+		lod.first = tuple_get<0>(s.lods[i]);
+		lod.second = RD::buffer_get_data(tuple_get<2>(s.lods[i]));
 		sd.lods.push_back(lod);
 	}
 
@@ -7024,21 +7025,21 @@ void MeshStorage::mesh_debug_usage(List<RenderingServerTypes::MeshInfo>* r_info)
 			continue;
 		}
 		RenderingServerTypes::MeshInfo mesh_info;
-		std::get<0>(mesh_info) = mesh_rid;
-		std::get<1>(mesh_info) = mesh->path;
+		tuple_get<0>(mesh_info) = mesh_rid;
+		tuple_get<1>(mesh_info) = mesh->path;
 
 		for (uint32_t surface_index = 0; surface_index < mesh->surface_count; surface_index++) {
 			MeshStorage::Mesh::Surface* surface = mesh->surfaces[surface_index];
 
-			std::get<2>(mesh_info) += surface->vertex_buffer_size;
-			std::get<3>(mesh_info) += surface->attribute_buffer_size;
-			std::get<4>(mesh_info) += surface->skin_buffer_size;
-			std::get<5>(mesh_info) += surface->index_buffer_size;
-			std::get<6>(mesh_info) += surface->blend_shape_buffer_size;
-			std::get<8>(mesh_info) += surface->vertex_count;
+			tuple_get<2>(mesh_info) += surface->vertex_buffer_size;
+			tuple_get<3>(mesh_info) += surface->attribute_buffer_size;
+			tuple_get<4>(mesh_info) += surface->skin_buffer_size;
+			tuple_get<5>(mesh_info) += surface->index_buffer_size;
+			tuple_get<6>(mesh_info) += surface->blend_shape_buffer_size;
+			tuple_get<8>(mesh_info) += surface->vertex_count;
 
 			for (uint32_t lod_index = 0; lod_index < surface->lod_count; lod_index++) {
-				std::get<7>(mesh_info) += std::get<3>(surface->lods[lod_index]);
+				tuple_get<7>(mesh_info) += tuple_get<3>(surface->lods[lod_index]);
 			}
 		}
 

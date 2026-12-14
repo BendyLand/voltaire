@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -3193,22 +3194,22 @@ void RenderingDeviceGraph::_get_draw_list_render_pass_and_framebuffer(
 
 	// Check the storage map if the render pass and the framebuffer needs to be created.
 	FramebufferCache* framebuffer_cache = p_draw_list_command->framebuffer_cache;
-	HashMap<uint64_t, FramebufferStorage>::Iterator it = std::get<4>(*framebuffer_cache).find(key);
-	if (it == std::get<4>(*framebuffer_cache).end()) {
+	HashMap<uint64_t, FramebufferStorage>::Iterator it = tuple_get<4>(*framebuffer_cache).find(key);
+	if (it == tuple_get<4>(*framebuffer_cache).end()) {
 		FramebufferStorage storage;
 		VectorView<RDD::AttachmentLoadOp> load_ops_view(
 			load_ops, p_draw_list_command->trackers_count);
 		VectorView<RDD::AttachmentStoreOp> store_ops_view(
 			store_ops, p_draw_list_command->trackers_count);
 		storage.second = render_pass_creation_function(driver, load_ops_view, store_ops_view,
-			std::get<5>(*framebuffer_cache));
+			tuple_get<5>(*framebuffer_cache));
 		ERR_FAIL_COND(!storage.second);
 
 		storage.first = driver->framebuffer_create(storage.second,
-			std::get<2>(*framebuffer_cache), std::get<0>(*framebuffer_cache), std::get<1>(*framebuffer_cache));
+			tuple_get<2>(*framebuffer_cache), tuple_get<0>(*framebuffer_cache), tuple_get<1>(*framebuffer_cache));
 		ERR_FAIL_COND(!storage.first);
 
-		it = std::get<4>(*framebuffer_cache).insert(key, storage);
+		it = tuple_get<4>(*framebuffer_cache).insert(key, storage);
 	}
 
 	r_render_pass = it->value.second;
@@ -3444,7 +3445,7 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 	int32_t& r_current_label_index, int32_t& r_current_label_level)
 {
 	for (uint32_t i = 0; i < p_sorted_commands_count; i++) {
-		const uint32_t command_index = std::get<2>(p_sorted_commands[i]);
+		const uint32_t command_index = tuple_get<2>(p_sorted_commands[i]);
 		const uint32_t command_data_offset = command_data_offsets[command_index];
 		const RecordedCommand* command =
 			reinterpret_cast<const RecordedCommand*>(&command_data[command_data_offset]);
@@ -3684,7 +3685,7 @@ void RenderingDeviceGraph::_run_label_command_change(RDD::CommandBufferID p_comm
 			bool draw_commands = false;
 			bool custom_commands = false;
 			for (uint32_t i = 0; i < p_sorted_commands_count; i++) {
-				const uint32_t command_index = std::get<2>(p_sorted_commands[i]);
+				const uint32_t command_index = tuple_get<2>(p_sorted_commands[i]);
 				const uint32_t command_data_offset = command_data_offsets[command_index];
 				const RecordedCommand* command =
 					reinterpret_cast<RecordedCommand*>(&command_data[command_data_offset]);
@@ -3764,8 +3765,8 @@ void RenderingDeviceGraph::_boost_priority_for_render_commands(
 	if (r_boosted_priority > 0) {
 		bool perform_sort = false;
 		for (uint32_t j = 0; j < p_sorted_commands_count; j++) {
-			if (std::get<1>(p_sorted_commands[j]) == r_boosted_priority) {
-				std::get<1>(p_sorted_commands[j]) = boosted_priority_value;
+			if (tuple_get<1>(p_sorted_commands[j]) == r_boosted_priority) {
+				tuple_get<1>(p_sorted_commands[j]) = boosted_priority_value;
 				perform_sort = true;
 			}
 		}
@@ -3776,8 +3777,8 @@ void RenderingDeviceGraph::_boost_priority_for_render_commands(
 		}
 	}
 
-	if (std::get<1>(p_sorted_commands[p_sorted_commands_count - 1]) != boosted_priority_value) {
-		r_boosted_priority = std::get<1>(p_sorted_commands[p_sorted_commands_count - 1]);
+	if (tuple_get<1>(p_sorted_commands[p_sorted_commands_count - 1]) != boosted_priority_value) {
+		r_boosted_priority = tuple_get<1>(p_sorted_commands[p_sorted_commands_count - 1]);
 	}
 }
 
@@ -4367,7 +4368,7 @@ void RenderingDeviceGraph::add_draw_list_end()
 	int32_t command_index;
 	uint32_t clear_values_size =
 		sizeof(RDD::RenderPassClearValue) * draw_instruction_list.attachment_clear_values.size();
-	uint32_t trackers_count = framebuffer_cache != nullptr ? std::get<3>(*framebuffer_cache).size() : 0;
+	uint32_t trackers_count = framebuffer_cache != nullptr ? tuple_get<3>(*framebuffer_cache).size() : 0;
 	uint32_t trackers_and_ops_size = (sizeof(ResourceTracker*) + sizeof(RDD::AttachmentLoadOp) +
 										 sizeof(RDD::AttachmentStoreOp)) *
 									 trackers_count;
@@ -4398,7 +4399,7 @@ void RenderingDeviceGraph::add_draw_list_end()
 	RDD::AttachmentLoadOp* load_ops = command->load_ops();
 	RDD::AttachmentStoreOp* store_ops = command->store_ops();
 	for (uint32_t i = 0; i < command->trackers_count; i++) {
-		ResourceTracker* resource_tracker = std::get<3>(*framebuffer_cache)[i];
+		ResourceTracker* resource_tracker = tuple_get<3>(*framebuffer_cache)[i];
 		if (resource_tracker != nullptr) {
 			if (i < command->clear_values_count && i < attachment_op_count &&
 				draw_instruction_list.attachment_operations[i] == ATTACHMENT_OPERATION_CLEAR) {
@@ -4784,13 +4785,13 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 			const uint32_t command_data_offset = command_data_offsets[sorted_command_index];
 			const RecordedCommand recorded_command =
 				*reinterpret_cast<const RecordedCommand*>(&command_data[command_data_offset]);
-			const uint32_t next_command_level = std::get<0>(commands_sorted[sorted_command_index]) + 1;
+			const uint32_t next_command_level = tuple_get<0>(commands_sorted[sorted_command_index]) + 1;
 			adjacency_list_index = recorded_command.adjacent_command_list_index;
 			while (adjacency_list_index >= 0) {
 				const RecordedCommandListNode& command_list_node =
 					command_list_nodes[adjacency_list_index];
 				uint32_t& adjacent_command_level =
-					std::get<0>(commands_sorted[command_list_node.first]);
+					tuple_get<0>(commands_sorted[command_list_node.first]);
 				if (adjacent_command_level < next_command_level) {
 					adjacent_command_level = next_command_level;
 				}
@@ -4798,8 +4799,8 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 				adjacency_list_index = command_list_node.second;
 			}
 
-			std::get<2>(commands_sorted[sorted_command_index]) = sorted_command_index;
-			std::get<1>(commands_sorted[sorted_command_index]) = PriorityTable[recorded_command.type];
+			tuple_get<2>(commands_sorted[sorted_command_index]) = sorted_command_index;
+			tuple_get<1>(commands_sorted[sorted_command_index]) = PriorityTable[recorded_command.type];
 		}
 	}
 	else {
@@ -4807,7 +4808,7 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 		commands_sorted.resize(command_count);
 
 		for (uint32_t i = 0; i < command_count; i++) {
-			std::get<2>(commands_sorted[i]) = i;
+			tuple_get<2>(commands_sorted[i]) = i;
 		}
 	}
 
@@ -4846,10 +4847,10 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 #endif
 
 			uint32_t boosted_priority = 0;
-			uint32_t current_level = std::get<0>(commands_sorted[0]);
+			uint32_t current_level = tuple_get<0>(commands_sorted[0]);
 			uint32_t current_level_start = 0;
 			for (uint32_t i = 0; i < command_count; i++) {
-				if (current_level != std::get<0>(commands_sorted[i])) {
+				if (current_level != tuple_get<0>(commands_sorted[i])) {
 					RecordedCommandSort* level_command_ptr = &commands_sorted[current_level_start];
 					uint32_t level_command_count = i - current_level_start;
 					_boost_priority_for_render_commands(
@@ -4859,7 +4860,7 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 					_run_render_commands(current_level, level_command_ptr, level_command_count,
 						r_command_buffer, r_command_buffer_pool, current_label_index,
 						current_label_level);
-					current_level = std::get<0>(commands_sorted[i]);
+					current_level = tuple_get<0>(commands_sorted[i]);
 					current_level_start = i;
 				}
 			}
@@ -4959,7 +4960,7 @@ void RenderingDeviceGraph::framebuffer_cache_free(RDD* p_driver, FramebufferCach
 		return;
 	}
 
-	for (KeyValue<uint64_t, FramebufferStorage>& E : std::get<4>(*p_cache)) {
+	for (KeyValue<uint64_t, FramebufferStorage>& E : tuple_get<4>(*p_cache)) {
 		p_driver->framebuffer_free(E.value.first);
 		p_driver->render_pass_free(E.value.second);
 	}
@@ -5534,7 +5535,7 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 	barrier_group_dst_stages = RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
 
 	for (uint32_t i = 0; i < p_sorted_commands_count; i++) {
-		const uint32_t command_index = std::get<2>(p_sorted_commands[i]);
+		const uint32_t command_index = tuple_get<2>(p_sorted_commands[i]);
 		const uint32_t command_data_offset = command_data_offsets[command_index];
 		const RecordedCommand* command =
 			reinterpret_cast<RecordedCommand*>(&command_data[command_data_offset]);
@@ -5712,7 +5713,7 @@ void RendererRD::CanvasShaderData::_create_pipeline(PipelineKey p_pipeline_key)
 	blend_state.attachments.push_back(attachment);
 
 	RDC::PipelineMultisampleState multisample_state;
-	std::get<0>(multisample_state) =
+	tuple_get<0>(multisample_state) =
 		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
 
 	// Convert the specialization from the key to pipeline specialization constants.
@@ -5757,13 +5758,13 @@ uint64_t RendererRD::CanvasShaderData::get_vertex_input_mask(
 	// Vertex input masks require knowledge of the shader. Since querying the shader can be
 	// expensive due to high contention and the necessary mutex, we cache the result instead.
 	uint32_t input_mask_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
-	uint64_t input_mask = vertex_input_masks[input_mask_index].load(std::memory_order_relaxed);
+	uint64_t input_mask = vertex_input_masks[input_mask_index].load(ATOMIC_MEM_RELAXED);
 	if (input_mask == 0) {
 		RID shader_rid = get_shader(p_shader_variant, p_ubershader);
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
 
 		input_mask = RD::shader_get_vertex_input_attribute_mask(shader_rid);
-		vertex_input_masks[input_mask_index].store(input_mask, std::memory_order_relaxed);
+		vertex_input_masks[input_mask_index].store(input_mask, ATOMIC_MEM_RELAXED);
 	}
 
 	return input_mask;
@@ -5829,24 +5830,24 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 	blend_mode = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	tuple_get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	tuple_get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_premul_alpha"] =
+	tuple_get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
+	tuple_get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
+	tuple_get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
+	tuple_get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
+	tuple_get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
-	std::get<1>(actions)["blend_disabled"] =
+	tuple_get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_mode, BLEND_MODE_DISABLED);
 
-	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
-	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
-	std::get<3>(actions)["TIME"] = &uses_time;
+	tuple_get<3>(actions)["texture_sdf"] = &uses_sdf;
+	tuple_get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
+	tuple_get<3>(actions)["TIME"] = &uses_time;
 
-	std::get<7>(actions) = &uniforms;
+	tuple_get<7>(actions) = &uniforms;
 
 	MutexLock lock(shader_mutex);
 
@@ -5859,8 +5860,8 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 		ERR_FAIL_MSG("Shader compilation failed.");
 	}
 
-	uses_screen_texture_mipmaps = std::get<10>(gen_code);
-	uses_screen_texture = std::get<11>(gen_code);
+	uses_screen_texture_mipmaps = tuple_get<10>(gen_code);
+	uses_screen_texture = tuple_get<11>(gen_code);
 
 	pipeline_hash_map.clear_pipelines();
 
@@ -5868,13 +5869,13 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 		version = shader_canvas_shader.version_create(false);
 	}
 
-	shader_canvas_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+	shader_canvas_shader.version_set_code(version, tuple_get<6>(gen_code), tuple_get<4>(gen_code),
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		tuple_get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], tuple_get<0>(gen_code));
 
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
+	ubo_size = tuple_get<3>(gen_code);
+	ubo_offsets = tuple_get<2>(gen_code);
+	texture_uniforms = tuple_get<1>(gen_code);
 }
 
 
@@ -6160,15 +6161,15 @@ PolygonID RendererCanvasRenderRD::request_polygon(
 	ERR_FAIL_COND_V(vertex_id == RDC::INVALID_ID, 0);
 
 	RendererRD::PolygonBuffers pb;
-	std::get<1>(pb) = RD::vertex_buffer_create(polygon_buffer.size(), polygon_buffer);
+	tuple_get<1>(pb) = RD::vertex_buffer_create(polygon_buffer.size(), polygon_buffer);
 	for (int i = 0; i < descriptions.size(); i++) {
 		if (buffers[i] == RID()) { // if put in vertex, use as vertex
-			buffers.write[i] = std::get<1>(pb);
+			buffers.write[i] = tuple_get<1>(pb);
 		}
 	}
 
-	std::get<2>(pb) = RD::vertex_array_create(p_points.size(), vertex_id, buffers);
-	std::get<5>(pb) = vertex_count;
+	tuple_get<2>(pb) = RD::vertex_array_create(p_points.size(), vertex_id, buffers);
+	tuple_get<5>(pb) = vertex_count;
 
 	if (p_indices.size()) {
 		// create indices, as indices were requested
@@ -6178,13 +6179,13 @@ PolygonID RendererCanvasRenderRD::request_polygon(
 			uint8_t* w = index_buffer.ptrw();
 			memcpy(w, p_indices.ptr(), sizeof(int32_t) * p_indices.size());
 		}
-		std::get<3>(pb) =
+		tuple_get<3>(pb) =
 			RD::index_buffer_create(p_count, RDC::INDEX_BUFFER_FORMAT_UINT32, index_buffer);
-		std::get<4>(pb) = RD::index_array_create(std::get<3>(pb), 0, p_count);
-		std::get<5>(pb) = p_count;
+		tuple_get<4>(pb) = RD::index_array_create(tuple_get<3>(pb), 0, p_count);
+		tuple_get<5>(pb) = p_count;
 	}
 
-	std::get<0>(pb) = vertex_id;
+	tuple_get<0>(pb) = vertex_id;
 
 	PolygonID id = RendererRD::polygon_buffers.second++;
 
@@ -6200,15 +6201,15 @@ void RendererCanvasRenderRD::free_polygon(PolygonID p_polygon)
 
 	RendererRD::PolygonBuffers& pb = *pb_ptr;
 
-	if (std::get<4>(pb).is_valid()) {
-		RD::free_rid(std::get<4>(pb));
+	if (tuple_get<4>(pb).is_valid()) {
+		RD::free_rid(tuple_get<4>(pb));
 	}
-	if (std::get<3>(pb).is_valid()) {
-		RD::free_rid(std::get<3>(pb));
+	if (tuple_get<3>(pb).is_valid()) {
+		RD::free_rid(tuple_get<3>(pb));
 	}
 
-	RD::free_rid(std::get<2>(pb));
-	RD::free_rid(std::get<1>(pb));
+	RD::free_rid(tuple_get<2>(pb));
+	RD::free_rid(tuple_get<1>(pb));
 
 	RendererRD::polygon_buffers.first.erase(p_polygon);
 }
@@ -6380,7 +6381,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			RendererRD::state.light_uniforms[index].position[1] = -canvas_light_dir.y;
 
 			_update_transform_2d_to_mat2x4(
-				std::get<4>(*clight), RendererRD::state.light_uniforms[index].shadow_matrix);
+				tuple_get<4>(*clight), RendererRD::state.light_uniforms[index].shadow_matrix);
 
 			RendererRD::state.light_uniforms[index].height = l->height; // 0..1 here
 
@@ -6396,8 +6397,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			if (RendererRD::state.shadow_fb.is_valid()) {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / RendererRD::state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
-				RendererRD::state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / tuple_get<2>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_y_ofs = tuple_get<3>(*clight);
 			}
 			else {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -6407,7 +6408,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 
 			RendererRD::state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			RendererRD::state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
-			if (std::get<1>(*clight)) {
+			if (tuple_get<1>(*clight)) {
 				RendererRD::state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
@@ -6480,8 +6481,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			if (RendererRD::state.shadow_fb.is_valid()) {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / RendererRD::state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
-				RendererRD::state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / tuple_get<2>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_y_ofs = tuple_get<3>(*clight);
 			}
 			else {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -6491,13 +6492,13 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 
 			RendererRD::state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			RendererRD::state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
-			if (std::get<1>(*clight)) {
+			if (tuple_get<1>(*clight)) {
 				RendererRD::state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
-			if (std::get<0>(*clight).is_valid()) {
+			if (tuple_get<0>(*clight).is_valid()) {
 				Rect2 atlas_rect =
-					RendererRD::TextureStorage::decal_atlas_get_texture_rect(std::get<0>(*clight));
+					RendererRD::TextureStorage::decal_atlas_get_texture_rect(tuple_get<0>(*clight));
 				RendererRD::state.light_uniforms[index].atlas_rect[0] = atlas_rect.position.x;
 				RendererRD::state.light_uniforms[index].atlas_rect[1] = atlas_rect.position.y;
 				RendererRD::state.light_uniforms[index].atlas_rect[2] = atlas_rect.size.width;
@@ -6819,19 +6820,19 @@ void RendererCanvasRenderRD::light_set_texture(RID p_rid, RID p_texture)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
-	if (std::get<0>(*cl) == p_texture) {
+	if (tuple_get<0>(*cl) == p_texture) {
 		return;
 	}
 
 	ERR_FAIL_COND(p_texture.is_valid() && !RendererRD::TextureStorage::owns_texture(p_texture));
 
-	if (std::get<0>(*cl).is_valid()) {
-		RendererRD::TextureStorage::texture_remove_from_decal_atlas(std::get<0>(*cl));
+	if (tuple_get<0>(*cl).is_valid()) {
+		RendererRD::TextureStorage::texture_remove_from_decal_atlas(tuple_get<0>(*cl));
 	}
-	std::get<0>(*cl) = p_texture;
+	tuple_get<0>(*cl) = p_texture;
 
-	if (std::get<0>(*cl).is_valid()) {
-		RendererRD::TextureStorage::texture_add_to_decal_atlas(std::get<0>(*cl));
+	if (tuple_get<0>(*cl).is_valid()) {
+		RendererRD::TextureStorage::texture_add_to_decal_atlas(tuple_get<0>(*cl));
 	}
 }
 
@@ -6840,7 +6841,7 @@ void RendererCanvasRenderRD::light_set_use_shadow(RID p_rid, bool p_enable)
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
 
-	std::get<1>(*cl) = p_enable;
+	tuple_get<1>(*cl) = p_enable;
 }
 
 void RendererCanvasRenderRD::_update_shadow_atlas()
@@ -6883,10 +6884,10 @@ void RendererCanvasRenderRD::_update_shadow_atlas()
 RID RendererCanvasRenderRD::occluder_polygon_create()
 {
 	OccluderPolygon occluder;
-	std::get<1>(occluder) = 0;
-	std::get<6>(occluder) = 0;
-	std::get<7>(occluder) = 0;
-	std::get<0>(occluder) = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
+	tuple_get<1>(occluder) = 0;
+	tuple_get<6>(occluder) = 0;
+	tuple_get<7>(occluder) = 0;
+	tuple_get<0>(occluder) = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
 	return occluder_polygon_owner.make_rid(occluder);
 }
 
@@ -6919,22 +6920,22 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 		}
 	}
 
-	if ((std::get<1>(*oc) != lines.size() || lines.is_empty()) && std::get<3>(*oc).is_valid()) {
-		RD::free_rid(std::get<3>(*oc));
-		RD::free_rid(std::get<2>(*oc));
-		RD::free_rid(std::get<5>(*oc));
-		RD::free_rid(std::get<4>(*oc));
+	if ((tuple_get<1>(*oc) != lines.size() || lines.is_empty()) && tuple_get<3>(*oc).is_valid()) {
+		RD::free_rid(tuple_get<3>(*oc));
+		RD::free_rid(tuple_get<2>(*oc));
+		RD::free_rid(tuple_get<5>(*oc));
+		RD::free_rid(tuple_get<4>(*oc));
 
-		std::get<3>(*oc) = RID();
-		std::get<2>(*oc) = RID();
-		std::get<5>(*oc) = RID();
-		std::get<4>(*oc) = RID();
+		tuple_get<3>(*oc) = RID();
+		tuple_get<2>(*oc) = RID();
+		tuple_get<5>(*oc) = RID();
+		tuple_get<4>(*oc) = RID();
 
-		std::get<1>(*oc) = lines.size();
+		tuple_get<1>(*oc) = lines.size();
 	}
 
 	if (lines.size()) {
-		std::get<1>(*oc) = lines.size();
+		tuple_get<1>(*oc) = lines.size();
 		Vector<uint8_t> geometry;
 		Vector<uint8_t> indices;
 		int lc = lines.size();
@@ -6981,16 +6982,16 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 
 		// if same buffer len is being set, just use buffer_update to avoid a pipeline flush
 
-		if (std::get<3>(*oc).is_null()) {
+		if (tuple_get<3>(*oc).is_null()) {
 			// create from scratch
 			// vertices
-			std::get<2>(*oc) = RD::vertex_buffer_create(lc * 6 * sizeof(float), geometry);
+			tuple_get<2>(*oc) = RD::vertex_buffer_create(lc * 6 * sizeof(float), geometry);
 
 			Vector<RID> buffer;
-			buffer.push_back(std::get<2>(*oc));
-			std::get<3>(*oc) =
+			buffer.push_back(tuple_get<2>(*oc));
+			tuple_get<3>(*oc) =
 				RD::vertex_array_create(4 * lc / 2, shadow_render_vertex_format, buffer);
-			std::get<5>(*oc) = RD::index_array_create(std::get<4>(*oc), 0, 3 * lc);
+			tuple_get<5>(*oc) = RD::index_array_create(tuple_get<4>(*oc), 0, 3 * lc);
 		}
 	}
 
@@ -7001,7 +7002,7 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 	if (p_points.size()) {
 		if (p_closed) {
 			sdf_indices = Geometry2D::triangulate_polygon(p_points);
-			std::get<12>(*oc) = false;
+			tuple_get<12>(*oc) = false;
 		}
 		else {
 			int max = p_points.size();
@@ -7012,31 +7013,31 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 				iw[i * 2 + 0] = i;
 				iw[i * 2 + 1] = (i + 1) % max;
 			}
-			std::get<12>(*oc) = true;
+			tuple_get<12>(*oc) = true;
 		}
 	}
 
-	if (((std::get<7>(*oc) != sdf_indices.size() && std::get<6>(*oc) != p_points.size()) ||
+	if (((tuple_get<7>(*oc) != sdf_indices.size() && tuple_get<6>(*oc) != p_points.size()) ||
 			p_points.is_empty()) &&
-		std::get<9>(*oc).is_valid()) {
-		RD::free_rid(std::get<9>(*oc));
-		RD::free_rid(std::get<8>(*oc));
-		RD::free_rid(std::get<11>(*oc));
-		RD::free_rid(std::get<10>(*oc));
+		tuple_get<9>(*oc).is_valid()) {
+		RD::free_rid(tuple_get<9>(*oc));
+		RD::free_rid(tuple_get<8>(*oc));
+		RD::free_rid(tuple_get<11>(*oc));
+		RD::free_rid(tuple_get<10>(*oc));
 
-		std::get<9>(*oc) = RID();
-		std::get<8>(*oc) = RID();
-		std::get<11>(*oc) = RID();
-		std::get<10>(*oc) = RID();
+		tuple_get<9>(*oc) = RID();
+		tuple_get<8>(*oc) = RID();
+		tuple_get<11>(*oc) = RID();
+		tuple_get<10>(*oc) = RID();
 
-		std::get<7>(*oc) = sdf_indices.size();
-		std::get<6>(*oc) = p_points.size();
+		tuple_get<7>(*oc) = sdf_indices.size();
+		tuple_get<6>(*oc) = p_points.size();
 
-		std::get<12>(*oc) = false;
+		tuple_get<12>(*oc) = false;
 	}
 
 	if (sdf_indices.size()) {
-		if (std::get<9>(*oc).is_null()) {
+		if (tuple_get<9>(*oc).is_null()) {
 			// create from scratch
 			// vertices
 #ifdef REAL_T_IS_DOUBLE
@@ -7047,18 +7048,18 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 				float_points_ptr[i * 2] = p_points[i].x;
 				float_points_ptr[i * 2 + 1] = p_points[i].y;
 			}
-			std::get<8>(*oc) = RD::vertex_buffer_create(
+			tuple_get<8>(*oc) = RD::vertex_buffer_create(
 				p_points.size() * 2 * sizeof(float), float_points.span().reinterpret<uint8_t>());
 #else
-			std::get<8>(*oc) = RD::vertex_buffer_create(
+			tuple_get<8>(*oc) = RD::vertex_buffer_create(
 				p_points.size() * 2 * sizeof(float), p_points.span().reinterpret<uint8_t>());
 #endif
-			std::get<11>(*oc) =
-				RD::index_array_create(std::get<10>(*oc), 0, sdf_indices.size());
+			tuple_get<11>(*oc) =
+				RD::index_array_create(tuple_get<10>(*oc), 0, sdf_indices.size());
 
 			Vector<RID> buffer;
-			buffer.push_back(std::get<8>(*oc));
-			std::get<9>(*oc) =
+			buffer.push_back(tuple_get<8>(*oc));
+			tuple_get<9>(*oc) =
 				RD::vertex_array_create(p_points.size(), shadow_render_sdf_vertex_format, buffer);
 		}
 	}
@@ -7069,7 +7070,7 @@ void RendererCanvasRenderRD::occluder_polygon_set_cull_mode(
 {
 	OccluderPolygon* oc = occluder_polygon_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(oc);
-	std::get<0>(*oc) = p_mode;
+	tuple_get<0>(*oc) = p_mode;
 }
 
 RendererRD::MaterialStorage::ShaderData* RendererCanvasRenderRD::_create_shader_func()
@@ -7479,8 +7480,8 @@ void RendererCanvasRenderRD::_record_item_commands(const RCR::Item* p_item, Rend
 
 			if (rect->texture.is_valid()) {
 				src_rect = (rect->flags & CANVAS_RECT_REGION)
-							   ? Rect2(rect->source.position * std::get<5>(*tex_info),
-									 rect->source.size * std::get<5>(*tex_info))
+							   ? Rect2(rect->source.position * tuple_get<5>(*tex_info),
+									 rect->source.size * tuple_get<5>(*tex_info))
 							   : Rect2(0, 0, 1, 1);
 				dst_rect = Rect2(rect->rect.position, rect->rect.size);
 
@@ -7578,18 +7579,18 @@ void RendererCanvasRenderRD::_record_item_commands(const RCR::Item* p_item, Rend
 				np->rect.position.x, np->rect.position.y, np->rect.size.x, np->rect.size.y);
 
 			if (np->texture.is_valid() && np->source != Rect2()) {
-				src_rect = Rect2(np->source.position.x * std::get<5>(*tex_info).width,
-					np->source.position.y * std::get<5>(*tex_info).height,
-					np->source.size.x * std::get<5>(*tex_info).width,
-					np->source.size.y * std::get<5>(*tex_info).height);
+				src_rect = Rect2(np->source.position.x * tuple_get<5>(*tex_info).width,
+					np->source.position.y * tuple_get<5>(*tex_info).height,
+					np->source.size.x * tuple_get<5>(*tex_info).width,
+					np->source.size.y * tuple_get<5>(*tex_info).height);
 				instance_data->ninepatch_pixel_size[0] = 1.0 / np->source.size.width;
 				instance_data->ninepatch_pixel_size[1] = 1.0 / np->source.size.height;
 			}
 			else {
 				src_rect = Rect2(0, 0, 1, 1);
 				// Set the default ninepatch pixel size to the full texture size.
-				instance_data->ninepatch_pixel_size[0] = std::get<5>(*tex_info).width;
-				instance_data->ninepatch_pixel_size[1] = std::get<5>(*tex_info).height;
+				instance_data->ninepatch_pixel_size[0] = tuple_get<5>(*tex_info).width;
+				instance_data->ninepatch_pixel_size[1] = tuple_get<5>(*tex_info).height;
 			}
 
 			Color modulated = np->color * base_color;
@@ -8059,16 +8060,16 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 	Light* p_lights, const RendererRD::Batch* p_batch, RenderingServerTypes::RenderInfo* r_render_info)
 {
 	{
-		RIDSetKey key(std::get<0>(*p_batch->tex_info));
+		RIDSetKey key(tuple_get<0>(*p_batch->tex_info));
 
 		const RID* uniform_set = rid_set_to_uniform_set.getptr(key);
 		if (uniform_set == nullptr) {
 			RD::Uniform* uniform_ptrw = RendererRD::state.batch_texture_uniforms.ptrw();
-			uniform_ptrw[0] = RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 0, std::get<1>(*p_batch->tex_info));
-			uniform_ptrw[1] = RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 1, std::get<2>(*p_batch->tex_info));
+			uniform_ptrw[0] = RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 0, tuple_get<1>(*p_batch->tex_info));
+			uniform_ptrw[1] = RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 1, tuple_get<2>(*p_batch->tex_info));
 			uniform_ptrw[2] =
-				RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 2, std::get<3>(*p_batch->tex_info));
-			uniform_ptrw[3] = RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, 3, std::get<4>(*p_batch->tex_info));
+				RD::Uniform(RDC::UNIFORM_TYPE_TEXTURE, 2, tuple_get<3>(*p_batch->tex_info));
+			uniform_ptrw[3] = RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, 3, tuple_get<4>(*p_batch->tex_info));
 
 			RID rid = RD::uniform_set_create(
 				RendererRD::state.batch_texture_uniforms, RendererRD::shader_default_version_rd_shader, BATCH_UNIFORM_SET);
@@ -8081,20 +8082,20 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 
 			// If this is a CanvasTexture, it must be tracked so that any changes to the diffuse,
 			// normal, or specular channels invalidate all associated uniform sets.
-			if (RendererRD::TextureStorage::owns_canvas_texture(std::get<0>(*p_batch->tex_info).texture)) {
+			if (RendererRD::TextureStorage::owns_canvas_texture(tuple_get<0>(*p_batch->tex_info).texture)) {
 				KeyValue<RID, TightLocalVector<RID>>* kv = nullptr;
 				if (HashMap<RID, TightLocalVector<RID>>::Iterator i =
-						canvas_texture_to_uniform_set.find(std::get<0>(*p_batch->tex_info).texture);
+						canvas_texture_to_uniform_set.find(tuple_get<0>(*p_batch->tex_info).texture);
 					i == canvas_texture_to_uniform_set.end()) {
 					kv = &*canvas_texture_to_uniform_set.insert(
-						std::get<0>(*p_batch->tex_info).texture, {*uniform_set});
+						tuple_get<0>(*p_batch->tex_info).texture, {*uniform_set});
 				}
 				else {
 					i->value.push_back(rid);
 					kv = &*i;
 				}
 				RendererRD::TextureStorage::canvas_texture_set_invalidation_callback(
-					std::get<0>(*p_batch->tex_info).texture,
+					tuple_get<0>(*p_batch->tex_info).texture,
 					RendererCanvasRenderRD::_canvas_texture_invalidation_callback, kv);
 			}
 		}
@@ -8157,24 +8158,24 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		RendererRD::PolygonBuffers* pb = RendererRD::polygon_buffers.first.getptr(polygon->polygon_id);
 		ERR_FAIL_NULL(pb);
 
-		pipeline_key.vertex_format_id = std::get<0>(*pb);
+		pipeline_key.vertex_format_id = tuple_get<0>(*pb);
 		pipeline =
 			_get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant);
 		RD::draw_list_bind_render_pipeline(p_draw_list, pipeline);
 
 		RD::draw_list_set_push_constant(p_draw_list, &push_constant, sizeof(push_constant));
-		RD::draw_list_bind_vertex_array(p_draw_list, std::get<2>(*pb));
-		if (std::get<4>(*pb).is_valid()) {
-			RD::draw_list_bind_index_array(p_draw_list, std::get<4>(*pb));
+		RD::draw_list_bind_vertex_array(p_draw_list, tuple_get<2>(*pb));
+		if (tuple_get<4>(*pb).is_valid()) {
+			RD::draw_list_bind_index_array(p_draw_list, tuple_get<4>(*pb));
 		}
 
-		RD::draw_list_draw(p_draw_list, std::get<4>(*pb).is_valid());
+		RD::draw_list_draw(p_draw_list, tuple_get<4>(*pb).is_valid());
 		if (r_render_info) {
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
-				_indices_to_primitives(polygon->primitive, std::get<5>(*pb));
+				_indices_to_primitives(polygon->primitive, tuple_get<5>(*pb));
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
@@ -8433,34 +8434,34 @@ void RendererCanvasRenderRD::_prepare_batch_texture_info(
 		RendererRD::TextureStorage::canvas_texture_get_info(p_texture, p_state.texture_filter(),
 			p_state.texture_repeat(), p_state.linear_colors(), p_state.texture_is_data());
 	// something odd happened
-	if (std::get<0>(info).is_null()) {
+	if (tuple_get<0>(info).is_null()) {
 		_prepare_batch_texture_info(default_canvas_texture, p_state, p_info);
 		return;
 	}
 
-	std::get<0>(*p_info) = p_state;
-	std::get<1>(*p_info) = std::get<0>(info);
-	std::get<2>(*p_info) = std::get<1>(info);
-	std::get<3>(*p_info) = std::get<2>(info);
-	std::get<4>(*p_info) = std::get<3>(info);
+	tuple_get<0>(*p_info) = p_state;
+	tuple_get<1>(*p_info) = tuple_get<0>(info);
+	tuple_get<2>(*p_info) = tuple_get<1>(info);
+	tuple_get<3>(*p_info) = tuple_get<2>(info);
+	tuple_get<4>(*p_info) = tuple_get<3>(info);
 
 	// cache values to be copied to instance data
-	if (std::get<5>(info).a < 0.999) {
-		std::get<7>(*p_info) |= BATCH_FLAGS_DEFAULT_SPECULAR_MAP_USED;
+	if (tuple_get<5>(info).a < 0.999) {
+		tuple_get<7>(*p_info) |= BATCH_FLAGS_DEFAULT_SPECULAR_MAP_USED;
 	}
 
-	if (std::get<7>(info)) {
-		std::get<7>(*p_info) |= BATCH_FLAGS_DEFAULT_NORMAL_MAP_USED;
+	if (tuple_get<7>(info)) {
+		tuple_get<7>(*p_info) |= BATCH_FLAGS_DEFAULT_NORMAL_MAP_USED;
 	}
 
-	uint8_t a = uint8_t(CLAMP(std::get<5>(info).a * 255.0, 0.0, 255.0));
-	uint8_t b = uint8_t(CLAMP(std::get<5>(info).b * 255.0, 0.0, 255.0));
-	uint8_t g = uint8_t(CLAMP(std::get<5>(info).g * 255.0, 0.0, 255.0));
-	uint8_t r = uint8_t(CLAMP(std::get<5>(info).r * 255.0, 0.0, 255.0));
-	std::get<6>(*p_info) =
+	uint8_t a = uint8_t(CLAMP(tuple_get<5>(info).a * 255.0, 0.0, 255.0));
+	uint8_t b = uint8_t(CLAMP(tuple_get<5>(info).b * 255.0, 0.0, 255.0));
+	uint8_t g = uint8_t(CLAMP(tuple_get<5>(info).g * 255.0, 0.0, 255.0));
+	uint8_t r = uint8_t(CLAMP(tuple_get<5>(info).r * 255.0, 0.0, 255.0));
+	tuple_get<6>(*p_info) =
 		uint32_t(a) << 24 | uint32_t(b) << 16 | uint32_t(g) << 8 | uint32_t(r);
 
-	std::get<5>(*p_info) = Vector2(1.0 / float(std::get<4>(info).width), 1.0 / float(std::get<4>(info).height));
+	tuple_get<5>(*p_info) = Vector2(1.0 / float(tuple_get<4>(info).width), 1.0 / float(tuple_get<4>(info).height));
 }
 
 void RendererCanvasRenderRD::initialize()
@@ -8507,82 +8508,82 @@ void RendererCanvasRenderRD::initialize()
 		// shader compiler
 		ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
-		std::get<0>(actions)["VERTEX"] = "vertex";
-		std::get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
-		std::get<0>(actions)["SHADOW_VERTEX"] = "shadow_vertex";
-		std::get<0>(actions)["UV"] = "uv";
-		std::get<0>(actions)["POINT_SIZE"] = "point_size";
+		tuple_get<0>(actions)["VERTEX"] = "vertex";
+		tuple_get<0>(actions)["LIGHT_VERTEX"] = "light_vertex";
+		tuple_get<0>(actions)["SHADOW_VERTEX"] = "shadow_vertex";
+		tuple_get<0>(actions)["UV"] = "uv";
+		tuple_get<0>(actions)["POINT_SIZE"] = "point_size";
 
-		std::get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
-		std::get<0>(actions)["CANVAS_MATRIX"] = "canvas_data.canvas_transform";
-		std::get<0>(actions)["SCREEN_MATRIX"] = "canvas_data.screen_transform";
-		std::get<0>(actions)["TIME"] = "canvas_data.time";
-		std::get<0>(actions)["PI"] = String::num(Math::PI);
-		std::get<0>(actions)["TAU"] = String::num(Math::TAU);
-		std::get<0>(actions)["E"] = String::num(Math::E);
-		std::get<0>(actions)["AT_LIGHT_PASS"] = "false";
-		std::get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
+		tuple_get<0>(actions)["MODEL_MATRIX"] = "model_matrix";
+		tuple_get<0>(actions)["CANVAS_MATRIX"] = "canvas_data.canvas_transform";
+		tuple_get<0>(actions)["SCREEN_MATRIX"] = "canvas_data.screen_transform";
+		tuple_get<0>(actions)["TIME"] = "canvas_data.time";
+		tuple_get<0>(actions)["PI"] = String::num(Math::PI);
+		tuple_get<0>(actions)["TAU"] = String::num(Math::TAU);
+		tuple_get<0>(actions)["E"] = String::num(Math::E);
+		tuple_get<0>(actions)["AT_LIGHT_PASS"] = "false";
+		tuple_get<0>(actions)["INSTANCE_CUSTOM"] = "instance_custom";
 
-		std::get<0>(actions)["COLOR"] = "color";
-		std::get<0>(actions)["NORMAL"] = "normal";
-		std::get<0>(actions)["NORMAL_MAP"] = "normal_map";
-		std::get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
-		std::get<0>(actions)["TEXTURE"] = "color_texture";
-		std::get<0>(actions)["TEXTURE_PIXEL_SIZE"] = "read_draw_data_color_texture_pixel_size";
-		std::get<0>(actions)["NORMAL_TEXTURE"] = "normal_texture";
-		std::get<0>(actions)["SPECULAR_SHININESS_TEXTURE"] = "specular_texture";
-		std::get<0>(actions)["SPECULAR_SHININESS"] = "specular_shininess";
-		std::get<0>(actions)["SCREEN_UV"] = "screen_uv";
-		std::get<0>(actions)["REGION_RECT"] = "region_rect";
-		std::get<0>(actions)["SCREEN_PIXEL_SIZE"] = "canvas_data.screen_pixel_size";
-		std::get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
-		std::get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
-		std::get<0>(actions)["INSTANCE_ID"] = "gl_InstanceIndex";
-		std::get<0>(actions)["VERTEX_ID"] = "gl_VertexIndex";
+		tuple_get<0>(actions)["COLOR"] = "color";
+		tuple_get<0>(actions)["NORMAL"] = "normal";
+		tuple_get<0>(actions)["NORMAL_MAP"] = "normal_map";
+		tuple_get<0>(actions)["NORMAL_MAP_DEPTH"] = "normal_map_depth";
+		tuple_get<0>(actions)["TEXTURE"] = "color_texture";
+		tuple_get<0>(actions)["TEXTURE_PIXEL_SIZE"] = "read_draw_data_color_texture_pixel_size";
+		tuple_get<0>(actions)["NORMAL_TEXTURE"] = "normal_texture";
+		tuple_get<0>(actions)["SPECULAR_SHININESS_TEXTURE"] = "specular_texture";
+		tuple_get<0>(actions)["SPECULAR_SHININESS"] = "specular_shininess";
+		tuple_get<0>(actions)["SCREEN_UV"] = "screen_uv";
+		tuple_get<0>(actions)["REGION_RECT"] = "region_rect";
+		tuple_get<0>(actions)["SCREEN_PIXEL_SIZE"] = "canvas_data.screen_pixel_size";
+		tuple_get<0>(actions)["FRAGCOORD"] = "gl_FragCoord";
+		tuple_get<0>(actions)["POINT_COORD"] = "gl_PointCoord";
+		tuple_get<0>(actions)["INSTANCE_ID"] = "gl_InstanceIndex";
+		tuple_get<0>(actions)["VERTEX_ID"] = "gl_VertexIndex";
 
-		std::get<0>(actions)["CUSTOM0"] = "custom0";
-		std::get<0>(actions)["CUSTOM1"] = "custom1";
+		tuple_get<0>(actions)["CUSTOM0"] = "custom0";
+		tuple_get<0>(actions)["CUSTOM1"] = "custom1";
 
-		std::get<0>(actions)["LIGHT_POSITION"] = "light_position";
-		std::get<0>(actions)["LIGHT_DIRECTION"] = "light_direction";
-		std::get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
-		std::get<0>(actions)["LIGHT_COLOR"] = "light_color";
-		std::get<0>(actions)["LIGHT_ENERGY"] = "light_energy";
-		std::get<0>(actions)["LIGHT"] = "light";
-		std::get<0>(actions)["SHADOW_MODULATE"] = "shadow_modulate";
+		tuple_get<0>(actions)["LIGHT_POSITION"] = "light_position";
+		tuple_get<0>(actions)["LIGHT_DIRECTION"] = "light_direction";
+		tuple_get<0>(actions)["LIGHT_IS_DIRECTIONAL"] = "is_directional";
+		tuple_get<0>(actions)["LIGHT_COLOR"] = "light_color";
+		tuple_get<0>(actions)["LIGHT_ENERGY"] = "light_energy";
+		tuple_get<0>(actions)["LIGHT"] = "light";
+		tuple_get<0>(actions)["SHADOW_MODULATE"] = "shadow_modulate";
 
-		std::get<0>(actions)["texture_sdf"] = "texture_sdf";
-		std::get<0>(actions)["texture_sdf_normal"] = "texture_sdf_normal";
-		std::get<0>(actions)["sdf_to_screen_uv"] = "sdf_to_screen_uv";
-		std::get<0>(actions)["screen_uv_to_sdf"] = "screen_uv_to_sdf";
+		tuple_get<0>(actions)["texture_sdf"] = "texture_sdf";
+		tuple_get<0>(actions)["texture_sdf_normal"] = "texture_sdf_normal";
+		tuple_get<0>(actions)["sdf_to_screen_uv"] = "sdf_to_screen_uv";
+		tuple_get<0>(actions)["screen_uv_to_sdf"] = "screen_uv_to_sdf";
 
-		std::get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
-		std::get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
-		std::get<2>(actions)["SCREEN_PIXEL_SIZE"] = "@SCREEN_UV";
-		std::get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
-		std::get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
-		std::get<2>(actions)["SPECULAR_SHININESS"] = "#define SPECULAR_SHININESS_USED\n";
-		std::get<2>(actions)["POINT_SIZE"] = "#define USE_POINT_SIZE\n";
-		std::get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
-		std::get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
+		tuple_get<2>(actions)["COLOR"] = "#define COLOR_USED\n";
+		tuple_get<2>(actions)["SCREEN_UV"] = "#define SCREEN_UV_USED\n";
+		tuple_get<2>(actions)["SCREEN_PIXEL_SIZE"] = "@SCREEN_UV";
+		tuple_get<2>(actions)["NORMAL"] = "#define NORMAL_USED\n";
+		tuple_get<2>(actions)["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
+		tuple_get<2>(actions)["SPECULAR_SHININESS"] = "#define SPECULAR_SHININESS_USED\n";
+		tuple_get<2>(actions)["POINT_SIZE"] = "#define USE_POINT_SIZE\n";
+		tuple_get<2>(actions)["CUSTOM0"] = "#define CUSTOM0_USED\n";
+		tuple_get<2>(actions)["CUSTOM1"] = "#define CUSTOM1_USED\n";
 
-		std::get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
-		std::get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
-		std::get<1>(actions)["light_only"] = "#define MODE_LIGHT_ONLY\n";
-		std::get<1>(actions)["world_vertex_coords"] = "#define USE_WORLD_VERTEX_COORDS\n";
+		tuple_get<1>(actions)["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
+		tuple_get<1>(actions)["unshaded"] = "#define MODE_UNSHADED\n";
+		tuple_get<1>(actions)["light_only"] = "#define MODE_LIGHT_ONLY\n";
+		tuple_get<1>(actions)["world_vertex_coords"] = "#define USE_WORLD_VERTEX_COORDS\n";
 
-		std::get<3>(actions)["TEXTURE"] = "texture_sampler";
-		std::get<3>(actions)["NORMAL_TEXTURE"] = "texture_sampler";
-		std::get<3>(actions)["SPECULAR_SHININESS_TEXTURE"] = "texture_sampler";
-		std::get<6>(actions) = 1;
-		std::get<7>(actions) = MATERIAL_UNIFORM_SET;
-		std::get<8>(actions) = "material.";
-		std::get<4>(actions) = ShaderLanguage::FILTER_LINEAR;
-		std::get<5>(actions) = ShaderLanguage::REPEAT_DISABLE;
-		std::get<11>(actions) = 9;
+		tuple_get<3>(actions)["TEXTURE"] = "texture_sampler";
+		tuple_get<3>(actions)["NORMAL_TEXTURE"] = "texture_sampler";
+		tuple_get<3>(actions)["SPECULAR_SHININESS_TEXTURE"] = "texture_sampler";
+		tuple_get<6>(actions) = 1;
+		tuple_get<7>(actions) = MATERIAL_UNIFORM_SET;
+		tuple_get<8>(actions) = "material.";
+		tuple_get<4>(actions) = ShaderLanguage::FILTER_LINEAR;
+		tuple_get<5>(actions) = ShaderLanguage::REPEAT_DISABLE;
+		tuple_get<11>(actions) = 9;
 
-		std::get<9>(actions) = "global_shader_uniforms.data";
-		std::get<10>(actions) = "read_draw_data_instance_offset";
+		tuple_get<9>(actions) = "global_shader_uniforms.data";
+		tuple_get<10>(actions) = "read_draw_data_instance_offset";
 
 		RendererRD::shader_compiler.initialize(actions);
 	}
@@ -8810,10 +8811,10 @@ void RendererCanvasRenderRD::initialize()
 	RendererRD::TextureStorage::CanvasTextureInfo info =
 		RendererRD::TextureStorage::canvas_texture_get_info(
 			default_canvas_texture, default_filter, default_repeat, false, false);
-	std::get<1>(default_texture_info) = std::get<0>(info);
-	std::get<2>(default_texture_info) = std::get<1>(info);
-	std::get<3>(default_texture_info) = std::get<2>(info);
-	std::get<4>(default_texture_info) = std::get<3>(info);
+	tuple_get<1>(default_texture_info) = tuple_get<0>(info);
+	tuple_get<2>(default_texture_info) = tuple_get<1>(info);
+	tuple_get<3>(default_texture_info) = tuple_get<2>(info);
+	tuple_get<4>(default_texture_info) = tuple_get<3>(info);
 
 	RendererRD::state.shadow_texture_size = 2048;
 

@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -1545,10 +1546,10 @@ bool ShaderLanguage::_propagate_function_call_sampler_uniform_settings(const Str
 	ShaderNode::Uniform::Hint p_hint)
 {
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (std::get<0>(shader->vfunctions[i]) == p_name) {
-			ERR_FAIL_INDEX_V(p_argument, std::get<2>(shader->vfunctions[i])->func_arguments.size(), false);
+		if (tuple_get<0>(shader->vfunctions[i]) == p_name) {
+			ERR_FAIL_INDEX_V(p_argument, tuple_get<2>(shader->vfunctions[i])->func_arguments.size(), false);
 			FunctionNode::Argument* arg =
-				&std::get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
+				&tuple_get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
 			if (arg->tex_builtin_check) {
 				_set_error(vformat(RTR("Sampler argument %d of function '%s' called more than once "
 									   "using both built-ins and uniform textures, this is not "
@@ -1594,10 +1595,10 @@ bool ShaderLanguage::_propagate_function_call_sampler_builtin_reference(
 	const String& p_name, int p_argument, const String& p_builtin)
 {
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (std::get<0>(shader->vfunctions[i]) == p_name) {
-			ERR_FAIL_INDEX_V(p_argument, std::get<2>(shader->vfunctions[i])->func_arguments.size(), false);
+		if (tuple_get<0>(shader->vfunctions[i]) == p_name) {
+			ERR_FAIL_INDEX_V(p_argument, tuple_get<2>(shader->vfunctions[i])->func_arguments.size(), false);
 			FunctionNode::Argument* arg =
-				&std::get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
+				&tuple_get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
 			if (arg->tex_argument_check) {
 				_set_error(vformat(RTR("Sampler argument %d of function '%s' called more than once "
 									   "using both built-ins and uniform textures, this is not "
@@ -2224,9 +2225,9 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 					// Test if function was parsed first.
 					int function_index = -1;
 					for (int i = 0, max_valid_args = 0; i < shader->vfunctions.size(); i++) {
-						if (!std::get<4>(shader->vfunctions[i]) ||
-							std::get<1>(shader->vfunctions[i]) != rname ||
-							arg_count2 != std::get<2>(shader->vfunctions[i])->func_arguments.size()) {
+						if (!tuple_get<4>(shader->vfunctions[i]) ||
+							tuple_get<1>(shader->vfunctions[i]) != rname ||
+							arg_count2 != tuple_get<2>(shader->vfunctions[i])->func_arguments.size()) {
 							continue;
 						}
 
@@ -2236,7 +2237,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 						// Search for correct overload.
 						for (int j = 1; j < arg_count; j++) {
 							const FunctionNode::Argument& a =
-								std::get<2>(shader->vfunctions[i])->func_arguments[j - 1];
+								tuple_get<2>(shader->vfunctions[i])->func_arguments[j - 1];
 							Node* b = func->arguments[j];
 
 							if (a.type == b->get_datatype() &&
@@ -2270,7 +2271,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						// Using the best match index for completion hint if the function not found.
 						if (valid_args > max_valid_args) {
-							name = std::get<0>(shader->vfunctions[i]);
+							name = tuple_get<0>(shader->vfunctions[i]);
 							funcname->name = name;
 							max_valid_args = valid_args;
 						}
@@ -2281,13 +2282,13 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						// Add to current function as dependency.
 						for (int j = 0; j < shader->vfunctions.size(); j++) {
-							if (std::get<0>(shader->vfunctions[j]) == current_function) {
-								std::get<3>(shader->vfunctions.write[j]).insert(name);
+							if (tuple_get<0>(shader->vfunctions[j]) == current_function) {
+								tuple_get<3>(shader->vfunctions.write[j]).insert(name);
 								break;
 							}
 						}
 
-						name = std::get<0>(shader->vfunctions[i]);
+						name = tuple_get<0>(shader->vfunctions[i]);
 						funcname->name = name;
 
 						// See if texture arguments must connect.
@@ -2375,7 +2376,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 						// connect texture arguments, so we can cache in the
 						// argument what type of filter and repeat to use
 
-						FunctionNode* call_function = std::get<2>(shader->vfunctions[function_index]);
+						FunctionNode* call_function = tuple_get<2>(shader->vfunctions[function_index]);
 						if (call_function) {
 							func->return_cache = call_function->get_datatype();
 							func->struct_name = call_function->get_datatype_name();
@@ -7204,7 +7205,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			}
 
 			for (int i = 0; i < shader->vfunctions.size(); i++) {
-				if (!std::get<4>(shader->vfunctions[i]) && std::get<0>(shader->vfunctions[i]) == name) {
+				if (!tuple_get<4>(shader->vfunctions[i]) && tuple_get<0>(shader->vfunctions[i]) == name) {
 					_set_redefinition_error(String(name));
 					return ERR_PARSE_ERROR;
 				}
@@ -7212,12 +7213,12 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 
 			ShaderNode::Function function;
 
-			std::get<4>(function) = !p_functions.has(name);
-			std::get<0>(function) = name;
-			std::get<1>(function) = name;
+			tuple_get<4>(function) = !p_functions.has(name);
+			tuple_get<0>(function) = name;
+			tuple_get<1>(function) = name;
 
 			FunctionNode* func_node = alloc_node(Node::NODE_TYPE_FUNCTION);
-			std::get<2>(function) = func_node;
+			tuple_get<2>(function) = func_node;
 
 			func_node->name = name;
 			func_node->rname = name;
@@ -7490,22 +7491,22 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			// Searches for function index and check for the exact duplicate in overloads.
 			int function_index = 0;
 			for (int i = 0; i < shader->vfunctions.size(); i++) {
-				if (!std::get<4>(shader->vfunctions[i]) || std::get<1>(shader->vfunctions[i]) != name) {
+				if (!tuple_get<4>(shader->vfunctions[i]) || tuple_get<1>(shader->vfunctions[i]) != name) {
 					continue;
 				}
 
 				function_index++;
 
-				if (std::get<2>(shader->vfunctions[i])->func_arguments.size() !=
+				if (tuple_get<2>(shader->vfunctions[i])->func_arguments.size() !=
 					func_node->func_arguments.size()) {
 					continue;
 				}
 
 				bool is_same = true;
 
-				for (int j = 0; j < std::get<2>(shader->vfunctions[i])->func_arguments.size(); j++) {
+				for (int j = 0; j < tuple_get<2>(shader->vfunctions[i])->func_arguments.size(); j++) {
 					FunctionNode::Argument a = func_node->func_arguments[j];
-					FunctionNode::Argument b = std::get<2>(shader->vfunctions[i])->func_arguments[j];
+					FunctionNode::Argument b = tuple_get<2>(shader->vfunctions[i])->func_arguments[j];
 
 					if (a.type == b.type && a.array_size == b.array_size) {
 						if (a.type == TYPE_STRUCT) {
@@ -7533,7 +7534,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			if (function_index > 0) {
 				name2 = vformat("%s@%s", name, itos(function_index + 1));
 
-				std::get<0>(function) = name2;
+				tuple_get<0>(function) = name2;
 				func_node->name = name2;
 			}
 
@@ -7947,19 +7948,19 @@ uint32_t ShaderLanguage::get_warning_flags() const { return warning_flags; }
 Error ShaderLanguage::compile(const String& p_code, const ShaderCompileInfo& p_info)
 {
 	clear();
-	is_shader_inc = std::get<6>(p_info);
+	is_shader_inc = tuple_get<6>(p_info);
 
 	code = p_code;
-	global_shader_uniform_get_type_func = std::get<5>(p_info);
+	global_shader_uniform_get_type_func = tuple_get<5>(p_info);
 
-	varying_function_names = std::get<3>(p_info);
-	base_varying_index = std::get<7>(p_info);
+	varying_function_names = tuple_get<3>(p_info);
+	base_varying_index = tuple_get<7>(p_info);
 
 	nodes = nullptr;
 
 	shader = alloc_node<ShaderNode>();
 	Error err = _parse_shader(
-		std::get<0>(p_info), std::get<1>(p_info), std::get<2>(p_info), std::get<4>(p_info));
+		tuple_get<0>(p_info), tuple_get<1>(p_info), tuple_get<2>(p_info), tuple_get<4>(p_info));
 
 #ifdef DEBUG_ENABLED
 	if (check_warnings) {

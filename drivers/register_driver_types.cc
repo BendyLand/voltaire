@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cstdio>
 #include <cstdlib>
@@ -7514,117 +7515,117 @@ void RenderingContextDriverVulkan::surface_set_size(
 	SurfaceID p_surface, uint32_t p_width, uint32_t p_height)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<1>(*surface) = p_width;
-	std::get<2>(*surface) = p_height;
-	std::get<4>(*surface) = true;
+	tuple_get<1>(*surface) = p_width;
+	tuple_get<2>(*surface) = p_height;
+	tuple_get<4>(*surface) = true;
 }
 
 void RenderingContextDriverVulkan::surface_set_vsync_mode(
 	SurfaceID p_surface, DisplayServerEnums::VSyncMode p_vsync_mode)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<3>(*surface) = p_vsync_mode;
-	std::get<4>(*surface) = true;
+	tuple_get<3>(*surface) = p_vsync_mode;
+	tuple_get<4>(*surface) = true;
 }
 
 DisplayServerEnums::VSyncMode RenderingContextDriverVulkan::surface_get_vsync_mode(
 	SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<3>(*surface);
+	return tuple_get<3>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_set_hdr_output_enabled(
 	SurfaceID p_surface, bool p_enabled)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<5>(*surface) = p_enabled;
-	std::get<4>(*surface) = true;
+	tuple_get<5>(*surface) = p_enabled;
+	tuple_get<4>(*surface) = true;
 }
 
 bool RenderingContextDriverVulkan::surface_get_hdr_output_enabled(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<5>(*surface);
+	return tuple_get<5>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_set_hdr_output_reference_luminance(
 	SurfaceID p_surface, float p_reference_luminance)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<6>(*surface) = p_reference_luminance;
+	tuple_get<6>(*surface) = p_reference_luminance;
 }
 
 float RenderingContextDriverVulkan::surface_get_hdr_output_reference_luminance(
 	SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<6>(*surface);
+	return tuple_get<6>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_set_hdr_output_max_luminance(
 	SurfaceID p_surface, float p_max_luminance)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<7>(*surface) = p_max_luminance;
+	tuple_get<7>(*surface) = p_max_luminance;
 }
 
 float RenderingContextDriverVulkan::surface_get_hdr_output_max_luminance(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<7>(*surface);
+	return tuple_get<7>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_set_hdr_output_linear_luminance_scale(
 	SurfaceID p_surface, float p_linear_luminance_scale)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<8>(*surface) = p_linear_luminance_scale;
+	tuple_get<8>(*surface) = p_linear_luminance_scale;
 }
 
 float RenderingContextDriverVulkan::surface_get_hdr_output_linear_luminance_scale(
 	SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<8>(*surface);
+	return tuple_get<8>(*surface);
 }
 
 float RenderingContextDriverVulkan::surface_get_hdr_output_max_value(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return MAX(std::get<7>(*surface) / MAX(std::get<6>(*surface), 1.0f), 1.0f);
+	return MAX(tuple_get<7>(*surface) / MAX(tuple_get<6>(*surface), 1.0f), 1.0f);
 }
 
 uint32_t RenderingContextDriverVulkan::surface_get_width(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<1>(*surface);
+	return tuple_get<1>(*surface);
 }
 
 uint32_t RenderingContextDriverVulkan::surface_get_height(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<2>(*surface);
+	return tuple_get<2>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_set_needs_resize(
 	SurfaceID p_surface, bool p_needs_resize)
 {
 	Surface* surface = (Surface*)(p_surface);
-	std::get<4>(*surface) = p_needs_resize;
+	tuple_get<4>(*surface) = p_needs_resize;
 }
 
 bool RenderingContextDriverVulkan::surface_get_needs_resize(SurfaceID p_surface) const
 {
 	Surface* surface = (Surface*)(p_surface);
-	return std::get<4>(*surface);
+	return tuple_get<4>(*surface);
 }
 
 void RenderingContextDriverVulkan::surface_destroy(SurfaceID p_surface)
 {
 	Surface* surface = (Surface*)(p_surface);
 	vkDestroySurfaceKHR(
-		instance, std::get<0>(*surface), get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
+		instance, tuple_get<0>(*surface), get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
 	memdelete(surface);
 }
 
@@ -7669,7 +7670,7 @@ bool RenderingContextDriverVulkan::queue_family_supports_present(
 	Surface *surface = (Surface *)(p_surface);
 	VkBool32 present_supported = VK_FALSE;
 	VkResult err = vkGetPhysicalDeviceSurfaceSupportKHR(
-			p_physical_device, p_queue_family_index, std::get<0>(*surface), &present_supported);
+			p_physical_device, p_queue_family_index, tuple_get<0>(*surface), &present_supported);
 
 	return (err == VK_SUCCESS) && (present_supported == VK_TRUE);
 }

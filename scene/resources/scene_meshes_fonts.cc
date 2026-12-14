@@ -603,7 +603,7 @@ class MeshDataTool : public RefCounted
 {
 	uint64_t format = 0;
 
-	using Vertex = std::tuple<Vector3, Color, Vector3, Plane, Vector2, Vector2, Vector<int>, Vector<float>, Vector<int>, Vector<int>>;
+	using Vertex = FlatTuple<Vector3, Color, Vector3, Plane, Vector2, Vector2, Vector<int>, Vector<float>, Vector<int>, Vector<int>>;
 
 	Vector<Vertex> vertices;
 
@@ -694,118 +694,118 @@ int MeshDataTool::get_face_count() const { return faces.size(); }
 Vector3 MeshDataTool::get_vertex(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return std::get<0>(vertices[p_idx]);
+	return tuple_get<0>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex(int p_idx, const Vector3& p_vertex)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<0>(vertices.write[p_idx]) = p_vertex;
+	tuple_get<0>(vertices.write[p_idx]) = p_vertex;
 }
 
 Vector3 MeshDataTool::get_vertex_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return std::get<2>(vertices[p_idx]);
+	return tuple_get<2>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_normal(int p_idx, const Vector3& p_normal)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<2>(vertices.write[p_idx]) = p_normal;
+	tuple_get<2>(vertices.write[p_idx]) = p_normal;
 	format |= Mesh::ARRAY_FORMAT_NORMAL;
 }
 
 Plane MeshDataTool::get_vertex_tangent(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Plane());
-	return std::get<3>(vertices[p_idx]);
+	return tuple_get<3>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_tangent(int p_idx, const Plane& p_tangent)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<3>(vertices.write[p_idx]) = p_tangent;
+	tuple_get<3>(vertices.write[p_idx]) = p_tangent;
 	format |= Mesh::ARRAY_FORMAT_TANGENT;
 }
 
 Vector2 MeshDataTool::get_vertex_uv(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return std::get<4>(vertices[p_idx]);
+	return tuple_get<4>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_uv(int p_idx, const Vector2& p_uv)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<4>(vertices.write[p_idx]) = p_uv;
+	tuple_get<4>(vertices.write[p_idx]) = p_uv;
 	format |= Mesh::ARRAY_FORMAT_TEX_UV;
 }
 
 Vector2 MeshDataTool::get_vertex_uv2(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return std::get<5>(vertices[p_idx]);
+	return tuple_get<5>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_uv2(int p_idx, const Vector2& p_uv2)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<5>(vertices.write[p_idx]) = p_uv2;
+	tuple_get<5>(vertices.write[p_idx]) = p_uv2;
 	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
 }
 
 Color MeshDataTool::get_vertex_color(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Color());
-	return std::get<1>(vertices[p_idx]);
+	return tuple_get<1>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_color(int p_idx, const Color& p_color)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<1>(vertices.write[p_idx]) = p_color;
+	tuple_get<1>(vertices.write[p_idx]) = p_color;
 	format |= Mesh::ARRAY_FORMAT_COLOR;
 }
 
 Vector<int> MeshDataTool::get_vertex_bones(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<6>(vertices[p_idx]);
+	return tuple_get<6>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_bones(int p_idx, const Vector<int>& p_bones)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
 	ERR_FAIL_COND(p_bones.size() != 4);
-	std::get<6>(vertices.write[p_idx]) = p_bones;
+	tuple_get<6>(vertices.write[p_idx]) = p_bones;
 	format |= Mesh::ARRAY_FORMAT_BONES;
 }
 
 Vector<float> MeshDataTool::get_vertex_weights(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<float>());
-	return std::get<7>(vertices[p_idx]);
+	return tuple_get<7>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_weights(int p_idx, const Vector<float>& p_weights)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
 	ERR_FAIL_COND(p_weights.size() != 4);
-	std::get<7>(vertices.write[p_idx]) = p_weights;
+	tuple_get<7>(vertices.write[p_idx]) = p_weights;
 	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
 }
 
 Vector<int> MeshDataTool::get_vertex_edges(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<8>(vertices[p_idx]);
+	return tuple_get<8>(vertices[p_idx]);
 }
 
 Vector<int> MeshDataTool::get_vertex_faces(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<9>(vertices[p_idx]);
+	return tuple_get<9>(vertices[p_idx]);
 }
 
 int MeshDataTool::get_edge_vertex(int p_edge, int p_vertex) const
@@ -838,9 +838,9 @@ int MeshDataTool::get_face_edge(int p_face, int p_vertex) const
 Vector3 MeshDataTool::get_face_normal(int p_face) const
 {
 	ERR_FAIL_INDEX_V(p_face, faces.size(), Vector3());
-	Vector3 v0 = std::get<0>(vertices[faces[p_face].first[0]]);
-	Vector3 v1 = std::get<0>(vertices[faces[p_face].first[1]]);
-	Vector3 v2 = std::get<0>(vertices[faces[p_face].first[2]]);
+	Vector3 v0 = tuple_get<0>(vertices[faces[p_face].first[0]]);
+	Vector3 v1 = tuple_get<0>(vertices[faces[p_face].first[1]]);
+	Vector3 v2 = tuple_get<0>(vertices[faces[p_face].first[2]]);
 
 	return Plane(v0, v1, v2).normal;
 }
@@ -5404,59 +5404,59 @@ int ImporterMesh::get_surface_count() const { return surfaces.size(); }
 Mesh::PrimitiveType ImporterMesh::get_surface_primitive_type(int p_surface)
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Mesh::PRIMITIVE_MAX);
-	return std::get<0>(surfaces[p_surface]);
+	return tuple_get<0>(surfaces[p_surface]);
 }
 
 String ImporterMesh::get_surface_name(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), String());
-	return std::get<4>(surfaces[p_surface]);
+	return tuple_get<4>(surfaces[p_surface]);
 }
 
 void ImporterMesh::set_surface_name(int p_surface, const String& p_name)
 {
 	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	std::get<4>(surfaces.write[p_surface]) = p_name;
+	tuple_get<4>(surfaces.write[p_surface]) = p_name;
 	mesh.unref();
 }
 
 int ImporterMesh::get_surface_lod_count(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	return std::get<2>(surfaces[p_surface]).size();
+	return tuple_get<2>(surfaces[p_surface]).size();
 }
 
 Vector<int> ImporterMesh::get_surface_lod_indices(int p_surface, int p_lod) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Vector<int>());
-	ERR_FAIL_INDEX_V(p_lod, std::get<2>(surfaces[p_surface]).size(), Vector<int>());
+	ERR_FAIL_INDEX_V(p_lod, tuple_get<2>(surfaces[p_surface]).size(), Vector<int>());
 
-	return std::get<2>(surfaces[p_surface])[p_lod].first;
+	return tuple_get<2>(surfaces[p_surface])[p_lod].first;
 }
 
 float ImporterMesh::get_surface_lod_size(int p_surface, int p_lod) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	ERR_FAIL_INDEX_V(p_lod, std::get<2>(surfaces[p_surface]).size(), 0);
-	return std::get<2>(surfaces[p_surface])[p_lod].second;
+	ERR_FAIL_INDEX_V(p_lod, tuple_get<2>(surfaces[p_surface]).size(), 0);
+	return tuple_get<2>(surfaces[p_surface])[p_lod].second;
 }
 
 uint64_t ImporterMesh::get_surface_format(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	return std::get<5>(surfaces[p_surface]);
+	return tuple_get<5>(surfaces[p_surface]);
 }
 
 Ref<Material> ImporterMesh::get_surface_material(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Ref<Material>());
-	return std::get<3>(surfaces[p_surface]);
+	return tuple_get<3>(surfaces[p_surface]);
 }
 
 void ImporterMesh::set_surface_material(int p_surface, const Ref<Material>& p_material)
 {
 	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	std::get<3>(surfaces.write[p_surface]) = p_material;
+	tuple_get<3>(surfaces.write[p_surface]) = p_material;
 	mesh.unref();
 }
 
@@ -5629,7 +5629,7 @@ bool MeshLibrary::_validate_index(int p_idx)
 void MeshLibrary::set_item_name(int p_item, const String& p_name)
 {
 	if (_validate_index(p_item)) {
-		std::get<0>(item_map[p_item]) = p_name;
+		tuple_get<0>(item_map[p_item]) = p_name;
 		emit_changed();
 	}
 }
@@ -5637,7 +5637,7 @@ void MeshLibrary::set_item_name(int p_item, const String& p_name)
 void MeshLibrary::set_item_category(int p_item, const String& p_category)
 {
 	if (_validate_index(p_item)) {
-		std::get<1>(item_map[p_item]) = p_category;
+		tuple_get<1>(item_map[p_item]) = p_category;
 		emit_changed();
 	}
 }
@@ -5645,7 +5645,7 @@ void MeshLibrary::set_item_category(int p_item, const String& p_category)
 void MeshLibrary::set_item_mesh(int p_item, const Ref<Mesh>& p_mesh)
 {
 	if (_validate_index(p_item)) {
-		std::get<2>(item_map[p_item]) = p_mesh;
+		tuple_get<2>(item_map[p_item]) = p_mesh;
 		emit_changed();
 	}
 }
@@ -5653,7 +5653,7 @@ void MeshLibrary::set_item_mesh(int p_item, const Ref<Mesh>& p_mesh)
 void MeshLibrary::set_item_mesh_transform(int p_item, const Transform3D& p_transform)
 {
 	if (_validate_index(p_item)) {
-		std::get<3>(item_map[p_item]) = p_transform;
+		tuple_get<3>(item_map[p_item]) = p_transform;
 		emit_changed();
 	}
 }
@@ -5662,7 +5662,7 @@ void MeshLibrary::set_item_mesh_cast_shadow(
 	int p_item, RSE::ShadowCastingSetting p_shadow_casting_setting)
 {
 	if (_validate_index(p_item)) {
-		std::get<4>(item_map[p_item]) = p_shadow_casting_setting;
+		tuple_get<4>(item_map[p_item]) = p_shadow_casting_setting;
 		emit_changed();
 	}
 }
@@ -5670,7 +5670,7 @@ void MeshLibrary::set_item_mesh_cast_shadow(
 void MeshLibrary::set_item_navigation_mesh(int p_item, const Ref<NavigationMesh>& p_navigation_mesh)
 {
 	if (_validate_index(p_item)) {
-		std::get<7>(item_map[p_item]) = p_navigation_mesh;
+		tuple_get<7>(item_map[p_item]) = p_navigation_mesh;
 		emit_changed();
 	}
 }
@@ -5678,7 +5678,7 @@ void MeshLibrary::set_item_navigation_mesh(int p_item, const Ref<NavigationMesh>
 void MeshLibrary::set_item_navigation_mesh_transform(int p_item, const Transform3D& p_transform)
 {
 	if (_validate_index(p_item)) {
-		std::get<8>(item_map[p_item]) = p_transform;
+		tuple_get<8>(item_map[p_item]) = p_transform;
 		emit_changed();
 	}
 }
@@ -5686,7 +5686,7 @@ void MeshLibrary::set_item_navigation_mesh_transform(int p_item, const Transform
 void MeshLibrary::set_item_navigation_layers(int p_item, uint32_t p_navigation_layers)
 {
 	if (_validate_index(p_item)) {
-		std::get<9>(item_map[p_item]) = p_navigation_layers;
+		tuple_get<9>(item_map[p_item]) = p_navigation_layers;
 		emit_changed();
 	}
 }
@@ -5694,7 +5694,7 @@ void MeshLibrary::set_item_navigation_layers(int p_item, uint32_t p_navigation_l
 void MeshLibrary::set_item_preview(int p_item, const Ref<Texture2D>& p_preview)
 {
 	if (_validate_index(p_item)) {
-		std::get<6>(item_map[p_item]) = p_preview;
+		tuple_get<6>(item_map[p_item]) = p_preview;
 		emit_changed();
 	}
 }
@@ -5703,35 +5703,35 @@ String MeshLibrary::get_item_name(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), "",
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<0>(item_map[p_item]);
+	return tuple_get<0>(item_map[p_item]);
 }
 
 String MeshLibrary::get_item_category(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), String(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<1>(item_map[p_item]);
+	return tuple_get<1>(item_map[p_item]);
 }
 
 Ref<Mesh> MeshLibrary::get_item_mesh(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<Mesh>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<2>(item_map[p_item]);
+	return tuple_get<2>(item_map[p_item]);
 }
 
 Transform3D MeshLibrary::get_item_mesh_transform(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Transform3D(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<3>(item_map[p_item]);
+	return tuple_get<3>(item_map[p_item]);
 }
 
 RSE::ShadowCastingSetting MeshLibrary::get_item_mesh_cast_shadow(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), RSE::ShadowCastingSetting::SHADOW_CASTING_SETTING_ON,
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<4>(item_map[p_item]);
+	return tuple_get<4>(item_map[p_item]);
 }
 
 #ifndef PHYSICS_3D_DISABLED
@@ -5739,7 +5739,7 @@ Vector<MeshLibrary::ShapeData> MeshLibrary::get_item_shapes(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Vector<ShapeData>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<5>(item_map[p_item]);
+	return tuple_get<5>(item_map[p_item]);
 }
 #endif // PHYSICS_3D_DISABLED
 
@@ -5747,28 +5747,28 @@ Ref<NavigationMesh> MeshLibrary::get_item_navigation_mesh(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<NavigationMesh>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<7>(item_map[p_item]);
+	return tuple_get<7>(item_map[p_item]);
 }
 
 Transform3D MeshLibrary::get_item_navigation_mesh_transform(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Transform3D(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<8>(item_map[p_item]);
+	return tuple_get<8>(item_map[p_item]);
 }
 
 uint32_t MeshLibrary::get_item_navigation_layers(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), 0,
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<9>(item_map[p_item]);
+	return tuple_get<9>(item_map[p_item]);
 }
 
 Ref<Texture2D> MeshLibrary::get_item_preview(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<Texture2D>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return std::get<6>(item_map[p_item]);
+	return tuple_get<6>(item_map[p_item]);
 }
 
 bool MeshLibrary::has_item(int p_item) const { return item_map.has(p_item); }
@@ -5788,7 +5788,7 @@ Vector<int> MeshLibrary::get_item_list() const
 int MeshLibrary::find_item_by_name(const String& p_name) const
 {
 	for (const KeyValue<int, Item>& E : item_map) {
-		if (std::get<0>(E.value) == p_name) {
+		if (tuple_get<0>(E.value) == p_name) {
 			return E.key;
 		}
 	}

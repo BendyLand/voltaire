@@ -362,7 +362,7 @@ struct TextServer::AdvancedState
 		int32_t y = 0;
 		int32_t waste = 0;
 		Shelf* best_shelf = nullptr;
-		int32_t best_waste = std::numeric_limits<std::int32_t>::max();
+		int32_t best_waste = INT32_MAX;
 
 		for (Shelf& E : r_tex.shelves) {
 			y += E.size.y;
@@ -454,7 +454,7 @@ struct TextServer::AdvancedState
 
 	mutable HashMap<uint32_t, OversamplingLevel> oversampling_levels;
 
-	using FontAdvancedLinkedVariation = Pair<RID, Pair<std::array<int, 4>, double>>;
+	using FontAdvancedLinkedVariation = Pair<RID, Pair<FixedArray<int, 4>, double>>;
 
 	struct FontAdvanced
 	{
@@ -1102,7 +1102,7 @@ public:
 #include <ft2build.h>
 #include <thorvg.h>
 
-using GL_State = Pair<Pair<bool, std::array<float, 4>>, Pair<CharString, tvg::Matrix>>;
+using GL_State = Pair<Pair<bool, FixedArray<float, 4>>, Pair<CharString, tvg::Matrix>>;
 using TVG_NodeCache = Pair<uint64_t, uint64_t>;
 using TVG_DocumentCache = Pair<Pair<String, Pair<double, double>>, HashMap<int64_t, Vector<TVG_NodeCache>>>;
 using TVG_State = Pair<Mutex, Pair<HashMap<uint32_t, GL_State>, HashMap<FT_Byte *, TVG_DocumentCache>>>;

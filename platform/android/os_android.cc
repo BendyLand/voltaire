@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
 
@@ -476,67 +477,67 @@ void OS_Android::_load_system_font_config() {
 						if (lang_code_elements.size() >= 1 && lang_code_elements[0] != "und") {
 							// Add missing script codes.
 							if (lang_code_elements[0] == "ko") {
-								std::get<2>(fi).insert("Hani");
-								std::get<2>(fi).insert("Hang");
+								tuple_get<2>(fi).insert("Hani");
+								tuple_get<2>(fi).insert("Hang");
 							}
 							if (lang_code_elements[0] == "ja") {
-								std::get<2>(fi).insert("Hani");
-								std::get<2>(fi).insert("Kana");
-								std::get<2>(fi).insert("Hira");
+								tuple_get<2>(fi).insert("Hani");
+								tuple_get<2>(fi).insert("Kana");
+								tuple_get<2>(fi).insert("Hira");
 							}
 							if (!lang_code_elements[0].is_empty()) {
-								std::get<1>(fi).insert(lang_code_elements[0]);
+								tuple_get<1>(fi).insert(lang_code_elements[0]);
 							}
 						}
 						if (lang_code_elements.size() >= 2) {
 							// Add common codes for variants and remove variants not supported by HarfBuzz/ICU.
 							if (lang_code_elements[1] == "Aran") {
-								std::get<2>(fi).insert("Arab");
+								tuple_get<2>(fi).insert("Arab");
 							}
 							if (lang_code_elements[1] == "Cyrs") {
-								std::get<2>(fi).insert("Cyrl");
+								tuple_get<2>(fi).insert("Cyrl");
 							}
 							if (lang_code_elements[1] == "Hanb") {
-								std::get<2>(fi).insert("Hani");
-								std::get<2>(fi).insert("Bopo");
+								tuple_get<2>(fi).insert("Hani");
+								tuple_get<2>(fi).insert("Bopo");
 							}
 							if (lang_code_elements[1] == "Hans" || lang_code_elements[1] == "Hant") {
-								std::get<2>(fi).insert("Hani");
+								tuple_get<2>(fi).insert("Hani");
 							}
 							if (lang_code_elements[1] == "Syrj" || lang_code_elements[1] == "Syre" || lang_code_elements[1] == "Syrn") {
-								std::get<2>(fi).insert("Syrc");
+								tuple_get<2>(fi).insert("Syrc");
 							}
 							if (!lang_code_elements[1].is_empty() && lang_code_elements[1] != "Zsym" && lang_code_elements[1] != "Zsye" && lang_code_elements[1] != "Zmth") {
-								std::get<2>(fi).insert(lang_code_elements[1]);
+								tuple_get<2>(fi).insert(lang_code_elements[1]);
 							}
 						}
 					}
 				} else if (parser->get_node_name() == "font") {
 					in_font_node = true;
 					fb = parser->has_attribute("fallbackFor") ? parser->get_named_attribute_value("fallbackFor").strip_edges() : String();
-					std::get<3>(fi) = parser->has_attribute("weight") ? parser->get_named_attribute_value("weight").to_int() : 400;
-					std::get<5>(fi) = parser->has_attribute("style") && parser->get_named_attribute_value("style").strip_edges() == "italic";
+					tuple_get<3>(fi) = parser->has_attribute("weight") ? parser->get_named_attribute_value("weight").to_int() : 400;
+					tuple_get<5>(fi) = parser->has_attribute("style") && parser->get_named_attribute_value("style").strip_edges() == "italic";
 				}
 			}
 			if (parser->get_node_type() == XMLParser::NODE_TEXT) {
 				if (in_font_node) {
-					std::get<7>(fi) = parser->get_node_data().strip_edges();
-					std::get<0>(fi) = fn;
-					if (da->file_exists(root.path_join(std::get<7>(fi)))) {
+					tuple_get<7>(fi) = parser->get_node_data().strip_edges();
+					tuple_get<0>(fi) = fn;
+					if (da->file_exists(root.path_join(tuple_get<7>(fi)))) {
 						if (!fb.is_empty() && fn.is_empty()) {
-							std::get<0>(fi) = fb;
-							std::get<6>(fi) = 2;
+							tuple_get<0>(fi) = fb;
+							tuple_get<6>(fi) = 2;
 						}
-						if (std::get<0>(fi).is_empty()) {
-							std::get<0>(fi) = "sans-serif";
-							std::get<6>(fi) = 5;
+						if (tuple_get<0>(fi).is_empty()) {
+							tuple_get<0>(fi) = "sans-serif";
+							tuple_get<6>(fi) = 5;
 						}
-						if (std::get<0>(fi).ends_with("-condensed")) {
-							std::get<4>(fi) = 75;
-							std::get<0>(fi) = std::get<0>(fi).trim_suffix("-condensed");
+						if (tuple_get<0>(fi).ends_with("-condensed")) {
+							tuple_get<4>(fi) = 75;
+							tuple_get<0>(fi) = tuple_get<0>(fi).trim_suffix("-condensed");
 						}
 						data->fonts.push_back(fi);
-						data->font_names.insert(std::get<0>(fi));
+						data->font_names.insert(tuple_get<0>(fi));
 					}
 				}
 			}
@@ -544,11 +545,11 @@ void OS_Android::_load_system_font_config() {
 				in_font_node = false;
 				if (parser->get_node_name() == "font") {
 					fb = String();
-					std::get<0>(fi) = String();
-					std::get<6>(fi) = 0;
-					std::get<3>(fi) = 400;
-					std::get<4>(fi) = 100;
-					std::get<5>(fi) = false;
+					tuple_get<0>(fi) = String();
+					tuple_get<6>(fi) = 0;
+					tuple_get<3>(fi) = 400;
+					tuple_get<4>(fi) = 100;
+					tuple_get<5>(fi) = false;
 				} else if (parser->get_node_name() == "family") {
 					fi = make_font_info();
 					fn = String();
@@ -588,34 +589,34 @@ Vector<String> OS_Android::get_system_font_path_for_text(const String &p_font_na
 	int best_score = 0;
 	for (const List<FontInfo>::Element *E = data->fonts.front(); E; E = E->next()) {
 		int score = 0;
-		if (!std::get<2>(E->get()).is_empty() && !p_script.is_empty() && !std::get<2>(E->get()).has(p_script)) {
+		if (!tuple_get<2>(E->get()).is_empty() && !p_script.is_empty() && !tuple_get<2>(E->get()).has(p_script)) {
 			continue;
 		}
-		float sim = std::get<0>(E->get()).similarity(font_name);
+		float sim = tuple_get<0>(E->get()).similarity(font_name);
 		if (sim > 0.0) {
-			score += (60 * sim + 5 - std::get<6>(E->get()));
+			score += (60 * sim + 5 - tuple_get<6>(E->get()));
 		}
-		if (std::get<1>(E->get()).has(p_locale)) {
+		if (tuple_get<1>(E->get()).has(p_locale)) {
 			score += 120;
-		} else if (std::get<1>(E->get()).has(lang_prefix)) {
+		} else if (tuple_get<1>(E->get()).has(lang_prefix)) {
 			score += 115;
 		}
-		if (std::get<2>(E->get()).has(p_script)) {
+		if (tuple_get<2>(E->get()).has(p_script)) {
 			score += 240;
 		}
-		score += (20 - Math::abs(std::get<3>(E->get()) - p_weight) / 50);
-		score += (20 - Math::abs(std::get<4>(E->get()) - p_stretch) / 10);
-		if (std::get<5>(E->get()) == p_italic) {
+		score += (20 - Math::abs(tuple_get<3>(E->get()) - p_weight) / 50);
+		score += (20 - Math::abs(tuple_get<4>(E->get()) - p_stretch) / 10);
+		if (tuple_get<5>(E->get()) == p_italic) {
 			score += 30;
 		}
 		if (score > best_score) {
 			best_score = score;
-			if (!ret.has(root.path_join(std::get<7>(E->get())))) {
-				ret.insert(0, root.path_join(std::get<7>(E->get())));
+			if (!ret.has(root.path_join(tuple_get<7>(E->get())))) {
+				ret.insert(0, root.path_join(tuple_get<7>(E->get())));
 			}
-		} else if (score == best_score || std::get<2>(E->get()).is_empty()) {
-			if (!ret.has(root.path_join(std::get<7>(E->get())))) {
-				ret.push_back(root.path_join(std::get<7>(E->get())));
+		} else if (score == best_score || tuple_get<2>(E->get()).is_empty()) {
+			if (!ret.has(root.path_join(tuple_get<7>(E->get())))) {
+				ret.push_back(root.path_join(tuple_get<7>(E->get())));
 			}
 		}
 		if (score >= 490) {
@@ -641,12 +642,12 @@ String OS_Android::get_system_font_path(const String &p_font_name, int p_weight,
 
 	for (const List<FontInfo>::Element *E = data->fonts.front(); E; E = E->next()) {
 		int score = 0;
-		if (std::get<0>(E->get()) == font_name) {
-			score += (65 - std::get<6>(E->get()));
+		if (tuple_get<0>(E->get()) == font_name) {
+			score += (65 - tuple_get<6>(E->get()));
 		}
-		score += (20 - Math::abs(std::get<3>(E->get()) - p_weight) / 50);
-		score += (20 - Math::abs(std::get<4>(E->get()) - p_stretch) / 10);
-		if (std::get<5>(E->get()) == p_italic) {
+		score += (20 - Math::abs(tuple_get<3>(E->get()) - p_weight) / 50);
+		score += (20 - Math::abs(tuple_get<4>(E->get()) - p_stretch) / 10);
+		if (tuple_get<5>(E->get()) == p_italic) {
 			score += 30;
 		}
 		if (score >= 60 && score > best_score) {
@@ -658,7 +659,7 @@ String OS_Android::get_system_font_path(const String &p_font_name, int p_weight,
 		}
 	}
 	if (best_match) {
-		return root.path_join(std::get<7>(best_match->get()));
+		return root.path_join(tuple_get<7>(best_match->get()));
 	}
 	return String();
 }
@@ -2673,12 +2674,12 @@ bool JavaClass::_call_method(JavaObject *p_instance, const String &p_method, con
 
 	MethodInfo *method = nullptr;
 	for (MethodInfo &E : M->value) {
-		if (!p_instance && !std::get<1>(E) && !std::get<2>(E)) {
+		if (!p_instance && !tuple_get<1>(E) && !tuple_get<2>(E)) {
 			r_error.error = Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
 			continue;
 		}
 
-		int pc = std::get<3>(E).size();
+		int pc = tuple_get<3>(E).size();
 		if (p_argcount < pc) {
 			r_error.error = Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
 			r_error.expected = pc;
@@ -2689,7 +2690,7 @@ bool JavaClass::_call_method(JavaObject *p_instance, const String &p_method, con
 			r_error.expected = pc;
 			continue;
 		}
-		uint32_t *ptypes = std::get<3>(E).ptrw();
+		uint32_t *ptypes = tuple_get<3>(E).ptrw();
 		bool valid = true;
 
 		for (int i = 0; i < pc; i++) {
@@ -3376,15 +3377,15 @@ TypedArray<Dictionary> JavaClass::get_java_method_list() const {
 		for (const MethodInfo &mi : item.value) {
 			Dictionary method;
 
-			method["name"] = std::get<2>(mi) ? java_constructor_name : String(item.key);
-			method["id"] = (uint64_t)std::get<6>(mi);
+			method["name"] = tuple_get<2>(mi) ? java_constructor_name : String(item.key);
+			method["id"] = (uint64_t)tuple_get<6>(mi);
 			method["default_args"] = Array();
-			method["flags"] = METHOD_FLAGS_DEFAULT & (std::get<1>(mi) || std::get<2>(mi) ? METHOD_FLAG_STATIC : METHOD_FLAG_NORMAL);
+			method["flags"] = METHOD_FLAGS_DEFAULT & (tuple_get<1>(mi) || tuple_get<2>(mi) ? METHOD_FLAG_STATIC : METHOD_FLAG_NORMAL);
 
 			{
 				Array a;
 
-				for (uint32_t argtype : std::get<3>(mi)) {
+				for (uint32_t argtype : tuple_get<3>(mi)) {
 					Dictionary d;
 
 					Variant::Type t = Variant::NIL;
@@ -3408,7 +3409,7 @@ TypedArray<Dictionary> JavaClass::get_java_method_list() const {
 			{
 				Dictionary d;
 
-				if (std::get<2>(mi)) {
+				if (tuple_get<2>(mi)) {
 					d["type"] = Variant::OBJECT;
 					d["hint"] = PROPERTY_HINT_RESOURCE_TYPE;
 					d["hint_string"] = "JavaObject";
@@ -4135,9 +4136,9 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 		}
 
 		JavaClass::MethodInfo mi;
-		std::get<0>(mi) = is_public;
-		std::get<1>(mi) = (mods & 0x8) != 0;
-		std::get<2>(mi) = is_constructor;
+		tuple_get<0>(mi) = is_public;
+		tuple_get<1>(mi) = (mods & 0x8) != 0;
+		tuple_get<2>(mi) = is_constructor;
 		bool valid = true;
 		String signature = "(";
 
@@ -4151,8 +4152,8 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 				break;
 			}
 			signature += strsig;
-			std::get<3>(mi).push_back(sig);
-			std::get<4>(mi).push_back(strsig);
+			tuple_get<3>(mi).push_back(sig);
+			tuple_get<4>(mi).push_back(strsig);
 			p_env->DeleteLocalRef(obj2);
 		}
 
@@ -4167,7 +4168,7 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 
 		if (is_constructor) {
 			signature += "V";
-			std::get<5>(mi) = JavaClass::ARG_TYPE_CLASS;
+			tuple_get<5>(mi) = JavaClass::ARG_TYPE_CLASS;
 		} else {
 			jobject return_type = (jobject)p_env->CallObjectMethod(obj, data->Method_getReturnType);
 
@@ -4182,7 +4183,7 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 			}
 
 			signature += strsig;
-			std::get<5>(mi) = sig;
+			tuple_get<5>(mi) = sig;
 
 			p_env->DeleteLocalRef(return_type);
 		}
@@ -4193,11 +4194,11 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 			float new_likeliness = 0;
 			float existing_likeliness = 0;
 
-			if (std::get<3>(E->get()).size() != std::get<3>(mi).size()) {
+			if (tuple_get<3>(E->get()).size() != tuple_get<3>(mi).size()) {
 				continue;
 			}
 			bool this_valid = true;
-			for (int j = 0; j < std::get<3>(E->get()).size(); j++) {
+			for (int j = 0; j < tuple_get<3>(E->get()).size(); j++) {
 				Variant::Type _new;
 				float new_l;
 				Variant::Type existing;
@@ -4956,10 +4957,10 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_joybutton(JNIEnv *env
 	}
 
 	AndroidInputHandler::JoypadEvent jevent = AndroidInputHandler::make_joypad_event();
-	std::get<0>(jevent) = p_device;
-	std::get<1>(jevent) = AndroidInputHandler::JOY_EVENT_BUTTON;
-	std::get<2>(jevent) = p_button;
-	std::get<3>(jevent) = p_pressed;
+	tuple_get<0>(jevent) = p_device;
+	tuple_get<1>(jevent) = AndroidInputHandler::JOY_EVENT_BUTTON;
+	tuple_get<2>(jevent) = p_button;
+	tuple_get<3>(jevent) = p_pressed;
 
 	input_handler->process_joy_event(jevent);
 }
@@ -4971,10 +4972,10 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_joyaxis(JNIEnv *env, 
 	}
 
 	AndroidInputHandler::JoypadEvent jevent = AndroidInputHandler::make_joypad_event();
-	std::get<0>(jevent) = p_device;
-	std::get<1>(jevent) = AndroidInputHandler::JOY_EVENT_AXIS;
-	std::get<2>(jevent) = p_axis;
-	std::get<4>(jevent) = p_value;
+	tuple_get<0>(jevent) = p_device;
+	tuple_get<1>(jevent) = AndroidInputHandler::JOY_EVENT_AXIS;
+	tuple_get<2>(jevent) = p_axis;
+	tuple_get<4>(jevent) = p_value;
 
 	input_handler->process_joy_event(jevent);
 }
@@ -4986,8 +4987,8 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_joyhat(JNIEnv *env, j
 	}
 
 	AndroidInputHandler::JoypadEvent jevent = AndroidInputHandler::make_joypad_event();
-	std::get<0>(jevent) = p_device;
-	std::get<1>(jevent) = AndroidInputHandler::JOY_EVENT_HAT;
+	tuple_get<0>(jevent) = p_device;
+	tuple_get<1>(jevent) = AndroidInputHandler::JOY_EVENT_HAT;
 	uint32_t hat = HatMask::CENTER;
 	if (p_hat_x != 0) {
 		if (p_hat_x < 0) {
@@ -5003,7 +5004,7 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_joyhat(JNIEnv *env, j
 			hat.set_flag(HatMask::DOWN);
 		}
 	}
-	std::get<5>(jevent) = hat;
+	tuple_get<5>(jevent) = hat;
 
 	input_handler->process_joy_event(jevent);
 }
@@ -8227,15 +8228,15 @@ void DisplayServerAndroid::pip_mode_set_auto_enter_on_background(bool p_auto_ent
 #include "core/os/os.hh"
 
 void AndroidInputHandler::process_joy_event(AndroidInputHandler::JoypadEvent p_event) {
-	switch (std::get<1>(p_event)) {
+	switch (tuple_get<1>(p_event)) {
 		case JOY_EVENT_BUTTON:
-			Input::joy_button(std::get<0>(p_event), (JoyButton)std::get<2>(p_event), std::get<3>(p_event));
+			Input::joy_button(tuple_get<0>(p_event), (JoyButton)tuple_get<2>(p_event), tuple_get<3>(p_event));
 			break;
 		case JOY_EVENT_AXIS:
-			Input::joy_axis(std::get<0>(p_event), (JoyAxis)std::get<2>(p_event), std::get<4>(p_event));
+			Input::joy_axis(tuple_get<0>(p_event), (JoyAxis)tuple_get<2>(p_event), tuple_get<4>(p_event));
 			break;
 		case JOY_EVENT_HAT:
-			Input::joy_hat(std::get<0>(p_event), std::get<5>(p_event));
+			Input::joy_hat(tuple_get<0>(p_event), tuple_get<5>(p_event));
 			break;
 		default:
 			return;

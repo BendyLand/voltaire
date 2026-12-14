@@ -2005,24 +2005,24 @@ public:
 		CENTER_FROM_BONE,
 	};
 
-	using SpringBone3DJointSetting = std::tuple<String, int, RotationAxis, Vector3, float, float, float, float, Vector3>;
+	using SpringBone3DJointSetting = FlatTuple<String, int, RotationAxis, Vector3, float, float, float, float, Vector3>;
 	static inline SpringBone3DJointSetting make_joint_setting()
 	{
 		return SpringBone3DJointSetting(String(), -1, ROTATION_AXIS_ALL, Vector3(1, 0, 0), 0.1f, 1.0f, 0.0f, 0.0f, Vector3(0, -1, 0));
 	}
 	static inline Vector3 _joint_get_rotation_axis_vector(const SpringBone3DJointSetting& p_j)
 	{
-		switch (std::get<2>(p_j)) {
+		switch (tuple_get<2>(p_j)) {
 		case ROTATION_AXIS_X: return Vector3(1, 0, 0);
 		case ROTATION_AXIS_Y: return Vector3(0, 1, 0);
 		case ROTATION_AXIS_Z: return Vector3(0, 0, 1);
 		case ROTATION_AXIS_ALL: return Vector3(0, 0, 0);
-		case ROTATION_AXIS_CUSTOM: return std::get<3>(p_j);
+		case ROTATION_AXIS_CUSTOM: return tuple_get<3>(p_j);
 		}
 		return Vector3();
 	}
 
-	using SpringBone3DSetting = std::tuple<bool, String, int, String, int, bool, BoneDirection, float, CenterFrom, NodePath, String, int, bool, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, Vector3, RotationAxis, Vector3, LocalVector<SpringBone3DJointSetting*>, bool, LocalVector<NodePath>, LocalVector<NodePath>, bool, Transform3D, Transform3D>;
+	using SpringBone3DSetting = FlatTuple<bool, String, int, String, int, bool, BoneDirection, float, CenterFrom, NodePath, String, int, bool, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, Vector3, RotationAxis, Vector3, LocalVector<SpringBone3DJointSetting*>, bool, LocalVector<NodePath>, LocalVector<NodePath>, bool, Transform3D, Transform3D>;
 
 protected:
 	LocalVector<SpringBone3DSetting*> settings;
@@ -2266,37 +2266,37 @@ void SpringBoneSimulator3D::_notification(int p_what)
 String SpringBoneSimulator3D::get_root_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<1>(*(settings[p_index]));
+	return tuple_get<1>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_root_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<2>(*(settings[p_index]));
+	return tuple_get<2>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_end_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<3>(*(settings[p_index]));
+	return tuple_get<3>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_end_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<4>(*(settings[p_index]));
+	return tuple_get<4>(*(settings[p_index]));
 }
 
 bool SpringBoneSimulator3D::is_end_bone_extended(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<5>(*(settings[p_index]));
+	return tuple_get<5>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<6>(*(settings[p_index])) = p_bone_direction;
+	tuple_get<6>(*(settings[p_index])) = p_bone_direction;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -2309,14 +2309,14 @@ void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_
 SkeletonModifier3D::BoneDirection SpringBoneSimulator3D::get_end_bone_direction(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return std::get<6>(*(settings[p_index]));
+	return tuple_get<6>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	float old = std::get<7>(*(settings[p_index]));
-	std::get<7>(*(settings[p_index])) = p_length;
+	float old = tuple_get<7>(*(settings[p_index]));
+	tuple_get<7>(*(settings[p_index])) = p_length;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -2329,31 +2329,31 @@ void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length)
 float SpringBoneSimulator3D::get_end_bone_length(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<7>(*(settings[p_index]));
+	return tuple_get<7>(*(settings[p_index]));
 }
 
 SpringBoneSimulator3D::CenterFrom SpringBoneSimulator3D::get_center_from(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), CENTER_FROM_WORLD_ORIGIN);
-	return std::get<8>(*(settings[p_index]));
+	return tuple_get<8>(*(settings[p_index]));
 }
 
 NodePath SpringBoneSimulator3D::get_center_node(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return std::get<9>(*(settings[p_index]));
+	return tuple_get<9>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_center_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<10>(*(settings[p_index]));
+	return tuple_get<10>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_center_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<11>(*(settings[p_index]));
+	return tuple_get<11>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_radius(int p_index, float p_radius)
@@ -2362,20 +2362,20 @@ void SpringBoneSimulator3D::set_radius(int p_index, float p_radius)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	std::get<13>(*(settings[p_index])) = p_radius;
+	tuple_get<13>(*(settings[p_index])) = p_radius;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_radius(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<13>(*(settings[p_index]));
+	return tuple_get<13>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_radius_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return std::get<14>(*(settings[p_index]));
+	return tuple_get<14>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_stiffness(int p_index, float p_stiffness)
@@ -2384,20 +2384,20 @@ void SpringBoneSimulator3D::set_stiffness(int p_index, float p_stiffness)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	std::get<15>(*(settings[p_index])) = p_stiffness;
+	tuple_get<15>(*(settings[p_index])) = p_stiffness;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_stiffness(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<15>(*(settings[p_index]));
+	return tuple_get<15>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_stiffness_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return std::get<16>(*(settings[p_index]));
+	return tuple_get<16>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_drag(int p_index, float p_drag)
@@ -2406,20 +2406,20 @@ void SpringBoneSimulator3D::set_drag(int p_index, float p_drag)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	std::get<17>(*(settings[p_index])) = p_drag;
+	tuple_get<17>(*(settings[p_index])) = p_drag;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_drag(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<17>(*(settings[p_index]));
+	return tuple_get<17>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_drag_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return std::get<18>(*(settings[p_index]));
+	return tuple_get<18>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_gravity(int p_index, float p_gravity)
@@ -2428,20 +2428,20 @@ void SpringBoneSimulator3D::set_gravity(int p_index, float p_gravity)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	std::get<19>(*(settings[p_index])) = p_gravity;
+	tuple_get<19>(*(settings[p_index])) = p_gravity;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_gravity(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<19>(*(settings[p_index]));
+	return tuple_get<19>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_gravity_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return std::get<20>(*(settings[p_index]));
+	return tuple_get<20>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_gravity_direction(int p_index, const Vector3& p_gravity_direction)
@@ -2451,29 +2451,29 @@ void SpringBoneSimulator3D::set_gravity_direction(int p_index, const Vector3& p_
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	std::get<21>(*(settings[p_index])) = p_gravity_direction;
+	tuple_get<21>(*(settings[p_index])) = p_gravity_direction;
 	_make_joints_dirty(p_index);
 }
 
 Vector3 SpringBoneSimulator3D::get_gravity_direction(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	return std::get<21>(*(settings[p_index]));
+	return tuple_get<21>(*(settings[p_index]));
 }
 
 SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_rotation_axis(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	return std::get<22>(*(settings[p_index]));
+	return tuple_get<22>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_rotation_axis_vector(int p_index, const Vector3& p_vector)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	if (is_config_individual(p_index) || std::get<22>(*(settings[p_index])) != ROTATION_AXIS_CUSTOM) {
+	if (is_config_individual(p_index) || tuple_get<22>(*(settings[p_index])) != ROTATION_AXIS_CUSTOM) {
 		return; // Joint config is individual mode.
 	}
-	std::get<23>(*(settings[p_index])) = p_vector;
+	tuple_get<23>(*(settings[p_index])) = p_vector;
 	_make_joints_dirty(p_index);
 }
 
@@ -2481,7 +2481,7 @@ Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
 	Vector3 ret;
-	switch (std::get<22>(*(settings[p_index]))) {
+	switch (tuple_get<22>(*(settings[p_index]))) {
 	case ROTATION_AXIS_X:
 		ret = Vector3(1, 0, 0);
 		break;
@@ -2495,7 +2495,7 @@ Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
 		ret = Vector3(0, 0, 0);
 		break;
 	case ROTATION_AXIS_CUSTOM:
-		ret = std::get<23>(*(settings[p_index]));
+		ret = tuple_get<23>(*(settings[p_index]));
 		break;
 	}
 	return ret;
@@ -2510,23 +2510,23 @@ void SpringBoneSimulator3D::clear_settings() { set_setting_count(0); }
 bool SpringBoneSimulator3D::is_config_individual(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<12>(*(settings[p_index]));
+	return tuple_get<12>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_joint_bone_name(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
-	return std::get<0>(*(joints[p_joint]));
+	return tuple_get<0>(*(joints[p_joint]));
 }
 
 int SpringBoneSimulator3D::get_joint_bone(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
-	return std::get<1>(*(joints[p_joint]));
+	return tuple_get<1>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_radius)
@@ -2535,9 +2535,9 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	std::get<4>(*(joints[p_joint])) = p_radius;
+	tuple_get<4>(*(joints[p_joint])) = p_radius;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -2546,9 +2546,9 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 float SpringBoneSimulator3D::get_joint_radius(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return std::get<4>(*(joints[p_joint]));
+	return tuple_get<4>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_stiffness(int p_index, int p_joint, float p_stiffness)
@@ -2557,17 +2557,17 @@ void SpringBoneSimulator3D::set_joint_stiffness(int p_index, int p_joint, float 
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	std::get<5>(*(joints[p_joint])) = p_stiffness;
+	tuple_get<5>(*(joints[p_joint])) = p_stiffness;
 }
 
 float SpringBoneSimulator3D::get_joint_stiffness(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return std::get<5>(*(joints[p_joint]));
+	return tuple_get<5>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_drag(int p_index, int p_joint, float p_drag)
@@ -2576,17 +2576,17 @@ void SpringBoneSimulator3D::set_joint_drag(int p_index, int p_joint, float p_dra
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	std::get<6>(*(joints[p_joint])) = p_drag;
+	tuple_get<6>(*(joints[p_joint])) = p_drag;
 }
 
 float SpringBoneSimulator3D::get_joint_drag(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return std::get<6>(*(joints[p_joint]));
+	return tuple_get<6>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_gravity(int p_index, int p_joint, float p_gravity)
@@ -2595,17 +2595,17 @@ void SpringBoneSimulator3D::set_joint_gravity(int p_index, int p_joint, float p_
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	std::get<7>(*(joints[p_joint])) = p_gravity;
+	tuple_get<7>(*(joints[p_joint])) = p_gravity;
 }
 
 float SpringBoneSimulator3D::get_joint_gravity(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return std::get<7>(*(joints[p_joint]));
+	return tuple_get<7>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_gravity_direction(
@@ -2616,32 +2616,32 @@ void SpringBoneSimulator3D::set_joint_gravity_direction(
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	std::get<8>(*(joints[p_joint])) = p_gravity_direction;
+	tuple_get<8>(*(joints[p_joint])) = p_gravity_direction;
 }
 
 Vector3 SpringBoneSimulator3D::get_joint_gravity_direction(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3(0, -1, 0));
-	return std::get<8>(*(joints[p_joint]));
+	return tuple_get<8>(*(joints[p_joint]));
 }
 
 SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_joint_rotation_axis(
 	int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), ROTATION_AXIS_ALL);
-	return std::get<2>(*(joints[p_joint]));
+	return tuple_get<2>(*(joints[p_joint]));
 }
 
 Vector3 SpringBoneSimulator3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3());
 	return _joint_get_rotation_axis_vector(*joints[p_joint]);
 }
@@ -2649,14 +2649,14 @@ Vector3 SpringBoneSimulator3D::get_joint_rotation_axis_vector(int p_index, int p
 int SpringBoneSimulator3D::get_joint_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
 	return joints.size();
 }
 
 bool SpringBoneSimulator3D::are_all_child_collisions_enabled(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<25>(*(settings[p_index]));
+	return tuple_get<25>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_exclude_collision_path(
@@ -2666,7 +2666,7 @@ void SpringBoneSimulator3D::set_exclude_collision_path(
 	if (!are_all_child_collisions_enabled(p_index)) {
 		return; // Exclude collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
+	LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_exclude_collisions.size());
 	setting_exclude_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -2688,7 +2688,7 @@ void SpringBoneSimulator3D::set_exclude_collision_path(
 NodePath SpringBoneSimulator3D::get_exclude_collision_path(int p_index, int p_collision) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
+	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_exclude_collisions.size(), NodePath());
 	return setting_exclude_collisions[p_collision];
 }
@@ -2696,7 +2696,7 @@ NodePath SpringBoneSimulator3D::get_exclude_collision_path(int p_index, int p_co
 int SpringBoneSimulator3D::get_exclude_collision_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
+	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
 	return setting_exclude_collisions.size();
 }
 
@@ -2716,7 +2716,7 @@ void SpringBoneSimulator3D::set_collision_path(
 	if (are_all_child_collisions_enabled(p_index)) {
 		return; // Collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
+	LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_collisions.size());
 	setting_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -2738,7 +2738,7 @@ void SpringBoneSimulator3D::set_collision_path(
 NodePath SpringBoneSimulator3D::get_collision_path(int p_index, int p_collision) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
+	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_collisions.size(), NodePath());
 	return setting_collisions[p_collision];
 }
@@ -2746,7 +2746,7 @@ NodePath SpringBoneSimulator3D::get_collision_path(int p_index, int p_collision)
 int SpringBoneSimulator3D::get_collision_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
+	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
 	return setting_collisions.size();
 }
 
@@ -2767,7 +2767,7 @@ void SpringBoneSimulator3D::set_mutable_bone_axes(bool p_enabled)
 {
 	mutable_bone_axes = p_enabled;
 	for (SpringBone3DSetting* setting : settings) {
-		std::get<28>(*(setting)) = true;
+		tuple_get<28>(*(setting)) = true;
 	}
 }
 
@@ -3089,7 +3089,7 @@ public:
 		SOLVER_JACOBIAN,
 	};
 
-	using IKModifier3DSolverInfo = std::tuple<Quaternion, Quaternion, Quaternion, Quaternion, Vector3, Vector3, float>;
+	using IKModifier3DSolverInfo = FlatTuple<Quaternion, Quaternion, Quaternion, Quaternion, Vector3, Vector3, float>;
 
 	using JointSetting = Pair<RotationAxis, Vector3>;
 	static Vector3 _js_get_rotation_axis_vector(const JointSetting &p_js);
@@ -3409,10 +3409,10 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_bw(Skeleton3D *p_skelet
 	if (HEAD >= 0 && HEAD < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[HEAD];
 		if (solver_info) {
-			Vector3 old_head_to_tail = std::get<4>(*(solver_info));
+			Vector3 old_head_to_tail = tuple_get<4>(*(solver_info));
 			Vector3 new_head_to_tail = (result - chain[HEAD]).normalized();
 			if (Math::is_equal_approx((double)old_head_to_tail.dot(new_head_to_tail), -1.0)) {
-				chain[TAIL] = chain[HEAD] + old_head_to_tail * std::get<6>(*(solver_info));
+				chain[TAIL] = chain[HEAD] + old_head_to_tail * tuple_get<6>(*(solver_info));
 				return;
 			}
 		}
@@ -3431,10 +3431,10 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_fw(Skeleton3D *p_skelet
 	if (TAIL >= 0 && TAIL < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[HEAD];
 		if (solver_info) {
-			Vector3 old_head_to_tail = std::get<4>(*(solver_info));
+			Vector3 old_head_to_tail = tuple_get<4>(*(solver_info));
 			Vector3 new_head_to_tail = (chain[TAIL] - result).normalized();
 			if (Math::is_equal_approx((double)old_head_to_tail.dot(new_head_to_tail), -1.0)) {
-				chain[HEAD] = chain[TAIL] - old_head_to_tail * std::get<6>(*(solver_info));
+				chain[HEAD] = chain[TAIL] - old_head_to_tail * tuple_get<6>(*(solver_info));
 				return;
 			}
 		}
@@ -3449,7 +3449,7 @@ void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, in
 	if (cur_head >= 0 && cur_head < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[cur_head];
 		if (solver_info) {
-			std::get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
+			tuple_get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
 		}
 	}
 	cur_head = p_index;
@@ -3457,7 +3457,7 @@ void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, in
 	if (cur_tail < (int)chain.size() && cur_head < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[cur_head];
 		if (solver_info) {
-			std::get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
+			tuple_get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
 		}
 	}
 }
@@ -3473,7 +3473,7 @@ void IKModifier3D::ChainSetting::cache_current_vectors(Skeleton3D *p_skeleton) {
 		if (!solver_info) {
 			continue;
 		}
-		std::get<4>(*(solver_info)) = (chain[TAIL] - chain[HEAD]).normalized();
+		tuple_get<4>(*(solver_info)) = (chain[TAIL] - chain[HEAD]).normalized();
 	}
 }
 
@@ -3491,12 +3491,12 @@ void IKModifier3D::ChainSetting::init_current_joint_rotations(Skeleton3D *p_skel
 		if (!solver_info) {
 			continue;
 		}
-		std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[i].second).basis.get_rotation_quaternion();
-		std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
-		std::get<3>(*(solver_info)).normalize();
-		std::get<0>(*(solver_info)) = std::get<1>(*(solver_info));
-		std::get<2>(*(solver_info)) = std::get<3>(*(solver_info));
-		parent_gpose = std::get<2>(*(solver_info));
+		tuple_get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[i].second).basis.get_rotation_quaternion();
+		tuple_get<3>(*(solver_info)) = parent_gpose * tuple_get<1>(*(solver_info));
+		tuple_get<3>(*(solver_info)).normalize();
+		tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info));
+		tuple_get<2>(*(solver_info)) = tuple_get<3>(*(solver_info));
+		parent_gpose = tuple_get<2>(*(solver_info));
 	}
 	cache_current_vectors(p_skeleton);
 }
@@ -3515,24 +3515,24 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 		if (!solver_info) {
 			continue;
 		}
-		std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-		std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
-		std::get<3>(*(solver_info)).normalize();
-		Vector3 from = std::get<5>(*(solver_info));
-		Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
-		Quaternion prev = std::get<0>(*(solver_info));
+		tuple_get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+		tuple_get<3>(*(solver_info)) = parent_gpose * tuple_get<1>(*(solver_info));
+		tuple_get<3>(*(solver_info)).normalize();
+		Vector3 from = tuple_get<5>(*(solver_info));
+		Vector3 to = tuple_get<3>(*(solver_info)).xform_inv(tuple_get<4>(*(solver_info))).normalized();
+		Quaternion prev = tuple_get<0>(*(solver_info));
 		if (joint_settings[HEAD].first == ROTATION_AXIS_ALL) {
-			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
+			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
 		} else {
-			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_from_to_rotation_by_axis(from, to, IKModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
+			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_from_to_rotation_by_axis(from, to, IKModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
 		}
-		double diff = prev.angle_to(std::get<0>(*(solver_info)));
+		double diff = prev.angle_to(tuple_get<0>(*(solver_info)));
 		if (!Math::is_zero_approx(diff)) {
-			std::get<0>(*(solver_info)) = prev.slerp(std::get<0>(*(solver_info)), MIN(1.0, p_angular_delta_limit / diff));
+			tuple_get<0>(*(solver_info)) = prev.slerp(tuple_get<0>(*(solver_info)), MIN(1.0, p_angular_delta_limit / diff));
 		}
-		std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
-		std::get<2>(*(solver_info)).normalize();
-		parent_gpose = std::get<2>(*(solver_info));
+		tuple_get<2>(*(solver_info)) = parent_gpose * tuple_get<0>(*(solver_info));
+		tuple_get<2>(*(solver_info)).normalize();
+		parent_gpose = tuple_get<2>(*(solver_info));
 	}
 
 	if (chain.is_empty()) {
@@ -3546,7 +3546,7 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 		if (!solver_info || TAIL >= (int)chain.size()) {
 			continue;
 		}
-		chain[TAIL] = chain[HEAD] + std::get<2>(*(solver_info)).xform(std::get<5>(*(solver_info))) * std::get<6>(*(solver_info));
+		chain[TAIL] = chain[HEAD] + tuple_get<2>(*(solver_info)).xform(tuple_get<5>(*(solver_info))) * tuple_get<6>(*(solver_info));
 	}
 	cache_current_vectors(p_skeleton);
 }
@@ -3565,8 +3565,8 @@ void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, boo
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			std::get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
-			std::get<6>(*(solver_info_list[i])) = end_bone_length;
+			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			tuple_get<6>(*(solver_info_list[i])) = end_bone_length;
 			chain.push_back(p_skeleton->get_bone_global_pose(joints[i].second).xform(axis * end_bone_length));
 		} else if (!last) {
 			Vector3 axis = p_skeleton->get_bone_rest(joints[i + 1].second).origin;
@@ -3576,8 +3576,8 @@ void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, boo
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			std::get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
-			std::get<6>(*(solver_info_list[i])) = axis.length();
+			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			tuple_get<6>(*(solver_info_list[i])) = axis.length();
 		}
 	}
 	init_current_joint_rotations(p_skeleton);
@@ -3633,20 +3633,20 @@ void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skel
 			if (!solver_info) {
 				continue;
 			}
-			std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-			std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
-			std::get<3>(*(solver_info)).normalize();
-			Vector3 from = std::get<5>(*(solver_info));
-			Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
+			tuple_get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+			tuple_get<3>(*(solver_info)) = parent_gpose * tuple_get<1>(*(solver_info));
+			tuple_get<3>(*(solver_info)).normalize();
+			Vector3 from = tuple_get<5>(*(solver_info));
+			Vector3 to = tuple_get<3>(*(solver_info)).xform_inv(tuple_get<4>(*(solver_info))).normalized();
 
 			Basis b = get_swing(Quaternion(from, to), from);
 			b.rotate_local(from, twists[HEAD] - parent_twist);
 			parent_twist = twists[HEAD];
-			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * b.get_rotation_quaternion();
+			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * b.get_rotation_quaternion();
 
-			std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
-			std::get<2>(*(solver_info)).normalize();
-			parent_gpose = std::get<2>(*(solver_info));
+			tuple_get<2>(*(solver_info)) = parent_gpose * tuple_get<0>(*(solver_info));
+			tuple_get<2>(*(solver_info)).normalize();
+			parent_gpose = tuple_get<2>(*(solver_info));
 		}
 	} else {
 		for (uint32_t i = 0; i < joints.size(); i++) {
@@ -3655,17 +3655,17 @@ void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skel
 			if (!solver_info) {
 				continue;
 			}
-			std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-			std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
-			std::get<3>(*(solver_info)).normalize();
-			Vector3 from = std::get<5>(*(solver_info));
-			Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
+			tuple_get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+			tuple_get<3>(*(solver_info)) = parent_gpose * tuple_get<1>(*(solver_info));
+			tuple_get<3>(*(solver_info)).normalize();
+			Vector3 from = tuple_get<5>(*(solver_info));
+			Vector3 to = tuple_get<3>(*(solver_info)).xform_inv(tuple_get<4>(*(solver_info))).normalized();
 
-			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
+			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
 
-			std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
-			std::get<2>(*(solver_info)).normalize();
-			parent_gpose = std::get<2>(*(solver_info));
+			tuple_get<2>(*(solver_info)) = parent_gpose * tuple_get<0>(*(solver_info));
+			tuple_get<2>(*(solver_info)).normalize();
+			parent_gpose = tuple_get<2>(*(solver_info));
 		}
 	}
 	cache_current_vectors(p_skeleton);
@@ -3675,8 +3675,8 @@ void IKModifier3D::ChainSetting::cache_two_bone_vectors(Skeleton3D *p_skeleton) 
 	if (!is_two_bone_valid()) {
 		return;
 	}
-	std::get<4>(*(root_joint_solver_info)) = (mid_pos - root_pos).normalized();
-	std::get<4>(*(mid_joint_solver_info)) = (end_pos - mid_pos).normalized();
+	tuple_get<4>(*(root_joint_solver_info)) = (mid_pos - root_pos).normalized();
+	tuple_get<4>(*(mid_joint_solver_info)) = (end_pos - mid_pos).normalized();
 }
 
 void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_skeleton) {
@@ -3689,19 +3689,19 @@ void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_ske
 	if (parent >= 0) {
 		parent_gpose = p_skeleton->get_bone_global_pose(parent).basis.get_rotation_quaternion();
 	}
-	std::get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
-	std::get<3>(*(root_joint_solver_info)) = parent_gpose * std::get<1>(*(root_joint_solver_info));
-	std::get<3>(*(root_joint_solver_info)).normalize();
-	std::get<0>(*(root_joint_solver_info)) = std::get<1>(*(root_joint_solver_info));
-	std::get<2>(*(root_joint_solver_info)) = std::get<3>(*(root_joint_solver_info));
-	parent_gpose = std::get<2>(*(root_joint_solver_info));
+	tuple_get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
+	tuple_get<3>(*(root_joint_solver_info)) = parent_gpose * tuple_get<1>(*(root_joint_solver_info));
+	tuple_get<3>(*(root_joint_solver_info)).normalize();
+	tuple_get<0>(*(root_joint_solver_info)) = tuple_get<1>(*(root_joint_solver_info));
+	tuple_get<2>(*(root_joint_solver_info)) = tuple_get<3>(*(root_joint_solver_info));
+	parent_gpose = tuple_get<2>(*(root_joint_solver_info));
 
-	std::get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
+	tuple_get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
 			p_skeleton->get_bone_global_pose(middle_bone.second).basis.get_rotation_quaternion();
-	std::get<3>(*(mid_joint_solver_info)) = parent_gpose * std::get<1>(*(mid_joint_solver_info));
-	std::get<3>(*(mid_joint_solver_info)).normalize();
-	std::get<0>(*(mid_joint_solver_info)) = std::get<1>(*(mid_joint_solver_info));
-	std::get<2>(*(mid_joint_solver_info)) = std::get<3>(*(mid_joint_solver_info));
+	tuple_get<3>(*(mid_joint_solver_info)) = parent_gpose * tuple_get<1>(*(mid_joint_solver_info));
+	tuple_get<3>(*(mid_joint_solver_info)).normalize();
+	tuple_get<0>(*(mid_joint_solver_info)) = tuple_get<1>(*(mid_joint_solver_info));
+	tuple_get<2>(*(mid_joint_solver_info)) = tuple_get<3>(*(mid_joint_solver_info));
 
 	cache_two_bone_vectors(p_skeleton);
 }
@@ -3717,29 +3717,29 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		parent_gpose = p_skeleton->get_bone_global_pose(parent).basis.get_rotation_quaternion();
 	}
 
-	std::get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
-	std::get<3>(*(root_joint_solver_info)) = parent_gpose * std::get<1>(*(root_joint_solver_info));
-	std::get<3>(*(root_joint_solver_info)).normalize();
+	tuple_get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
+	tuple_get<3>(*(root_joint_solver_info)) = parent_gpose * tuple_get<1>(*(root_joint_solver_info));
+	tuple_get<3>(*(root_joint_solver_info)).normalize();
 
-	Vector3 from = std::get<5>(*(root_joint_solver_info));
-	Vector3 to = std::get<3>(*(root_joint_solver_info)).xform_inv(std::get<4>(*(root_joint_solver_info))).normalized();
-	std::get<0>(*(root_joint_solver_info)) = std::get<1>(*(root_joint_solver_info)) * get_swing(Quaternion(from, to), from);
+	Vector3 from = tuple_get<5>(*(root_joint_solver_info));
+	Vector3 to = tuple_get<3>(*(root_joint_solver_info)).xform_inv(tuple_get<4>(*(root_joint_solver_info))).normalized();
+	tuple_get<0>(*(root_joint_solver_info)) = tuple_get<1>(*(root_joint_solver_info)) * get_swing(Quaternion(from, to), from);
 
-	std::get<2>(*(root_joint_solver_info)) = parent_gpose * std::get<0>(*(root_joint_solver_info));
-	std::get<2>(*(root_joint_solver_info)).normalize();
-	Quaternion root_gpose = std::get<2>(*(root_joint_solver_info));
+	tuple_get<2>(*(root_joint_solver_info)) = parent_gpose * tuple_get<0>(*(root_joint_solver_info));
+	tuple_get<2>(*(root_joint_solver_info)).normalize();
+	Quaternion root_gpose = tuple_get<2>(*(root_joint_solver_info));
 
-	std::get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
+	tuple_get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
 			p_skeleton->get_bone_global_pose(middle_bone.second).basis.get_rotation_quaternion();
-	std::get<3>(*(mid_joint_solver_info)) = root_gpose * std::get<1>(*(mid_joint_solver_info));
-	std::get<3>(*(mid_joint_solver_info)).normalize();
+	tuple_get<3>(*(mid_joint_solver_info)) = root_gpose * tuple_get<1>(*(mid_joint_solver_info));
+	tuple_get<3>(*(mid_joint_solver_info)).normalize();
 
-	from = std::get<5>(*(mid_joint_solver_info));
-	to = std::get<3>(*(mid_joint_solver_info)).xform_inv(std::get<4>(*(mid_joint_solver_info))).normalized();
-	std::get<0>(*(mid_joint_solver_info)) = std::get<1>(*(mid_joint_solver_info)) * get_swing(Quaternion(from, to), from);
+	from = tuple_get<5>(*(mid_joint_solver_info));
+	to = tuple_get<3>(*(mid_joint_solver_info)).xform_inv(tuple_get<4>(*(mid_joint_solver_info))).normalized();
+	tuple_get<0>(*(mid_joint_solver_info)) = tuple_get<1>(*(mid_joint_solver_info)) * get_swing(Quaternion(from, to), from);
 
-	std::get<2>(*(mid_joint_solver_info)) = root_gpose * std::get<0>(*(mid_joint_solver_info));
-	std::get<2>(*(mid_joint_solver_info)).normalize();
+	tuple_get<2>(*(mid_joint_solver_info)) = root_gpose * tuple_get<0>(*(mid_joint_solver_info));
+	tuple_get<2>(*(mid_joint_solver_info)).normalize();
 
 	bool is_pole_defined = pole_direction != SECONDARY_DIRECTION_NONE &&
 			(pole_direction != SECONDARY_DIRECTION_CUSTOM || !pole_direction_vector.is_zero_approx());
@@ -3748,8 +3748,8 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		if (pole_dir.is_zero_approx()) {
 			return;
 		}
-		Vector3 a = std::get<4>(*(mid_joint_solver_info)).normalized();
-		Vector3 k = std::get<2>(*(mid_joint_solver_info)).xform(get_pole_direction_vector()).normalized();
+		Vector3 a = tuple_get<4>(*(mid_joint_solver_info)).normalized();
+		Vector3 k = tuple_get<2>(*(mid_joint_solver_info)).xform(get_pole_direction_vector()).normalized();
 		Vector3 n = pole_dir.cross((mid_pos - root_pos).normalized()).normalized();
 
 		if (a.is_zero_approx() || k.is_zero_approx() || n.is_zero_approx() || Math::is_zero_approx(n.dot(k))) {
@@ -3775,17 +3775,17 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		double s2 = pole_proj.is_zero_approx() ? Math::abs(t2) : k2p.dot(pole_proj);
 
 		double t = s1 >= s2 ? t1 : t2;
-		Quaternion root_roll_rot(std::get<5>(*(root_joint_solver_info)), t);
-		Quaternion mid_roll_rot(std::get<5>(*(mid_joint_solver_info)), t);
+		Quaternion root_roll_rot(tuple_get<5>(*(root_joint_solver_info)), t);
+		Quaternion mid_roll_rot(tuple_get<5>(*(mid_joint_solver_info)), t);
 
-		std::get<0>(*(root_joint_solver_info)) = std::get<0>(*(root_joint_solver_info)) * root_roll_rot;
-		std::get<2>(*(root_joint_solver_info)) = parent_gpose * std::get<0>(*(root_joint_solver_info));
-		std::get<2>(*(root_joint_solver_info)).normalize();
-		root_gpose = std::get<2>(*(root_joint_solver_info));
+		tuple_get<0>(*(root_joint_solver_info)) = tuple_get<0>(*(root_joint_solver_info)) * root_roll_rot;
+		tuple_get<2>(*(root_joint_solver_info)) = parent_gpose * tuple_get<0>(*(root_joint_solver_info));
+		tuple_get<2>(*(root_joint_solver_info)).normalize();
+		root_gpose = tuple_get<2>(*(root_joint_solver_info));
 
-		std::get<0>(*(mid_joint_solver_info)) = root_roll_rot.inverse() * std::get<0>(*(mid_joint_solver_info)) * mid_roll_rot;
-		std::get<2>(*(mid_joint_solver_info)) = root_gpose * std::get<0>(*(mid_joint_solver_info));
-		std::get<2>(*(mid_joint_solver_info)).normalize();
+		tuple_get<0>(*(mid_joint_solver_info)) = root_roll_rot.inverse() * tuple_get<0>(*(mid_joint_solver_info)) * mid_roll_rot;
+		tuple_get<2>(*(mid_joint_solver_info)) = root_gpose * tuple_get<0>(*(mid_joint_solver_info));
+		tuple_get<2>(*(mid_joint_solver_info)).normalize();
 	}
 }
 
@@ -4285,7 +4285,7 @@ Vector3 IKModifier3D::get_bone_vector(int p_index, int p_joint) const {
 	if (!infos[p_joint]) {
 		return Vector3();
 	}
-	return std::get<5>(*(infos[p_joint])) * std::get<6>(*(infos[p_joint]));
+	return tuple_get<5>(*(infos[p_joint])) * tuple_get<6>(*(infos[p_joint]));
 }
 #endif // TOOLS_ENABLED
 
@@ -4501,8 +4501,8 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 					continue;
 				}
 				setting->solver_info_list[i] = memnew(IKModifier3DSolverInfo);
-				std::get<5>(*(setting->solver_info_list[i])) = axis.normalized();
-				std::get<6>(*(setting->solver_info_list[i])) = setting->end_bone_length;
+				tuple_get<5>(*(setting->solver_info_list[i])) = axis.normalized();
+				tuple_get<6>(*(setting->solver_info_list[i])) = setting->end_bone_length;
 				setting->chain.push_back(p_skeleton->get_bone_global_pose(setting->joints[i].second).xform(axis * setting->end_bone_length));
 			} else if (!last) {
 				Vector3 axis = p_skeleton->get_bone_rest(setting->joints[i + 1].second).origin;
@@ -4511,11 +4511,11 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 					continue;
 				}
 				setting->solver_info_list[i] = memnew(IKModifier3DSolverInfo);
-				std::get<5>(*(setting->solver_info_list[i])) = axis.normalized();
-				std::get<6>(*(setting->solver_info_list[i])) = axis.length();
+				tuple_get<5>(*(setting->solver_info_list[i])) = axis.normalized();
+				tuple_get<6>(*(setting->solver_info_list[i])) = axis.length();
 			}
 			if (setting->solver_info_list[i]) {
-				accum += std::get<6>(*(setting->solver_info_list[i]));
+				accum += tuple_get<6>(*(setting->solver_info_list[i]));
 			}
 			setting->chain_length_accum[i] = accum;
 		}
@@ -4578,8 +4578,8 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 		global_rest_origin = orig;
 		if (!axis.is_zero_approx()) {
 			setting->mid_pos = p_skeleton->get_bone_global_pose(setting->middle_bone.second).origin;
-			std::get<5>(*(setting->mid_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->middle_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
-			std::get<6>(*(setting->mid_joint_solver_info)) = axis.length();
+			tuple_get<5>(*(setting->mid_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->middle_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
+			tuple_get<6>(*(setting->mid_joint_solver_info)) = axis.length();
 		} else {
 			_clear_joints(p_index);
 			return;
@@ -4589,15 +4589,15 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 		axis = global_rest_origin - orig;
 		if (!axis.is_zero_approx()) {
 			setting->root_pos = p_skeleton->get_bone_global_pose(setting->root_bone.second).origin;
-			std::get<5>(*(setting->root_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->root_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
-			std::get<6>(*(setting->root_joint_solver_info)) = axis.length();
+			tuple_get<5>(*(setting->root_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->root_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
+			tuple_get<6>(*(setting->root_joint_solver_info)) = axis.length();
 		} else {
 			_clear_joints(p_index);
 			return;
 		}
 
 		setting->init_two_bone_joint_rotations(p_skeleton);
-		double total_length = std::get<6>(*(setting->root_joint_solver_info)) + std::get<6>(*(setting->mid_joint_solver_info));
+		double total_length = tuple_get<6>(*(setting->root_joint_solver_info)) + tuple_get<6>(*(setting->mid_joint_solver_info));
 		setting->cached_length_sq = total_length * total_length;
 		return;
 	}
@@ -4616,21 +4616,21 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 			continue;
 		}
 		if (use_rot_axis) {
-			std::get<5>(*(solver_info_list[j])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
+			tuple_get<5>(*(solver_info_list[j])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
 		} else {
-			std::get<5>(*(solver_info_list[j])) = axis.normalized();
+			tuple_get<5>(*(solver_info_list[j])) = axis.normalized();
 		}
-		std::get<6>(*(solver_info_list[j])) = axis.length();
+		tuple_get<6>(*(solver_info_list[j])) = axis.length();
 	}
 	if (setting->extend_end_bone && len >= 0 && solver_info_list[len]) {
 		Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, mutable_bone_axes);
 		if (!axis.is_zero_approx()) {
 			if (use_rot_axis) {
-				std::get<5>(*(solver_info_list[len])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
+				tuple_get<5>(*(solver_info_list[len])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
 			} else {
-				std::get<5>(*(solver_info_list[len])) = axis.normalized();
+				tuple_get<5>(*(solver_info_list[len])) = axis.normalized();
 			}
-			std::get<6>(*(solver_info_list[len])) = setting->end_bone_length;
+			tuple_get<6>(*(solver_info_list[len])) = setting->end_bone_length;
 		}
 	}
 }
@@ -4717,10 +4717,10 @@ void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleto
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
-		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, std::get<0>(*(solver_info)));
+		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, tuple_get<0>(*(solver_info)));
 	}
 
 	p_setting->simulated = true;
@@ -4733,7 +4733,7 @@ void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_
 	for (int ancestor = joint_size - 1; ancestor >= 0; ancestor--) {
 		for (int i = ancestor; i < joint_size; i++) {
 			IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-			if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+			if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 				continue;
 			}
 			int HEAD = i;
@@ -4754,7 +4754,7 @@ void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_
 			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, current_head + to_rot.xform(to_tail));
 
 			if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 			}
 		}
 	}
@@ -4767,7 +4767,7 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 	bool first = true;
 	for (int i = joint_size - 1; i >= 0; i--) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -4778,10 +4778,10 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 			first = false;
 		}
 
-		p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, limit_length(p_setting->chain[TAIL], p_setting->chain[HEAD], std::get<6>(*(solver_info))));
+		p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, limit_length(p_setting->chain[TAIL], p_setting->chain[HEAD], tuple_get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[HEAD] - p_setting->chain[TAIL]));
+			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[HEAD] - p_setting->chain[TAIL]));
 		}
 	}
 
@@ -4789,7 +4789,7 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 	first = true;
 	for (int i = 0; i < joint_size; i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -4800,10 +4800,10 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 			first = false;
 		}
 
-		p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[TAIL], std::get<6>(*(solver_info))));
+		p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[TAIL], tuple_get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 		}
 	}
 }
@@ -4814,7 +4814,7 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 
 	for (int i = 0; i < joint_size; i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -4838,7 +4838,7 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 
 			int k = j - 1;
 			if (p_setting->joint_settings[k].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], std::get<3>(*(solver_info)), p_setting->chain[j] - p_setting->chain[k]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], tuple_get<3>(*(solver_info)), p_setting->chain[j] - p_setting->chain[k]));
 			}
 		}
 	}
@@ -4883,10 +4883,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 				break;
 			}
 			IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-			if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+			if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 				continue;
 			}
-			fade_in_denom += std::get<6>(*(solver_info));
+			fade_in_denom += tuple_get<6>(*(solver_info));
 		}
 	}
 
@@ -4902,7 +4902,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
 		uint32_t HEAD = i;
@@ -4910,7 +4910,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 		bool is_fitting_first = HEAD == chain_path_start;
 
 		if (ended > 0) {
-			p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + end_vector, std::get<6>(*(solver_info))));
+			p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + end_vector, tuple_get<6>(*(solver_info))));
 			if (p_setting->tilt_enabled) {
 				if (p_setting->tilt_fade_out < 0) {
 					p_setting->twists[HEAD] = 0.0;
@@ -4920,7 +4920,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 					if (ended == 1) {
 						end_to_end_length = p_setting->chain[TAIL].distance_to(end_point);
 					} else {
-						end_to_end_length += std::get<6>(*(solver_info));
+						end_to_end_length += tuple_get<6>(*(solver_info));
 					}
 					double fade_out_dumping = CLAMP(end_to_end_length / fade_out_denom, 0.0, 1.0);
 					p_setting->twists[HEAD] = Math::lerp(ended == 1 ? Math::lerp((double)tilts[last_nearest], (double)tilts[last_nearest_next], last_interpolate) : (double)tilts[point_last], 0.0, fade_out_dumping);
@@ -4931,7 +4931,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 		} else if (point_count == 1 || HEAD <= chain_path_start) {
 			bool update_coordinate = !is_fitting_first || point_count == 1;
 			if (update_coordinate) {
-				p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + start_vector, std::get<6>(*(solver_info))));
+				p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + start_vector, tuple_get<6>(*(solver_info))));
 			}
 			if (p_setting->tilt_enabled) {
 				if (p_setting->tilt_fade_in < 0) {
@@ -4948,7 +4948,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 			}
 		}
 
-		double lsq = std::get<6>(*(solver_info)) * std::get<6>(*(solver_info));
+		double lsq = tuple_get<6>(*(solver_info)) * tuple_get<6>(*(solver_info));
 		Vector3 head_in_chain_space = p_curve_space.xform_inv(p_setting->chain[HEAD]);
 		double interpolate = 0.0;
 		uint32_t nearest = p_setting->find_nearest_point(head_in_chain_space, lsq, points, p_curve->is_closed(), last_nearest, &interpolate);
@@ -4960,7 +4960,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 				Vector3 chain_end = (p_setting->chain[HEAD] - p_setting->chain[HEAD - 1]).normalized();
 				Vector3 path_end = (p_curve_space.xform(points[point_last]) - p_setting->chain[HEAD]).normalized();
 				double rest_path_length = path_length - Math::lerp((double)dists[last_nearest], (double)dists[last_nearest_next], last_interpolate);
-				interpolate = CLAMP(rest_path_length / std::get<6>(*(solver_info)), 0.0, 1.0);
+				interpolate = CLAMP(rest_path_length / tuple_get<6>(*(solver_info)), 0.0, 1.0);
 				end_vector = chain_end.lerp(path_end, interpolate);
 
 				int denom_end = p_setting->tilt_fade_out > 0 ? CLAMP((int)joint_last - p_setting->tilt_fade_out, 0, (int)last_nearest) : -1;
@@ -4971,10 +4971,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 							break;
 						}
 						IKModifier3DSolverInfo *end_solver_info = p_setting->solver_info_list[e];
-						if (!end_solver_info || Math::is_zero_approx(std::get<6>(*(end_solver_info)))) {
+						if (!end_solver_info || Math::is_zero_approx(tuple_get<6>(*(end_solver_info)))) {
 							continue;
 						}
-						fade_out_denom += std::get<6>(*(end_solver_info));
+						fade_out_denom += tuple_get<6>(*(end_solver_info));
 					}
 				}
 				ended = 1;
@@ -4983,7 +4983,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 			}
 		}
 		uint32_t nearest_next = p_curve->is_closed() ? Math::posmod(nearest + 1, point_count) : CLAMP(nearest, (uint32_t)0, point_last);
-		p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_curve_space.xform(points[nearest].lerp(points[nearest_next], interpolate)), std::get<6>(*(solver_info))));
+		p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_curve_space.xform(points[nearest].lerp(points[nearest_next], interpolate)), tuple_get<6>(*(solver_info))));
 		if (!is_fitting_first) {
 			p_setting->twists[HEAD] = Math::lerp((double)tilts[last_nearest], (double)tilts[last_nearest_next], last_interpolate);
 		}
@@ -4996,10 +4996,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
+		if (!solver_info || Math::is_zero_approx(tuple_get<6>(*(solver_info)))) {
 			continue;
 		}
-		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, std::get<0>(*(solver_info)));
+		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, tuple_get<0>(*(solver_info)));
 	}
 }
 
@@ -5014,10 +5014,10 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 	double rd_len_sq = root_to_destination.length_squared();
 	if (rd_len_sq >= p_setting->cached_length_sq) {
 		Vector3 rd_nrm = root_to_destination.normalized();
-		p_setting->mid_pos = p_setting->root_pos + rd_nrm * std::get<6>(*(p_setting->root_joint_solver_info));
-		p_setting->end_pos = p_setting->mid_pos + rd_nrm * std::get<6>(*(p_setting->mid_joint_solver_info));
+		p_setting->mid_pos = p_setting->root_pos + rd_nrm * tuple_get<6>(*(p_setting->root_joint_solver_info));
+		p_setting->end_pos = p_setting->mid_pos + rd_nrm * tuple_get<6>(*(p_setting->mid_joint_solver_info));
 	} else {
-		double sub = std::get<6>(*(p_setting->root_joint_solver_info)) - std::get<6>(*(p_setting->mid_joint_solver_info));
+		double sub = tuple_get<6>(*(p_setting->root_joint_solver_info)) - tuple_get<6>(*(p_setting->mid_joint_solver_info));
 		if (rd_len_sq < sub * sub) {
 			Vector3 push_nrm = (destination - p_setting->root_pos).normalized();
 			destination = p_setting->root_pos + push_nrm * Math::abs(sub);
@@ -5029,8 +5029,8 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 		Vector3 u = root_to_destination.normalized();
 		Vector3 pole_vec = get_projected_normal(p_setting->root_pos, p_setting->end_pos, p_pole_destination);
 
-		double r_root = std::get<6>(*(p_setting->root_joint_solver_info));
-		double r_mid = std::get<6>(*(p_setting->mid_joint_solver_info));
+		double r_root = tuple_get<6>(*(p_setting->root_joint_solver_info));
+		double r_mid = tuple_get<6>(*(p_setting->mid_joint_solver_info));
 
 		double a = (l_chain * l_chain + r_root * r_root - r_mid * r_mid) / (2.0 * l_chain);
 		double h2 = MAX(0.0, r_root * r_root - a * a);
@@ -5045,8 +5045,8 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 	p_setting->cache_two_bone_vectors(p_skeleton);
 	p_setting->cache_two_bone_joint_rotations(p_skeleton, p_pole_destination);
 
-	p_skeleton->set_bone_pose_rotation(p_setting->root_bone.second, std::get<0>(*(p_setting->root_joint_solver_info)));
-	p_skeleton->set_bone_pose_rotation(p_setting->middle_bone.second, get_local_pose_rotation(p_skeleton, p_setting->middle_bone.second, std::get<2>(*(p_setting->mid_joint_solver_info))));
+	p_skeleton->set_bone_pose_rotation(p_setting->root_bone.second, tuple_get<0>(*(p_setting->root_joint_solver_info)));
+	p_skeleton->set_bone_pose_rotation(p_setting->middle_bone.second, get_local_pose_rotation(p_skeleton, p_setting->middle_bone.second, tuple_get<2>(*(p_setting->mid_joint_solver_info))));
 }
 
 // ---------------------------------------------------------------------------
@@ -5099,7 +5099,7 @@ PackedStringArray BoneConstraint3D::get_configuration_warnings() const {
 	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
 	if (constraint_type == CONSTRAINT_AIM) {
 		for (uint32_t i = 0; i < settings.size(); i++) {
-			if (std::get<10>(settings[i]) && get_axis_from_bone_axis(std::get<9>(settings[i])) == std::get<11>(settings[i])) {
+			if (tuple_get<10>(settings[i]) && get_axis_from_bone_axis(tuple_get<9>(settings[i])) == tuple_get<11>(settings[i])) {
 				warnings.push_back(vformat(RTR("Forward axis and primary rotation axis must not be parallel in setting %s."), itos(i)));
 			}
 		}
@@ -5137,17 +5137,17 @@ void BoneConstraint3D::_validate_bone_names() {
 		target_bone = sk->find_bone(target_bone_name);
 	}
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (!std::get<1>(settings[i]).is_empty()) {
-			std::get<2>(settings[i]) = sk->find_bone(std::get<1>(settings[i]));
+		if (!tuple_get<1>(settings[i]).is_empty()) {
+			tuple_get<2>(settings[i]) = sk->find_bone(tuple_get<1>(settings[i]));
 		}
-		if (!std::get<4>(settings[i]).is_empty()) {
-			std::get<5>(settings[i]) = sk->find_bone(std::get<4>(settings[i]));
+		if (!tuple_get<4>(settings[i]).is_empty()) {
+			tuple_get<5>(settings[i]) = sk->find_bone(tuple_get<4>(settings[i]));
 		}
-		if (!std::get<24>(settings[i]).first.is_empty()) {
-			std::get<24>(settings[i]).second = sk->find_bone(std::get<24>(settings[i]).first);
+		if (!tuple_get<24>(settings[i]).first.is_empty()) {
+			tuple_get<24>(settings[i]).second = sk->find_bone(tuple_get<24>(settings[i]).first);
 		}
-		if (!std::get<25>(settings[i]).first.is_empty()) {
-			std::get<25>(settings[i]).second = sk->find_bone(std::get<25>(settings[i]).first);
+		if (!tuple_get<25>(settings[i]).first.is_empty()) {
+			tuple_get<25>(settings[i]).second = sk->find_bone(tuple_get<25>(settings[i]).first);
 		}
 	}
 	_make_velocity_joints_dirty();
@@ -5156,93 +5156,93 @@ void BoneConstraint3D::_validate_bone_names() {
 
 void BoneConstraint3D::set_amount(int p_index, float p_amount) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<0>(settings[p_index]) = p_amount;
+	tuple_get<0>(settings[p_index]) = p_amount;
 }
 
 float BoneConstraint3D::get_amount(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<0>(settings[p_index]);
+	return tuple_get<0>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_bone_name(int p_index, const String &p_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<1>(settings[p_index]) = p_name;
+	tuple_get<1>(settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		std::get<2>(settings[p_index]) = sk->find_bone(p_name);
+		tuple_get<2>(settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
 String BoneConstraint3D::get_apply_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<1>(settings[p_index]);
+	return tuple_get<1>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<2>(settings[p_index]) = p_bone;
+	tuple_get<2>(settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		std::get<1>(settings[p_index]) = sk->get_bone_name(p_bone);
+		tuple_get<1>(settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
 int BoneConstraint3D::get_apply_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<2>(settings[p_index]);
+	return tuple_get<2>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_type(int p_index, ReferenceType p_type) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<3>(settings[p_index]) = p_type;
+	tuple_get<3>(settings[p_index]) = p_type;
 }
 
 BoneConstraint3D::ReferenceType BoneConstraint3D::get_reference_type(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), REFERENCE_TYPE_BONE);
-	return std::get<3>(settings[p_index]);
+	return tuple_get<3>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_bone_name(int p_index, const String &p_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<4>(settings[p_index]) = p_name;
+	tuple_get<4>(settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		std::get<5>(settings[p_index]) = sk->find_bone(p_name);
+		tuple_get<5>(settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
 String BoneConstraint3D::get_reference_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<4>(settings[p_index]);
+	return tuple_get<4>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<5>(settings[p_index]) = p_bone;
+	tuple_get<5>(settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		std::get<4>(settings[p_index]) = sk->get_bone_name(p_bone);
+		tuple_get<4>(settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
 int BoneConstraint3D::get_reference_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<5>(settings[p_index]);
+	return tuple_get<5>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_node(int p_index, const NodePath &p_node) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<6>(settings[p_index]) = p_node;
+	tuple_get<6>(settings[p_index]) = p_node;
 }
 
 NodePath BoneConstraint3D::get_reference_node(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return std::get<6>(settings[p_index]);
+	return tuple_get<6>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_relative(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<7>(settings[p_index]) = p_enabled;
+	tuple_get<7>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_relative(int p_index) const {
@@ -5252,297 +5252,297 @@ bool BoneConstraint3D::is_relative(int p_index) const {
 
 void BoneConstraint3D::set_additive(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<8>(settings[p_index]) = p_enabled;
+	tuple_get<8>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_additive(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<8>(settings[p_index]);
+	return tuple_get<8>(settings[p_index]);
 }
 
 // Aim properties.
 
 void BoneConstraint3D::set_forward_axis(int p_index, BoneAxis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<9>(settings[p_index]) = p_axis;
+	tuple_get<9>(settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
 SkeletonModifier3D::BoneAxis BoneConstraint3D::get_forward_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_AXIS_PLUS_Y);
-	return std::get<9>(settings[p_index]);
+	return tuple_get<9>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_use_euler(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<10>(settings[p_index]) = p_enabled;
+	tuple_get<10>(settings[p_index]) = p_enabled;
 	update_configuration_warnings();
 }
 
 bool BoneConstraint3D::is_using_euler(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<10>(settings[p_index]);
+	return tuple_get<10>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_primary_rotation_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<11>(settings[p_index]) = p_axis;
+	tuple_get<11>(settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
 Vector3::Axis BoneConstraint3D::get_primary_rotation_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return std::get<11>(settings[p_index]);
+	return tuple_get<11>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_use_secondary_rotation(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<12>(settings[p_index]) = p_enabled;
+	tuple_get<12>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_using_secondary_rotation(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<12>(settings[p_index]);
+	return tuple_get<12>(settings[p_index]);
 }
 
 // Convert Transform properties.
 
 void BoneConstraint3D::set_apply_transform_mode(int p_index, TransformMode p_transform_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<13>(settings[p_index]) = p_transform_mode;
+	tuple_get<13>(settings[p_index]) = p_transform_mode;
 }
 
 BoneConstraint3D::TransformMode BoneConstraint3D::get_apply_transform_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return std::get<13>(settings[p_index]);
+	return tuple_get<13>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<14>(settings[p_index]) = p_axis;
+	tuple_get<14>(settings[p_index]) = p_axis;
 }
 
 Vector3::Axis BoneConstraint3D::get_apply_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return std::get<14>(settings[p_index]);
+	return tuple_get<14>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_range_min(int p_index, float p_range_min) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<15>(settings[p_index]) = p_range_min;
+	tuple_get<15>(settings[p_index]) = p_range_min;
 }
 
 float BoneConstraint3D::get_apply_range_min(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<15>(settings[p_index]);
+	return tuple_get<15>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_range_max(int p_index, float p_range_max) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<16>(settings[p_index]) = p_range_max;
+	tuple_get<16>(settings[p_index]) = p_range_max;
 }
 
 float BoneConstraint3D::get_apply_range_max(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<16>(settings[p_index]);
+	return tuple_get<16>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_transform_mode(int p_index, TransformMode p_transform_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<17>(settings[p_index]) = p_transform_mode;
+	tuple_get<17>(settings[p_index]) = p_transform_mode;
 }
 
 BoneConstraint3D::TransformMode BoneConstraint3D::get_reference_transform_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return std::get<17>(settings[p_index]);
+	return tuple_get<17>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<18>(settings[p_index]) = p_axis;
+	tuple_get<18>(settings[p_index]) = p_axis;
 }
 
 Vector3::Axis BoneConstraint3D::get_reference_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return std::get<18>(settings[p_index]);
+	return tuple_get<18>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_range_min(int p_index, float p_range_min) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<19>(settings[p_index]) = p_range_min;
+	tuple_get<19>(settings[p_index]) = p_range_min;
 }
 
 float BoneConstraint3D::get_reference_range_min(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<19>(settings[p_index]);
+	return tuple_get<19>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_range_max(int p_index, float p_range_max) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<20>(settings[p_index]) = p_range_max;
+	tuple_get<20>(settings[p_index]) = p_range_max;
 }
 
 float BoneConstraint3D::get_reference_range_max(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<20>(settings[p_index]);
+	return tuple_get<20>(settings[p_index]);
 }
 
 // Copy Transform properties.
 
 void BoneConstraint3D::set_copy_flags(int p_index, uint32_t p_copy_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<21>(settings[p_index]) = p_copy_flags;
+	tuple_get<21>(settings[p_index]) = p_copy_flags;
 }
 
 uint32_t BoneConstraint3D::get_copy_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<21>(settings[p_index]);
+	return tuple_get<21>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_copy_position(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_POSITION;
+		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_POSITION;
 	} else {
-		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_POSITION;
+		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_POSITION;
 	}
 }
 
 bool BoneConstraint3D::is_position_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_POSITION) != 0;
+	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_POSITION) != 0;
 }
 
 void BoneConstraint3D::set_copy_rotation(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_ROTATION;
+		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_ROTATION;
 	} else {
-		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_ROTATION;
+		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_ROTATION;
 	}
 }
 
 bool BoneConstraint3D::is_rotation_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_ROTATION) != 0;
+	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_ROTATION) != 0;
 }
 
 void BoneConstraint3D::set_copy_scale(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_SCALE;
+		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_SCALE;
 	} else {
-		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_SCALE;
+		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_SCALE;
 	}
 }
 
 bool BoneConstraint3D::is_scale_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_SCALE) != 0;
+	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_SCALE) != 0;
 }
 
 void BoneConstraint3D::set_axis_flags(int p_index, uint32_t p_axis_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<22>(settings[p_index]) = p_axis_flags;
+	tuple_get<22>(settings[p_index]) = p_axis_flags;
 }
 
 uint32_t BoneConstraint3D::get_axis_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<22>(settings[p_index]);
+	return tuple_get<22>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_axis_x_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<22>(settings[p_index]) |= AXIS_FLAG_X;
+		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_X;
+		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
 bool BoneConstraint3D::is_axis_x_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<22>(settings[p_index]) & AXIS_FLAG_X) != 0;
+	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
 void BoneConstraint3D::set_axis_y_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<22>(settings[p_index]) |= AXIS_FLAG_Y;
+		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_Y;
+		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
 bool BoneConstraint3D::is_axis_y_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<22>(settings[p_index]) & AXIS_FLAG_Y) != 0;
+	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
 void BoneConstraint3D::set_axis_z_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<22>(settings[p_index]) |= AXIS_FLAG_Z;
+		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_Z;
+		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
 bool BoneConstraint3D::is_axis_z_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<22>(settings[p_index]) & AXIS_FLAG_Z) != 0;
+	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
 void BoneConstraint3D::set_invert_flags(int p_index, uint32_t p_axis_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<23>(settings[p_index]) = p_axis_flags;
+	tuple_get<23>(settings[p_index]) = p_axis_flags;
 }
 
 uint32_t BoneConstraint3D::get_invert_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return std::get<23>(settings[p_index]);
+	return tuple_get<23>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_axis_x_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<23>(settings[p_index]) |= AXIS_FLAG_X;
+		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_X;
+		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
 bool BoneConstraint3D::is_axis_x_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<23>(settings[p_index]) & AXIS_FLAG_X) != 0;
+	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
 void BoneConstraint3D::set_axis_y_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<23>(settings[p_index]) |= AXIS_FLAG_Y;
+		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_Y;
+		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
 bool BoneConstraint3D::is_axis_y_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<23>(settings[p_index]) & AXIS_FLAG_Y) != 0;
+	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
 void BoneConstraint3D::set_axis_z_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		std::get<23>(settings[p_index]) |= AXIS_FLAG_Z;
+		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_Z;
+		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
 bool BoneConstraint3D::is_axis_z_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (std::get<23>(settings[p_index]) & AXIS_FLAG_Z) != 0;
+	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
 // BoneTarget properties.
@@ -5573,10 +5573,10 @@ int BoneConstraint3D::get_bone() const {
 // Chain root/end properties (LimitAngularVelocity & TwistDisperser).
 void BoneConstraint3D::set_root_bone_name(int p_index, const String &p_bone_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<24>(settings[p_index]).first = p_bone_name;
+	tuple_get<24>(settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		std::get<24>(settings[p_index]).second = sk->find_bone(p_bone_name);
+		tuple_get<24>(settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -5584,15 +5584,15 @@ void BoneConstraint3D::set_root_bone_name(int p_index, const String &p_bone_name
 
 String BoneConstraint3D::get_root_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<24>(settings[p_index]).first;
+	return tuple_get<24>(settings[p_index]).first;
 }
 
 void BoneConstraint3D::set_root_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<24>(settings[p_index]).second = p_bone;
+	tuple_get<24>(settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		std::get<24>(settings[p_index]).first = sk->get_bone_name(p_bone);
+		tuple_get<24>(settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -5600,15 +5600,15 @@ void BoneConstraint3D::set_root_bone(int p_index, int p_bone) {
 
 int BoneConstraint3D::get_root_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<24>(settings[p_index]).second;
+	return tuple_get<24>(settings[p_index]).second;
 }
 
 void BoneConstraint3D::set_end_bone_name(int p_index, const String &p_bone_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<25>(settings[p_index]).first = p_bone_name;
+	tuple_get<25>(settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		std::get<25>(settings[p_index]).second = sk->find_bone(p_bone_name);
+		tuple_get<25>(settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -5616,15 +5616,15 @@ void BoneConstraint3D::set_end_bone_name(int p_index, const String &p_bone_name)
 
 String BoneConstraint3D::get_end_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return std::get<25>(settings[p_index]).first;
+	return tuple_get<25>(settings[p_index]).first;
 }
 
 void BoneConstraint3D::set_end_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<25>(settings[p_index]).second = p_bone;
+	tuple_get<25>(settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		std::get<25>(settings[p_index]).first = sk->get_bone_name(p_bone);
+		tuple_get<25>(settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -5632,7 +5632,7 @@ void BoneConstraint3D::set_end_bone(int p_index, int p_bone) {
 
 int BoneConstraint3D::get_end_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return std::get<25>(settings[p_index]).second;
+	return tuple_get<25>(settings[p_index]).second;
 }
 
 // LimitAngularVelocity properties & helpers.
@@ -5706,8 +5706,8 @@ void BoneConstraint3D::_update_velocity_joints() {
 	}
 
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		int root = std::get<24>(settings[i]).second;
-		int end = std::get<25>(settings[i]).second;
+		int root = tuple_get<24>(settings[i]).second;
+		int end = tuple_get<25>(settings[i]).second;
 		if (root < 0 || end < 0 || root >= sk->get_bone_count() || end >= sk->get_bone_count()) {
 			continue;
 		}
@@ -5763,103 +5763,103 @@ bool BoneConstraint3D::are_bone_axes_mutable() const {
 
 void BoneConstraint3D::set_extend_end_bone(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<31>(settings[p_index]) = p_enabled;
+	tuple_get<31>(settings[p_index]) = p_enabled;
 	_make_twist_joints_dirty(p_index);
 }
 
 bool BoneConstraint3D::is_end_bone_extended(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return std::get<31>(settings[p_index]);
+	return tuple_get<31>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<32>(settings[p_index]) = p_bone_direction;
+	tuple_get<32>(settings[p_index]) = p_bone_direction;
 	_make_twist_joints_dirty(p_index);
 }
 
 SkeletonModifier3D::BoneDirection BoneConstraint3D::get_end_bone_direction(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return std::get<32>(settings[p_index]);
+	return tuple_get<32>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_twist_from_rest(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<28>(settings[p_index]) = p_enabled;
+	tuple_get<28>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_twist_from_rest(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), true);
-	return std::get<28>(settings[p_index]);
+	return tuple_get<28>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_twist_from(int p_index, const Quaternion &p_from) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<29>(settings[p_index]) = p_from;
+	tuple_get<29>(settings[p_index]) = p_from;
 }
 
 Quaternion BoneConstraint3D::get_twist_from(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Quaternion());
-	return std::get<29>(settings[p_index]);
+	return tuple_get<29>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_disperse_mode(int p_index, DisperseMode p_disperse_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<27>(settings[p_index]) = p_disperse_mode;
+	tuple_get<27>(settings[p_index]) = p_disperse_mode;
 	_make_twist_joints_dirty(p_index);
 }
 
 BoneConstraint3D::DisperseMode BoneConstraint3D::get_disperse_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), DISPERSE_MODE_EVEN);
-	return std::get<27>(settings[p_index]);
+	return tuple_get<27>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_weight_position(int p_index, float p_position) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<33>(settings[p_index]) = p_position;
+	tuple_get<33>(settings[p_index]) = p_position;
 	_make_twist_joints_dirty(p_index);
 }
 
 float BoneConstraint3D::get_weight_position(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return std::get<33>(settings[p_index]);
+	return tuple_get<33>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_damping_curve(int p_index, const Ref<Curve> &p_damping_curve) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	std::get<34>(settings[p_index]) = p_damping_curve;
+	tuple_get<34>(settings[p_index]) = p_damping_curve;
 	_update_twist_curve(p_index);
 }
 
 Ref<Curve> BoneConstraint3D::get_damping_curve(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return std::get<34>(settings[p_index]);
+	return tuple_get<34>(settings[p_index]);
 }
 
 String BoneConstraint3D::get_joint_bone_name(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
 	return joints[p_joint].first.first;
 }
 
 int BoneConstraint3D::get_joint_bone(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
 	return joints[p_joint].first.second;
 }
 
 void BoneConstraint3D::set_joint_twist_amount(int p_index, int p_joint, float p_amount) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
+	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	joints[p_joint].second.first.first = p_amount;
 }
 
 float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0.0f);
 	return (float)joints[p_joint].second.first.first;
 }
@@ -5867,17 +5867,17 @@ float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
 void BoneConstraint3D::set_joint_count(int p_index, int p_count) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	ERR_FAIL_COND(p_count < 0);
-	uint32_t old_size = std::get<30>(settings[p_index]).size();
-	std::get<30>(settings[p_index]).resize(p_count);
+	uint32_t old_size = tuple_get<30>(settings[p_index]).size();
+	tuple_get<30>(settings[p_index]).resize(p_count);
 	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-		std::get<30>(settings[p_index])[i].first.second = -1;
-		std::get<30>(settings[p_index])[i].second.first = {1.0, 1.0};
+		tuple_get<30>(settings[p_index])[i].first.second = -1;
+		tuple_get<30>(settings[p_index])[i].second.first = {1.0, 1.0};
 	}
 }
 
 int BoneConstraint3D::get_joint_count(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return (int)std::get<30>(settings[p_index]).size();
+	return (int)tuple_get<30>(settings[p_index]).size();
 }
 
 void BoneConstraint3D::_make_all_twist_joints_dirty() {
@@ -5888,16 +5888,16 @@ void BoneConstraint3D::_make_all_twist_joints_dirty() {
 
 void BoneConstraint3D::_make_twist_joints_dirty(int p_index) {
 	if (p_index >= 0 && p_index < (int)settings.size()) {
-		std::get<26>(settings[p_index]) = true;
+		tuple_get<26>(settings[p_index]) = true;
 	}
 }
 
 void BoneConstraint3D::_update_twist_curve(int p_index) {
-	Ref<Curve> curve = std::get<34>(settings[p_index]);
+	Ref<Curve> curve = tuple_get<34>(settings[p_index]);
 	if (curve.is_null()) {
 		return;
 	}
-	LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
+	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
 	float unit = (int)joints.size() > 1 ? (1.0f / float((int)joints.size() - 1)) : 0.0f;
 	for (uint32_t i = 0; i < joints.size(); i++) {
 		joints[i].second.first.first = curve->sample(i * unit);
@@ -5906,21 +5906,21 @@ void BoneConstraint3D::_update_twist_curve(int p_index) {
 
 void BoneConstraint3D::_update_twist_joints(int p_index) {
 	ConstraintSetting &s = settings[p_index];
-	std::get<26>(s) = false;
+	tuple_get<26>(s) = false;
 
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
 	}
 
-	int root = std::get<24>(s).second;
-	int end = std::get<25>(s).second;
+	int root = tuple_get<24>(s).second;
+	int end = tuple_get<25>(s).second;
 	if (root < 0 || end < 0 || root >= sk->get_bone_count() || end >= sk->get_bone_count()) {
-		std::get<30>(s).clear();
+		tuple_get<30>(s).clear();
 		return;
 	}
 	if (root != end && !sk->is_bone_parent_of(end, root)) {
-		std::get<30>(s).clear();
+		tuple_get<30>(s).clear();
 		return;
 	}
 
@@ -5936,7 +5936,7 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 
 	// If not extending end bone, the end bone itself is the reference bone and not twisted as an intermediate joint.
 	int ref_bone = end;
-	if (std::get<31>(s)) {
+	if (tuple_get<31>(s)) {
 		Vector<int> children = sk->get_bone_children(end);
 		if (children.size() == 1) {
 			ref_bone = children[0];
@@ -5945,48 +5945,48 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 		chain_bones.remove_at(0);
 	}
 
-	std::get<5>(s) = ref_bone;
-	std::get<4>(s) = (ref_bone >= 0 && ref_bone < sk->get_bone_count()) ? sk->get_bone_name(ref_bone) : String();
+	tuple_get<5>(s) = ref_bone;
+	tuple_get<4>(s) = (ref_bone >= 0 && ref_bone < sk->get_bone_count()) ? sk->get_bone_name(ref_bone) : String();
 
-	LocalVector<DisperseJointSetting> old_joints = std::move(std::get<30>(s));
-	std::get<30>(s).resize(chain_bones.size());
+	LocalVector<DisperseJointSetting> old_joints = std::move(tuple_get<30>(s));
+	tuple_get<30>(s).resize(chain_bones.size());
 
 	for (int i = 0; i < chain_bones.size(); i++) {
 		int b = chain_bones[chain_bones.size() - 1 - i];
-		std::get<30>(s)[i].first.second = b;
-		std::get<30>(s)[i].first.first = sk->get_bone_name(b);
+		tuple_get<30>(s)[i].first.second = b;
+		tuple_get<30>(s)[i].first.first = sk->get_bone_name(b);
 		if ((uint32_t)i < old_joints.size()) {
-			std::get<30>(s)[i].second.first.first = old_joints[i].second.first.first;
+			tuple_get<30>(s)[i].second.first.first = old_joints[i].second.first.first;
 		} else {
-			std::get<30>(s)[i].second.first.first = float(i + 1) / float(chain_bones.size());
+			tuple_get<30>(s)[i].second.first.first = float(i + 1) / float(chain_bones.size());
 		}
 	}
 
-	const uint32_t j_count = std::get<30>(s).size();
+	const uint32_t j_count = tuple_get<30>(s).size();
 	if (j_count == 0) {
 		return;
 	}
 
-	if (std::get<27>(s) == DISPERSE_MODE_EVEN) {
+	if (tuple_get<27>(s) == DISPERSE_MODE_EVEN) {
 		for (uint32_t i = 0; i < j_count; i++) {
-			std::get<30>(s)[i].second.first.second = double(i + 1) / double(j_count + (std::get<31>(s) ? 0 : 1));
+			tuple_get<30>(s)[i].second.first.second = double(i + 1) / double(j_count + (tuple_get<31>(s) ? 0 : 1));
 		}
-	} else if (std::get<27>(s) == DISPERSE_MODE_WEIGHTED) {
+	} else if (tuple_get<27>(s) == DISPERSE_MODE_WEIGHTED) {
 		double total_len = 0.0;
 		LocalVector<double> accum;
 		accum.resize(j_count);
 		for (uint32_t i = 0; i < j_count; i++) {
-			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(std::get<30>(s)[i + 1].first.second).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
-			accum[i] = total_len + seg * std::get<33>(s);
+			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(tuple_get<30>(s)[i + 1].first.second).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
+			accum[i] = total_len + seg * tuple_get<33>(s);
 			total_len += seg;
 		}
 		for (uint32_t i = 0; i < j_count; i++) {
-			std::get<30>(s)[i].second.first.second = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
+			tuple_get<30>(s)[i].second.first.second = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
 		}
 	} else {
 		_update_twist_curve(p_index);
 		for (uint32_t i = 0; i < j_count; i++) {
-			std::get<30>(s)[i].second.first.second = std::get<30>(s)[i].second.first.first;
+			tuple_get<30>(s)[i].second.first.second = tuple_get<30>(s)[i].second.first.first;
 		}
 	}
 }
@@ -6015,46 +6015,46 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 
 	for (uint32_t i = 0; i < settings.size(); i++) {
 		const ConstraintSetting &s = settings[i];
-		if (std::get<2>(s) < 0 || std::get<2>(s) >= sk->get_bone_count() || Math::is_zero_approx(std::get<0>(s))) {
+		if (tuple_get<2>(s) < 0 || tuple_get<2>(s) >= sk->get_bone_count() || Math::is_zero_approx(tuple_get<0>(s))) {
 			continue;
 		}
 
-		if (std::get<3>(s) == REFERENCE_TYPE_BONE) {
-			if (std::get<5>(s) < 0 || std::get<5>(s) >= sk->get_bone_count()) {
+		if (tuple_get<3>(s) == REFERENCE_TYPE_BONE) {
+			if (tuple_get<5>(s) < 0 || tuple_get<5>(s) >= sk->get_bone_count()) {
 				continue;
 			}
 			if (constraint_type == CONSTRAINT_AIM) {
-				if (std::get<2>(s) == std::get<5>(s)) {
+				if (tuple_get<2>(s) == tuple_get<5>(s)) {
 					continue;
 				}
-				Vector3 ref_origin = sk->get_bone_global_pose(std::get<5>(s)).origin;
-				_process_aim(i, sk, std::get<2>(s), ref_origin, std::get<0>(s));
+				Vector3 ref_origin = sk->get_bone_global_pose(tuple_get<5>(s)).origin;
+				_process_aim(i, sk, tuple_get<2>(s), ref_origin, tuple_get<0>(s));
 			} else {
-				Transform3D dest = sk->get_bone_pose(std::get<5>(s));
+				Transform3D dest = sk->get_bone_pose(tuple_get<5>(s));
 				if (_cs_is_relative_effective(s, constraint_type)) {
-					Vector3 scl_rel = dest.basis.get_scale() / sk->get_bone_rest(std::get<5>(s)).basis.get_scale();
-					dest.basis = sk->get_bone_rest(std::get<5>(s)).basis.get_rotation_quaternion().inverse() * dest.basis.get_rotation_quaternion();
+					Vector3 scl_rel = dest.basis.get_scale() / sk->get_bone_rest(tuple_get<5>(s)).basis.get_scale();
+					dest.basis = sk->get_bone_rest(tuple_get<5>(s)).basis.get_rotation_quaternion().inverse() * dest.basis.get_rotation_quaternion();
 					dest.basis.scale_local(scl_rel);
-					dest.origin = dest.origin - sk->get_bone_rest(std::get<5>(s)).origin;
+					dest.origin = dest.origin - sk->get_bone_rest(tuple_get<5>(s)).origin;
 				}
 				if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
-					_process_convert(i, sk, std::get<2>(s), dest, std::get<0>(s));
+					_process_convert(i, sk, tuple_get<2>(s), dest, tuple_get<0>(s));
 				} else {
-					_process_copy(i, sk, std::get<2>(s), dest, std::get<0>(s));
+					_process_copy(i, sk, tuple_get<2>(s), dest, tuple_get<0>(s));
 				}
 			}
 		} else {
-			Node3D *ref_node = node_as_node_3d(get_node_or_null(std::get<6>(s)));
+			Node3D *ref_node = node_as_node_3d(get_node_or_null(tuple_get<6>(s)));
 			if (!ref_node) {
 				continue;
 			}
 			Transform3D ref_local = skel_inv * ref_node->get_global_transform_interpolated();
 			if (constraint_type == CONSTRAINT_AIM) {
-				_process_aim(i, sk, std::get<2>(s), ref_local.origin, std::get<0>(s));
+				_process_aim(i, sk, tuple_get<2>(s), ref_local.origin, tuple_get<0>(s));
 			} else if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
-				_process_convert(i, sk, std::get<2>(s), ref_local, std::get<0>(s));
+				_process_convert(i, sk, tuple_get<2>(s), ref_local, tuple_get<0>(s));
 			} else {
-				_process_copy(i, sk, std::get<2>(s), ref_local, std::get<0>(s));
+				_process_copy(i, sk, tuple_get<2>(s), ref_local, tuple_get<0>(s));
 			}
 		}
 	}
@@ -6104,50 +6104,50 @@ void BoneConstraint3D::_process_limit_angular_velocity(Skeleton3D *p_skeleton, d
 
 void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (std::get<26>(settings[i])) {
+		if (tuple_get<26>(settings[i])) {
 			_update_twist_joints((int)i);
 		}
 		ConstraintSetting &s = settings[i];
-		if (std::get<30>(s).is_empty() || std::get<5>(s) < 0 || std::get<5>(s) >= p_skeleton->get_bone_count()) {
+		if (tuple_get<30>(s).is_empty() || tuple_get<5>(s) < 0 || tuple_get<5>(s) >= p_skeleton->get_bone_count()) {
 			continue;
 		}
 
-		Vector3 ref_axis = IKModifier3D::get_bone_axis(p_skeleton, std::get<25>(s).second, std::get<32>(s), mutable_bone_axes);
+		Vector3 ref_axis = IKModifier3D::get_bone_axis(p_skeleton, tuple_get<25>(s).second, tuple_get<32>(s), mutable_bone_axes);
 		if (ref_axis.is_zero_approx()) {
 			continue;
 		}
 		ref_axis.normalize();
 
-		Quaternion base_rot = std::get<28>(s) ? p_skeleton->get_bone_rest(std::get<5>(s)).basis.get_rotation_quaternion() : std::get<29>(s);
-		Quaternion ref_delta = base_rot.inverse() * p_skeleton->get_bone_pose_rotation(std::get<5>(s));
+		Quaternion base_rot = tuple_get<28>(s) ? p_skeleton->get_bone_rest(tuple_get<5>(s)).basis.get_rotation_quaternion() : tuple_get<29>(s);
+		Quaternion ref_delta = base_rot.inverse() * p_skeleton->get_bone_pose_rotation(tuple_get<5>(s));
 		double total_twist = get_roll_angle(ref_delta, ref_axis);
 
-		for (uint32_t j = 0; j < std::get<30>(s).size(); j++) {
-			int b = std::get<30>(s)[j].first.second;
+		for (uint32_t j = 0; j < tuple_get<30>(s).size(); j++) {
+			int b = tuple_get<30>(s)[j].first.second;
 			if (b < 0 || b >= p_skeleton->get_bone_count()) {
 				continue;
 			}
-			int next_b = (j + 1 < std::get<30>(s).size()) ? std::get<30>(s)[j + 1].first.second : std::get<5>(s);
+			int next_b = (j + 1 < tuple_get<30>(s).size()) ? tuple_get<30>(s)[j + 1].first.second : tuple_get<5>(s);
 			Vector3 joint_axis = (next_b != b) ? (mutable_bone_axes ? p_skeleton->get_bone_pose_position(next_b) : p_skeleton->get_bone_rest(next_b).origin) : ref_axis;
 			if (joint_axis.is_zero_approx()) {
 				joint_axis = ref_axis;
 			} else {
 				joint_axis.normalize();
 			}
-			std::get<30>(s)[j].second.second = joint_axis;
+			tuple_get<30>(s)[j].second.second = joint_axis;
 
-			double prev_amount = j > 0 ? std::get<30>(s)[j - 1].second.first.second : 0.0;
-			double delta_twist = total_twist * ((std::get<27>(s) == DISPERSE_MODE_CUSTOM ? std::get<30>(s)[j].second.first.first : std::get<30>(s)[j].second.first.second) - prev_amount);
+			double prev_amount = j > 0 ? tuple_get<30>(s)[j - 1].second.first.second : 0.0;
+			double delta_twist = total_twist * ((tuple_get<27>(s) == DISPERSE_MODE_CUSTOM ? tuple_get<30>(s)[j].second.first.first : tuple_get<30>(s)[j].second.first.second) - prev_amount);
 			Quaternion swing = get_swing(p_skeleton->get_bone_pose_rotation(b), joint_axis);
 			Quaternion twist_rot(joint_axis, real_t(delta_twist));
 			p_skeleton->set_bone_pose_rotation(b, swing * twist_rot);
 		}
 
-		if (!std::get<31>(s) && std::get<5>(s) == std::get<25>(s).second) {
-			double last_amount = std::get<27>(s) == DISPERSE_MODE_CUSTOM ? std::get<30>(s)[std::get<30>(s).size() - 1].second.first.first : std::get<30>(s)[std::get<30>(s).size() - 1].second.first.second;
+		if (!tuple_get<31>(s) && tuple_get<5>(s) == tuple_get<25>(s).second) {
+			double last_amount = tuple_get<27>(s) == DISPERSE_MODE_CUSTOM ? tuple_get<30>(s)[tuple_get<30>(s).size() - 1].second.first.first : tuple_get<30>(s)[tuple_get<30>(s).size() - 1].second.first.second;
 			double remaining_twist = total_twist * (1.0 - last_amount);
-			Quaternion end_swing = get_swing(p_skeleton->get_bone_pose_rotation(std::get<25>(s).second), ref_axis);
-			p_skeleton->set_bone_pose_rotation(std::get<25>(s).second, end_swing * Quaternion(ref_axis, real_t(remaining_twist)));
+			Quaternion end_swing = get_swing(p_skeleton->get_bone_pose_rotation(tuple_get<25>(s).second), ref_axis);
+			p_skeleton->set_bone_pose_rotation(tuple_get<25>(s).second, end_swing * Quaternion(ref_axis, real_t(remaining_twist)));
 		}
 	}
 }
@@ -6155,7 +6155,7 @@ void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Vector3 &p_target, float p_amount) {
 	const ConstraintSetting &setting = settings[p_index];
 
-	Transform3D src_bone_rest = std::get<7>(setting) ? p_skeleton->get_bone_pose(p_apply_bone) : p_skeleton->get_bone_rest(p_apply_bone);
+	Transform3D src_bone_rest = tuple_get<7>(setting) ? p_skeleton->get_bone_pose(p_apply_bone) : p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D bone_rest_space;
 	int parent_bone = p_skeleton->get_bone_parent(p_apply_bone);
 	if (parent_bone < 0) {
@@ -6171,16 +6171,16 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 	forward_vector.normalize();
 
 	Quaternion destination;
-	if (std::get<10>(setting)) {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, std::get<9>(setting)).normalized();
-		Vector2 src_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), std::get<11>(setting)).normalized();
-		Vector2 dst_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), std::get<11>(setting)).normalized();
+	if (tuple_get<10>(setting)) {
+		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
+		Vector2 src_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), tuple_get<11>(setting)).normalized();
+		Vector2 dst_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), tuple_get<11>(setting)).normalized();
 		real_t calculated_angle = src_vec2.angle_to(dst_vec2);
-		Transform3D primary_result = src_bone_rest.rotated_local(get_vector_from_axis(std::get<11>(setting)), calculated_angle);
+		Transform3D primary_result = src_bone_rest.rotated_local(get_vector_from_axis(tuple_get<11>(setting)), calculated_angle);
 		Transform3D current_result = primary_result;
-		if (std::get<12>(setting)) {
-			Vector3::Axis secondary_rotation_axis = LookAtModifier3D::get_secondary_rotation_axis(std::get<9>(setting), std::get<11>(setting));
-			current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, std::get<9>(setting)).normalized();
+		if (tuple_get<12>(setting)) {
+			Vector3::Axis secondary_rotation_axis = LookAtModifier3D::get_secondary_rotation_axis(tuple_get<9>(setting), tuple_get<11>(setting));
+			current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, tuple_get<9>(setting)).normalized();
 			src_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(forward_vector), secondary_rotation_axis).normalized();
 			dst_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(current_vector), secondary_rotation_axis).normalized();
 			calculated_angle = src_vec2.angle_to(dst_vec2);
@@ -6188,7 +6188,7 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 		}
 		destination = current_result.basis.get_rotation_quaternion();
 	} else {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, std::get<9>(setting)).normalized();
+		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
 		destination = Quaternion(current_vector, forward_vector) * src_bone_rest.basis.get_rotation_quaternion();
 	}
 
@@ -6201,14 +6201,14 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 
 	Transform3D destination = p_destination;
 	double point = 0.0;
-	int axis = (int)std::get<18>(setting);
-	switch (std::get<17>(setting)) {
+	int axis = (int)tuple_get<18>(setting);
+	switch (tuple_get<17>(setting)) {
 		case TRANSFORM_MODE_POSITION: {
 			point = destination.origin[axis];
 		} break;
 		case TRANSFORM_MODE_ROTATION: {
 			Quaternion tgt_rot = destination.basis.get_rotation_quaternion();
-			point = get_roll_angle(tgt_rot, get_vector_from_axis(std::get<18>(setting)));
+			point = get_roll_angle(tgt_rot, get_vector_from_axis(tuple_get<18>(setting)));
 		} break;
 		case TRANSFORM_MODE_SCALE: {
 			point = destination.basis.get_scale()[axis];
@@ -6216,17 +6216,17 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 	}
 
 	destination = p_skeleton->get_bone_pose(p_apply_bone);
-	if (Math::is_equal_approx(std::get<19>(setting), std::get<20>(setting))) {
-		point = point <= (double)std::get<19>(setting) ? 0 : 1;
+	if (Math::is_equal_approx(tuple_get<19>(setting), tuple_get<20>(setting))) {
+		point = point <= (double)tuple_get<19>(setting) ? 0 : 1;
 	} else {
-		point = Math::inverse_lerp((double)std::get<19>(setting), (double)std::get<20>(setting), point);
+		point = Math::inverse_lerp((double)tuple_get<19>(setting), (double)tuple_get<20>(setting), point);
 	}
-	point = Math::lerp((double)std::get<15>(setting), (double)std::get<16>(setting), CLAMP(point, 0, 1));
-	axis = (int)std::get<14>(setting);
+	point = Math::lerp((double)tuple_get<15>(setting), (double)tuple_get<16>(setting), CLAMP(point, 0, 1));
+	axis = (int)tuple_get<14>(setting);
 
-	switch (std::get<13>(setting)) {
+	switch (tuple_get<13>(setting)) {
 		case TRANSFORM_MODE_POSITION: {
-			if (std::get<8>(setting)) {
+			if (tuple_get<8>(setting)) {
 				point = p_skeleton->get_bone_pose(p_apply_bone).origin[axis] + point;
 			} else if (rel) {
 				point = p_skeleton->get_bone_rest(p_apply_bone).origin[axis] + point;
@@ -6234,13 +6234,13 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 			destination.origin[axis] = point;
 		} break;
 		case TRANSFORM_MODE_ROTATION: {
-			Vector3 rot_axis = get_vector_from_axis(std::get<14>(setting));
+			Vector3 rot_axis = get_vector_from_axis(tuple_get<14>(setting));
 			Vector3 dest_scl = destination.basis.get_scale();
 			if (influence < 1.0 || p_amount < 1.0) {
 				point = CLAMP(point, CMP_EPSILON - Math::PI, Math::PI - CMP_EPSILON);
 			}
 			Quaternion rot(rot_axis, point);
-			if (std::get<8>(setting)) {
+			if (tuple_get<8>(setting)) {
 				destination.basis = p_skeleton->get_bone_pose(p_apply_bone).basis.get_rotation_quaternion() * rot;
 			} else if (rel) {
 				destination.basis = p_skeleton->get_bone_rest(p_apply_bone).basis.get_rotation_quaternion() * rot;
@@ -6251,7 +6251,7 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 		} break;
 		case TRANSFORM_MODE_SCALE: {
 			Vector3 dest_scl = p_skeleton->get_bone_pose(p_apply_bone).basis.get_scale();
-			if (std::get<8>(setting)) {
+			if (tuple_get<8>(setting)) {
 				dest_scl[axis] = dest_scl[axis] * point;
 			} else if (rel) {
 				dest_scl = p_skeleton->get_bone_rest(p_apply_bone).basis.get_scale();
@@ -6264,7 +6264,7 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 	}
 
 	destination = p_skeleton->get_bone_pose(p_apply_bone).interpolate_with(destination, p_amount);
-	switch (std::get<13>(setting)) {
+	switch (tuple_get<13>(setting)) {
 		case TRANSFORM_MODE_POSITION:
 			p_skeleton->set_bone_pose_position(p_apply_bone, destination.origin);
 			break;
@@ -6284,17 +6284,17 @@ void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_
 	Transform3D rest_pose = p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D target = cur_pose;
 
-	if (std::get<21>(setting) & TRANSFORM_FLAG_POSITION) {
+	if (tuple_get<21>(setting) & TRANSFORM_FLAG_POSITION) {
 		Vector3 pos = p_destination.origin;
 		for (int a = 0; a < 3; a++) {
-			if (!(std::get<22>(setting) & (1 << a))) {
+			if (!(tuple_get<22>(setting) & (1 << a))) {
 				pos[a] = 0.0f;
 				continue;
 			}
-			if (std::get<23>(setting) & (1 << a)) {
+			if (tuple_get<23>(setting) & (1 << a)) {
 				pos[a] = -pos[a];
 			}
-			if (std::get<8>(setting)) {
+			if (tuple_get<8>(setting)) {
 				target.origin[a] = cur_pose.origin[a] + pos[a];
 			} else if (rel) {
 				target.origin[a] = rest_pose.origin[a] + pos[a];
@@ -6305,19 +6305,19 @@ void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_
 		p_skeleton->set_bone_pose_position(p_apply_bone, cur_pose.origin.lerp(target.origin, p_amount));
 	}
 
-	if (std::get<21>(setting) & TRANSFORM_FLAG_ROTATION) {
+	if (tuple_get<21>(setting) & TRANSFORM_FLAG_ROTATION) {
 		Vector3 euler = p_destination.basis.get_euler();
 		for (int a = 0; a < 3; a++) {
-			if (!(std::get<22>(setting) & (1 << a))) {
+			if (!(tuple_get<22>(setting) & (1 << a))) {
 				euler[a] = 0.0f;
-			} else if (std::get<23>(setting) & (1 << a)) {
+			} else if (tuple_get<23>(setting) & (1 << a)) {
 				euler[a] = -euler[a];
 			}
 		}
 		Quaternion rot = Quaternion::from_euler(euler);
 		Quaternion base_rot = cur_pose.basis.get_rotation_quaternion();
 		Quaternion dst_rot = rot;
-		if (std::get<8>(setting)) {
+		if (tuple_get<8>(setting)) {
 			dst_rot = base_rot * rot;
 		} else if (rel) {
 			dst_rot = rest_pose.basis.get_rotation_quaternion() * rot;
@@ -6325,20 +6325,20 @@ void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_
 		p_skeleton->set_bone_pose_rotation(p_apply_bone, base_rot.slerp(dst_rot, p_amount));
 	}
 
-	if (std::get<21>(setting) & TRANSFORM_FLAG_SCALE) {
+	if (tuple_get<21>(setting) & TRANSFORM_FLAG_SCALE) {
 		Vector3 scl = p_destination.basis.get_scale();
 		Vector3 cur_scl = cur_pose.basis.get_scale();
 		Vector3 rest_scl = rest_pose.basis.get_scale();
 		Vector3 dst_scl = cur_scl;
 		for (int a = 0; a < 3; a++) {
-			if (!(std::get<22>(setting) & (1 << a))) {
+			if (!(tuple_get<22>(setting) & (1 << a))) {
 				continue;
 			}
 			real_t v = scl[a];
-			if ((std::get<23>(setting) & (1 << a)) && !Math::is_zero_approx(v)) {
+			if ((tuple_get<23>(setting) & (1 << a)) && !Math::is_zero_approx(v)) {
 				v = 1.0f / v;
 			}
-			if (std::get<8>(setting)) {
+			if (tuple_get<8>(setting)) {
 				dst_scl[a] = cur_scl[a] * v;
 			} else if (rel) {
 				dst_scl[a] = rest_scl[a] * v;
@@ -8179,7 +8179,7 @@ public:
 static int find_face_blend_shape(const String& p_name)
 {
 	// Entry for blend shape name table.
-	using blend_map_entry = Pair<int, std::array<const char*, 4>>;
+	using blend_map_entry = Pair<int, FixedArray<const char*, 4>>;
 
 	// Table of blend shape names.
 	//
@@ -8384,7 +8384,7 @@ static void identify_face_blend_shapes(RBMap<int, int>& p_blend_mapping, const R
 static void remove_driven_unified_blend_shapes(RBMap<int, int>& p_blend_mapping)
 {
 	// Entry for unified blend table.
-	using unified_blend_entry = Pair<int, std::array<int, 4>>;
+	using unified_blend_entry = Pair<int, FixedArray<int, 4>>;
 
 	// Table of unified blend shapes.
 	//

@@ -31,13 +31,11 @@
 
 #pragma once
 
-#include <array>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <tuple>
 #include <type_traits>
 
 #include "core/io/file_access.hh"
@@ -1862,10 +1860,10 @@ public:
 	/* Per-device input event press, strength, and type arrays for a mapped action. */
 	struct ActionDeviceState
 	{
-		std::array<bool, MAX_EVENT> pressed = {};
-		std::array<float, MAX_EVENT> strength = {};
-		std::array<float, MAX_EVENT> raw_strength = {};
-		std::array<InputEventType, MAX_EVENT> event_type = {};
+		FixedArray<bool, MAX_EVENT> pressed = {};
+		FixedArray<float, MAX_EVENT> strength = {};
+		FixedArray<float, MAX_EVENT> raw_strength = {};
+		FixedArray<InputEventType, MAX_EVENT> event_type = {};
 	};
 
 	/* Global and per-device press/release frame tracking and strength cache for an InputMap action. */
@@ -1934,8 +1932,8 @@ public:
 		String uid;
 		bool connected = false;
 		bool is_known = false;
-		std::array<bool, (size_t)JoyButton::MAX> last_buttons = {};
-		std::array<float, (size_t)JoyAxis::MAX> last_axis = {};
+		FixedArray<bool, (size_t)JoyButton::MAX> last_buttons = {};
+		FixedArray<float, (size_t)JoyAxis::MAX> last_axis = {};
 		HatMask last_hat = HatMask::CENTER;
 		int mapping = -1;
 		int hat_current = 0;
@@ -2742,7 +2740,7 @@ private:
 		// Use `hash(func, text)` to generate the unique `Elem::key` in this bucket.
 		uint32_t func;
 
-		using Elem = std::array<uint32_t, 4>;
+		using Elem = FixedArray<uint32_t, 4>;
 
 		Elem elem[1];
 	};

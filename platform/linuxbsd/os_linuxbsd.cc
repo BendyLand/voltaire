@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "main/splash.gen.h"
 #include "core/io/net_socket.hh"
@@ -3157,7 +3158,7 @@ FreeDesktopPortalDesktop::~FreeDesktopPortalDesktop()
 		DBusError err;
 		for (FreeDesktopPortalDesktop::FileDialogData& fd : file_dialogs) {
 			dbus_error_init(&err);
-			dbus_bus_remove_match(monitor_connection, std::get<3>(fd).utf8().get_data(), &err);
+			dbus_bus_remove_match(monitor_connection, tuple_get<3>(fd).utf8().get_data(), &err);
 			dbus_error_free(&err);
 		}
 		dbus_error_init(&err);
@@ -4921,21 +4922,21 @@ Error GLManager_X11::window_create(DisplayServerEnums::WindowID p_window_id, ::W
 	}
 
 	GLWindow& win = _windows[p_window_id];
-	std::get<0>(win) = true;
-	std::get<1>(win) = p_window_id;
-	std::get<2>(win) = p_width;
-	std::get<3>(win) = p_height;
-	std::get<4>(win) = p_window;
-	std::get<5>(win) = _find_or_create_display(p_display);
+	tuple_get<0>(win) = true;
+	tuple_get<1>(win) = p_window_id;
+	tuple_get<2>(win) = p_width;
+	tuple_get<3>(win) = p_height;
+	tuple_get<4>(win) = p_window;
+	tuple_get<5>(win) = _find_or_create_display(p_display);
 
-	if (std::get<5>(win) == -1) {
+	if (tuple_get<5>(win) == -1) {
 		return FAILED;
 	}
 
 	// the display could be invalid .. check NYI
-	GLDisplay& gl_display = _displays[std::get<5>(win)];
+	GLDisplay& gl_display = _displays[tuple_get<5>(win)];
 	::Display* x11_display = gl_display.x11_display;
-	::Window& x11_window = std::get<4>(win);
+	::Window& x11_window = tuple_get<4>(win);
 
 	if (!glXMakeCurrent(x11_display, x11_window, (::GLXContext)gl_display.glx_context)) {
 		ERR_PRINT("glXMakeCurrent failed");
@@ -4951,7 +4952,7 @@ void GLManager_X11::_internal_set_current_window(GLWindow* p_win)
 	_current_window = p_win;
 
 	// quick access to x info
-	_x_windisp_window = std::get<4>(*_current_window);
+	_x_windisp_window = tuple_get<4>(*_current_window);
 	const GLDisplay& disp = get_current_display();
 	_x_windisp_display = disp.x11_display;
 }
@@ -4959,14 +4960,14 @@ void GLManager_X11::_internal_set_current_window(GLWindow* p_win)
 void GLManager_X11::window_resize(
 	DisplayServerEnums::WindowID p_window_id, int p_width, int p_height)
 {
-	std::get<2>(get_window(p_window_id)) = p_width;
-	std::get<3>(get_window(p_window_id)) = p_height;
+	tuple_get<2>(get_window(p_window_id)) = p_width;
+	tuple_get<3>(get_window(p_window_id)) = p_height;
 }
 
 void GLManager_X11::window_destroy(DisplayServerEnums::WindowID p_window_id)
 {
 	GLWindow& win = get_window(p_window_id);
-	std::get<0>(win) = false;
+	tuple_get<0>(win) = false;
 
 	if (_current_window == &win) {
 		_current_window = nullptr;
@@ -4994,7 +4995,7 @@ void GLManager_X11::window_make_current(DisplayServerEnums::WindowID p_window_id
 	}
 
 	GLWindow& win = _windows[p_window_id];
-	if (!std::get<0>(win)) {
+	if (!tuple_get<0>(win)) {
 		return;
 	}
 
@@ -5003,9 +5004,9 @@ void GLManager_X11::window_make_current(DisplayServerEnums::WindowID p_window_id
 		return;
 	}
 
-	const GLDisplay& disp = get_display(std::get<5>(win));
+	const GLDisplay& disp = get_display(tuple_get<5>(win));
 
-	if (!glXMakeCurrent(disp.x11_display, std::get<4>(win), (::GLXContext)disp.glx_context)) {
+	if (!glXMakeCurrent(disp.x11_display, tuple_get<4>(win), (::GLXContext)disp.glx_context)) {
 		ERR_PRINT("glXMakeCurrent failed");
 	}
 
@@ -5037,7 +5038,7 @@ void GLManager_X11::swap_buffers()
 	if (!_current_window) {
 		return;
 	}
-	if (!std::get<0>(*_current_window)) {
+	if (!tuple_get<0>(*_current_window)) {
 		WARN_PRINT("current window not in use!");
 		return;
 	}
@@ -5069,7 +5070,7 @@ void GLManager_X11::swap_buffers()
 	// On X11, when enabled, transparency is always active, so clear alpha manually.
 	if (OS::is_layered_allowed()) {
 		if (!DisplayServer::window_get_flag(
-				DisplayServerEnums::WINDOW_FLAG_TRANSPARENT, std::get<1>(*_current_window))) {
+				DisplayServerEnums::WINDOW_FLAG_TRANSPARENT, tuple_get<1>(*_current_window))) {
 			glColorMask(false, false, false, true);
 			glClearColor(0, 0, 0, 1);
 			glClear(GL_COLOR_BUFFER_BIT);
@@ -5127,7 +5128,7 @@ void* GLManager_X11::get_glx_context(DisplayServerEnums::WindowID p_window_id)
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(std::get<5>(win));
+	const GLDisplay& disp = get_display(tuple_get<5>(win));
 
 	return (void*)(::GLXContext)disp.glx_context;
 }
@@ -5139,7 +5140,7 @@ VisualID GLManager_X11::get_glx_visualid(DisplayServerEnums::WindowID p_window_i
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(std::get<5>(win));
+	const GLDisplay& disp = get_display(tuple_get<5>(win));
 
 	return disp.x_vi.visualid;
 }
@@ -5151,7 +5152,7 @@ void* GLManager_X11::get_glx_fbconfig(DisplayServerEnums::WindowID p_window_id)
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(std::get<5>(win));
+	const GLDisplay& disp = get_display(tuple_get<5>(win));
 
 	return disp.x_fbconfig;
 }

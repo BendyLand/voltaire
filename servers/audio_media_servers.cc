@@ -2451,7 +2451,7 @@ public:
 		PRESET_31_BANDS
 	};
 
-	using BandProcess = std::array<float, 9>;
+	using BandProcess = FixedArray<float, 9>;
 	static inline void process_band_one(BandProcess &r_proc, float &p_data) {
 		r_proc[3] = p_data;
 		r_proc[6] = r_proc[0] * (r_proc[3] - r_proc[5]) + r_proc[2] * r_proc[7] - r_proc[1] * r_proc[8];
@@ -2463,7 +2463,7 @@ public:
 	}
 
 private:
-	using Band = std::array<float, 4>;
+	using Band = FixedArray<float, 4>;
 
 	Vector<Band> band;
 

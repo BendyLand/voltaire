@@ -990,15 +990,15 @@ if (space_state) {
 		bool consumed = false;
 		// Sweep ray along the full 28px length of the plasma bolt to prevent high-speed tunneling
 		PS2DT::RayParameters rp = make_physics_ray_params<Vector2>();
-		std::get<0>(rp) = bpos + Vector2(0.0f, 16.0f);
-		std::get<1>(rp) = bpos - Vector2(0.0f, 16.0f);
+		tuple_get<0>(rp) = bpos + Vector2(0.0f, 16.0f);
+		tuple_get<1>(rp) = bpos - Vector2(0.0f, 16.0f);
 		PS2DT::RayResult rr = make_physics_ray_result<Vector2>();
 		if (space_state->intersect_ray(rp, rr)) {
-			consumed = damage_meteor_by_rid(std::get<2>(rr), std::get<0>(rr), 1);
+			consumed = damage_meteor_by_rid(tuple_get<2>(rr), tuple_get<0>(rr), 1);
 		}
 		if (!consumed) {
 			PS2DT::PointParameters pp = make_physics_point_params<Vector2>();
-			std::get<0>(pp) = bpos;
+			tuple_get<0>(pp) = bpos;
 			int count = space_state->intersect_point(pp, hits, 8);
 			for (int h = 0; h < count; h++) {
 				if (damage_meteor_by_rid(hits[h].first, bpos, 1)) {
@@ -1014,7 +1014,7 @@ if (space_state) {
 	// Check autonomous shield drone interception
 	if (g_game.drone && g_game.drone->is_inside_tree()) {
 		PS2DT::PointParameters dpp = make_physics_point_params<Vector2>();
-		std::get<0>(dpp) = g_game.drone->get_global_position();
+		tuple_get<0>(dpp) = g_game.drone->get_global_position();
 		int count = space_state->intersect_point(dpp, hits, 8);
 		for (int h = 0; h < count; h++) {
 			damage_meteor_by_rid(hits[h].first, g_game.drone->get_global_position(), 2);

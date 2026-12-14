@@ -2588,54 +2588,54 @@ void dlg_chrome_init_controls(DialogChrome& r_c, Window* p_owner)
 	p_owner->set_clamp_to_embedder(true);
 	p_owner->set_keep_title_visible(true);
 
-	std::get<1>(r_c) = memnew(Panel);
-	p_owner->add_child(std::get<1>(r_c), false, Node::INTERNAL_MODE_FRONT);
+	tuple_get<1>(r_c) = memnew(Panel);
+	p_owner->add_child(tuple_get<1>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	std::get<2>(r_c) = memnew(Label);
-	std::get<2>(r_c)->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	p_owner->add_child(std::get<2>(r_c), false, Node::INTERNAL_MODE_FRONT);
+	tuple_get<2>(r_c) = memnew(Label);
+	tuple_get<2>(r_c)->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	p_owner->add_child(tuple_get<2>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	std::get<3>(r_c) = Control::create_hbox();
-	p_owner->add_child(std::get<3>(r_c), false, Node::INTERNAL_MODE_FRONT);
+	tuple_get<3>(r_c) = Control::create_hbox();
+	p_owner->add_child(tuple_get<3>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	std::get<4>(r_c) = memnew(Button);
-	std::get<4>(r_c)->set_text(std::get<9>(r_c));
-	std::get<3>(r_c)->add_child(std::get<4>(r_c));
+	tuple_get<4>(r_c) = memnew(Button);
+	tuple_get<4>(r_c)->set_text(tuple_get<9>(r_c));
+	tuple_get<3>(r_c)->add_child(tuple_get<4>(r_c));
 
-	if (std::get<6>(r_c)) {
-		std::get<5>(r_c) = memnew(Button);
-		std::get<5>(r_c)->set_text("Cancel");
-		std::get<3>(r_c)->add_child(std::get<5>(r_c));
+	if (tuple_get<6>(r_c)) {
+		tuple_get<5>(r_c) = memnew(Button);
+		tuple_get<5>(r_c)->set_text("Cancel");
+		tuple_get<3>(r_c)->add_child(tuple_get<5>(r_c));
 		if (dlg_chrome_swap_cancel_ok) {
-			std::get<3>(r_c)->move_child(std::get<5>(r_c), 0);
+			tuple_get<3>(r_c)->move_child(tuple_get<5>(r_c), 0);
 		}
 	}
 }
 
 bool dlg_chrome_handle_escape_input(const DialogChrome& r_c, const InputEvent& p_event)
 {
-	return std::get<11>(r_c) && p_event.is_action_pressed(SNAME("ui_close_dialog"), false, true);
+	return tuple_get<11>(r_c) && p_event.is_action_pressed(SNAME("ui_close_dialog"), false, true);
 }
 
 bool dlg_chrome_should_cancel_on_parent_focus(const DialogChrome& r_c, const Window* p_owner)
 {
-	return std::get<7>(r_c) && !p_owner->is_exclusive() && p_owner->get_flag(Window::FLAG_POPUP);
+	return tuple_get<7>(r_c) && !p_owner->is_exclusive() && p_owner->get_flag(Window::FLAG_POPUP);
 }
 
 void dlg_chrome_update_child_rects(DialogChrome&, Window*) {}
 
 void dlg_chrome_update_ok_text(DialogChrome& r_c, Window* p_owner)
 {
-	if (!std::get<4>(r_c)) {
+	if (!tuple_get<4>(r_c)) {
 		return;
 	}
-	String prev_text = std::get<4>(r_c)->get_text();
-	String new_text = std::get<8>(r_c).is_empty() ? std::get<9>(r_c) : std::get<8>(r_c);
+	String prev_text = tuple_get<4>(r_c)->get_text();
+	String new_text = tuple_get<8>(r_c).is_empty() ? tuple_get<9>(r_c) : tuple_get<8>(r_c);
 
 	if (new_text == prev_text) {
 		return;
 	}
-	std::get<4>(r_c)->set_text(new_text);
+	tuple_get<4>(r_c)->set_text(new_text);
 
 	p_owner->child_controls_changed();
 	if (p_owner->is_visible()) {
@@ -2645,29 +2645,29 @@ void dlg_chrome_update_ok_text(DialogChrome& r_c, Window* p_owner)
 
 void dlg_chrome_set_default_ok_text(DialogChrome& r_c, Window* p_owner, const String& p_text)
 {
-	std::get<9>(r_c) = p_text;
+	tuple_get<9>(r_c) = p_text;
 	dlg_chrome_update_ok_text(r_c, p_owner);
 }
 
 void dlg_chrome_set_cancel_button_text(DialogChrome& r_c, const String& p_cancel_button_text)
 {
-	if (std::get<5>(r_c)) {
-		std::get<5>(r_c)->set_text(p_cancel_button_text);
+	if (tuple_get<5>(r_c)) {
+		tuple_get<5>(r_c)->set_text(p_cancel_button_text);
 	}
 }
 
 String dlg_chrome_get_cancel_button_text(const DialogChrome& r_c)
 {
-	return std::get<5>(r_c) ? std::get<5>(r_c)->get_text() : String();
+	return tuple_get<5>(r_c) ? tuple_get<5>(r_c)->get_text() : String();
 }
 
 void dlg_chrome_set_text(DialogChrome& r_c, Window* p_owner, const String& p_text)
 {
-	if (!std::get<2>(r_c) || std::get<2>(r_c)->get_text() == p_text) {
+	if (!tuple_get<2>(r_c) || tuple_get<2>(r_c)->get_text() == p_text) {
 		return;
 	}
 
-	std::get<2>(r_c)->set_text(p_text);
+	tuple_get<2>(r_c)->set_text(p_text);
 
 	p_owner->child_controls_changed();
 	if (p_owner->is_visible()) {
@@ -2677,25 +2677,25 @@ void dlg_chrome_set_text(DialogChrome& r_c, Window* p_owner, const String& p_tex
 
 String dlg_chrome_get_text(const DialogChrome& r_c)
 {
-	return std::get<2>(r_c) ? std::get<2>(r_c)->get_text() : String();
+	return tuple_get<2>(r_c) ? tuple_get<2>(r_c)->get_text() : String();
 }
 
 void dlg_chrome_set_autowrap(DialogChrome& r_c, bool p_autowrap)
 {
-	if (std::get<2>(r_c)) {
-		std::get<2>(r_c)->set_autowrap_mode(
+	if (tuple_get<2>(r_c)) {
+		tuple_get<2>(r_c)->set_autowrap_mode(
 			p_autowrap ? TextServer::AUTOWRAP_WORD : TextServer::AUTOWRAP_OFF);
 	}
 }
 
 bool dlg_chrome_has_autowrap(const DialogChrome& r_c)
 {
-	return std::get<2>(r_c) && std::get<2>(r_c)->get_autowrap_mode() != TextServer::AUTOWRAP_OFF;
+	return tuple_get<2>(r_c) && tuple_get<2>(r_c)->get_autowrap_mode() != TextServer::AUTOWRAP_OFF;
 }
 
 void dlg_chrome_set_ok_button_text(DialogChrome& r_c, Window* p_owner, const String& p_ok_button_text)
 {
-	std::get<8>(r_c) = p_ok_button_text;
+	tuple_get<8>(r_c) = p_ok_button_text;
 	dlg_chrome_update_ok_text(r_c, p_owner);
 }
 
@@ -2733,7 +2733,7 @@ void Dialog::_post_popup()
 void Dialog::_notification(int p_what)
 {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-		std::get<7>(chrome) = false;
+		tuple_get<7>(chrome) = false;
 	}
 }
 
@@ -2746,7 +2746,7 @@ void Dialog::_cancel_pressed()
 
 void Dialog::_ok_pressed()
 {
-	if (std::get<10>(chrome)) {
+	if (tuple_get<10>(chrome)) {
 		hide();
 	}
 }
@@ -2806,7 +2806,7 @@ void FileDialog::_post_popup()
 void FileDialog::_notification(int p_what)
 {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-		std::get<7>(chrome) = false;
+		tuple_get<7>(chrome) = false;
 	}
 }
 

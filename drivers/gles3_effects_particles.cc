@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -205,7 +206,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].position[1] = -canvas_light_dir.y;
 
 			_update_transform_2d_to_mat2x4(
-				std::get<4>(*clight), state.light_uniforms[index].shadow_matrix);
+				tuple_get<4>(*clight), state.light_uniforms[index].shadow_matrix);
 
 			state.light_uniforms[index].height = l->height; // 0..1 here
 
@@ -221,8 +222,8 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			if (state.shadow_fb != 0) {
 				state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
-				state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
+				state.light_uniforms[index].shadow_z_far_inv = 1.0 / tuple_get<2>(*clight);
+				state.light_uniforms[index].shadow_y_ofs = tuple_get<3>(*clight);
 			}
 			else {
 				state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -233,7 +234,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
 
-			if (std::get<1>(*clight)) {
+			if (tuple_get<1>(*clight)) {
 				state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
@@ -305,8 +306,8 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			if (state.shadow_fb != 0) {
 				state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
-				state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
+				state.light_uniforms[index].shadow_z_far_inv = 1.0 / tuple_get<2>(*clight);
+				state.light_uniforms[index].shadow_y_ofs = tuple_get<3>(*clight);
 			}
 			else {
 				state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -317,14 +318,14 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
 
-			if (std::get<1>(*clight)) {
+			if (tuple_get<1>(*clight)) {
 				state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
-			if (std::get<0>(*clight).is_valid()) {
+			if (tuple_get<0>(*clight).is_valid()) {
 				Rect2 atlas_rect =
 					GLES3::TextureStorage::texture_atlas_get_texture_rect(
-						std::get<0>(*clight));
+						tuple_get<0>(*clight));
 				state.light_uniforms[index].atlas_rect[0] = atlas_rect.position.x;
 				state.light_uniforms[index].atlas_rect[1] = atlas_rect.position.y;
 				state.light_uniforms[index].atlas_rect[2] = atlas_rect.size.width;
@@ -830,16 +831,16 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 			}
 		}
 
-		bool success = std::get<0>(*GLES3::MaterialStorage::shaders).version_bind_shader(
+		bool success = tuple_get<0>(*GLES3::MaterialStorage::shaders).version_bind_shader(
 			shader_version, variant, specialization);
 		if (!success) {
 			continue;
 		}
 
 		// Bind per-batch uniforms.
-		std::get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(CanvasShaderGLES3::BATCH_FLAGS,
+		tuple_get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(CanvasShaderGLES3::BATCH_FLAGS,
 			state.canvas_instance_batches[i].flags, shader_version, variant, specialization);
-		std::get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(
+		tuple_get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			CanvasShaderGLES3::SPECULAR_SHININESS_IN,
 			state.canvas_instance_batches[i].specular_shininess, shader_version, variant,
 			specialization);
@@ -1921,19 +1922,19 @@ void RasterizerCanvasGLES3::light_set_texture(RID p_rid, RID p_texture)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
-	if (std::get<0>(*cl) == p_texture) {
+	if (tuple_get<0>(*cl) == p_texture) {
 		return;
 	}
 
 	ERR_FAIL_COND(p_texture.is_valid() && !GLES3::TextureStorage::owns_texture(p_texture));
 
-	if (std::get<0>(*cl).is_valid()) {
-		GLES3::TextureStorage::texture_remove_from_texture_atlas(std::get<0>(*cl));
+	if (tuple_get<0>(*cl).is_valid()) {
+		GLES3::TextureStorage::texture_remove_from_texture_atlas(tuple_get<0>(*cl));
 	}
-	std::get<0>(*cl) = p_texture;
+	tuple_get<0>(*cl) = p_texture;
 
-	if (std::get<0>(*cl).is_valid()) {
-		GLES3::TextureStorage::texture_add_to_texture_atlas(std::get<0>(*cl));
+	if (tuple_get<0>(*cl).is_valid()) {
+		GLES3::TextureStorage::texture_add_to_texture_atlas(tuple_get<0>(*cl));
 	}
 }
 
@@ -1942,7 +1943,7 @@ void RasterizerCanvasGLES3::light_set_use_shadow(RID p_rid, bool p_enable)
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
 
-	std::get<1>(*cl) = p_enable;
+	tuple_get<1>(*cl) = p_enable;
 }
 
 void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
@@ -1950,12 +1951,12 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 	LightOccluderInstance* p_occluders, const Rect2& p_light_rect)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
-	ERR_FAIL_COND(!std::get<1>(*cl));
+	ERR_FAIL_COND(!tuple_get<1>(*cl));
 
 	_update_shadow_atlas();
 
-	std::get<2>(*cl) = p_far;
-	std::get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(max_lights_per_render * 2);
+	tuple_get<2>(*cl) = p_far;
+	tuple_get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(max_lights_per_render * 2);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, state.shadow_fb);
 	glViewport(0, p_shadow_index * 2, state.shadow_texture_size, 2);
@@ -2037,7 +2038,7 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 		while (instance) {
 			OccluderPolygon* co = occluder_polygon_owner.get_or_null(instance->occluder);
 
-			if (!co || std::get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
+			if (!co || tuple_get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
 				instance = instance->next;
 				continue;
 			}
@@ -2050,8 +2051,8 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 				modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 				shadow_render_shader_version, variant);
 
-			if (std::get<0>(*co) != cull_mode) {
-				if (std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
+			if (tuple_get<0>(*co) != cull_mode) {
+				if (tuple_get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
 					glDisable(GL_CULL_FACE);
 				}
 				else {
@@ -2059,15 +2060,15 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 						// Last time was disabled, so enable and set proper face.
 						glEnable(GL_CULL_FACE);
 					}
-					glCullFace(std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE
+					glCullFace(tuple_get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE
 								   ? GL_FRONT
 								   : GL_BACK);
 				}
-				cull_mode = std::get<0>(*co);
+				cull_mode = tuple_get<0>(*co);
 			}
 
-			glBindVertexArray(std::get<3>(*co));
-			glDrawElements(GL_TRIANGLES, 3 * std::get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
+			glBindVertexArray(tuple_get<3>(*co));
+			glDrawElements(GL_TRIANGLES, 3 * tuple_get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
 
 			instance = instance->next;
 		}
@@ -2085,7 +2086,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	const Rect2& p_clip_rect, LightOccluderInstance* p_occluders)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
-	ERR_FAIL_COND(!std::get<1>(*cl));
+	ERR_FAIL_COND(!tuple_get<1>(*cl));
 
 	_update_shadow_atlas();
 
@@ -2101,8 +2102,8 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	float half_size =
 		p_clip_rect.size.length() * 0.5; // shadow length, must keep this no matter the angle
 
-	std::get<2>(*cl) = distance;
-	std::get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(max_lights_per_render * 2);
+	tuple_get<2>(*cl) = distance;
+	tuple_get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(max_lights_per_render * 2);
 
 	Transform2D to_light_xform;
 
@@ -2157,7 +2158,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	while (instance) {
 		OccluderPolygon* co = occluder_polygon_owner.get_or_null(instance->occluder);
 
-		if (!co || std::get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
+		if (!co || tuple_get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
 			instance = instance->next;
 			continue;
 		}
@@ -2170,8 +2171,8 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 			modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 			shadow_render_shader_version, variant);
 
-		if (std::get<0>(*co) != cull_mode) {
-			if (std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
+		if (tuple_get<0>(*co) != cull_mode) {
+			if (tuple_get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
 				glDisable(GL_CULL_FACE);
 			}
 			else {
@@ -2179,14 +2180,14 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 					// Last time was disabled, so enable and set proper face.
 					glEnable(GL_CULL_FACE);
 				}
-				glCullFace(std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE ? GL_FRONT
+				glCullFace(tuple_get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE ? GL_FRONT
 																						: GL_BACK);
 			}
-			cull_mode = std::get<0>(*co);
+			cull_mode = tuple_get<0>(*co);
 		}
 
-		glBindVertexArray(std::get<3>(*co));
-		glDrawElements(GL_TRIANGLES, 3 * std::get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
+		glBindVertexArray(tuple_get<3>(*co));
+		glDrawElements(GL_TRIANGLES, 3 * tuple_get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
 
 		instance = instance->next;
 	}
@@ -2195,7 +2196,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	to_shadow.columns[0].x = 1.0 / -(half_size * 2.0);
 	to_shadow.columns[2].x = 0.5;
 
-	std::get<4>(*cl) = to_shadow * to_light_xform;
+	tuple_get<4>(*cl) = to_shadow * to_light_xform;
 
 	glBindVertexArray(0);
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
@@ -2305,7 +2306,7 @@ void RasterizerCanvasGLES3::render_sdf(RID p_render_target, LightOccluderInstanc
 	while (instance) {
 		OccluderPolygon* oc = occluder_polygon_owner.get_or_null(instance->occluder);
 
-		if (!oc || std::get<9>(*oc) == 0 || !instance->sdf_collision) {
+		if (!oc || tuple_get<9>(*oc) == 0 || !instance->sdf_collision) {
 			instance = instance->next;
 			continue;
 		}
@@ -2318,8 +2319,8 @@ void RasterizerCanvasGLES3::render_sdf(RID p_render_target, LightOccluderInstanc
 			modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 			shadow_render_shader_version, variant);
 
-		glBindVertexArray(std::get<9>(*oc));
-		glDrawElements(std::get<12>(*oc) ? GL_LINES : GL_TRIANGLES, std::get<7>(*oc),
+		glBindVertexArray(tuple_get<9>(*oc));
+		glDrawElements(tuple_get<12>(*oc) ? GL_LINES : GL_TRIANGLES, tuple_get<7>(*oc),
 			GL_UNSIGNED_INT, nullptr);
 
 		instance = instance->next;
@@ -2366,14 +2367,14 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 		}
 	}
 
-	if (std::get<1>(*oc) != lines.size() && std::get<3>(*oc) != 0) {
-		glDeleteVertexArrays(1, &std::get<3>(*oc));
-		GLES3::Utilities::buffer_free_data(std::get<2>(*oc));
-		GLES3::Utilities::buffer_free_data(std::get<4>(*oc));
+	if (tuple_get<1>(*oc) != lines.size() && tuple_get<3>(*oc) != 0) {
+		glDeleteVertexArrays(1, &tuple_get<3>(*oc));
+		GLES3::Utilities::buffer_free_data(tuple_get<2>(*oc));
+		GLES3::Utilities::buffer_free_data(tuple_get<4>(*oc));
 
-		std::get<3>(*oc) = 0;
-		std::get<2>(*oc) = 0;
-		std::get<4>(*oc) = 0;
+		tuple_get<3>(*oc) = 0;
+		tuple_get<2>(*oc) = 0;
+		tuple_get<4>(*oc) = 0;
 	}
 
 	if (lines.size()) {
@@ -2421,14 +2422,14 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 			}
 		}
 
-		if (std::get<3>(*oc) == 0) {
-			std::get<1>(*oc) = lc;
-			glGenVertexArrays(1, &std::get<3>(*oc));
-			glBindVertexArray(std::get<3>(*oc));
-			glGenBuffers(1, &std::get<2>(*oc));
-			glBindBuffer(GL_ARRAY_BUFFER, std::get<2>(*oc));
+		if (tuple_get<3>(*oc) == 0) {
+			tuple_get<1>(*oc) = lc;
+			glGenVertexArrays(1, &tuple_get<3>(*oc));
+			glBindVertexArray(tuple_get<3>(*oc));
+			glGenBuffers(1, &tuple_get<2>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, tuple_get<2>(*oc));
 
-			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, std::get<2>(*oc),
+			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, tuple_get<2>(*oc),
 				lc * 6 * sizeof(float), geometry.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon vertex buffer");
 
@@ -2436,18 +2437,18 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 			glVertexAttribPointer(
 				RSE::ARRAY_VERTEX, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
 
-			glGenBuffers(1, &std::get<4>(*oc));
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc));
-			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc),
+			glGenBuffers(1, &tuple_get<4>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tuple_get<4>(*oc));
+			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, tuple_get<4>(*oc),
 				3 * lc * sizeof(uint16_t), indices.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon index buffer");
 
 			glBindVertexArray(0);
 		}
 		else {
-			glBindBuffer(GL_ARRAY_BUFFER, std::get<2>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, tuple_get<2>(*oc));
 			glBufferData(GL_ARRAY_BUFFER, lc * 6 * sizeof(float), geometry.ptr(), GL_STATIC_DRAW);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tuple_get<4>(*oc));
 			glBufferData(
 				GL_ELEMENT_ARRAY_BUFFER, 3 * lc * sizeof(uint16_t), indices.ptr(), GL_STATIC_DRAW);
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -2462,7 +2463,7 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 	if (p_points.size()) {
 		if (p_closed) {
 			sdf_indices = Geometry2D::triangulate_polygon(p_points);
-			std::get<12>(*oc) = false;
+			tuple_get<12>(*oc) = false;
 		}
 		else {
 			int max = p_points.size();
@@ -2473,54 +2474,54 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 				iw[i * 2 + 0] = i;
 				iw[i * 2 + 1] = (i + 1) % max;
 			}
-			std::get<12>(*oc) = true;
+			tuple_get<12>(*oc) = true;
 		}
 	}
 
-	if (std::get<7>(*oc) != sdf_indices.size() && std::get<6>(*oc) != p_points.size() &&
-		std::get<9>(*oc) != 0) {
-		glDeleteVertexArrays(1, &std::get<9>(*oc));
-		GLES3::Utilities::buffer_free_data(std::get<8>(*oc));
-		GLES3::Utilities::buffer_free_data(std::get<10>(*oc));
+	if (tuple_get<7>(*oc) != sdf_indices.size() && tuple_get<6>(*oc) != p_points.size() &&
+		tuple_get<9>(*oc) != 0) {
+		glDeleteVertexArrays(1, &tuple_get<9>(*oc));
+		GLES3::Utilities::buffer_free_data(tuple_get<8>(*oc));
+		GLES3::Utilities::buffer_free_data(tuple_get<10>(*oc));
 
-		std::get<9>(*oc) = 0;
-		std::get<8>(*oc) = 0;
-		std::get<10>(*oc) = 0;
+		tuple_get<9>(*oc) = 0;
+		tuple_get<8>(*oc) = 0;
+		tuple_get<10>(*oc) = 0;
 
-		std::get<7>(*oc) = sdf_indices.size();
-		std::get<6>(*oc) = p_points.size();
+		tuple_get<7>(*oc) = sdf_indices.size();
+		tuple_get<6>(*oc) = p_points.size();
 	}
 
 	if (sdf_indices.size()) {
-		if (std::get<9>(*oc) == 0) {
-			std::get<7>(*oc) = sdf_indices.size();
-			std::get<6>(*oc) = p_points.size();
-			glGenVertexArrays(1, &std::get<9>(*oc));
-			glBindVertexArray(std::get<9>(*oc));
-			glGenBuffers(1, &std::get<8>(*oc));
-			glBindBuffer(GL_ARRAY_BUFFER, std::get<8>(*oc));
+		if (tuple_get<9>(*oc) == 0) {
+			tuple_get<7>(*oc) = sdf_indices.size();
+			tuple_get<6>(*oc) = p_points.size();
+			glGenVertexArrays(1, &tuple_get<9>(*oc));
+			glBindVertexArray(tuple_get<9>(*oc));
+			glGenBuffers(1, &tuple_get<8>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, tuple_get<8>(*oc));
 
-			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, std::get<8>(*oc),
-				std::get<6>(*oc) * 2 * sizeof(float), p_points.ptr(), GL_STATIC_DRAW,
+			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, tuple_get<8>(*oc),
+				tuple_get<6>(*oc) * 2 * sizeof(float), p_points.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon SDF vertex buffer");
 
 			glEnableVertexAttribArray(RSE::ARRAY_VERTEX);
 			glVertexAttribPointer(
 				RSE::ARRAY_VERTEX, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-			glGenBuffers(1, &std::get<10>(*oc));
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc));
-			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc),
-				std::get<7>(*oc) * sizeof(uint32_t), sdf_indices.ptr(), GL_STATIC_DRAW,
+			glGenBuffers(1, &tuple_get<10>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tuple_get<10>(*oc));
+			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, tuple_get<10>(*oc),
+				tuple_get<7>(*oc) * sizeof(uint32_t), sdf_indices.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon SDF index buffer");
 
 			glBindVertexArray(0);
 		}
 		else {
-			glBindBuffer(GL_ARRAY_BUFFER, std::get<8>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, tuple_get<8>(*oc));
 			glBufferData(GL_ARRAY_BUFFER, p_points.size() * 2 * sizeof(float), p_points.ptr(),
 				GL_STATIC_DRAW);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tuple_get<10>(*oc));
 			glBufferData(GL_ELEMENT_ARRAY_BUFFER, sdf_indices.size() * sizeof(uint32_t),
 				sdf_indices.ptr(), GL_STATIC_DRAW);
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -2534,7 +2535,7 @@ void RasterizerCanvasGLES3::occluder_polygon_set_cull_mode(
 {
 	OccluderPolygon* oc = occluder_polygon_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(oc);
-	std::get<0>(*oc) = p_mode;
+	tuple_get<0>(*oc) = p_mode;
 }
 
 void RasterizerCanvasGLES3::set_shadow_texture_size(int p_size)
@@ -3250,9 +3251,9 @@ void RasterizerCanvasGLES3::initialize()
 	global_defines += "#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
 	global_defines += "#define MAX_LIGHTS " + itos(max_lights_per_render) + "\n";
 
-	std::get<0>(*GLES3::MaterialStorage::shaders).initialize(global_defines, 1);
+	tuple_get<0>(*GLES3::MaterialStorage::shaders).initialize(global_defines, 1);
 	canvas_shader_default_version =
-		std::get<0>(*GLES3::MaterialStorage::shaders).version_create();
+		tuple_get<0>(*GLES3::MaterialStorage::shaders).version_create();
 
 	shadow_render_shader.initialize();
 	shadow_render_shader_version = shadow_render_shader.version_create();
@@ -3318,7 +3319,7 @@ void fragment() {
 
 void RasterizerCanvasGLES3::finalize()
 {
-	std::get<0>(*GLES3::MaterialStorage::shaders).version_free(canvas_shader_default_version);
+	tuple_get<0>(*GLES3::MaterialStorage::shaders).version_free(canvas_shader_default_version);
 	shadow_render_shader.version_free(shadow_render_shader_version);
 	GLES3::MaterialStorage::material_free(default_canvas_group_material);
 	GLES3::MaterialStorage::shader_free(default_canvas_group_shader);
@@ -5122,8 +5123,8 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 	int skin_stride = 0;
 
 	for (int i = 0; i < RSE::ARRAY_INDEX; i++) {
-		std::get<0>(attribs[i]) = false;
-		std::get<1>(attribs[i]) = false;
+		tuple_get<0>(attribs[i]) = false;
+		tuple_get<1>(attribs[i]) = false;
 		if (!(s->format & (1ULL << i))) {
 			continue;
 		}
@@ -5131,38 +5132,38 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 		if ((p_input_mask & (1ULL << i))) {
 			// Only enable if it matches input mask.
 			// Iterate over all anyway, so we can calculate stride.
-			std::get<0>(attribs[i]) = true;
+			tuple_get<0>(attribs[i]) = true;
 		}
 
 		switch (i) {
 		case RSE::ARRAY_VERTEX: {
-			std::get<6>(attribs[i]) = 0;
-			std::get<3>(attribs[i]) = GL_FLOAT;
-			std::get<4>(attribs[i]) = GL_FALSE;
+			tuple_get<6>(attribs[i]) = 0;
+			tuple_get<3>(attribs[i]) = GL_FLOAT;
+			tuple_get<4>(attribs[i]) = GL_FALSE;
 			if (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) {
-				std::get<2>(attribs[i]) = 2;
-				position_stride = std::get<2>(attribs[i]) * sizeof(float);
+				tuple_get<2>(attribs[i]) = 2;
+				position_stride = tuple_get<2>(attribs[i]) * sizeof(float);
 			}
 			else {
 				if (!mis && (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) {
-					std::get<2>(attribs[i]) = 4;
-					position_stride = std::get<2>(attribs[i]) * sizeof(uint16_t);
-					std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
-					std::get<4>(attribs[i]) = GL_TRUE;
+					tuple_get<2>(attribs[i]) = 4;
+					position_stride = tuple_get<2>(attribs[i]) * sizeof(uint16_t);
+					tuple_get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+					tuple_get<4>(attribs[i]) = GL_TRUE;
 				}
 				else {
-					std::get<2>(attribs[i]) = 3;
-					position_stride = std::get<2>(attribs[i]) * sizeof(float);
+					tuple_get<2>(attribs[i]) = 3;
+					position_stride = tuple_get<2>(attribs[i]) * sizeof(float);
 				}
 			}
 		} break;
 		case RSE::ARRAY_NORMAL: {
 			if (!mis && (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) {
-				std::get<2>(attribs[i]) = 2;
-				normal_tangent_stride += 2 * std::get<2>(attribs[i]);
+				tuple_get<2>(attribs[i]) = 2;
+				normal_tangent_stride += 2 * tuple_get<2>(attribs[i]);
 			}
 			else {
-				std::get<2>(attribs[i]) = 4;
+				tuple_get<2>(attribs[i]) = 4;
 				// A small trick here: if we are uncompressed and we have normals, but no tangents.
 				// We need the shader to think there are 4 components to "axis_tangent_attrib". So
 				// we give a size of 4, but a stride based on only having 2 elements.
@@ -5177,62 +5178,62 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 			if (mis) {
 				// Transform feedback has interleave all or no attributes. It can't mix
 				// interleaving.
-				std::get<6>(attribs[i]) = position_stride;
+				tuple_get<6>(attribs[i]) = position_stride;
 				normal_tangent_stride += position_stride;
 				position_stride = normal_tangent_stride;
 			}
 			else {
-				std::get<6>(attribs[i]) = position_stride * s->vertex_count;
+				tuple_get<6>(attribs[i]) = position_stride * s->vertex_count;
 			}
-			std::get<3>(attribs[i]) = (mis ? GL_FLOAT : GL_UNSIGNED_SHORT);
-			std::get<4>(attribs[i]) = GL_TRUE;
+			tuple_get<3>(attribs[i]) = (mis ? GL_FLOAT : GL_UNSIGNED_SHORT);
+			tuple_get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		case RSE::ARRAY_TANGENT: {
 			// We never use the tangent attribute. It is always packed in ARRAY_NORMAL, or
 			// ARRAY_VERTEX.
-			std::get<0>(attribs[i]) = false;
-			std::get<1>(attribs[i]) = false;
+			tuple_get<0>(attribs[i]) = false;
+			tuple_get<1>(attribs[i]) = false;
 		} break;
 		case RSE::ARRAY_COLOR: {
-			std::get<6>(attribs[i]) = attributes_stride;
-			std::get<2>(attribs[i]) = 4;
-			std::get<3>(attribs[i]) = GL_UNSIGNED_BYTE;
+			tuple_get<6>(attribs[i]) = attributes_stride;
+			tuple_get<2>(attribs[i]) = 4;
+			tuple_get<3>(attribs[i]) = GL_UNSIGNED_BYTE;
 			attributes_stride += 4;
-			std::get<4>(attribs[i]) = GL_TRUE;
+			tuple_get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		case RSE::ARRAY_TEX_UV: {
-			std::get<6>(attribs[i]) = attributes_stride;
-			std::get<2>(attribs[i]) = 2;
+			tuple_get<6>(attribs[i]) = attributes_stride;
+			tuple_get<2>(attribs[i]) = 2;
 			if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-				std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+				tuple_get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 				attributes_stride += 2 * sizeof(uint16_t);
-				std::get<4>(attribs[i]) = GL_TRUE;
+				tuple_get<4>(attribs[i]) = GL_TRUE;
 			}
 			else {
-				std::get<3>(attribs[i]) = GL_FLOAT;
+				tuple_get<3>(attribs[i]) = GL_FLOAT;
 				attributes_stride += 2 * sizeof(float);
-				std::get<4>(attribs[i]) = GL_FALSE;
+				tuple_get<4>(attribs[i]) = GL_FALSE;
 			}
 		} break;
 		case RSE::ARRAY_TEX_UV2: {
-			std::get<6>(attribs[i]) = attributes_stride;
-			std::get<2>(attribs[i]) = 2;
+			tuple_get<6>(attribs[i]) = attributes_stride;
+			tuple_get<2>(attribs[i]) = 2;
 			if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-				std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+				tuple_get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 				attributes_stride += 2 * sizeof(uint16_t);
-				std::get<4>(attribs[i]) = GL_TRUE;
+				tuple_get<4>(attribs[i]) = GL_TRUE;
 			}
 			else {
-				std::get<3>(attribs[i]) = GL_FLOAT;
+				tuple_get<3>(attribs[i]) = GL_FLOAT;
 				attributes_stride += 2 * sizeof(float);
-				std::get<4>(attribs[i]) = GL_FALSE;
+				tuple_get<4>(attribs[i]) = GL_FALSE;
 			}
 		} break;
 		case RSE::ARRAY_CUSTOM0:
 		case RSE::ARRAY_CUSTOM1:
 		case RSE::ARRAY_CUSTOM2:
 		case RSE::ARRAY_CUSTOM3: {
-			std::get<6>(attribs[i]) = attributes_stride;
+			tuple_get<6>(attribs[i]) = attributes_stride;
 
 			int idx = i - RSE::ARRAY_CUSTOM0;
 			uint32_t fmt_shift[RSE::ARRAY_CUSTOM_COUNT] = {RSE::ARRAY_FORMAT_CUSTOM0_SHIFT,
@@ -5244,25 +5245,25 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 				GL_HALF_FLOAT, GL_FLOAT, GL_FLOAT, GL_FLOAT, GL_FLOAT};
 			GLboolean norm[RSE::ARRAY_CUSTOM_MAX] = {
 				GL_TRUE, GL_TRUE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE};
-			std::get<3>(attribs[i]) = gl_type[fmt];
+			tuple_get<3>(attribs[i]) = gl_type[fmt];
 			attributes_stride += fmtsize[fmt];
-			std::get<2>(attribs[i]) = fmtsize[fmt] / sizeof(float);
-			std::get<4>(attribs[i]) = norm[fmt];
+			tuple_get<2>(attribs[i]) = fmtsize[fmt] / sizeof(float);
+			tuple_get<4>(attribs[i]) = norm[fmt];
 		} break;
 		case RSE::ARRAY_BONES: {
-			std::get<6>(attribs[i]) = skin_stride;
-			std::get<2>(attribs[i]) = 4;
-			std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+			tuple_get<6>(attribs[i]) = skin_stride;
+			tuple_get<2>(attribs[i]) = 4;
+			tuple_get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 			skin_stride += 4 * sizeof(uint16_t);
-			std::get<4>(attribs[i]) = GL_FALSE;
-			std::get<1>(attribs[i]) = true;
+			tuple_get<4>(attribs[i]) = GL_FALSE;
+			tuple_get<1>(attribs[i]) = true;
 		} break;
 		case RSE::ARRAY_WEIGHTS: {
-			std::get<6>(attribs[i]) = skin_stride;
-			std::get<2>(attribs[i]) = 4;
-			std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+			tuple_get<6>(attribs[i]) = skin_stride;
+			tuple_get<2>(attribs[i]) = 4;
+			tuple_get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 			skin_stride += 4 * sizeof(uint16_t);
-			std::get<4>(attribs[i]) = GL_TRUE;
+			tuple_get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		}
 	}
@@ -5271,12 +5272,12 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 	glBindVertexArray(v.vertex_array);
 
 	for (int i = 0; i < RSE::ARRAY_INDEX; i++) {
-		if (!std::get<0>(attribs[i])) {
+		if (!tuple_get<0>(attribs[i])) {
 			glDisableVertexAttribArray(i);
 			continue;
 		}
 		if (i <= RSE::ARRAY_TANGENT) {
-			std::get<5>(attribs[i]) = (i == RSE::ARRAY_VERTEX) ? position_stride : normal_tangent_stride;
+			tuple_get<5>(attribs[i]) = (i == RSE::ARRAY_VERTEX) ? position_stride : normal_tangent_stride;
 			if (mis) {
 				glBindBuffer(GL_ARRAY_BUFFER, mis->vertex_buffers[p_current_vertex_buffer]);
 			}
@@ -5285,21 +5286,21 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 			}
 		}
 		else if (i <= RSE::ARRAY_CUSTOM3) {
-			std::get<5>(attribs[i]) = attributes_stride;
+			tuple_get<5>(attribs[i]) = attributes_stride;
 			glBindBuffer(GL_ARRAY_BUFFER, s->attribute_buffer);
 		}
 		else {
-			std::get<5>(attribs[i]) = skin_stride;
+			tuple_get<5>(attribs[i]) = skin_stride;
 			glBindBuffer(GL_ARRAY_BUFFER, s->skin_buffer);
 		}
 
-		if (std::get<1>(attribs[i])) {
-			glVertexAttribIPointer(i, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<5>(attribs[i]),
-				CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
+		if (tuple_get<1>(attribs[i])) {
+			glVertexAttribIPointer(i, tuple_get<2>(attribs[i]), tuple_get<3>(attribs[i]), tuple_get<5>(attribs[i]),
+				CAST_INT_TO_UCHAR_PTR(tuple_get<6>(attribs[i])));
 		}
 		else {
-			glVertexAttribPointer(i, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<4>(attribs[i]),
-				std::get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
+			glVertexAttribPointer(i, tuple_get<2>(attribs[i]), tuple_get<3>(attribs[i]), tuple_get<4>(attribs[i]),
+				tuple_get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(tuple_get<6>(attribs[i])));
 		}
 		glEnableVertexAttribArray(i);
 	}
@@ -5313,8 +5314,8 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 				glBindBuffer(GL_ARRAY_BUFFER, s->vertex_buffer);
 			}
 
-			glVertexAttribPointer(i + 16, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<4>(attribs[i]),
-				std::get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
+			glVertexAttribPointer(i + 16, tuple_get<2>(attribs[i]), tuple_get<3>(attribs[i]), tuple_get<4>(attribs[i]),
+				tuple_get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(tuple_get<6>(attribs[i])));
 			glEnableVertexAttribArray(i + 16);
 		}
 	}
@@ -7073,7 +7074,7 @@ void ParticlesStorage::initialize()
 		String global_defines;
 		global_defines +=
 			"#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
-		std::get<3>(*MaterialStorage::shaders).initialize(global_defines, 1);
+		tuple_get<3>(*MaterialStorage::shaders).initialize(global_defines, 1);
 	}
 	{
 		// default material and shader for particles shader
@@ -7727,7 +7728,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 			Vector3 scale = to_collider.basis.get_scale();
 			to_collider.basis.orthonormalize();
 
-			if (std::get<0>(*pc) <= RSE::PARTICLES_COLLISION_TYPE_VECTOR_FIELD_ATTRACT) {
+			if (tuple_get<0>(*pc) <= RSE::PARTICLES_COLLISION_TYPE_VECTOR_FIELD_ATTRACT) {
 				// attractor
 				if (frame_params.attractor_count >= ParticlesFrameParams::MAX_ATTRACTORS) {
 					continue;
@@ -7737,14 +7738,14 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					frame_params.attractors[frame_params.attractor_count];
 
 				GLES3::MaterialStorage::store_transform(to_collider, attr.transform);
-				attr.strength = std::get<4>(*pc);
-				attr.attenuation = std::get<5>(*pc);
-				attr.directionality = std::get<6>(*pc);
+				attr.strength = tuple_get<4>(*pc);
+				attr.attenuation = tuple_get<5>(*pc);
+				attr.directionality = tuple_get<6>(*pc);
 
-				switch (std::get<0>(*pc)) {
+				switch (tuple_get<0>(*pc)) {
 				case RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT: {
 					attr.type = ParticlesFrameParams::ATTRACTOR_TYPE_SPHERE;
-					float radius = std::get<2>(*pc);
+					float radius = tuple_get<2>(*pc);
 					radius *= (scale.x + scale.y + scale.z) / 3.0;
 					attr.extents[0] = radius;
 					attr.extents[1] = radius;
@@ -7752,7 +7753,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 				} break;
 				case RSE::PARTICLES_COLLISION_TYPE_BOX_ATTRACT: {
 					attr.type = ParticlesFrameParams::ATTRACTOR_TYPE_BOX;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					attr.extents[0] = extents.x;
 					attr.extents[1] = extents.y;
 					attr.extents[2] = extents.z;
@@ -7777,10 +7778,10 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					frame_params.colliders[frame_params.collider_count];
 
 				GLES3::MaterialStorage::store_transform(to_collider, col.transform);
-				switch (std::get<0>(*pc)) {
+				switch (tuple_get<0>(*pc)) {
 				case RSE::PARTICLES_COLLISION_TYPE_SPHERE_COLLIDE: {
 					col.type = ParticlesFrameParams::COLLISION_TYPE_SPHERE;
-					float radius = std::get<2>(*pc);
+					float radius = tuple_get<2>(*pc);
 					radius *= (scale.x + scale.y + scale.z) / 3.0;
 					col.extents[0] = radius;
 					col.extents[1] = radius;
@@ -7788,7 +7789,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 				} break;
 				case RSE::PARTICLES_COLLISION_TYPE_BOX_COLLIDE: {
 					col.type = ParticlesFrameParams::COLLISION_TYPE_BOX;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					col.extents[0] = extents.x;
 					col.extents[1] = extents.y;
 					col.extents[2] = extents.z;
@@ -7803,11 +7804,11 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					}
 
 					col.type = ParticlesFrameParams::COLLISION_TYPE_HEIGHT_FIELD;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					col.extents[0] = extents.x;
 					col.extents[1] = extents.y;
 					col.extents[2] = extents.z;
-					collision_heightmap_texture = std::get<8>(*pc);
+					collision_heightmap_texture = tuple_get<8>(*pc);
 				} break;
 				default: {
 				}
@@ -7874,20 +7875,20 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 		version = m->shader_data->version;
 	}
 
-	bool success = std::get<3>(*MaterialStorage::shaders).version_bind_shader(
+	bool success = tuple_get<3>(*MaterialStorage::shaders).version_bind_shader(
 		version, variant, specialization);
 	if (!success) {
 		return;
 	}
 
-	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
+	tuple_get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::LIFETIME, p_particles->lifetime, version, variant, specialization);
-	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
+	tuple_get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::CLEAR, p_particles->clear, version, variant, specialization);
-	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
+	tuple_get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::TOTAL_PARTICLES, uint32_t(p_particles->amount), version, variant,
 		specialization);
-	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
+	tuple_get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::USE_FRACTIONAL_DELTA, p_particles->fractional_delta, version, variant,
 		specialization);
 
@@ -8494,14 +8495,14 @@ void ParticlesStorage::particles_collision_free(RID p_rid)
 {
 	ParticlesCollision* particles_collision = particles_collision_owner.get_or_null(p_rid);
 
-	if (std::get<8>(*particles_collision) != 0) {
+	if (tuple_get<8>(*particles_collision) != 0) {
 		GLES3::Utilities::texture_free_data(
-			std::get<8>(*particles_collision));
-		std::get<8>(*particles_collision) = 0;
-		glDeleteFramebuffers(1, &std::get<9>(*particles_collision));
-		std::get<9>(*particles_collision) = 0;
+			tuple_get<8>(*particles_collision));
+		tuple_get<8>(*particles_collision) = 0;
+		glDeleteFramebuffers(1, &tuple_get<9>(*particles_collision));
+		tuple_get<9>(*particles_collision) = 0;
 	}
-	std::get<13>(*particles_collision).deleted_notify(p_rid);
+	tuple_get<13>(*particles_collision).deleted_notify(p_rid);
 	particles_collision_owner.free(p_rid);
 }
 
@@ -8512,27 +8513,27 @@ GLuint ParticlesStorage::particles_collision_get_heightfield_framebuffer(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, 0);
 	ERR_FAIL_COND_V(
-		std::get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, 0);
+		tuple_get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, 0);
 
-	if (std::get<8>(*particles_collision) == 0) {
+	if (tuple_get<8>(*particles_collision) == 0) {
 		// create
 		const int resolutions[RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_MAX] = {
 			256, 512, 1024, 2048, 4096, 8192};
 		Size2i size;
-		if (std::get<3>(*particles_collision).x > std::get<3>(*particles_collision).z) {
-			size.x = resolutions[std::get<12>(*particles_collision)];
+		if (tuple_get<3>(*particles_collision).x > tuple_get<3>(*particles_collision).z) {
+			size.x = resolutions[tuple_get<12>(*particles_collision)];
 			size.y =
-				int32_t(std::get<3>(*particles_collision).z / std::get<3>(*particles_collision).x * size.x);
+				int32_t(tuple_get<3>(*particles_collision).z / tuple_get<3>(*particles_collision).x * size.x);
 		}
 		else {
-			size.y = resolutions[std::get<12>(*particles_collision)];
+			size.y = resolutions[tuple_get<12>(*particles_collision)];
 			size.x =
-				int32_t(std::get<3>(*particles_collision).x / std::get<3>(*particles_collision).z * size.y);
+				int32_t(tuple_get<3>(*particles_collision).x / tuple_get<3>(*particles_collision).z * size.y);
 		}
 
-		glGenTextures(1, &std::get<8>(*particles_collision));
+		glGenTextures(1, &tuple_get<8>(*particles_collision));
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, std::get<8>(*particles_collision));
+		glBindTexture(GL_TEXTURE_2D, tuple_get<8>(*particles_collision));
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, size.x, size.y, 0, GL_DEPTH_COMPONENT,
 			GL_FLOAT, nullptr);
 
@@ -8543,10 +8544,10 @@ GLuint ParticlesStorage::particles_collision_get_heightfield_framebuffer(
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 
-		glGenFramebuffers(1, &std::get<9>(*particles_collision));
-		glBindFramebuffer(GL_FRAMEBUFFER, std::get<9>(*particles_collision));
+		glGenFramebuffers(1, &tuple_get<9>(*particles_collision));
+		glBindFramebuffer(GL_FRAMEBUFFER, tuple_get<9>(*particles_collision));
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
-			std::get<8>(*particles_collision), 0);
+			tuple_get<8>(*particles_collision), 0);
 #ifdef DEBUG_ENABLED
 		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
@@ -8555,16 +8556,16 @@ GLuint ParticlesStorage::particles_collision_get_heightfield_framebuffer(
 		}
 #endif
 		GLES3::Utilities::texture_allocated_data(
-			std::get<8>(*particles_collision), size.x * size.y * 4,
+			tuple_get<8>(*particles_collision), size.x * size.y * 4,
 			"Particles collision heightfield texture");
 
-		std::get<10>(*particles_collision) = size;
+		tuple_get<10>(*particles_collision) = size;
 
 		glBindTexture(GL_TEXTURE_2D, 0);
 		glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 	}
 
-	return std::get<9>(*particles_collision);
+	return tuple_get<9>(*particles_collision);
 }
 
 void ParticlesStorage::particles_collision_set_collision_type(
@@ -8574,20 +8575,20 @@ void ParticlesStorage::particles_collision_set_collision_type(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	if (p_type == std::get<0>(*particles_collision)) {
+	if (p_type == tuple_get<0>(*particles_collision)) {
 		return;
 	}
 
-	if (std::get<8>(*particles_collision) != 0) {
+	if (tuple_get<8>(*particles_collision) != 0) {
 		GLES3::Utilities::texture_free_data(
-			std::get<8>(*particles_collision));
-		std::get<8>(*particles_collision) = 0;
-		glDeleteFramebuffers(1, &std::get<9>(*particles_collision));
-		std::get<9>(*particles_collision) = 0;
+			tuple_get<8>(*particles_collision));
+		tuple_get<8>(*particles_collision) = 0;
+		glDeleteFramebuffers(1, &tuple_get<9>(*particles_collision));
+		tuple_get<9>(*particles_collision) = 0;
 	}
 
-	std::get<0>(*particles_collision) = p_type;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<0>(*particles_collision) = p_type;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_cull_mask(
@@ -8596,8 +8597,8 @@ void ParticlesStorage::particles_collision_set_cull_mask(
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<1>(*particles_collision) = p_cull_mask;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
+	tuple_get<1>(*particles_collision) = p_cull_mask;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
 }
 
 uint32_t ParticlesStorage::particles_collision_get_cull_mask(RID p_particles_collision)
@@ -8605,7 +8606,7 @@ uint32_t ParticlesStorage::particles_collision_get_cull_mask(RID p_particles_col
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, 0);
-	return std::get<1>(*particles_collision);
+	return tuple_get<1>(*particles_collision);
 }
 
 void ParticlesStorage::particles_collision_set_sphere_radius(
@@ -8615,8 +8616,8 @@ void ParticlesStorage::particles_collision_set_sphere_radius(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<2>(*particles_collision) = p_radius;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<2>(*particles_collision) = p_radius;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_box_extents(
@@ -8626,8 +8627,8 @@ void ParticlesStorage::particles_collision_set_box_extents(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<3>(*particles_collision) = p_extents;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<3>(*particles_collision) = p_extents;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_attractor_strength(
@@ -8637,7 +8638,7 @@ void ParticlesStorage::particles_collision_set_attractor_strength(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<4>(*particles_collision) = p_strength;
+	tuple_get<4>(*particles_collision) = p_strength;
 }
 
 void ParticlesStorage::particles_collision_set_attractor_directionality(
@@ -8647,7 +8648,7 @@ void ParticlesStorage::particles_collision_set_attractor_directionality(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<6>(*particles_collision) = p_directionality;
+	tuple_get<6>(*particles_collision) = p_directionality;
 }
 
 void ParticlesStorage::particles_collision_set_attractor_attenuation(
@@ -8657,7 +8658,7 @@ void ParticlesStorage::particles_collision_set_attractor_attenuation(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<5>(*particles_collision) = p_curve;
+	tuple_get<5>(*particles_collision) = p_curve;
 }
 
 void ParticlesStorage::particles_collision_set_field_texture(
@@ -8672,7 +8673,7 @@ void ParticlesStorage::particles_collision_height_field_update(RID p_particles_c
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_height_field_resolution(
@@ -8683,18 +8684,18 @@ void ParticlesStorage::particles_collision_set_height_field_resolution(
 	ERR_FAIL_NULL(particles_collision);
 	ERR_FAIL_INDEX(p_resolution, RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_MAX);
 
-	if (std::get<12>(*particles_collision) == p_resolution) {
+	if (tuple_get<12>(*particles_collision) == p_resolution) {
 		return;
 	}
 
-	std::get<12>(*particles_collision) = p_resolution;
+	tuple_get<12>(*particles_collision) = p_resolution;
 
-	if (std::get<8>(*particles_collision) != 0) {
+	if (tuple_get<8>(*particles_collision) != 0) {
 		GLES3::Utilities::texture_free_data(
-			std::get<8>(*particles_collision));
-		std::get<8>(*particles_collision) = 0;
-		glDeleteFramebuffers(1, &std::get<9>(*particles_collision));
-		std::get<9>(*particles_collision) = 0;
+			tuple_get<8>(*particles_collision));
+		tuple_get<8>(*particles_collision) = 0;
+		glDeleteFramebuffers(1, &tuple_get<9>(*particles_collision));
+		tuple_get<9>(*particles_collision) = 0;
 	}
 }
 
@@ -8704,18 +8705,18 @@ AABB ParticlesStorage::particles_collision_get_aabb(RID p_particles_collision)
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, AABB());
 
-	switch (std::get<0>(*particles_collision)) {
+	switch (tuple_get<0>(*particles_collision)) {
 	case RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT:
 	case RSE::PARTICLES_COLLISION_TYPE_SPHERE_COLLIDE: {
 		AABB aabb;
-		aabb.position = -Vector3(1, 1, 1) * std::get<2>(*particles_collision);
-		aabb.size = Vector3(2, 2, 2) * std::get<2>(*particles_collision);
+		aabb.position = -Vector3(1, 1, 1) * tuple_get<2>(*particles_collision);
+		aabb.size = Vector3(2, 2, 2) * tuple_get<2>(*particles_collision);
 		return aabb;
 	}
 	default: {
 		AABB aabb;
-		aabb.position = -std::get<3>(*particles_collision);
-		aabb.size = std::get<3>(*particles_collision) * 2;
+		aabb.position = -tuple_get<3>(*particles_collision);
+		aabb.size = tuple_get<3>(*particles_collision) * 2;
 		return aabb;
 	}
 	}
@@ -8726,7 +8727,7 @@ Vector3 ParticlesStorage::particles_collision_get_extents(RID p_particles_collis
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, Vector3());
-	return std::get<3>(*particles_collision);
+	return tuple_get<3>(*particles_collision);
 }
 
 bool ParticlesStorage::particles_collision_is_heightfield(RID p_particles_collision)
@@ -8734,7 +8735,7 @@ bool ParticlesStorage::particles_collision_is_heightfield(RID p_particles_collis
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, false);
-	return std::get<0>(*particles_collision) == RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE;
+	return tuple_get<0>(*particles_collision) == RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE;
 }
 
 uint32_t ParticlesStorage::particles_collision_get_height_field_mask(
@@ -8743,7 +8744,7 @@ uint32_t ParticlesStorage::particles_collision_get_height_field_mask(
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, false);
-	return std::get<11>(*particles_collision);
+	return tuple_get<11>(*particles_collision);
 }
 
 void ParticlesStorage::particles_collision_set_height_field_mask(
@@ -8752,7 +8753,7 @@ void ParticlesStorage::particles_collision_set_height_field_mask(
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<11>(*particles_collision) = p_heightfield_mask;
+	tuple_get<11>(*particles_collision) = p_heightfield_mask;
 }
 
 Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles_collision)
@@ -8760,7 +8761,7 @@ Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles
 	ParticlesCollision* pc = particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(pc, nullptr);
 
-	return &std::get<13>(*pc);
+	return &tuple_get<13>(*pc);
 }
 
 // ---------------------------------------------------------------------------

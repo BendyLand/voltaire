@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -225,16 +226,16 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 	}
 
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (!std::get<4>(shader->vfunctions[i])) {
+		if (!tuple_get<4>(shader->vfunctions[i])) {
 			continue;
 		}
 
-		if (std::get<0>(shader->vfunctions[i]) == p_identifier) {
+		if (tuple_get<0>(shader->vfunctions[i]) == p_identifier) {
 			if (r_data_type) {
-				*r_data_type = std::get<2>(shader->vfunctions[i])->return_type;
+				*r_data_type = tuple_get<2>(shader->vfunctions[i])->return_type;
 			}
 			if (r_array_size) {
-				*r_array_size = std::get<2>(shader->vfunctions[i])->return_array_size;
+				*r_array_size = tuple_get<2>(shader->vfunctions[i])->return_array_size;
 			}
 			if (r_type) {
 				*r_type = IDENTIFIER_FUNCTION;
@@ -3025,18 +3026,18 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 	Vector<OverloadErrorInfo> overload_errors;
 
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (rname != std::get<1>(shader->vfunctions[i])) {
+		if (rname != tuple_get<1>(shader->vfunctions[i])) {
 			continue;
 		}
 		exists = true;
 
-		if (!std::get<4>(shader->vfunctions[i])) {
+		if (!tuple_get<4>(shader->vfunctions[i])) {
 			_set_error(
 				vformat(RTR("Function '%s' can't be called from source code."), String(name)));
 			return false;
 		}
 
-		FunctionNode* pfunc = std::get<2>(shader->vfunctions[i]);
+		FunctionNode* pfunc = tuple_get<2>(shader->vfunctions[i]);
 		arg_list.clear();
 		for (int j = 0; j < pfunc->func_arguments.size(); j++) {
 			if (j > 0) {
@@ -4092,12 +4093,12 @@ String ShaderCompiler::_get_sampler_name(
 	ShaderLanguage::TextureFilter p_filter, ShaderLanguage::TextureRepeat p_repeat)
 {
 	if (p_filter == ShaderLanguage::FILTER_DEFAULT) {
-		ERR_FAIL_COND_V(std::get<4>(actions) == ShaderLanguage::FILTER_DEFAULT, String());
-		p_filter = std::get<4>(actions);
+		ERR_FAIL_COND_V(tuple_get<4>(actions) == ShaderLanguage::FILTER_DEFAULT, String());
+		p_filter = tuple_get<4>(actions);
 	}
 	if (p_repeat == ShaderLanguage::REPEAT_DEFAULT) {
-		ERR_FAIL_COND_V(std::get<5>(actions) == ShaderLanguage::REPEAT_DEFAULT, String());
-		p_repeat = std::get<5>(actions);
+		ERR_FAIL_COND_V(tuple_get<5>(actions) == ShaderLanguage::REPEAT_DEFAULT, String());
+		p_repeat = tuple_get<5>(actions);
 	}
 	constexpr const char* name_mapping[] = {"SAMPLER_NEAREST_CLAMP", "SAMPLER_LINEAR_CLAMP",
 		"SAMPLER_NEAREST_WITH_MIPMAPS_CLAMP", "SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP",
@@ -4117,7 +4118,7 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 	int fidx = -1;
 
 	for (int i = 0; i < p_node->vfunctions.size(); i++) {
-		if (std::get<0>(p_node->vfunctions[i]) == p_for_func) {
+		if (tuple_get<0>(p_node->vfunctions[i]) == p_for_func) {
 			fidx = i;
 			break;
 		}
@@ -4127,7 +4128,7 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 
 	Vector<String> uses_functions;
 
-	for (const String& E : std::get<3>(p_node->vfunctions[fidx])) {
+	for (const String& E : tuple_get<3>(p_node->vfunctions[fidx])) {
 		uses_functions.push_back(E);
 	}
 	uses_functions.sort(); // ensure order is deterministic so the
@@ -4143,8 +4144,8 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 		SL::FunctionNode* fnode = nullptr;
 
 		for (int i = 0; i < p_node->vfunctions.size(); i++) {
-			if (std::get<0>(p_node->vfunctions[i]) == uses_functions[k]) {
-				fnode = std::get<2>(p_node->vfunctions[i]);
+			if (tuple_get<0>(p_node->vfunctions[i]) == uses_functions[k]) {
+				fnode = tuple_get<2>(p_node->vfunctions[i]);
 				break;
 			}
 		}
@@ -4285,19 +4286,19 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		// Render modes.
 
 		for (int i = 0; i < pnode->render_modes.size(); i++) {
-			if (std::get<1>(p_default_actions).has(pnode->render_modes[i]) &&
+			if (tuple_get<1>(p_default_actions).has(pnode->render_modes[i]) &&
 				!used_rmode_defines.has(pnode->render_modes[i])) {
-				std::get<0>(r_gen_code).push_back(
-					std::get<1>(p_default_actions)[pnode->render_modes[i]]);
+				tuple_get<0>(r_gen_code).push_back(
+					tuple_get<1>(p_default_actions)[pnode->render_modes[i]]);
 				used_rmode_defines.insert(pnode->render_modes[i]);
 			}
 
-			if (std::get<2>(p_actions).has(pnode->render_modes[i])) {
-				*std::get<2>(p_actions)[pnode->render_modes[i]] = true;
+			if (tuple_get<2>(p_actions).has(pnode->render_modes[i])) {
+				*tuple_get<2>(p_actions)[pnode->render_modes[i]] = true;
 			}
 
-			if (std::get<1>(p_actions).has(pnode->render_modes[i])) {
-				Pair<int*, int>& p = std::get<1>(p_actions)[pnode->render_modes[i]];
+			if (tuple_get<1>(p_actions).has(pnode->render_modes[i])) {
+				Pair<int*, int>& p = tuple_get<1>(p_actions)[pnode->render_modes[i]];
 				*p.first = p.second;
 			}
 		}
@@ -4305,16 +4306,16 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		// Stencil modes.
 
 		for (int i = 0; i < pnode->stencil_modes.size(); i++) {
-			if (std::get<5>(p_actions).has(pnode->stencil_modes[i])) {
-				Pair<int*, int>& p = std::get<5>(p_actions)[pnode->stencil_modes[i]];
+			if (tuple_get<5>(p_actions).has(pnode->stencil_modes[i])) {
+				Pair<int*, int>& p = tuple_get<5>(p_actions)[pnode->stencil_modes[i]];
 				*p.first = p.second;
 			}
 		}
 
 		// Stencil reference value.
 
-		if (std::get<6>(p_actions) && pnode->stencil_reference != -1) {
-			*std::get<6>(p_actions) = pnode->stencil_reference;
+		if (tuple_get<6>(p_actions) && pnode->stencil_reference != -1) {
+			*tuple_get<6>(p_actions) = pnode->stencil_reference;
 		}
 
 		// structs
@@ -4348,7 +4349,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			struct_code += ";\n";
 
 			for (int j = 0; j < STAGE_MAX; j++) {
-				std::get<5>(r_gen_code)[j] += struct_code;
+				tuple_get<5>(r_gen_code)[j] += struct_code;
 			}
 		}
 
@@ -4377,7 +4378,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 
-		std::get<1>(r_gen_code).resize(max_texture_uniforms);
+		tuple_get<1>(r_gen_code).resize(max_texture_uniforms);
 
 		Vector<int> uniform_sizes;
 		Vector<int> uniform_alignments;
@@ -4404,7 +4405,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 			if (uniform.scope == SL::ShaderNode::Uniform::SCOPE_INSTANCE) {
 				// insert, but don't generate any code.
-				std::get<7>(p_actions)->insert(uniform_name, uniform);
+				tuple_get<7>(p_actions)->insert(uniform_name, uniform);
 				continue; // Instances are indexed directly, don't need index uniforms.
 			}
 
@@ -4421,8 +4422,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			if (SL::is_sampler_type(uniform.type)) {
 				// Texture layouts are different for OpenGL GLSL and Vulkan GLSL
 				if (!Renderer::is_low_end()) {
-					ucode = "layout(set = " + itos(std::get<7>(actions)) + ", binding = " +
-							itos(std::get<6>(actions) + uniform.texture_binding) +
+					ucode = "layout(set = " + itos(tuple_get<7>(actions)) + ", binding = " +
+							itos(tuple_get<6>(actions) + uniform.texture_binding) +
 							") ";
 				}
 				ucode += "uniform ";
@@ -4449,23 +4450,23 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			ucode += ";\n";
 			if (SL::is_sampler_type(uniform.type)) {
 				for (int j = 0; j < STAGE_MAX; j++) {
-					std::get<5>(r_gen_code)[j] += ucode;
+					tuple_get<5>(r_gen_code)[j] += ucode;
 				}
 
 				GeneratedCodeTexture texture;
-				std::get<0>(texture) = uniform_name;
-				std::get<2>(texture) = uniform.hint;
-				std::get<1>(texture) = uniform.type;
-				std::get<3>(texture) = uniform.use_color;
-				std::get<4>(texture) = uniform.filter;
-				std::get<5>(texture) = uniform.repeat;
-				std::get<6>(texture) = uniform.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL;
-				std::get<7>(texture) = uniform.array_size;
-				if (std::get<6>(texture)) {
-					std::get<7>(r_gen_code) = true;
+				tuple_get<0>(texture) = uniform_name;
+				tuple_get<2>(texture) = uniform.hint;
+				tuple_get<1>(texture) = uniform.type;
+				tuple_get<3>(texture) = uniform.use_color;
+				tuple_get<4>(texture) = uniform.filter;
+				tuple_get<5>(texture) = uniform.repeat;
+				tuple_get<6>(texture) = uniform.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL;
+				tuple_get<7>(texture) = uniform.array_size;
+				if (tuple_get<6>(texture)) {
+					tuple_get<7>(r_gen_code) = true;
 				}
 
-				std::get<1>(r_gen_code).write[uniform.texture_order] = texture;
+				tuple_get<1>(r_gen_code).write[uniform.texture_order] = texture;
 			}
 			else {
 				if (!uses_uniforms) {
@@ -4500,11 +4501,11 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				}
 			}
 
-			std::get<7>(p_actions)->insert(uniform_name, uniform);
+			tuple_get<7>(p_actions)->insert(uniform_name, uniform);
 		}
 
 		for (int i = 0; i < max_uniforms; i++) {
-			std::get<4>(r_gen_code) += uniform_defines[i];
+			tuple_get<4>(r_gen_code) += uniform_defines[i];
 		}
 
 		// add up
@@ -4516,18 +4517,18 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				offset += uniform_alignments[i] - align;
 			}
 
-			std::get<2>(r_gen_code).push_back(offset);
+			tuple_get<2>(r_gen_code).push_back(offset);
 
 			offset += uniform_sizes[i];
 		}
 
-		std::get<3>(r_gen_code) = offset;
+		tuple_get<3>(r_gen_code) = offset;
 
-		if (std::get<3>(r_gen_code) % 16 != 0) { // UBO sizes must be multiples of 16
-			std::get<3>(r_gen_code) += 16 - (std::get<3>(r_gen_code) % 16);
+		if (tuple_get<3>(r_gen_code) % 16 != 0) { // UBO sizes must be multiples of 16
+			tuple_get<3>(r_gen_code) += 16 - (tuple_get<3>(r_gen_code) % 16);
 		}
 
-		uint32_t index = std::get<11>(p_default_actions);
+		uint32_t index = tuple_get<11>(p_default_actions);
 
 		List<Pair<String, SL::ShaderNode::Varying>> var_frag_to_light;
 
@@ -4570,11 +4571,11 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			vcode += ";\n";
 			// GLSL ES 3.0 does not allow layout qualifiers for varyings
 			if (!Renderer::is_low_end()) {
-				std::get<5>(r_gen_code)[STAGE_VERTEX] += "layout(location=" + itos(index) + ") ";
-				std::get<5>(r_gen_code)[STAGE_FRAGMENT] += "layout(location=" + itos(index) + ") ";
+				tuple_get<5>(r_gen_code)[STAGE_VERTEX] += "layout(location=" + itos(index) + ") ";
+				tuple_get<5>(r_gen_code)[STAGE_FRAGMENT] += "layout(location=" + itos(index) + ") ";
 			}
-			std::get<5>(r_gen_code)[STAGE_VERTEX] += interp_mode + "out " + vcode;
-			std::get<5>(r_gen_code)[STAGE_FRAGMENT] += interp_mode + "in " + vcode;
+			tuple_get<5>(r_gen_code)[STAGE_VERTEX] += interp_mode + "out " + vcode;
+			tuple_get<5>(r_gen_code)[STAGE_FRAGMENT] += interp_mode + "in " + vcode;
 
 			index += inc;
 		}
@@ -4592,7 +4593,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				gcode += ";\n";
 			}
 			gcode += "} frag_to_light;\n";
-			std::get<5>(r_gen_code)[STAGE_FRAGMENT] += gcode;
+			tuple_get<5>(r_gen_code)[STAGE_FRAGMENT] += gcode;
 		}
 
 		for (int i = 0; i < pnode->vconstants.size(); i++) {
@@ -4617,7 +4618,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				cnode.initializer, p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
 			gcode += ";\n";
 			for (int j = 0; j < STAGE_MAX; j++) {
-				std::get<5>(r_gen_code)[j] += gcode;
+				tuple_get<5>(r_gen_code)[j] += gcode;
 			}
 		}
 
@@ -4625,7 +4626,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 		// code for functions
 		for (int i = 0; i < pnode->vfunctions.size(); i++) {
-			SL::FunctionNode* fnode = std::get<2>(pnode->vfunctions[i]);
+			SL::FunctionNode* fnode = tuple_get<2>(pnode->vfunctions[i]);
 			function = fnode;
 			current_func_name = fnode->name;
 			function_code[fnode->name] = _dump_node_code(
@@ -4638,17 +4639,17 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		HashSet<String> added_funcs_per_stage[STAGE_MAX];
 
 		for (int i = 0; i < pnode->vfunctions.size(); i++) {
-			SL::FunctionNode* fnode = std::get<2>(pnode->vfunctions[i]);
+			SL::FunctionNode* fnode = tuple_get<2>(pnode->vfunctions[i]);
 
 			function = fnode;
 
 			current_func_name = fnode->name;
 
-			if (std::get<0>(p_actions).has(fnode->name)) {
-				Stage stage = std::get<0>(p_actions)[fnode->name];
+			if (tuple_get<0>(p_actions).has(fnode->name)) {
+				Stage stage = tuple_get<0>(p_actions)[fnode->name];
 				_dump_function_deps(pnode, fnode->name, function_code,
-					std::get<5>(r_gen_code)[stage], added_funcs_per_stage[stage]);
-				std::get<6>(r_gen_code)[fnode->name] = function_code[fnode->name];
+					tuple_get<5>(r_gen_code)[stage], added_funcs_per_stage[stage]);
+				tuple_get<6>(r_gen_code)[fnode->name] = function_code[fnode->name];
 			}
 
 			function = nullptr;
@@ -4759,8 +4760,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		bool use_fragment_varying = false;
 
 		if (!vnode->is_local &&
-			!(std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
+			!(tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
 			if (p_assigning) {
 				if (shader->varyings.has(vnode->name)) {
 					use_fragment_varying = true;
@@ -4773,28 +4774,28 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 
-		if (p_assigning && std::get<4>(p_actions).has(vnode->name)) {
-			*std::get<4>(p_actions)[vnode->name] = true;
+		if (p_assigning && tuple_get<4>(p_actions).has(vnode->name)) {
+			*tuple_get<4>(p_actions)[vnode->name] = true;
 		}
 
-		if (std::get<2>(p_default_actions).has(vnode->name) &&
+		if (tuple_get<2>(p_default_actions).has(vnode->name) &&
 			!used_name_defines.has(vnode->name)) {
-			String define = std::get<2>(p_default_actions)[vnode->name];
+			String define = tuple_get<2>(p_default_actions)[vnode->name];
 			if (define.begins_with("@")) {
-				define = std::get<2>(p_default_actions)[define.substr(1)];
+				define = tuple_get<2>(p_default_actions)[define.substr(1)];
 			}
-			std::get<0>(r_gen_code).push_back(define);
+			tuple_get<0>(r_gen_code).push_back(define);
 			used_name_defines.insert(vnode->name);
 		}
 
-		if (std::get<3>(p_actions).has(vnode->name) &&
+		if (tuple_get<3>(p_actions).has(vnode->name) &&
 			!used_flag_pointers.has(vnode->name)) {
-			*std::get<3>(p_actions)[vnode->name] = true;
+			*tuple_get<3>(p_actions)[vnode->name] = true;
 			used_flag_pointers.insert(vnode->name);
 		}
 
-		if (std::get<0>(p_default_actions).has(vnode->name)) {
-			code = std::get<0>(p_default_actions)[vnode->name];
+		if (tuple_get<0>(p_default_actions).has(vnode->name)) {
+			code = tuple_get<0>(p_default_actions)[vnode->name];
 		}
 		else {
 			bool param_found = false;
@@ -4814,18 +4815,18 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 					if (u.hint == ShaderLanguage::ShaderNode::Uniform::HINT_SCREEN_TEXTURE) {
 						name = "color_buffer";
 						if (u.filter >= ShaderLanguage::FILTER_NEAREST_MIPMAP) {
-							std::get<10>(r_gen_code) = true;
+							tuple_get<10>(r_gen_code) = true;
 						}
-						std::get<11>(r_gen_code) = true;
+						tuple_get<11>(r_gen_code) = true;
 					}
 					else if (u.hint ==
 							   ShaderLanguage::ShaderNode::Uniform::HINT_NORMAL_ROUGHNESS_TEXTURE) {
 						name = "normal_roughness_buffer";
-						std::get<13>(r_gen_code) = true;
+						tuple_get<13>(r_gen_code) = true;
 					}
 					else if (u.hint == ShaderLanguage::ShaderNode::Uniform::HINT_DEPTH_TEXTURE) {
 						name = "depth_buffer";
-						std::get<12>(r_gen_code) = true;
+						tuple_get<12>(r_gen_code) = true;
 					}
 					else if (u.hint == ShaderLanguage::ShaderNode::Uniform::HINT_BLIT_SOURCE0) {
 						name = "source0";
@@ -4849,22 +4850,22 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 					// a scalar or vector
 					if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL) {
 						code =
-							std::get<8>(actions) + _mkid(vnode->name); // texture, use as is
+							tuple_get<8>(actions) + _mkid(vnode->name); // texture, use as is
 						// global variable, this means the code points to an index to the global
 						// table
 						code = _get_global_shader_uniform_from_type_and_index(
-							std::get<9>(p_default_actions), code, u.type);
+							tuple_get<9>(p_default_actions), code, u.type);
 					}
 					else if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
 						// instance variable, index it as such
-						code = "(" + std::get<10>(p_default_actions) + "+" +
+						code = "(" + tuple_get<10>(p_default_actions) + "+" +
 							   itos(u.instance_index) + "u)";
 						code = _get_global_shader_uniform_from_type_and_index(
-							std::get<9>(p_default_actions), code, u.type);
+							tuple_get<9>(p_default_actions), code, u.type);
 					}
 					else {
 						// regular uniform, index from UBO
-						code = std::get<8>(actions) + _mkid(vnode->name);
+						code = tuple_get<8>(actions) + _mkid(vnode->name);
 					}
 				}
 
@@ -4878,13 +4879,13 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		}
 
 		if (vnode->name == time_name) {
-			if (std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
-				std::get<9>(r_gen_code) = true;
+			if (tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
+				tuple_get<9>(r_gen_code) = true;
 			}
-			if (std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
-				std::get<8>(r_gen_code) = true;
+			if (tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
+				tuple_get<8>(r_gen_code) = true;
 			}
 		}
 
@@ -4916,8 +4917,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		bool use_fragment_varying = false;
 
 		if (!anode->is_local &&
-			!(std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
+			!(tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
 			if (anode->assign_expression != nullptr && shader->varyings.has(anode->name)) {
 				use_fragment_varying = true;
 			}
@@ -4935,28 +4936,28 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 
-		if (p_assigning && std::get<4>(p_actions).has(anode->name)) {
-			*std::get<4>(p_actions)[anode->name] = true;
+		if (p_assigning && tuple_get<4>(p_actions).has(anode->name)) {
+			*tuple_get<4>(p_actions)[anode->name] = true;
 		}
 
-		if (std::get<2>(p_default_actions).has(anode->name) &&
+		if (tuple_get<2>(p_default_actions).has(anode->name) &&
 			!used_name_defines.has(anode->name)) {
-			String define = std::get<2>(p_default_actions)[anode->name];
+			String define = tuple_get<2>(p_default_actions)[anode->name];
 			if (define.begins_with("@")) {
-				define = std::get<2>(p_default_actions)[define.substr(1)];
+				define = tuple_get<2>(p_default_actions)[define.substr(1)];
 			}
-			std::get<0>(r_gen_code).push_back(define);
+			tuple_get<0>(r_gen_code).push_back(define);
 			used_name_defines.insert(anode->name);
 		}
 
-		if (std::get<3>(p_actions).has(anode->name) &&
+		if (tuple_get<3>(p_actions).has(anode->name) &&
 			!used_flag_pointers.has(anode->name)) {
-			*std::get<3>(p_actions)[anode->name] = true;
+			*tuple_get<3>(p_actions)[anode->name] = true;
 			used_flag_pointers.insert(anode->name);
 		}
 
-		if (std::get<0>(p_default_actions).has(anode->name)) {
-			code = std::get<0>(p_default_actions)[anode->name];
+		if (tuple_get<0>(p_default_actions).has(anode->name)) {
+			code = tuple_get<0>(p_default_actions)[anode->name];
 		}
 		else {
 			bool param_found = false;
@@ -4978,22 +4979,22 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 					// a scalar or vector
 					if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL) {
 						code =
-							std::get<8>(actions) + _mkid(anode->name); // texture, use as is
+							tuple_get<8>(actions) + _mkid(anode->name); // texture, use as is
 						// global variable, this means the code points to an index to the global
 						// table
 						code = _get_global_shader_uniform_from_type_and_index(
-							std::get<9>(p_default_actions), code, u.type);
+							tuple_get<9>(p_default_actions), code, u.type);
 					}
 					else if (u.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
 						// instance variable, index it as such
-						code = "(" + std::get<10>(p_default_actions) + "+" +
+						code = "(" + tuple_get<10>(p_default_actions) + "+" +
 							   itos(u.instance_index) + "u)";
 						code = _get_global_shader_uniform_from_type_and_index(
-							std::get<9>(p_default_actions), code, u.type);
+							tuple_get<9>(p_default_actions), code, u.type);
 					}
 					else {
 						// regular uniform, index from UBO
-						code = std::get<8>(actions) + _mkid(anode->name);
+						code = tuple_get<8>(actions) + _mkid(anode->name);
 					}
 				}
 			}
@@ -5023,13 +5024,13 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		}
 
 		if (anode->name == time_name) {
-			if (std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
-				std::get<9>(r_gen_code) = true;
+			if (tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
+				tuple_get<9>(r_gen_code) = true;
 			}
-			if (std::get<0>(p_actions).has(current_func_name) &&
-				std::get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
-				std::get<8>(r_gen_code) = true;
+			if (tuple_get<0>(p_actions).has(current_func_name) &&
+				tuple_get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
+				tuple_get<8>(r_gen_code) = true;
 			}
 		}
 
@@ -5120,8 +5121,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 			if (!is_internal_func) {
 				for (int i = 0; i < shader->vfunctions.size(); i++) {
-					if (std::get<0>(shader->vfunctions[i]) == vnode->name) {
-						func = std::get<2>(shader->vfunctions[i]);
+					if (tuple_get<0>(shader->vfunctions[i]) == vnode->name) {
+						func = tuple_get<2>(shader->vfunctions[i]);
 						break;
 					}
 				}
@@ -5141,9 +5142,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				code += String(vnode->name);
 			}
 			else {
-				if (std::get<3>(p_actions).has(vnode->name) &&
+				if (tuple_get<3>(p_actions).has(vnode->name) &&
 					!used_flag_pointers.has(vnode->name)) {
-					*std::get<3>(p_actions)[vnode->name] = true;
+					*tuple_get<3>(p_actions)[vnode->name] = true;
 					used_flag_pointers.insert(vnode->name);
 				}
 
@@ -5156,8 +5157,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						texture_func_no_uv || vnode->name == "textureQueryLod";
 					texture_func_simple = vnode->name == "texture";
 				}
-				else if (std::get<0>(p_default_actions).has(vnode->name)) {
-					code += std::get<0>(p_default_actions)[vnode->name];
+				else if (tuple_get<0>(p_default_actions).has(vnode->name)) {
+					code += tuple_get<0>(p_default_actions)[vnode->name];
 				}
 				else {
 					code += _mkid(vnode->rname);
@@ -5211,8 +5212,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						} while (!done);
 					}
 
-					if (found && std::get<4>(p_actions).has(name)) {
-						*std::get<4>(p_actions)[name] = true;
+					if (found && tuple_get<4>(p_actions).has(name)) {
+						*tuple_get<4>(p_actions)[name] = true;
 					}
 				}
 
@@ -5246,8 +5247,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						String sampler_name;
 						bool is_depth_texture = false;
 
-						if (std::get<3>(actions).has(texture_uniform)) {
-							sampler_name = std::get<3>(actions)[texture_uniform];
+						if (tuple_get<3>(actions).has(texture_uniform)) {
+							sampler_name = tuple_get<3>(actions)[texture_uniform];
 						}
 						else {
 							if (shader->uniforms.has(texture_uniform)) {
@@ -5273,10 +5274,10 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 								for (int j = 0; j < function->func_arguments.size(); j++) {
 									if (function->func_arguments[j].name == texture_uniform) {
 										if (function->func_arguments[j].tex_builtin_check) {
-											ERR_CONTINUE(!std::get<3>(actions).has(
+											ERR_CONTINUE(!tuple_get<3>(actions).has(
 												function->func_arguments[j].tex_builtin));
 											sampler_name =
-												std::get<3>(actions)[function->func_arguments[j]
+												tuple_get<3>(actions)[function->func_arguments[j]
 																			.tex_builtin];
 											found = true;
 											break;
@@ -5319,7 +5320,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						}
 
 						String data_type_name = "";
-						if (std::get<13>(actions) &&
+						if (tuple_get<13>(actions) &&
 							(is_screen_texture || is_depth_texture ||
 								is_normal_roughness_texture)) {
 							data_type_name = "multiviewSampler";
@@ -5346,7 +5347,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						if (shader->uniforms.has(texture_uniform)) {
 							const ShaderLanguage::ShaderNode::Uniform& u =
 								shader->uniforms[texture_uniform];
-							if (std::get<13>(actions)) {
+							if (tuple_get<13>(actions)) {
 								if (u.hint ==
 									ShaderLanguage::ShaderNode::Uniform::HINT_SCREEN_TEXTURE) {
 									multiview_uv_needed = true;
@@ -5394,7 +5395,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 			code += ")";
 			if (is_screen_texture && !texture_func_returns_data &&
-				std::get<12>(actions)) {
+				tuple_get<12>(actions)) {
 				if (Renderer::is_low_end()) {
 					code = "(" + code +
 						   " / vec4(vec3(scene_data_block.data.luminance_multiplier), 1.0))";
@@ -5528,9 +5529,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 		else if (cfnode->flow_op == SL::FLOW_OP_DISCARD) {
-			if (std::get<3>(p_actions).has("DISCARD") &&
+			if (tuple_get<3>(p_actions).has("DISCARD") &&
 				!used_flag_pointers.has("DISCARD")) {
-				*std::get<3>(p_actions)["DISCARD"] = true;
+				*tuple_get<3>(p_actions)["DISCARD"] = true;
 				used_flag_pointers.insert("DISCARD");
 			}
 
@@ -5589,12 +5590,12 @@ Error ShaderCompiler::compile(RSE::ShaderMode p_mode, const String& p_code,
 	IdentifierActions* p_actions, const String& p_path, GeneratedCode& r_gen_code)
 {
 	SL::ShaderCompileInfo info = SL::make_shader_compile_info();
-	std::get<0>(info) = ShaderTypes::get_functions(p_mode);
-	std::get<1>(info) = ShaderTypes::get_modes(p_mode);
-	std::get<2>(info) = ShaderTypes::get_stencil_modes(p_mode);
-	std::get<4>(info) = ShaderTypes::get_types();
-	std::get<5>(info) = _get_global_shader_uniform_type;
-	std::get<7>(info) = std::get<11>(actions);
+	tuple_get<0>(info) = ShaderTypes::get_functions(p_mode);
+	tuple_get<1>(info) = ShaderTypes::get_modes(p_mode);
+	tuple_get<2>(info) = ShaderTypes::get_stencil_modes(p_mode);
+	tuple_get<4>(info) = ShaderTypes::get_types();
+	tuple_get<5>(info) = _get_global_shader_uniform_type;
+	tuple_get<7>(info) = tuple_get<11>(actions);
 
 	Error err = parser.compile(p_code, info);
 
@@ -5648,18 +5649,18 @@ Error ShaderCompiler::compile(RSE::ShaderMode p_mode, const String& p_code,
 		return err;
 	}
 
-	std::get<0>(r_gen_code).clear();
-	std::get<6>(r_gen_code).clear();
+	tuple_get<0>(r_gen_code).clear();
+	tuple_get<6>(r_gen_code).clear();
 	for (int i = 0; i < STAGE_MAX; i++) {
-		std::get<5>(r_gen_code)[i] = String();
+		tuple_get<5>(r_gen_code)[i] = String();
 	}
-	std::get<8>(r_gen_code) = false;
-	std::get<9>(r_gen_code) = false;
-	std::get<7>(r_gen_code) = false;
-	std::get<10>(r_gen_code) = false;
-	std::get<11>(r_gen_code) = false;
-	std::get<12>(r_gen_code) = false;
-	std::get<13>(r_gen_code) = false;
+	tuple_get<8>(r_gen_code) = false;
+	tuple_get<9>(r_gen_code) = false;
+	tuple_get<7>(r_gen_code) = false;
+	tuple_get<10>(r_gen_code) = false;
+	tuple_get<11>(r_gen_code) = false;
+	tuple_get<12>(r_gen_code) = false;
+	tuple_get<13>(r_gen_code) = false;
 
 	used_name_defines.clear();
 	used_rmode_defines.clear();

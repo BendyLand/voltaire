@@ -33,13 +33,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
-#include <iomanip>
-#include <iostream>
-#include <sstream>
-#include <string>
-#include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -589,247 +584,51 @@ extern bool is_print_verbose_enabled();
 
 namespace dbg
 {
+void _print_string(FILE* p_f, const String& p_s);
+inline void print_val(FILE* p_f, bool p_v) { fputs(p_v ? "true" : "false", p_f); }
+inline void print_val(FILE* p_f, char p_v) { fprintf(p_f, "'%c'", p_v); }
+inline void print_val(FILE* p_f, int32_t p_v) { fprintf(p_f, "%d", p_v); }
+inline void print_val(FILE* p_f, uint32_t p_v) { fprintf(p_f, "%u", p_v); }
+inline void print_val(FILE* p_f, int64_t p_v) { fprintf(p_f, "%lld", (long long)p_v); }
+inline void print_val(FILE* p_f, uint64_t p_v) { fprintf(p_f, "%llu", (unsigned long long)p_v); }
+inline void print_val(FILE* p_f, double p_v) { fprintf(p_f, "%g", p_v); }
+inline void print_val(FILE* p_f, const char* p_v) { if (p_v) fprintf(p_f, "\"%s\"", p_v); else fputs("nullptr", p_f); }
+inline void print_val(FILE* p_f, const void* p_v) { if (p_v) fprintf(p_f, "%p", p_v); else fputs("nullptr", p_f); }
+inline void print_val(FILE* p_f, const String& p_v) { _print_string(p_f, p_v); }
 
-// Forward declaration so recursion can see it. The default depth lives here only.
-template <typename T> std::string to_string(const T& p_val, int p_depth = 2);
-
-// ---------------------------------------------------------------------------
-// Detection traits
-// ---------------------------------------------------------------------------
-
-// Detection: has .position and .size (Rect2, Rect2i)
-template <typename T, typename = void> inline constexpr bool has_pos_size_v = false;
-template <typename T>
-inline constexpr bool has_pos_size_v<T,
-	std::void_t<decltype(std::declval<T>().position), decltype(std::declval<T>().size)>> = true;
-
-// Detection: has .x and .y (Vector2, Vector2i, Point2, Size2)
-template <typename T, typename = void> inline constexpr bool has_xy_v = false;
-template <typename T>
-inline constexpr bool has_xy_v<T,
-	std::void_t<decltype(std::declval<T>().x), decltype(std::declval<T>().y)>> = true;
-
-// Detection: supports std::ostream << val
-template <typename T, typename = void> inline constexpr bool is_streamable_v = false;
-template <typename T>
-inline constexpr bool is_streamable_v<T,
-	std::void_t<decltype(std::declval<std::ostream&>() << std::declval<T>())>> = true;
-
-// ---------------------------------------------------------------------------
-// Aggregate field walking (values only, no reflection needed)
-// ---------------------------------------------------------------------------
-
-constexpr std::size_t k_max_fields = 10;
-
-// Converts to anything, used to probe how many initializers a struct accepts.
-struct any_t
+template <typename T> inline void print_val(FILE* p_f, const T& p_v)
 {
-	template <typename U> constexpr operator U() const noexcept;
-};
-
-template <typename T, typename Seq, typename = void> inline constexpr bool brace_ok_v = false;
-template <typename T, std::size_t... I>
-inline constexpr bool brace_ok_v<T, std::index_sequence<I...>,
-	std::void_t<decltype(T{(void(I), any_t{})...})>> = true;
-
-template <typename T, std::size_t N = 0> constexpr std::size_t count_fields()
-{
-	if constexpr (N < 16 && brace_ok_v<T, std::make_index_sequence<N + 1>>) {
-		return count_fields<T, N + 1>();
-	}
-	else {
-		return N;
+	using D = std::decay_t<T>;
+	if constexpr (std::is_same_v<D, const char*> || std::is_same_v<D, char*>) {
+		print_val(p_f, static_cast<const char*>(p_v));
+	} else if constexpr (std::is_integral_v<D> || std::is_enum_v<D>) {
+		if constexpr (std::is_signed_v<D>) fprintf(p_f, "%lld", (long long)p_v);
+		else fprintf(p_f, "%llu", (unsigned long long)p_v);
+	} else if constexpr (std::is_floating_point_v<D>) {
+		fprintf(p_f, "%g", (double)p_v);
+	} else if constexpr (std::is_pointer_v<D>) {
+		print_val(p_f, static_cast<const void*>(p_v));
+	} else if constexpr (std::is_null_pointer_v<D>) {
+		fputs("nullptr", p_f);
+	} else {
+		fprintf(p_f, "[%zuB @ %p]", sizeof(T), static_cast<const void*>(&p_v));
 	}
 }
 
-template <typename T> constexpr bool dumpable_check()
-{
-	if constexpr (std::is_aggregate_v<T> && !std::is_array_v<T> && !std::is_union_v<T>) {
-		constexpr std::size_t n = count_fields<T>();
-		return n >= 1 && n <= k_max_fields;
-	}
-	else {
-		return false;
-	}
-}
-
-// Only complete types qualify (incomplete ones like VkCommandBuffer_T SFINAE out).
-template <typename T, typename = void> inline constexpr bool is_dumpable_v = false;
-template <typename T>
-inline constexpr bool is_dumpable_v<T, std::void_t<decltype(sizeof(T))>> = dumpable_check<T>();
-
-template <typename T, typename F> void for_each_field(const T& p_val, F&& p_fn)
-{
-	constexpr std::size_t N = count_fields<T>();
-
-	if constexpr (N == 1) {
-		const auto& [a0] = p_val;
-		p_fn(a0);
-	}
-	else if constexpr (N == 2) {
-		const auto& [a0, a1] = p_val;
-		p_fn(a0); p_fn(a1);
-	}
-	else if constexpr (N == 3) {
-		const auto& [a0, a1, a2] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2);
-	}
-	else if constexpr (N == 4) {
-		const auto& [a0, a1, a2, a3] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3);
-	}
-	else if constexpr (N == 5) {
-		const auto& [a0, a1, a2, a3, a4] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4);
-	}
-	else if constexpr (N == 6) {
-		const auto& [a0, a1, a2, a3, a4, a5] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4); p_fn(a5);
-	}
-	else if constexpr (N == 7) {
-		const auto& [a0, a1, a2, a3, a4, a5, a6] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4); p_fn(a5); p_fn(a6);
-	}
-	else if constexpr (N == 8) {
-		const auto& [a0, a1, a2, a3, a4, a5, a6, a7] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4); p_fn(a5); p_fn(a6); p_fn(a7);
-	}
-	else if constexpr (N == 9) {
-		const auto& [a0, a1, a2, a3, a4, a5, a6, a7, a8] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4); p_fn(a5); p_fn(a6); p_fn(a7);
-		p_fn(a8);
-	}
-	else if constexpr (N == 10) {
-		const auto& [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9] = p_val;
-		p_fn(a0); p_fn(a1); p_fn(a2); p_fn(a3); p_fn(a4); p_fn(a5); p_fn(a6); p_fn(a7);
-		p_fn(a8); p_fn(a9);
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Value formatting
-// ---------------------------------------------------------------------------
-
-template <typename T> std::string to_string(const T& p_val, int p_depth)
-{
-	using Decayed = std::decay_t<T>;
-
-	if constexpr (std::is_null_pointer_v<Decayed>) {
-		return "nullptr";
-	}
-	else if constexpr (std::is_same_v<Decayed, bool>) {
-		return p_val ? "true" : "false";
-	}
-	else if constexpr (std::is_same_v<Decayed, char>) {
-		return std::string("'") + p_val + "'";
-	}
-	else if constexpr (std::is_same_v<Decayed, const char*> || std::is_same_v<Decayed, char*>) {
-		return p_val ? std::string("\"") + p_val + "\"" : "nullptr";
-	}
-	else if constexpr (std::is_same_v<Decayed, std::string>) {
-		return "\"" + p_val + "\"";
-	}
-	else if constexpr (std::is_same_v<Decayed, std::string_view>) {
-		return "\"" + std::string(p_val) + "\"";
-	}
-	else if constexpr (std::is_pointer_v<Decayed>) {
-		if (!p_val) {
-			return "nullptr";
-		}
-		std::ostringstream oss;
-		oss << static_cast<const void*>(p_val);
-
-		using Pointee = std::remove_cv_t<std::remove_pointer_t<Decayed>>;
-		if constexpr (is_dumpable_v<Pointee>) {
-			if (p_depth > 0) {
-				oss << " -> " << to_string(*p_val, p_depth - 1);
-			}
-		}
-		return oss.str();
-	}
-	else if constexpr (has_pos_size_v<Decayed>) {
-		std::ostringstream oss;
-		oss << "[pos: (" << p_val.position.x << ", " << p_val.position.y << "), "
-			<< "size: (" << p_val.size.x << ", " << p_val.size.y << ")]";
-		return oss.str();
-	}
-	else if constexpr (has_xy_v<Decayed>) {
-		std::ostringstream oss;
-		oss << "(" << p_val.x << ", " << p_val.y << ")";
-		return oss.str();
-	}
-	else if constexpr (std::is_arithmetic_v<Decayed>) {
-		std::ostringstream oss;
-		if constexpr (sizeof(Decayed) == 1) {
-			// int8_t / uint8_t: print the number, not the raw character.
-			oss << static_cast<int>(p_val);
-		}
-		else {
-			oss << p_val;
-		}
-		return oss.str();
-	}
-	else if constexpr (is_streamable_v<Decayed>) {
-		std::ostringstream oss;
-		oss << p_val;
-		return oss.str();
-	}
-	else if constexpr (is_dumpable_v<Decayed>) {
-		std::string out = "{";
-		bool first = true;
-		for_each_field(p_val, [&](const auto& p_field) {
-			if (!first) {
-				out += ", ";
-			}
-			first = false;
-			out += to_string(p_field, p_depth);
-		});
-		out += "}";
-		return out;
-	}
-	else {
-		// Raw POD fallback
-		std::ostringstream oss;
-		oss << "[raw " << sizeof(Decayed) << "B: ";
-		const auto* bytes = reinterpret_cast<const uint8_t*>(&p_val);
-		for (size_t i = 0; i < sizeof(Decayed); ++i) {
-			oss << std::hex << std::uppercase << std::setw(2) << std::setfill('0')
-				<< static_cast<uint32_t>(bytes[i]) << " ";
-		}
-		oss << "]";
-		return oss.str();
-	}
-}
-
-// ---------------------------------------------------------------------------
-// DUMP support
-// ---------------------------------------------------------------------------
-
-inline void print_unpacked(std::string_view) { std::cout << std::endl; }
+inline void print_unpacked(const char*) { fputc('\n', stdout); fflush(stdout); }
 
 template <typename First, typename... Rest>
-void print_unpacked(std::string_view p_names, const First& p_first, const Rest&... p_rest)
+inline void print_unpacked(const char* p_names, const First& p_first, const Rest&... p_rest)
 {
-	size_t comma_pos = p_names.find(',');
-	std::string_view raw_name = p_names.substr(0, comma_pos);
-
-	size_t start = raw_name.find_first_not_of(" \t");
-	size_t end = raw_name.find_last_not_of(" \t");
-	std::string_view trimmed_name =
-		(start == std::string_view::npos) ? "" : raw_name.substr(start, end - start + 1);
-
-	std::cout << trimmed_name << " = " << to_string(p_first);
-
-	if (comma_pos != std::string_view::npos) {
-		std::cout << " | ";
-		std::string_view remaining = p_names.substr(comma_pos + 1);
-		print_unpacked(remaining, p_rest...);
-	}
-	else {
-		std::cout << std::endl;
-	}
+	while (*p_names == ' ' || *p_names == '\t') ++p_names;
+	const char* comma = strchr(p_names, ',');
+	const char* end = comma ? comma : (p_names + strlen(p_names));
+	while (end > p_names && (end[-1] == ' ' || end[-1] == '\t')) --end;
+	fprintf(stdout, "%.*s = ", (int)(end - p_names), p_names);
+	print_val(stdout, p_first);
+	if (comma) { fputs(" | ", stdout); print_unpacked(comma + 1, p_rest...); }
+	else { fputc('\n', stdout); fflush(stdout); }
 }
-
 } // namespace dbg
 
 #define DUMP(...) dbg::print_unpacked(#__VA_ARGS__, __VA_ARGS__)
@@ -1130,7 +929,7 @@ public:
 #include <sanitizer/asan_interface.h>
 #endif
 
-static_assert(std::is_trivially_destructible_v<std::atomic<uint64_t>>);
+static_assert(std::is_trivially_destructible_v<Atomic<uint64_t>>);
 
 // Silences false-positive warnings.
 VLTR_GCC_WARNING_PUSH
@@ -1935,59 +1734,48 @@ public:
 
 	bool operator!=(const Vector<T>& p_arr) const { return span() != p_arr.span(); }
 
-	template <bool IsConst>
-	struct IteratorT
+	struct ConstIterator;
+	struct Iterator
 	{
-		using ElemT = std::conditional_t<IsConst, const T, T>;
-		friend struct IteratorT<!IsConst>;
+		friend struct ConstIterator;
+		_FORCE_INLINE_ T& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ Iterator& operator++() { elem_ptr++; return *this; }
+		_FORCE_INLINE_ Iterator& operator--() { elem_ptr--; return *this; }
+		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
 
-		_FORCE_INLINE_ ElemT& operator*() const { return *elem_ptr; }
-		_FORCE_INLINE_ ElemT* operator->() const { return elem_ptr; }
-
-		_FORCE_INLINE_ IteratorT& operator++()
-		{
-			elem_ptr++;
-			return *this;
-		}
-
-		_FORCE_INLINE_ IteratorT& operator--()
-		{
-			elem_ptr--;
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return elem_ptr == p_other.elem_ptr; }
-		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return elem_ptr != p_other.elem_ptr; }
-
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
-		{
-			return elem_ptr == p_other.elem_ptr;
-		}
-
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
-		{
-			return elem_ptr != p_other.elem_ptr;
-		}
-
-		IteratorT(ElemT* p_ptr) : elem_ptr(p_ptr) {}
-		IteratorT() {}
-		IteratorT(const IteratorT& p_it) : elem_ptr(p_it.elem_ptr) {}
-		IteratorT& operator=(const IteratorT& p_it)
-		{
-			elem_ptr = p_it.elem_ptr;
-			return *this;
-		}
-		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
-		IteratorT(const IteratorT<WasConst>& p_it) : elem_ptr(p_it.elem_ptr) {}
+		Iterator(T* p_ptr) : elem_ptr(p_ptr) {}
+		Iterator() = default;
+		Iterator(const Iterator&) = default;
+		Iterator& operator=(const Iterator&) = default;
 
 	private:
-		ElemT* elem_ptr = nullptr;
+		T* elem_ptr = nullptr;
 	};
 
-	using Iterator = IteratorT<false>;
-	using ConstIterator = IteratorT<true>;
+	struct ConstIterator
+	{
+		_FORCE_INLINE_ const T& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ const T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ ConstIterator& operator++() { elem_ptr++; return *this; }
+		_FORCE_INLINE_ ConstIterator& operator--() { elem_ptr--; return *this; }
+		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
+		friend _FORCE_INLINE_ bool operator==(const Iterator& p_a, const ConstIterator& p_b) { return p_b == p_a; }
+		friend _FORCE_INLINE_ bool operator!=(const Iterator& p_a, const ConstIterator& p_b) { return p_b != p_a; }
+
+		ConstIterator(const T* p_ptr) : elem_ptr(p_ptr) {}
+		ConstIterator() = default;
+		ConstIterator(const ConstIterator&) = default;
+		ConstIterator& operator=(const ConstIterator&) = default;
+		ConstIterator(const Iterator& p_it) : elem_ptr(p_it.elem_ptr) {}
+
+	private:
+		const T* elem_ptr = nullptr;
+	};
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_ { return Iterator(ptrw()); }
 
@@ -2989,6 +2777,8 @@ struct NaturalNoCaseComparator
 	}
 };
 
+inline void dbg::_print_string(FILE* p_f, const String& p_s) { fprintf(p_f, "\"%s\"", p_s.utf8().get_data()); }
+
 /* end of namespace */
 
 // Tool translate (TTR and variants) for the editor UI,
@@ -3073,16 +2863,13 @@ inline String to_str(float v) { return String::num_real(v); }
 inline String to_str(double v) { return String::num_real(v); }
 
 template <typename T>
-inline auto to_str(const T& v) -> typename std::enable_if<std::is_enum<T>::value, String>::type
+inline String to_str(const T& v)
 {
-	return itos(static_cast<int64_t>(v));
-}
-
-template <typename T>
-inline auto to_str(const T& v) ->
-	typename std::enable_if<!std::is_enum<T>::value, decltype(String(v))>::type
-{
-	return String(v);
+	if constexpr (std::is_enum_v<T>) {
+		return itos(static_cast<int64_t>(v));
+	} else {
+		return String(v);
+	}
 }
 
 inline String dispatch(const String& p_fmt, const String* p_args, size_t p_count)
@@ -3372,59 +3159,48 @@ public:
 		return data[p_index];
 	}
 
-	template <bool IsConst>
-	struct IteratorT
+	struct ConstIterator;
+	struct Iterator
 	{
-		using ElemT = std::conditional_t<IsConst, const T, T>;
-		friend struct IteratorT<!IsConst>;
+		friend struct ConstIterator;
+		_FORCE_INLINE_ T& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ Iterator& operator++() { elem_ptr++; return *this; }
+		_FORCE_INLINE_ Iterator& operator--() { elem_ptr--; return *this; }
+		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
 
-		_FORCE_INLINE_ ElemT& operator*() const { return *elem_ptr; }
-		_FORCE_INLINE_ ElemT* operator->() const { return elem_ptr; }
-
-		_FORCE_INLINE_ IteratorT& operator++()
-		{
-			elem_ptr++;
-			return *this;
-		}
-
-		_FORCE_INLINE_ IteratorT& operator--()
-		{
-			elem_ptr--;
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return elem_ptr == p_other.elem_ptr; }
-		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return elem_ptr != p_other.elem_ptr; }
-
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
-		{
-			return elem_ptr == p_other.elem_ptr;
-		}
-
-		template <bool OtherConst>
-		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
-		{
-			return elem_ptr != p_other.elem_ptr;
-		}
-
-		IteratorT(ElemT* p_ptr) : elem_ptr(p_ptr) {}
-		IteratorT() {}
-		IteratorT(const IteratorT& p_it) : elem_ptr(p_it.elem_ptr) {}
-		IteratorT& operator=(const IteratorT& p_it)
-		{
-			elem_ptr = p_it.elem_ptr;
-			return *this;
-		}
-		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
-		IteratorT(const IteratorT<WasConst>& p_it) : elem_ptr(p_it.elem_ptr) {}
+		Iterator(T* p_ptr) : elem_ptr(p_ptr) {}
+		Iterator() = default;
+		Iterator(const Iterator&) = default;
+		Iterator& operator=(const Iterator&) = default;
 
 	private:
-		ElemT* elem_ptr = nullptr;
+		T* elem_ptr = nullptr;
 	};
 
-	using Iterator = IteratorT<false>;
-	using ConstIterator = IteratorT<true>;
+	struct ConstIterator
+	{
+		_FORCE_INLINE_ const T& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ const T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ ConstIterator& operator++() { elem_ptr++; return *this; }
+		_FORCE_INLINE_ ConstIterator& operator--() { elem_ptr--; return *this; }
+		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return elem_ptr != p_other.elem_ptr; }
+		friend _FORCE_INLINE_ bool operator==(const Iterator& p_a, const ConstIterator& p_b) { return p_b == p_a; }
+		friend _FORCE_INLINE_ bool operator!=(const Iterator& p_a, const ConstIterator& p_b) { return p_b != p_a; }
+
+		ConstIterator(const T* p_ptr) : elem_ptr(p_ptr) {}
+		ConstIterator() = default;
+		ConstIterator(const ConstIterator&) = default;
+		ConstIterator& operator=(const ConstIterator&) = default;
+		ConstIterator(const Iterator& p_it) : elem_ptr(p_it.elem_ptr) {}
+
+	private:
+		const T* elem_ptr = nullptr;
+	};
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_ { return Iterator(data); }
 

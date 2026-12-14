@@ -1361,10 +1361,10 @@ void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid
 
 	ERR_FAIL_COND(!p_mesh_rid.is_valid());
 
-	std::get<0>(r_h) = p_mesh_rid;
-	std::get<1>(r_h) = p_surface;
+	tuple_get<0>(r_h) = p_mesh_rid;
+	tuple_get<1>(r_h) = p_surface;
 
-	RenderingServerTypes::SurfaceData surface_data = Renderer::mesh_get_surface(std::get<0>(r_h), std::get<1>(r_h));
+	RenderingServerTypes::SurfaceData surface_data = Renderer::mesh_get_surface(tuple_get<0>(r_h), tuple_get<1>(r_h));
 
 	uint32_t surface_offsets[RSE::ARRAY_MAX];
 	uint32_t vertex_stride;
@@ -1375,38 +1375,38 @@ void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid
 		surface_data.vertex_count, surface_data.index_count, surface_offsets, vertex_stride,
 		normal_tangent_stride, attrib_stride, skin_stride);
 
-	std::get<2>(r_h) = surface_data.vertex_data;
-	std::get<3>(r_h) = vertex_stride;
-	std::get<4>(r_h) = normal_tangent_stride;
-	std::get<5>(r_h) = surface_offsets[RSE::ARRAY_VERTEX];
-	std::get<6>(r_h) = surface_offsets[RSE::ARRAY_NORMAL];
+	tuple_get<2>(r_h) = surface_data.vertex_data;
+	tuple_get<3>(r_h) = vertex_stride;
+	tuple_get<4>(r_h) = normal_tangent_stride;
+	tuple_get<5>(r_h) = surface_offsets[RSE::ARRAY_VERTEX];
+	tuple_get<6>(r_h) = surface_offsets[RSE::ARRAY_NORMAL];
 }
 
 void ps3d_rsh_clear(PhysicsServer3DRenderingServerHandler& r_h)
 {
-	std::get<2>(r_h).resize(0);
-	std::get<3>(r_h) = 0;
-	std::get<4>(r_h) = 0;
-	std::get<5>(r_h) = 0;
-	std::get<6>(r_h) = 0;
-	std::get<1>(r_h) = 0;
-	std::get<0>(r_h) = RID();
+	tuple_get<2>(r_h).resize(0);
+	tuple_get<3>(r_h) = 0;
+	tuple_get<4>(r_h) = 0;
+	tuple_get<5>(r_h) = 0;
+	tuple_get<6>(r_h) = 0;
+	tuple_get<1>(r_h) = 0;
+	tuple_get<0>(r_h) = RID();
 }
 
-void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = std::get<2>(r_h).ptrw(); }
+void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h) { tuple_get<7>(r_h) = tuple_get<2>(r_h).ptrw(); }
 
-void ps3d_rsh_close(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = nullptr; }
+void ps3d_rsh_close(PhysicsServer3DRenderingServerHandler& r_h) { tuple_get<7>(r_h) = nullptr; }
 
 void ps3d_rsh_commit_changes(PhysicsServer3DRenderingServerHandler& r_h)
 {
-	Renderer::mesh_surface_update_vertex_region(std::get<0>(r_h), std::get<1>(r_h), 0, std::get<2>(r_h));
+	Renderer::mesh_surface_update_vertex_region(tuple_get<0>(r_h), tuple_get<1>(r_h), 0, tuple_get<2>(r_h));
 }
 
 void ps3d_rsh_set_vertex(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_vertex)
 {
-	ERR_FAIL_NULL(std::get<7>(r_h));
+	ERR_FAIL_NULL(tuple_get<7>(r_h));
 	float* vertex_buffer =
-		reinterpret_cast<float*>(std::get<7>(r_h) + p_vertex_id * std::get<3>(r_h) + std::get<5>(r_h));
+		reinterpret_cast<float*>(tuple_get<7>(r_h) + p_vertex_id * tuple_get<3>(r_h) + tuple_get<5>(r_h));
 	*vertex_buffer++ = (float)p_vertex.x;
 	*vertex_buffer++ = (float)p_vertex.y;
 	*vertex_buffer++ = (float)p_vertex.z;
@@ -1414,17 +1414,17 @@ void ps3d_rsh_set_vertex(PhysicsServer3DRenderingServerHandler& r_h, int p_verte
 
 void ps3d_rsh_set_normal(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_normal)
 {
-	ERR_FAIL_NULL(std::get<7>(r_h));
+	ERR_FAIL_NULL(tuple_get<7>(r_h));
 	Vector2 res = p_normal.octahedron_encode();
 	uint32_t value = 0;
 	value |= (uint16_t)CLAMP(res.x * 65535, 0, 65535);
 	value |= (uint16_t)CLAMP(res.y * 65535, 0, 65535) << 16;
-	memcpy(&std::get<7>(r_h)[p_vertex_id * std::get<4>(r_h) + std::get<6>(r_h)], &value, sizeof(uint32_t));
+	memcpy(&tuple_get<7>(r_h)[p_vertex_id * tuple_get<4>(r_h) + tuple_get<6>(r_h)], &value, sizeof(uint32_t));
 }
 
 void ps3d_rsh_set_aabb(PhysicsServer3DRenderingServerHandler& r_h, const AABB& p_aabb)
 {
-	Renderer::mesh_set_custom_aabb(std::get<0>(r_h), p_aabb);
+	Renderer::mesh_set_custom_aabb(tuple_get<0>(r_h), p_aabb);
 }
 
 #include "servers/display/display_server.hh"
@@ -6417,7 +6417,7 @@ void NavMeshGenerator2D::generator_bake_from_source_geometry_data(
 						projected_obstruction.first.first[i * 2 + 1]);
 				}
 				if (!IsPositive(clip_path)) {
-					std::reverse(clip_path.begin(), clip_path.end());
+					for (size_t l = 0, r = clip_path.size(); l + 1 < r; ++l, --r) { SWAP(clip_path[l], clip_path[r - 1]); }
 				}
 				obstruction_polygon_paths.push_back(std::move(clip_path));
 			}
@@ -6488,7 +6488,7 @@ void NavMeshGenerator2D::generator_bake_from_source_geometry_data(
 					projected_obstruction.first.first[i * 2 + 1]);
 			}
 			if (!IsPositive(clip_path)) {
-				std::reverse(clip_path.begin(), clip_path.end());
+				for (size_t l = 0, r = clip_path.size(); l + 1 < r; ++l, --r) { SWAP(clip_path[l], clip_path[r - 1]); }
 			}
 			obstruction_polygon_paths.push_back(std::move(clip_path));
 		}
@@ -6835,22 +6835,22 @@ static void _unpack_manifold(const manifold::Manifold& p_manifold,
 		size_t end = mesh.runIndex[run_i + 1];
 		for (size_t vert_i = begin; vert_i < end; vert_i += 3) {
 			CSGBrushFace face;
-			std::get<5>(face) = material_id;
+			tuple_get<5>(face) = material_id;
 			int32_t first_property_index = mesh.triVerts[vert_i + order[0]];
-			std::get<3>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
+			tuple_get<3>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
 											  MANIFOLD_PROPERTY_SMOOTH_GROUP] > 0.5f;
-			std::get<4>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
+			tuple_get<4>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
 											  MANIFOLD_PROPERTY_INVERT] > 0.5f;
 
 			for (int32_t tri_order_i = 0; tri_order_i < 3; tri_order_i++) {
 				int32_t property_i = mesh.triVerts[vert_i + order[tri_order_i]];
 				ERR_FAIL_COND_MSG(property_i * mesh.numProp >= mesh.vertProperties.size(),
 					"Invalid index into vertex properties");
-				std::get<0>(face)[tri_order_i] = Vector3(
+				tuple_get<0>(face)[tri_order_i] = Vector3(
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_X],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_Y],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_Z]);
-				std::get<1>(face)[tri_order_i] = Vector2(
+				tuple_get<1>(face)[tri_order_i] = Vector2(
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_X_0],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_Y_0]);
 			}
@@ -6936,7 +6936,7 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 	HashMap<uint32_t, Vector<CSGBrushFace>> faces_by_material;
 	for (int face_i = 0; face_i < p_mesh_merge->first.size(); face_i++) {
 		const CSGBrushFace& face = p_mesh_merge->first[face_i];
-		faces_by_material[std::get<5>(face)].push_back(face);
+		faces_by_material[tuple_get<5>(face)].push_back(face);
 	}
 
 	manifold::MeshGL64 mesh;
@@ -6972,13 +6972,13 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 				// Add the vertex properties.
 				// Use CSGBrush constants rather than push_back for clarity.
 				double* vert = &mesh.vertProperties[begin];
-				vert[MANIFOLD_PROPERTY_POSITION_X] = std::get<0>(face)[i].x;
-				vert[MANIFOLD_PROPERTY_POSITION_Y] = std::get<0>(face)[i].y;
-				vert[MANIFOLD_PROPERTY_POSITION_Z] = std::get<0>(face)[i].z;
-				vert[MANIFOLD_PROPERTY_UV_X_0] = std::get<1>(face)[i].x;
-				vert[MANIFOLD_PROPERTY_UV_Y_0] = std::get<1>(face)[i].y;
-				vert[MANIFOLD_PROPERTY_SMOOTH_GROUP] = std::get<3>(face) ? 1.0f : 0.0f;
-				vert[MANIFOLD_PROPERTY_INVERT] = std::get<4>(face) ? 1.0f : 0.0f;
+				vert[MANIFOLD_PROPERTY_POSITION_X] = tuple_get<0>(face)[i].x;
+				vert[MANIFOLD_PROPERTY_POSITION_Y] = tuple_get<0>(face)[i].y;
+				vert[MANIFOLD_PROPERTY_POSITION_Z] = tuple_get<0>(face)[i].z;
+				vert[MANIFOLD_PROPERTY_UV_X_0] = tuple_get<1>(face)[i].x;
+				vert[MANIFOLD_PROPERTY_UV_Y_0] = tuple_get<1>(face)[i].y;
+				vert[MANIFOLD_PROPERTY_SMOOTH_GROUP] = tuple_get<3>(face) ? 1.0f : 0.0f;
+				vert[MANIFOLD_PROPERTY_INVERT] = tuple_get<4>(face) ? 1.0f : 0.0f;
 			}
 		}
 	}
@@ -7054,13 +7054,13 @@ Vector<Vector3> CSGShape3D::_get_brush_collision_faces()
 	for (int i = 0; i < n->first.size(); i++) {
 		int order[3] = {0, 1, 2};
 
-		if (std::get<4>(n->first[i])) {
+		if (tuple_get<4>(n->first[i])) {
 			SWAP(order[1], order[2]);
 		}
 
-		collision_faces_ptrw[i * 3 + 0] = std::get<0>(n->first[i])[order[0]];
-		collision_faces_ptrw[i * 3 + 1] = std::get<0>(n->first[i])[order[1]];
-		collision_faces_ptrw[i * 3 + 2] = std::get<0>(n->first[i])[order[2]];
+		collision_faces_ptrw[i * 3 + 0] = tuple_get<0>(n->first[i])[order[0]];
+		collision_faces_ptrw[i * 3 + 1] = tuple_get<0>(n->first[i])[order[1]];
+		collision_faces_ptrw[i * 3 + 2] = tuple_get<0>(n->first[i])[order[2]];
 	}
 
 	return collision_faces;
@@ -7153,9 +7153,9 @@ Vector<Vector3> CSGShape3D::get_brush_faces()
 	{
 		Vector3* w = faces.ptrw();
 		for (int i = 0; i < fc; i++) {
-			w[i * 3 + 0] = std::get<0>(b->first[i])[0];
-			w[i * 3 + 1] = std::get<0>(b->first[i])[1];
-			w[i * 3 + 2] = std::get<0>(b->first[i])[2];
+			w[i * 3 + 0] = tuple_get<0>(b->first[i])[0];
+			w[i * 3 + 1] = tuple_get<0>(b->first[i])[1];
+			w[i * 3 + 2] = tuple_get<0>(b->first[i])[2];
 		}
 	}
 
@@ -8067,26 +8067,26 @@ void csg_brush_build_from_faces(CSGBrush &r_b, const Vector<Vector3> &p_vertices
 
 	for (int i = 0; i < r_b.first.size(); i++) {
 		CSGBrushFace &f = r_b.first.write[i];
-		std::get<0>(f)[0] = rv[i * 3 + 0];
-		std::get<0>(f)[1] = rv[i * 3 + 1];
-		std::get<0>(f)[2] = rv[i * 3 + 2];
+		tuple_get<0>(f)[0] = rv[i * 3 + 0];
+		tuple_get<0>(f)[1] = rv[i * 3 + 1];
+		tuple_get<0>(f)[2] = rv[i * 3 + 2];
 
 		if (uvc == vc) {
-			std::get<1>(f)[0] = ruv[i * 3 + 0];
-			std::get<1>(f)[1] = ruv[i * 3 + 1];
-			std::get<1>(f)[2] = ruv[i * 3 + 2];
+			tuple_get<1>(f)[0] = ruv[i * 3 + 0];
+			tuple_get<1>(f)[1] = ruv[i * 3 + 1];
+			tuple_get<1>(f)[2] = ruv[i * 3 + 2];
 		}
 
 		if (sc == vc / 3) {
-			std::get<3>(f) = rs[i];
+			tuple_get<3>(f) = rs[i];
 		} else {
-			std::get<3>(f) = false;
+			tuple_get<3>(f) = false;
 		}
 
 		if (ic == vc / 3) {
-			std::get<4>(f) = ri[i];
+			tuple_get<4>(f) = ri[i];
 		} else {
-			std::get<4>(f) = false;
+			tuple_get<4>(f) = false;
 		}
 
 		if (mc == vc / 3) {
@@ -8095,14 +8095,14 @@ void csg_brush_build_from_faces(CSGBrush &r_b, const Vector<Vector3> &p_vertices
 				HashMap<Ref<Material>, int>::ConstIterator E = material_map.find(mat);
 
 				if (E) {
-					std::get<5>(f) = E->value;
+					tuple_get<5>(f) = E->value;
 				} else {
-					std::get<5>(f) = material_map.size();
-					material_map[mat] = std::get<5>(f);
+					tuple_get<5>(f) = material_map.size();
+					material_map[mat] = tuple_get<5>(f);
 				}
 
 			} else {
-				std::get<5>(f) = -1;
+				tuple_get<5>(f) = -1;
 			}
 		}
 	}
@@ -8121,7 +8121,7 @@ void csg_brush_copy_from(CSGBrush &r_b, const CSGBrush &p_brush, const Transform
 
 	for (int i = 0; i < r_b.first.size(); i++) {
 		for (int j = 0; j < 3; j++) {
-			std::get<0>(r_b.first.write[i])[j] = p_xform.xform(std::get<0>(p_brush.first[i])[j]);
+			tuple_get<0>(r_b.first.write[i])[j] = p_xform.xform(tuple_get<0>(p_brush.first[i])[j]);
 		}
 	}
 
@@ -8274,7 +8274,7 @@ RID GridMap::get_physics_body_from_octant_coord(const Vector3i& p_octant_coords)
 	}
 
 	Octant* g = octant_kv->value;
-	RID body_rid = std::get<6>(*g);
+	RID body_rid = tuple_get<6>(*g);
 
 	return body_rid;
 }
@@ -8532,11 +8532,11 @@ void GridMap::_update_physics_bodies_collision_properties()
 {
 	for (const KeyValue<OctantKey, Octant*>& E : octant_map) {
 		PhysicsServer3D::body_set_collision_layer(
-			std::get<6>(*E.value), collision_layer);
+			tuple_get<6>(*E.value), collision_layer);
 		PhysicsServer3D::body_set_collision_mask(
-			std::get<6>(*E.value), collision_mask);
+			tuple_get<6>(*E.value), collision_mask);
 		PhysicsServer3D::body_set_collision_priority(
-			std::get<6>(*E.value), collision_priority);
+			tuple_get<6>(*E.value), collision_priority);
 	}
 }
 
@@ -8556,25 +8556,25 @@ void GridMap::_octant_clean_up(const OctantKey& p_key)
 	Octant& g = *octant_map[p_key];
 
 #ifndef PHYSICS_3D_DISABLED
-	if (std::get<1>(g).is_valid()) {
-		Renderer::free_rid(std::get<1>(g));
+	if (tuple_get<1>(g).is_valid()) {
+		Renderer::free_rid(tuple_get<1>(g));
 	}
-	if (std::get<2>(g).is_valid()) {
-		Renderer::free_rid(std::get<2>(g));
+	if (tuple_get<2>(g).is_valid()) {
+		Renderer::free_rid(tuple_get<2>(g));
 	}
 
-	PhysicsServer3D::free_rid(std::get<6>(g));
+	PhysicsServer3D::free_rid(tuple_get<6>(g));
 #endif // PHYSICS_3D_DISABLED
 
 #ifdef DEBUG_ENABLED
 	if (bake_navigation) {
-		if (std::get<3>(g).is_valid()) {
+		if (tuple_get<3>(g).is_valid()) {
 			Renderer::free_rid(
-				std::get<3>(g));
-			std::get<3>(g) = RID();
+				tuple_get<3>(g));
+			tuple_get<3>(g) = RID();
 		}
-		if (std::get<4>(g).is_valid()) {
-			std::get<4>(g).unref();
+		if (tuple_get<4>(g).is_valid()) {
+			tuple_get<4>(g).unref();
 		}
 	}
 

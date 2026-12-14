@@ -6125,7 +6125,7 @@ private:
 	bool emitting = false;
 	bool active = false;
 
-	using Particle = std::tuple<Transform3D, Color, std::array<real_t, 4>, Vector3, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
+	using Particle = FlatTuple<Transform3D, Color, FixedArray<real_t, 4>, Vector3, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
 
 	double time = 0.0;
 	double frame_remainder = 0.0;
@@ -6373,8 +6373,8 @@ void CPUParticles3D::set_amount(int p_amount)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < p_amount; i++) {
-			std::get<4>(w[i]) = false;
-			std::get<2>(w[i])[3] = 1.0; // Make sure w component isn't garbage data and doesn't break
+			tuple_get<4>(w[i]) = false;
+			tuple_get<2>(w[i])[3] = 1.0; // Make sure w component isn't garbage data and doesn't break
 								  // shaders with CUSTOM.y/Custom.w
 		}
 	}
@@ -6459,7 +6459,7 @@ void CPUParticles3D::restart(bool p_keep_seed)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < pc; i++) {
-			std::get<4>(w[i]) = false;
+			tuple_get<4>(w[i]) = false;
 		}
 	}
 	if (!p_keep_seed && !use_fixed_seed) {
@@ -6762,7 +6762,7 @@ void CPUParticles3D::_update_particle_data_buffer()
 			order[i] = i;
 		}
 		if (draw_order == DRAW_ORDER_LIFETIME) {
-			auto life_cmp = [r](int p_a, int p_b) { return std::get<10>(r[p_a]) > std::get<10>(r[p_b]); };
+			auto life_cmp = [r](int p_a, int p_b) { return tuple_get<10>(r[p_a]) > tuple_get<10>(r[p_b]); };
 			SortArray<int, decltype(life_cmp)> sorter{ life_cmp };
 			sorter.sort(order, pc);
 		}
@@ -6781,7 +6781,7 @@ void CPUParticles3D::_update_particle_data_buffer()
 					dir = dir.normalized();
 				}
 
-				auto axis_cmp = [r, dir](int p_a, int p_b) { return dir.dot(std::get<0>(r[p_a]).origin) < dir.dot(std::get<0>(r[p_b]).origin); };
+				auto axis_cmp = [r, dir](int p_a, int p_b) { return dir.dot(tuple_get<0>(r[p_a]).origin) < dir.dot(tuple_get<0>(r[p_b]).origin); };
 				SortArray<int, decltype(axis_cmp)> sorter{ axis_cmp };
 				sorter.sort(order, pc);
 			}
@@ -6791,13 +6791,13 @@ void CPUParticles3D::_update_particle_data_buffer()
 	for (int i = 0; i < pc; i++) {
 		int idx = order ? order[i] : i;
 
-		Transform3D t = std::get<0>(r[idx]);
+		Transform3D t = tuple_get<0>(r[idx]);
 
 		if (!local_coords) {
 			t = inv_emission_transform * t;
 		}
 
-		if (std::get<4>(r[idx])) {
+		if (tuple_get<4>(r[idx])) {
 			ptr[0] = t.basis.rows[0][0];
 			ptr[1] = t.basis.rows[0][1];
 			ptr[2] = t.basis.rows[0][2];
@@ -6815,17 +6815,17 @@ void CPUParticles3D::_update_particle_data_buffer()
 			memset(ptr, 0, sizeof(float) * 12);
 		}
 
-		Color c = std::get<1>(r[idx]);
+		Color c = tuple_get<1>(r[idx]);
 
 		ptr[12] = c.r;
 		ptr[13] = c.g;
 		ptr[14] = c.b;
 		ptr[15] = c.a;
 
-		ptr[16] = std::get<2>(r[idx])[0];
-		ptr[17] = std::get<2>(r[idx])[1];
-		ptr[18] = std::get<2>(r[idx])[2];
-		ptr[19] = std::get<2>(r[idx])[3];
+		ptr[16] = tuple_get<2>(r[idx])[0];
+		ptr[17] = tuple_get<2>(r[idx])[1];
+		ptr[18] = tuple_get<2>(r[idx])[2];
+		ptr[19] = tuple_get<2>(r[idx])[3];
 
 		ptr += 20;
 	}
@@ -6892,9 +6892,9 @@ void CPUParticles3D::_notification(int p_what)
 			float* ptr = w;
 
 			for (int i = 0; i < pc; i++) {
-				Transform3D t = inv_emission_transform * std::get<0>(r[i]);
+				Transform3D t = inv_emission_transform * tuple_get<0>(r[i]);
 
-				if (std::get<4>(r[i])) {
+				if (tuple_get<4>(r[i])) {
 					ptr[0] = t.basis.rows[0][0];
 					ptr[1] = t.basis.rows[0][1];
 					ptr[2] = t.basis.rows[0][2];

@@ -1158,7 +1158,7 @@ class InputEvent;
 class GLManagerEmbedded;
 #endif
 
-using DisplayServerMacOSEmbeddedState = std::tuple<float, float, float, uint32_t, double, double>;
+using DisplayServerMacOSEmbeddedState = FlatTuple<float, float, float, uint32_t, double, double>;
 inline DisplayServerMacOSEmbeddedState make_macos_embedded_state()
 {
 	return DisplayServerMacOSEmbeddedState(2.0f, 96.0f, 2.0f, (uint32_t)-1, 1.0, 1.0);
@@ -3922,7 +3922,7 @@ private:
 		String& r_response_filter);
 
 
-	using FileDialogData = std::tuple<Vector<String>, HashMap<String, String>, DisplayServerEnums::WindowID, String, String, bool>;
+	using FileDialogData = FlatTuple<Vector<String>, HashMap<String, String>, DisplayServerEnums::WindowID, String, String, bool>;
 
 	Mutex file_dialog_mutex;
 	Vector<FileDialogData> file_dialogs;
@@ -5412,7 +5412,7 @@ struct ANativeWindow;
 
 namespace OS_Android
 {
-	using FontInfo = std::tuple<String, HashSet<String>, HashSet<String>, int, int, bool, int, String>;
+	using FontInfo = FlatTuple<String, HashSet<String>, HashSet<String>, int, int, bool, int, String>;
 	inline FontInfo make_font_info()
 	{
 		return FontInfo(String(), HashSet<String>(), HashSet<String>(), 400, 100, false, 0, String());
@@ -5965,7 +5965,7 @@ public:
 		JOY_EVENT_HAT = 2
 	};
 
-	using JoypadEvent = std::tuple<int, int, int, bool, float, uint32_t>;
+	using JoypadEvent = FlatTuple<int, int, int, bool, float, uint32_t>;
 	static JoypadEvent make_joypad_event()
 	{
 		return JoypadEvent(0, 0, 0, false, 0.0f, HatMask::CENTER);
@@ -6982,7 +6982,7 @@ public:
 	OS_Windows(const OS_Windows&) = delete;
 	OS_Windows& operator=(const OS_Windows&) = delete;
 
-	using ProcessInfo = std::tuple<STARTUPINFOEX, PROCESS_INFORMATION, bool, int>;
+	using ProcessInfo = FlatTuple<STARTUPINFOEX, PROCESS_INFORMATION, bool, int>;
 	static inline ProcessInfo make_process_info()
 	{
 		STARTUPINFOEX si = {};
@@ -7413,7 +7413,7 @@ typedef int(APIENTRY *PFNWGLGETSWAPINTERVALEXTPROC)(void);
 class GLManagerNative_Windows {
 private:
 	// any data specific to the window
-	using GLWindow = std::tuple<bool, HDC, HWND, int>;
+	using GLWindow = FlatTuple<bool, HDC, HWND, int>;
 
 	using GLDisplay = HGLRC;
 
@@ -7427,7 +7427,7 @@ private:
 	GLWindow &get_window(unsigned int id) { return _windows[id]; }
 	const GLWindow &get_window(unsigned int id) const { return _windows[id]; }
 
-	const GLDisplay &get_current_display() const { return _displays[std::get<3>(*_current_window)]; }
+	const GLDisplay &get_current_display() const { return _displays[tuple_get<3>(*_current_window)]; }
 	const GLDisplay &get_display(unsigned int id) { return _displays[id]; }
 
 	bool direct_render;
@@ -7854,7 +7854,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 	Mutex file_dialog_mutex;
 	List<FileDialogData *> file_dialogs;
 	HashMap<HWND, FileDialogData *> file_dialog_wnd;
-	using FileDialogCallback = std::tuple<Callable, Variant, Variant, Variant, Variant, bool>;
+	using FileDialogCallback = FlatTuple<Callable, Variant, Variant, Variant, Variant, bool>;
 	List<FileDialogCallback> pending_cbs;
 	void process_file_dialog_callbacks();
 
@@ -8246,7 +8246,7 @@ class NativeMenuWindows : public NativeMenuDriver {
 		HBITMAP bmp = nullptr;
 	};
 
-	using MenuData = std::tuple<HMENU, Callable, bool>;
+	using MenuData = FlatTuple<HMENU, Callable, bool>;
 
 	mutable RID_PtrOwner<MenuData> menus;
 	HashMap<HMENU, RID> menu_lookup;
@@ -8376,6 +8376,7 @@ using namespace winrt::Windows::Storage::Streams;
 #include <sapi.h>
 #include <winnls.h>
 #include <cwchar>
+#include <memory>
 
 class TTSDriver final
 {

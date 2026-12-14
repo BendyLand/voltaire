@@ -316,7 +316,7 @@ public:
 	SelfList<Item>::List _item_update_list;
 
 
-	using LightOccluderPolygon = std::tuple<bool, Rect2, RSE::CanvasOccluderPolygonCullMode, RID, HashSet<RendererCanvasRender::LightOccluderInstance*>>;
+	using LightOccluderPolygon = FlatTuple<bool, Rect2, RSE::CanvasOccluderPolygonCullMode, RID, HashSet<RendererCanvasRender::LightOccluderInstance*>>;
 
 	RID_Owner<LightOccluderPolygon, true> canvas_light_occluder_polygon_owner;
 
@@ -1029,7 +1029,7 @@ public:
 		MAX_INSTANCE_UNIFORM_INDICES = 16
 	};
 
-	using VaryingFunctionNames = std::array<String, 3>;
+	using VaryingFunctionNames = FixedArray<String, 3>;
 
 	union Scalar
 	{
@@ -1283,7 +1283,7 @@ public:
 			int array_size;
 		};
 
-		using Function = std::tuple<String, String, FunctionNode*, HashSet<String>, bool>;
+		using Function = FlatTuple<String, String, FunctionNode*, HashSet<String>, bool>;
 
 		using Struct = Pair<String, StructNode*>;
 
@@ -1692,8 +1692,8 @@ private:
 	};
 
 	static constexpr int BUILTIN_FUNC_OUT_MAX_ARGS = 2;
-	using BuiltinFuncOutArgs = Pair<const char*, std::array<int, BUILTIN_FUNC_OUT_MAX_ARGS>>;
-	using BuiltinFuncConstArgs = Pair<const char*, std::array<int, 3>>;
+	using BuiltinFuncOutArgs = Pair<const char*, FixedArray<int, BUILTIN_FUNC_OUT_MAX_ARGS>>;
+	using BuiltinFuncConstArgs = Pair<const char*, FixedArray<int, 3>>;
 
 	CompletionType completion_type;
 	ShaderNode::Uniform::Hint current_uniform_hint = ShaderNode::Uniform::HINT_NONE;
@@ -1796,7 +1796,7 @@ public:
 	static String get_shader_type(const String& p_code);
 	static bool is_builtin_func_out_parameter(const String& p_name, int p_param);
 
-	using ShaderCompileInfo = std::tuple<HashMap<String, FunctionInfo>, Vector<ModeInfo>, Vector<ModeInfo>, VaryingFunctionNames, HashSet<String>, GlobalShaderUniformGetTypeFunc, bool, uint32_t>;
+	using ShaderCompileInfo = FlatTuple<HashMap<String, FunctionInfo>, Vector<ModeInfo>, Vector<ModeInfo>, VaryingFunctionNames, HashSet<String>, GlobalShaderUniformGetTypeFunc, bool, uint32_t>;
 	static ShaderCompileInfo make_shader_compile_info()
 	{
 		return ShaderCompileInfo(HashMap<String, FunctionInfo>(), Vector<ModeInfo>(), Vector<ModeInfo>(), VaryingFunctionNames{"fragment", "vertex", "light"}, HashSet<String>(), nullptr, false, 0);
@@ -1837,14 +1837,14 @@ public:
 		STAGE_MAX
 	};
 
-	using IdentifierActions = std::tuple<HashMap<String, Stage>, HashMap<String, Pair<int*, int>>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, Pair<int*, int>>, int*, HashMap<String, ShaderLanguage::ShaderNode::Uniform>*>;
+	using IdentifierActions = FlatTuple<HashMap<String, Stage>, HashMap<String, Pair<int*, int>>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, Pair<int*, int>>, int*, HashMap<String, ShaderLanguage::ShaderNode::Uniform>*>;
 
-	using GeneratedCodeTexture = std::tuple<String, ShaderLanguage::DataType, ShaderLanguage::ShaderNode::Uniform::Hint, bool, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, bool, int>;
-	using GeneratedCode = std::tuple<Vector<String>, Vector<GeneratedCodeTexture>, Vector<uint32_t>, uint32_t, String, std::array<String, STAGE_MAX>, HashMap<String, String>, bool, bool, bool, bool, bool, bool, bool>;
-	using DefaultIdentifierActions = std::tuple<HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, int, int, String, String, String, uint32_t, bool, bool>;
+	using GeneratedCodeTexture = FlatTuple<String, ShaderLanguage::DataType, ShaderLanguage::ShaderNode::Uniform::Hint, bool, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, bool, int>;
+	using GeneratedCode = FlatTuple<Vector<String>, Vector<GeneratedCodeTexture>, Vector<uint32_t>, uint32_t, String, FixedArray<String, STAGE_MAX>, HashMap<String, String>, bool, bool, bool, bool, bool, bool, bool>;
+	using DefaultIdentifierActions = FlatTuple<HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, int, int, String, String, String, uint32_t, bool, bool>;
 	static inline DefaultIdentifierActions make_default_identifier_actions()
 	{
-		return DefaultIdentifierActions({}, {}, {}, {}, ShaderLanguage::TextureFilter::FILTER_NEAREST, ShaderLanguage::TextureRepeat::REPEAT_DISABLE, 0, 0, String(), String(), String(), 0, false, false);
+		return DefaultIdentifierActions(HashMap<String, String>(), HashMap<String, String>(), HashMap<String, String>(), HashMap<String, String>(), ShaderLanguage::TextureFilter::FILTER_NEAREST, ShaderLanguage::TextureRepeat::REPEAT_DISABLE, 0, 0, String(), String(), String(), 0, false, false);
 	}
 
 private:
@@ -1884,7 +1884,6 @@ public:
 	ShaderCompiler();
 };
 
-#include <algorithm>
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/templates/list.hh"
@@ -3615,7 +3614,7 @@ public:
 
 class Curve3D : public Resource
 {
-	using Point = std::tuple<Vector3, Vector3, Vector3, real_t>;
+	using Point = FlatTuple<Vector3, Vector3, Vector3, real_t>;
 
 	static inline PropertyListHelper base_property_helper;
 	PropertyListHelper property_helper;
@@ -3963,11 +3962,16 @@ private:
 	InterpolationMode interpolation_mode = GRADIENT_INTERPOLATE_LINEAR;
 	ColorSpace interpolation_color_space = GRADIENT_COLOR_SPACE_SRGB;
 
+	struct PointCompare
+	{
+		_FORCE_INLINE_ bool operator()(const Point& a, const Point& b) const { return a.first < b.first; }
+	};
+
 	_FORCE_INLINE_ void _update_sorting()
 	{
 		if (!is_sorted) {
-			std::sort(points.ptr(), points.ptr() + points.size(),
-				[](const Point& a, const Point& b) { return a.first < b.first; });
+			SortArray<Point, PointCompare> sorter;
+			sorter.sort(points.ptr(), points.size());
 			is_sorted = true;
 		}
 	}
@@ -4818,7 +4822,7 @@ class BitMap;
 
 class ImageTexture final : public Texture2D
 {
-	using SVGData = std::tuple<String, float, float, bool, bool, RID, HashMap<double, RID>, HashMap<Color, Color>, Size2, Size2>;
+	using SVGData = FlatTuple<String, float, float, bool, bool, RID, HashMap<double, RID>, HashMap<Color, Color>, Size2, Size2>;
 
 	using ScalingLevel = Pair<HashSet<ImageTexture*>, int32_t>;
 
@@ -4927,7 +4931,7 @@ public:
 
 private:
 
-	using AnimData = std::tuple<RWLock, RID, RID, LocalVector<Frame>, int, int, bool, bool, float, float, uint64_t>;
+	using AnimData = FlatTuple<RWLock, RID, RID, LocalVector<Frame>, int, int, bool, bool, float, float, uint64_t>;
 
 	Ref<Texture2D> atlas;
 	Rect2 region;		  // Only for property value.
@@ -5855,17 +5859,17 @@ class RasterizerDummy final
 public:
 	using DummyShaderUniforms = HashMap<String, ShaderLanguage::ShaderNode::Uniform>;
 	using DummyMesh = Pair<Pair<Vector<RenderingServerTypes::SurfaceData>, Pair<int, RSE::BlendShapeMode>>, Pair<PackedFloat32Array, Dependency>>;
-	using DummyTexture = std::tuple<String, int, int, int, int, Image::Format, Ref<Image>>;
+	using DummyTexture = FlatTuple<String, int, int, int, int, Image::Format, Ref<Image>>;
 	static DummyTexture make_dummy_texture()
 	{
 		return DummyTexture(String(), 0, 0, 0, 0, Image::FORMAT_L8, Ref<Image>());
 	}
-	using DummyRenderTarget = std::tuple<Point2i, Size2i, RID, bool, bool, bool, bool, Color, RSE::ViewportMSAA, bool>;
+	using DummyRenderTarget = FlatTuple<Point2i, Size2i, RID, bool, bool, bool, bool, Color, RSE::ViewportMSAA, bool>;
 	static DummyRenderTarget make_dummy_render_target()
 	{
 		return DummyRenderTarget(Point2i(), Size2i(), RID(), false, false, false, false, Color(), RSE::VIEWPORT_MSAA_DISABLED, false);
 	}
-	using DummyCanvasTexture = std::tuple<RID, RID, RID, Color, real_t, RSE::CanvasItemTextureFilter, RSE::CanvasItemTextureRepeat>;
+	using DummyCanvasTexture = FlatTuple<RID, RID, RID, Color, real_t, RSE::CanvasItemTextureFilter, RSE::CanvasItemTextureRepeat>;
 	static DummyCanvasTexture make_dummy_canvas_texture()
 	{
 		return DummyCanvasTexture(RID(), RID(), RID(), Color(1, 1, 1, 1), 1.0, RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT);
@@ -6932,13 +6936,13 @@ public:
 		ERR_FAIL_NULL(ct);
 		switch (p_channel) {
 		case RSE::CANVAS_TEXTURE_CHANNEL_DIFFUSE:
-			std::get<0>(*ct) = p_texture;
+			tuple_get<0>(*ct) = p_texture;
 			break;
 		case RSE::CANVAS_TEXTURE_CHANNEL_NORMAL:
-			std::get<1>(*ct) = p_texture;
+			tuple_get<1>(*ct) = p_texture;
 			break;
 		case RSE::CANVAS_TEXTURE_CHANNEL_SPECULAR:
-			std::get<2>(*ct) = p_texture;
+			tuple_get<2>(*ct) = p_texture;
 			break;
 		}
 	}
@@ -6948,7 +6952,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		std::get<5>(*ct) = p_filter;
+		tuple_get<5>(*ct) = p_filter;
 	}
 
 	static void canvas_texture_set_shading_parameters(
@@ -6956,8 +6960,8 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		std::get<3>(*ct) = p_base_color;
-		std::get<4>(*ct) = p_shininess;
+		tuple_get<3>(*ct) = p_base_color;
+		tuple_get<4>(*ct) = p_shininess;
 	}
 
 	static void canvas_texture_set_texture_filter(
@@ -6965,7 +6969,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		std::get<5>(*ct) = p_filter;
+		tuple_get<5>(*ct) = p_filter;
 	}
 
 	static void canvas_texture_set_texture_repeat(
@@ -6973,7 +6977,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		std::get<6>(*ct) = p_repeat;
+		tuple_get<6>(*ct) = p_repeat;
 	}
 
 	/* TEXTURE 2D / GENERAL API */
@@ -7004,10 +7008,10 @@ public:
 	{
 		DummyTexture t = make_dummy_texture();
 		if (p_image.is_valid()) {
-			std::get<6>(t) = p_image;
-			std::get<1>(t) = p_image->get_width();
-			std::get<2>(t) = p_image->get_height();
-			std::get<5>(t) = p_image->get_format();
+			tuple_get<6>(t) = p_image;
+			tuple_get<1>(t) = p_image->get_width();
+			tuple_get<2>(t) = p_image->get_height();
+			tuple_get<5>(t) = p_image->get_format();
 		}
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
@@ -7016,14 +7020,14 @@ public:
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<6>(*t) = p_image;
+		tuple_get<6>(*t) = p_image;
 	}
 
 	static Ref<Image> texture_2d_get(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, Ref<Image>());
-		return std::get<6>(*t);
+		return tuple_get<6>(*t);
 	}
 
 	static Ref<Image> texture_2d_layer_get(RID p_texture, int p_layer)
@@ -7037,12 +7041,12 @@ public:
 		RID p_texture, const Vector<Ref<Image>>& p_layers, RSE::TextureLayeredType p_layered_type)
 	{
 		DummyTexture t = make_dummy_texture();
-		std::get<4>(t) = p_layers.size();
+		tuple_get<4>(t) = p_layers.size();
 		if (!p_layers.is_empty() && p_layers[0].is_valid()) {
-			std::get<6>(t) = p_layers[0];
-			std::get<1>(t) = p_layers[0]->get_width();
-			std::get<2>(t) = p_layers[0]->get_height();
-			std::get<5>(t) = p_layers[0]->get_format();
+			tuple_get<6>(t) = p_layers[0];
+			tuple_get<1>(t) = p_layers[0]->get_width();
+			tuple_get<2>(t) = p_layers[0]->get_height();
+			tuple_get<5>(t) = p_layers[0]->get_format();
 		}
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
@@ -7057,10 +7061,10 @@ public:
 		int p_height, int p_depth, bool p_mipmaps, const Vector<Ref<Image>>& p_data)
 	{
 		DummyTexture t = make_dummy_texture();
-		std::get<1>(t) = p_width;
-		std::get<2>(t) = p_height;
-		std::get<3>(t) = p_depth;
-		std::get<5>(t) = p_format;
+		tuple_get<1>(t) = p_width;
+		tuple_get<2>(t) = p_height;
+		tuple_get<3>(t) = p_depth;
+		tuple_get<5>(t) = p_format;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -7081,8 +7085,8 @@ public:
 		RSE::TextureDrawableFormat p_format, const Color& p_color, bool p_has_mipmaps)
 	{
 		DummyTexture t = make_dummy_texture();
-		std::get<1>(t) = p_width;
-		std::get<2>(t) = p_height;
+		tuple_get<1>(t) = p_width;
+		tuple_get<2>(t) = p_height;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -7094,8 +7098,8 @@ public:
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer)
 	{
 		DummyTexture t = make_dummy_texture();
-		std::get<1>(t) = p_width;
-		std::get<2>(t) = p_height;
+		tuple_get<1>(t) = p_width;
+		tuple_get<2>(t) = p_height;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -7110,84 +7114,84 @@ public:
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<5>(*t) = p_format;
+		tuple_get<5>(*t) = p_format;
 	}
 
 	static Image::Format texture_get_format(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, Image::FORMAT_L8);
-		return std::get<5>(*t);
+		return tuple_get<5>(*t);
 	}
 
 	static void texture_set_width(RID p_texture, int p_width)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<1>(*t) = p_width;
+		tuple_get<1>(*t) = p_width;
 	}
 
 	static int texture_get_width(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return std::get<1>(*t);
+		return tuple_get<1>(*t);
 	}
 
 	static void texture_set_height(RID p_texture, int p_height)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<2>(*t) = p_height;
+		tuple_get<2>(*t) = p_height;
 	}
 
 	static int texture_get_height(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return std::get<2>(*t);
+		return tuple_get<2>(*t);
 	}
 
 	static void texture_set_depth(RID p_texture, int p_depth)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<3>(*t) = p_depth;
+		tuple_get<3>(*t) = p_depth;
 	}
 
 	static int texture_get_depth(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return std::get<3>(*t);
+		return tuple_get<3>(*t);
 	}
 
 	static void texture_set_layers(RID p_texture, int p_layers)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<4>(*t) = p_layers;
+		tuple_get<4>(*t) = p_layers;
 	}
 
 	static int texture_get_layers(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return std::get<4>(*t);
+		return tuple_get<4>(*t);
 	}
 
 	static void texture_set_path(RID p_texture, const String& p_path)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		std::get<0>(*t) = p_path;
+		tuple_get<0>(*t) = p_path;
 	}
 
 	static String texture_get_path(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, String());
-		return std::get<0>(*t);
+		return tuple_get<0>(*t);
 	}
 
 	static void texture_set_size_override(RID p_texture, int p_width, int p_height) {}
@@ -7234,8 +7238,8 @@ public:
 		Data* d = _get_data();
 		RID rid = d->render_target_owner.allocate_rid();
 		DummyRenderTarget rt = make_dummy_render_target();
-		std::get<2>(rt) = texture_allocate();
-		texture_initialize(std::get<2>(rt));
+		tuple_get<2>(rt) = texture_allocate();
+		texture_initialize(tuple_get<2>(rt));
 		d->render_target_owner.initialize_rid(rid, rt);
 		return rid;
 	}
@@ -7247,8 +7251,8 @@ public:
 		}
 		DummyRenderTarget* rt = data->render_target_owner.get_or_null(p_render_target);
 		if (rt) {
-			if (std::get<2>(*rt).is_valid()) {
-				texture_free(std::get<2>(*rt));
+			if (tuple_get<2>(*rt).is_valid()) {
+				texture_free(tuple_get<2>(*rt));
 			}
 			data->render_target_owner.free(p_render_target);
 		}
@@ -7258,14 +7262,14 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<0>(*rt) = Point2i(p_x, p_y);
+		tuple_get<0>(*rt) = Point2i(p_x, p_y);
 	}
 
 	static Point2i render_target_get_position(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Point2i());
-		return std::get<0>(*rt);
+		return tuple_get<0>(*rt);
 	}
 
 	static void render_target_set_size(
@@ -7273,63 +7277,63 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<1>(*rt) = Size2i(p_width, p_height);
+		tuple_get<1>(*rt) = Size2i(p_width, p_height);
 	}
 
 	static Size2i render_target_get_size(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Size2i());
-		return std::get<1>(*rt);
+		return tuple_get<1>(*rt);
 	}
 
 	static void render_target_set_transparent(RID p_render_target, bool p_is_transparent)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<4>(*rt) = p_is_transparent;
+		tuple_get<4>(*rt) = p_is_transparent;
 	}
 
 	static bool render_target_is_transparent(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return std::get<4>(*rt);
+		return tuple_get<4>(*rt);
 	}
 
 	static void render_target_set_direct_to_screen(RID p_render_target, bool p_direct_to_screen)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<3>(*rt) = p_direct_to_screen;
+		tuple_get<3>(*rt) = p_direct_to_screen;
 	}
 
 	static bool render_target_is_direct_to_screen(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return std::get<3>(*rt);
+		return tuple_get<3>(*rt);
 	}
 
 	static RID render_target_get_texture(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, RID());
-		return std::get<2>(*rt);
+		return tuple_get<2>(*rt);
 	}
 
 	static void render_target_set_msaa(RID p_render_target, RSE::ViewportMSAA p_msaa)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<8>(*rt) = p_msaa;
+		tuple_get<8>(*rt) = p_msaa;
 	}
 
 	static RSE::ViewportMSAA render_target_get_msaa(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, RSE::VIEWPORT_MSAA_DISABLED);
-		return std::get<8>(*rt);
+		return tuple_get<8>(*rt);
 	}
 
 	static bool render_target_get_msaa_needs_resolve(RID p_render_target) { return false; }
@@ -7340,14 +7344,14 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<9>(*rt) = p_use_hdr;
+		tuple_get<9>(*rt) = p_use_hdr;
 	}
 
 	static bool render_target_is_using_hdr(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return std::get<9>(*rt);
+		return tuple_get<9>(*rt);
 	}
 
 	static void render_target_set_use_debanding(RID p_render_target, bool p_use_debanding) {}
@@ -7365,29 +7369,29 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<6>(*rt) = true;
-		std::get<7>(*rt) = p_clear_color;
+		tuple_get<6>(*rt) = true;
+		tuple_get<7>(*rt) = p_clear_color;
 	}
 
 	static bool render_target_is_clear_requested(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return std::get<6>(*rt);
+		return tuple_get<6>(*rt);
 	}
 
 	static Color render_target_get_clear_request_color(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Color());
-		return std::get<7>(*rt);
+		return tuple_get<7>(*rt);
 	}
 
 	static void render_target_do_clear_request(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<6>(*rt) = false;
+		tuple_get<6>(*rt) = false;
 	}
 
 	static void render_target_set_sdf_size_and_scale(
@@ -7426,21 +7430,21 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return std::get<5>(*rt);
+		return tuple_get<5>(*rt);
 	}
 
 	static void render_target_set_as_unused(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<5>(*rt) = false;
+		tuple_get<5>(*rt) = false;
 	}
 
 	static void render_target_set_as_current(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		std::get<5>(*rt) = true;
+		tuple_get<5>(*rt) = true;
 	}
 
 	static void set_default_clear_color(const Color& p_color)

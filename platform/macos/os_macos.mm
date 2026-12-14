@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #import "servers/display/display_server.hh"
 
@@ -834,7 +835,7 @@ Error OS_MacOS::create_process(const String &p_path, const List<String> &p_argum
 
 Error OS_MacOS::create_instance(const List<String> &p_arguments, ProcessID *r_child_id) {
 	// Do not run headless instance as app bundle, since it will never send `applicationDidFinishLaunching` and register as failed start after timeout.
-	for (size_t i = 0; i < std::size(OS_MacOS::headless_args); i++) {
+	for (size_t i = 0; i < std_size(OS_MacOS::headless_args); i++) {
 		if (p_arguments.find(String(OS_MacOS::headless_args[i]))) {
 			return OS_Unix::create_process(get_executable_path(), p_arguments, r_child_id, false);
 		}
@@ -5260,7 +5261,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 	}
 #endif
 
-	CGFloat display_scale = std::get<0>(state);
+	CGFloat display_scale = tuple_get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	layer.contentsScale = render_scale;
 	layer.magnificationFilter = kCAFilterNearest;
@@ -5544,7 +5545,7 @@ float DisplayServerMacOSEmbedded::screen_get_scale(int p_screen) const {
 		case DisplayServerEnums::SCREEN_PRIMARY:
 		case DisplayServerEnums::SCREEN_OF_MAIN_WINDOW:
 		case 0:
-			return std::get<2>(state);
+			return tuple_get<2>(state);
 		default:
 			return 1.0f;
 	}
@@ -5623,7 +5624,7 @@ void DisplayServerMacOSEmbedded::_window_set_size(const Size2i p_size, DisplaySe
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
 
-	CGFloat display_scale = std::get<0>(state);
+	CGFloat display_scale = tuple_get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	CGRect bounds = CGRectMake(0, 0, p_size.width, p_size.height);
 	bounds = CGRectApplyAffineTransform(bounds, CGAffineTransformInvert(CGAffineTransformMakeScale(display_scale, display_scale)));
@@ -5722,11 +5723,11 @@ float DisplayServerMacOSEmbedded::screen_get_max_scale() const {
 	if (!OS::is_hidpi_allowed()) {
 		return 1.0f;
 	}
-	return std::get<0>(state);
+	return tuple_get<0>(state);
 }
 
 Size2i DisplayServerMacOSEmbedded::_source_to_render_size(const Size2i &p_source_size) const {
-	CGFloat display_scale = std::get<0>(state);
+	CGFloat display_scale = tuple_get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	return Size2i((int)(p_source_size.width / display_scale * render_scale),
 			(int)(p_source_size.height / display_scale * render_scale));
@@ -5766,8 +5767,8 @@ void DisplayServerMacOSEmbedded::window_get_edr_values(DisplayServerEnums::Windo
 		*v = val; \
 	}
 
-	SET_VAL(r_max_potential_edr_value, std::get<4>(state));
-	SET_VAL(r_max_edr_value, std::get<5>(state));
+	SET_VAL(r_max_potential_edr_value, tuple_get<4>(state));
+	SET_VAL(r_max_edr_value, tuple_get<5>(state));
 
 #undef SET_VAL
 }
@@ -5783,19 +5784,19 @@ void DisplayServerMacOSEmbedded::set_state(const DisplayServerMacOSEmbeddedState
 		return;
 	}
 
-	uint32_t old_display_id = std::get<3>(state);
-	float old_scale = std::get<0>(state);
+	uint32_t old_display_id = tuple_get<3>(state);
+	float old_scale = tuple_get<0>(state);
 
 	state = p_state;
 
-	if (std::get<3>(state) != old_display_id) {
+	if (tuple_get<3>(state) != old_display_id) {
 #if defined(GLES3_ENABLED)
 		if (gl_manager) {
-			gl_manager->set_display_id(std::get<3>(state));
+			gl_manager->set_display_id(tuple_get<3>(state));
 		}
 #endif
 	}
-	if (std::get<0>(state) != old_scale) {
+	if (tuple_get<0>(state) != old_scale) {
 		// Recover source pixel size from current bounds using the old display scale.
 		CGSize bounds_size = layer.bounds.size;
 		Size2i source_size((int)(bounds_size.width * old_scale), (int)(bounds_size.height * old_scale));
@@ -5861,12 +5862,12 @@ void macos_embedded_state_serialize(const DisplayServerMacOSEmbeddedState &p_sta
 	r_data.resize(32);
 
 	uint8_t *data = r_data.ptrw();
-	data += encode_float(std::get<0>(p_state), data);
-	data += encode_float(std::get<1>(p_state), data);
-	data += encode_float(std::get<2>(p_state), data);
-	data += encode_uint32(std::get<3>(p_state), data);
-	data += encode_double(std::get<4>(p_state), data);
-	data += encode_double(std::get<5>(p_state), data);
+	data += encode_float(tuple_get<0>(p_state), data);
+	data += encode_float(tuple_get<1>(p_state), data);
+	data += encode_float(tuple_get<2>(p_state), data);
+	data += encode_uint32(tuple_get<3>(p_state), data);
+	data += encode_double(tuple_get<4>(p_state), data);
+	data += encode_double(tuple_get<5>(p_state), data);
 
 	// Assert we had enough space.
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
@@ -5875,17 +5876,17 @@ void macos_embedded_state_serialize(const DisplayServerMacOSEmbeddedState &p_sta
 Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state, const PackedByteArray &p_data) {
 	const uint8_t *data = p_data.ptr();
 
-	std::get<0>(r_state) = decode_float(data);
+	tuple_get<0>(r_state) = decode_float(data);
 	data += sizeof(float);
-	std::get<1>(r_state) = decode_float(data);
+	tuple_get<1>(r_state) = decode_float(data);
 	data += sizeof(float);
-	std::get<2>(r_state) = decode_float(data);
+	tuple_get<2>(r_state) = decode_float(data);
 	data += sizeof(float);
-	std::get<3>(r_state) = decode_uint32(data);
+	tuple_get<3>(r_state) = decode_uint32(data);
 	data += sizeof(uint32_t);
-	std::get<4>(r_state) = decode_double(data);
+	tuple_get<4>(r_state) = decode_double(data);
 	data += sizeof(double);
-	std::get<5>(r_state) = decode_double(data);
+	tuple_get<5>(r_state) = decode_double(data);
 
 	return OK;
 }
@@ -6451,7 +6452,7 @@ __attribute__((visibility("default"))) int main(int argc, char **argv) {
 		if (strcmp("--embedded", argv[i]) == 0) {
 			is_embedded = true;
 		}
-		for (size_t j = 0; j < std::size(OS_MacOS::headless_args); j++) {
+		for (size_t j = 0; j < std_size(OS_MacOS::headless_args); j++) {
 			if (strcmp(OS_MacOS::headless_args[j], argv[i]) == 0) {
 				is_headless = true;
 				break;

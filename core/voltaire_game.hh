@@ -20,7 +20,6 @@
 
 #ifdef __cplusplus
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

@@ -3786,7 +3786,7 @@ public:
 	};
 
 private:
-	using GLWindow = std::tuple<bool, DisplayServerEnums::WindowID, int, int, ::Window, int>;
+	using GLWindow = FlatTuple<bool, DisplayServerEnums::WindowID, int, int, ::Window, int>;
 
 	struct GLDisplay
 	{
@@ -3815,7 +3815,7 @@ private:
 
 	const GLDisplay& get_current_display() const
 	{
-		return _displays[std::get<5>(*_current_window)];
+		return _displays[tuple_get<5>(*_current_window)];
 	}
 
 	const GLDisplay& get_display(unsigned int id) { return _displays[id]; }
@@ -4687,11 +4687,11 @@ class WaylandEmbedder {
 		ERROR,
 	};
 
-	using msg_info = std::tuple<uint32_t, uint16_t, uint16_t, pid_t, ProxyDirection>;
+	using msg_info = FlatTuple<uint32_t, uint16_t, uint16_t, pid_t, ProxyDirection>;
 
 	struct WaylandObjectData;
 
-	using WaylandObject = std::tuple<const struct wl_interface *, int, bool, bool, WaylandObjectData *>;
+	using WaylandObject = FlatTuple<const struct wl_interface *, int, bool, bool, WaylandObjectData *>;
 
 	struct Client {
 		using GlobalIdInfo = Pair<uint32_t, List<uint32_t>::Element *>;
@@ -4847,7 +4847,7 @@ class WaylandEmbedder {
 		constexpr bool is_embedded() const { return wl_subsurface_id != INVALID_ID; }
 	};
 
-	using RegistryGlobalInfo = std::tuple<const struct wl_interface *, uint32_t, uint32_t, bool, int, HashMap<uint32_t, uint32_t>, WaylandObjectData *>;
+	using RegistryGlobalInfo = FlatTuple<const struct wl_interface *, uint32_t, uint32_t, bool, int, HashMap<uint32_t, uint32_t>, WaylandObjectData *>;
 
 	// These are the interfaces that the embedder understands and exposes. We do
 	// not implement handlers for all of them (that's the point), but we need to
@@ -5349,7 +5349,7 @@ public:
 	};
 
 	// "High level" Godot-side screen data.
-	using ScreenData = std::tuple<Point2i, String, String, Size2i, Size2i, float, int>;
+	using ScreenData = FlatTuple<Point2i, String, String, Size2i, Size2i, float, int>;
 	static inline ScreenData make_screen_data()
 	{
 		return ScreenData(Point2i(), String(), String(), Size2i(), Size2i(), -1.0f, 1);
@@ -5370,7 +5370,7 @@ public:
 		CONFINED,
 	};
 
-	using PointerData = std::tuple<Point2, uint32_t, Vector2, uint32_t, uint32_t, MouseButton, Point2, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, bool, uint32_t, uint32_t, uint32_t, Vector2, Vector2i, uint32_t>;
+	using PointerData = FlatTuple<Point2, uint32_t, Vector2, uint32_t, uint32_t, MouseButton, Point2, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, bool, uint32_t, uint32_t, uint32_t, Vector2, Vector2i, uint32_t>;
 	static PointerData make_pointer_data()
 	{
 		return PointerData(Point2(), 0, Vector2(), 0, 0, MouseButton::NONE, Point2(),
@@ -5378,14 +5378,14 @@ public:
 			WL_POINTER_AXIS_SOURCE_WHEEL, Vector2(), Vector2i(), 1);
 	}
 
-	using TabletToolData = std::tuple<Point2, Vector2, uint32_t, uint32_t, MouseButton, Point2, bool, uint64_t, uint64_t, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, uint32_t>;
+	using TabletToolData = FlatTuple<Point2, Vector2, uint32_t, uint32_t, MouseButton, Point2, bool, uint64_t, uint64_t, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, uint32_t>;
 	static TabletToolData make_tablet_tool_data()
 	{
 		return TabletToolData(Point2(), Vector2(), 0, 0, MouseButton::NONE, Point2(), false, 0, 0,
 			DisplayServerEnums::INVALID_WINDOW_ID, DisplayServerEnums::INVALID_WINDOW_ID, 0);
 	}
 
-	using TabletToolState = std::tuple<struct wl_seat*, bool, TabletToolData, TabletToolData>;
+	using TabletToolState = FlatTuple<struct wl_seat*, bool, TabletToolData, TabletToolData>;
 
 	using OfferState = HashSet<String>;
 
@@ -5520,13 +5520,13 @@ public:
 		Rect2i ime_rect;
 	};
 
-	using CustomCursor = std::tuple<struct wl_buffer*, uint32_t*, uint32_t, Point2i>;
+	using CustomCursor = FlatTuple<struct wl_buffer*, uint32_t*, uint32_t, Point2i>;
 
 	using ColorManagementState = Pair<Pair<Pair<uint32_t, uint32_t>, Pair<uint32_t, uint32_t>>, bool>;
 
-	using EmbeddingCompositorState = std::tuple<LocalVector<struct godot_embedded_client*>, HashMap<int, struct godot_embedded_client*>, ProcessID>;
+	using EmbeddingCompositorState = FlatTuple<LocalVector<struct godot_embedded_client*>, HashMap<int, struct godot_embedded_client*>, ProcessID>;
 
-	using EmbeddedClientState = std::tuple<struct godot_embedding_compositor*, uint32_t, bool>;
+	using EmbeddedClientState = FlatTuple<struct godot_embedding_compositor*, uint32_t, bool>;
 
 private:
 	// FIXME: Is this the right thing to do?

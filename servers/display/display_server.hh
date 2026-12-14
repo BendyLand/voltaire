@@ -32,9 +32,6 @@
 #ifndef SERVERS_DISPLAY_SERVER_H
 #define SERVERS_DISPLAY_SERVER_H
 
-#include <array>
-#include <tuple>
-
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/ip.hh"
@@ -2222,7 +2219,6 @@ namespace AccessibilityServer
 	void update_set_foreground_color(const RID& p_id, const Color& p_color);
 } // namespace AccessibilityServer
 
-#include <atomic>
 #include "core/math/vector2.hh"
 #include "core/typedefs.hh"
 
@@ -2350,7 +2346,6 @@ inline constexpr bool is_zero_constructible_v<AudioFrame> = true;
 #include "core/os/memory.hh"
 #include "core/typedefs.hh"
 
-#include <atomic>
 #include <initializer_list>
 
 // Design goals for these classes:
@@ -2366,23 +2361,23 @@ inline constexpr bool is_zero_constructible_v<AudioFrame> = true;
 template <typename T, typename A = DefaultAllocator>
 class SafeList {
 	struct SafeListNode {
-		std::atomic<SafeListNode *> next = nullptr;
+		Atomic<SafeListNode *> next = nullptr;
 
 		// If the node is logically deleted, this pointer will typically point
 		// to the previous list item in time that was also logically deleted.
-		std::atomic<SafeListNode *> graveyard_next = nullptr;
+		Atomic<SafeListNode *> graveyard_next = nullptr;
 
 		void (*deletion_fn)(T) = nullptr;
 
 		T val;
 	};
 
-	static_assert(std::atomic<T>::is_always_lock_free);
+	static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= sizeof(void *));
 
-	std::atomic<SafeListNode *> head = nullptr;
-	std::atomic<SafeListNode *> graveyard_head = nullptr;
+	Atomic<SafeListNode *> head = nullptr;
+	Atomic<SafeListNode *> graveyard_head = nullptr;
 
-	std::atomic_uint active_iterator_count = 0;
+	Atomic<unsigned int> active_iterator_count = 0;
 
 public:
 	class Iterator {
@@ -2481,7 +2476,7 @@ public:
 			Iterator prev = begin();
 			SafeListNode *expected_head = prev.cursor;
 			for (; prev != end(); ++prev) {
-				if (prev.cursor && prev.cursor->next == p_iterator.cursor) {
+				if (prev.cursor && prev.cursor->next.load() == p_iterator.cursor) {
 					break;
 				}
 			}
@@ -2629,7 +2624,7 @@ public:
 
 class AudioFilterSW {
 public:
-	using Coeffs = std::array<double, 5>;
+	using Coeffs = FixedArray<double, 5>;
 
 	enum Mode {
 		BANDPASS,
@@ -2977,7 +2972,7 @@ private:
 		int index_cache = 0;
 	};
 
-	using AudioStreamPlaybackBusDetails = Pair<std::array<bool, MAX_BUSES_PER_PLAYBACK>, Pair<std::array<String, MAX_BUSES_PER_PLAYBACK>, std::array<std::array<AudioFrame, MAX_CHANNELS_PER_BUS>, MAX_BUSES_PER_PLAYBACK>>>;
+	using AudioStreamPlaybackBusDetails = Pair<FixedArray<bool, MAX_BUSES_PER_PLAYBACK>, Pair<FixedArray<String, MAX_BUSES_PER_PLAYBACK>, FixedArray<FixedArray<AudioFrame, MAX_CHANNELS_PER_BUS>, MAX_BUSES_PER_PLAYBACK>>>;
 
 	struct AudioStreamPlaybackListNode
 	{
@@ -3014,9 +3009,9 @@ private:
 		Ref<AudioStreamPlayback> stream_playback;
 		// Playback state determines the fate of a particular AudioStreamListNode during the mix
 		// step. Must be atomically replaced.
-		std::atomic<PlaybackState> state = AWAITING_DELETION;
+		Atomic<PlaybackState> state = AWAITING_DELETION;
 		// This data should only ever be modified by an atomic replacement of the pointer.
-		std::atomic<AudioStreamPlaybackBusDetails*> bus_details = nullptr;
+		Atomic<AudioStreamPlaybackBusDetails*> bus_details = nullptr;
 		// Previous bus details should only be accessed on the audio thread.
 		AudioStreamPlaybackBusDetails* prev_bus_details = nullptr;
 		// The next few samples are stored here so we have some time to fade audio out if it ends
@@ -4370,7 +4365,7 @@ public:
 
 	RBMap<String, Variant> constant_map;
 
-	using MethodInfo = std::tuple<bool, bool, bool, Vector<uint32_t>, Vector<String>, uint32_t, jmethodID>;
+	using MethodInfo = FlatTuple<bool, bool, bool, Vector<uint32_t>, Vector<String>, uint32_t, jmethodID>;
 
 	_FORCE_INLINE_ static void _convert_to_variant_type(
 		int p_sig, Variant::Type& r_type, float& likelihood)
@@ -7754,10 +7749,12 @@ const String& p_theme_type);
 #include "servers/rendering/rendering_server_types.hh"
 #include "servers/rendering/rendering_scene_cull.hh"
 #include "servers/rendering/rendering_materials_rd.hh"
+#if !defined(VOLTAIRE_GAME_MODULE) && defined(VOLTAIRE_BACKEND_DRIVERS)
 #include "servers/rendering/rendering_rd_storage.hh"
 #include "servers/rendering/rendering_forward_rd.hh"
 #include "servers/rendering/rendering_backends.hh"
 #include "servers/rendering/platform_os_drivers.hh"
+#endif
 
 #endif // SERVERS_DISPLAY_SERVER_H
 

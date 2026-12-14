@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include <cfloat>
 #include <climits>
@@ -54,6 +55,7 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+#include "main/splash.gen.h"
 
 
 // ---------------------------------------------------------------------------
@@ -594,19 +596,19 @@ void RendererRD::LightStorage::light_instance_free(RID p_light)
 	// remove from shadow atlases..
 	for (const RID& E : light_instance->shadow_atlases) {
 		ShadowAtlas* shadow_atlas = shadow_atlas_owner.get_or_null(E);
-		ERR_CONTINUE(!std::get<9>(*shadow_atlas).has(p_light));
-		uint32_t key = std::get<9>(*shadow_atlas)[p_light];
+		ERR_CONTINUE(!tuple_get<9>(*shadow_atlas).has(p_light));
+		uint32_t key = tuple_get<9>(*shadow_atlas)[p_light];
 		uint32_t q = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t s = key & SHADOW_INDEX_MASK;
 
-		std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[q]).write[s]) = RID();
+		tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[q]).write[s]) = RID();
 
 		if (key & OMNI_LIGHT_FLAG) {
 			// Omni lights use two atlas spots, make sure to clear the other as well
-			std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[q]).write[s + 1]) = RID();
+			tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[q]).write[s + 1]) = RID();
 		}
 
-		std::get<9>(*shadow_atlas).erase(p_light);
+		tuple_get<9>(*shadow_atlas).erase(p_light);
 	}
 
 	if (light_instance->light_type != RSE::LIGHT_DIRECTIONAL) {
@@ -643,14 +645,14 @@ void RendererRD::LightStorage::light_instance_set_shadow_transform(RID p_light_i
 
 	ERR_FAIL_INDEX(p_pass, 6);
 
-	std::get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
-	std::get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
-	std::get<2>(light_instance->shadow_transform[p_pass]) = p_far;
-	std::get<3>(light_instance->shadow_transform[p_pass]) = p_split;
-	std::get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
-	std::get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
-	std::get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
-	std::get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
+	tuple_get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
+	tuple_get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
+	tuple_get<2>(light_instance->shadow_transform[p_pass]) = p_far;
+	tuple_get<3>(light_instance->shadow_transform[p_pass]) = p_split;
+	tuple_get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
+	tuple_get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
+	tuple_get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
+	tuple_get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
 }
 
 void RendererRD::LightStorage::light_instance_mark_visible(RID p_light_instance)
@@ -877,11 +879,11 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 				light_data.blend_splits = (smode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) &&
 										  light->directional_blend_splits;
 				for (int j = 0; j < 4; j++) {
-					Rect2 atlas_rect = std::get<7>(light_instance->shadow_transform[j]);
+					Rect2 atlas_rect = tuple_get<7>(light_instance->shadow_transform[j]);
 					Projection correction;
 					correction.set_depth_correction(false, true, false);
-					Projection matrix = correction * std::get<0>(light_instance->shadow_transform[j]);
-					float split = std::get<3>(light_instance->shadow_transform[MIN(limit, j)]);
+					Projection matrix = correction * tuple_get<0>(light_instance->shadow_transform[j]);
+					float split = tuple_get<3>(light_instance->shadow_transform[MIN(limit, j)]);
 
 					Projection bias;
 					bias.set_light_bias();
@@ -889,27 +891,27 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 					rectm.set_light_atlas_rect(atlas_rect);
 
 					Transform3D modelview =
-						(inverse_transform * std::get<1>(light_instance->shadow_transform[j]))
+						(inverse_transform * tuple_get<1>(light_instance->shadow_transform[j]))
 							.inverse();
 
 					Projection shadow_mtx = rectm * bias * matrix * modelview;
 					light_data.shadow_split_offsets[j] = split;
-					float bias_scale = std::get<4>(light_instance->shadow_transform[j]) *
+					float bias_scale = tuple_get<4>(light_instance->shadow_transform[j]) *
 									   light_data.soft_shadow_scale;
 					light_data.shadow_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_BIAS] / 100.0 * bias_scale;
 					light_data.shadow_normal_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] *
-						std::get<5>(light_instance->shadow_transform[j]);
+						tuple_get<5>(light_instance->shadow_transform[j]);
 					light_data.shadow_transmittance_bias[j] =
 						light->param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS] / 100.0 * bias_scale;
-					light_data.shadow_z_range[j] = std::get<2>(light_instance->shadow_transform[j]);
+					light_data.shadow_z_range[j] = tuple_get<2>(light_instance->shadow_transform[j]);
 					light_data.shadow_range_begin[j] =
-						std::get<6>(light_instance->shadow_transform[j]);
+						tuple_get<6>(light_instance->shadow_transform[j]);
 					RendererRD::MaterialStorage::store_camera(
 						shadow_mtx, light_data.shadow_matrices[j]);
 
-					Vector2 uv_scale = std::get<8>(light_instance->shadow_transform[j]);
+					Vector2 uv_scale = tuple_get<8>(light_instance->shadow_transform[j]);
 					uv_scale *= atlas_rect.size; // adapt to atlas size
 					switch (j) {
 					case 0: {
@@ -1332,7 +1334,7 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 
 				Projection correction;
 				correction.set_depth_correction(false, true, false);
-				Projection cm = correction * std::get<0>(light_instance->shadow_transform[0]);
+				Projection cm = correction * tuple_get<0>(light_instance->shadow_transform[0]);
 				Projection shadow_mtx = bias * cm * modelview;
 				RendererRD::MaterialStorage::store_camera(shadow_mtx, light_data.shadow_matrix);
 
@@ -1708,33 +1710,33 @@ void RendererRD::LightStorage::reflection_atlas_free(RID p_ref_atlas)
 	}
 	reflection_atlas_set_size(p_ref_atlas, 0, 0);
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
-	if (ra && std::get<13>(*ra)) {
-		memdelete(std::get<13>(*ra));
+	if (ra && tuple_get<13>(*ra)) {
+		memdelete(tuple_get<13>(*ra));
 	}
 	reflection_atlas_owner.free(p_ref_atlas);
 }
 
 void RendererRD::LightStorage::_reflection_atlas_clear(ReflectionAtlas* p_reflection_atlas)
 {
-	RD::free_rid(std::get<5>(*p_reflection_atlas));
-	std::get<5>(*p_reflection_atlas) = RID();
+	RD::free_rid(tuple_get<5>(*p_reflection_atlas));
+	tuple_get<5>(*p_reflection_atlas) = RID();
 
-	RD::free_rid(std::get<10>(*p_reflection_atlas));
-	std::get<10>(*p_reflection_atlas) = RID();
+	RD::free_rid(tuple_get<10>(*p_reflection_atlas));
+	tuple_get<10>(*p_reflection_atlas) = RID();
 
-	RD::free_rid(std::get<9>(*p_reflection_atlas));
-	std::get<9>(*p_reflection_atlas) = RID();
+	RD::free_rid(tuple_get<9>(*p_reflection_atlas));
+	tuple_get<9>(*p_reflection_atlas) = RID();
 
-	for (int i = 0; i < std::get<11>(*p_reflection_atlas).size(); i++) {
-		std::get<11>(*p_reflection_atlas).write[i].second.clear_reflection_data();
-		if (std::get<11>(*p_reflection_atlas)[i].first.is_null()) {
+	for (int i = 0; i < tuple_get<11>(*p_reflection_atlas).size(); i++) {
+		tuple_get<11>(*p_reflection_atlas).write[i].second.clear_reflection_data();
+		if (tuple_get<11>(*p_reflection_atlas)[i].first.is_null()) {
 			continue;
 		}
 
-		reflection_probe_release_atlas_index(std::get<11>(*p_reflection_atlas)[i].first);
+		reflection_probe_release_atlas_index(tuple_get<11>(*p_reflection_atlas)[i].first);
 	}
 
-	std::get<11>(*p_reflection_atlas).clear();
+	tuple_get<11>(*p_reflection_atlas).clear();
 }
 
 void RendererRD::LightStorage::reflection_atlas_set_size(
@@ -1743,25 +1745,25 @@ void RendererRD::LightStorage::reflection_atlas_set_size(
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
 	ERR_FAIL_NULL(ra);
 
-	if (std::get<1>(*ra) == p_reflection_size && std::get<0>(*ra) == p_reflection_count) {
+	if (tuple_get<1>(*ra) == p_reflection_size && tuple_get<0>(*ra) == p_reflection_count) {
 		return; // no changes
 	}
 
-	if (std::get<13>(*ra)) {
+	if (tuple_get<13>(*ra)) {
 		// only if we're using our cluster
-		std::get<13>(*ra)->setup(
-			Size2i(std::get<1>(*ra), std::get<1>(*ra)), max_cluster_elements, RID(), RID(), RID());
+		tuple_get<13>(*ra)->setup(
+			Size2i(tuple_get<1>(*ra), tuple_get<1>(*ra)), max_cluster_elements, RID(), RID(), RID());
 	}
 
-	std::get<1>(*ra) = p_reflection_size;
-	std::get<0>(*ra) = p_reflection_count;
+	tuple_get<1>(*ra) = p_reflection_size;
+	tuple_get<0>(*ra) = p_reflection_count;
 
-	if (std::get<5>(*ra).is_valid()) {
+	if (tuple_get<5>(*ra).is_valid()) {
 		_reflection_atlas_clear(ra);
 	}
 
-	if (std::get<12>(*ra).is_valid()) {
-		std::get<12>(*ra)->cleanup();
+	if (tuple_get<12>(*ra).is_valid()) {
+		tuple_get<12>(*ra)->cleanup();
 	}
 }
 
@@ -1770,15 +1772,15 @@ int RendererRD::LightStorage::reflection_atlas_get_size(RID p_ref_atlas)
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
 	ERR_FAIL_NULL_V(ra, 0);
 
-	return std::get<1>(*ra);
+	return tuple_get<1>(*ra);
 }
 
 RID RendererRD::LightStorage::reflection_probe_instance_create(RID p_probe)
 {
 	ReflectionProbeInstance rpi = make_reflection_probe_instance();
-	std::get<0>(rpi) = p_probe;
-	std::get<5>(rpi) = 1;
-	std::get<8>(rpi) = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
+	tuple_get<0>(rpi) = p_probe;
+	tuple_get<5>(rpi) = 1;
+	tuple_get<8>(rpi) = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
 
 	return reflection_probe_instance_owner.make_rid(rpi);
 }
@@ -1786,7 +1788,7 @@ RID RendererRD::LightStorage::reflection_probe_instance_create(RID p_probe)
 void RendererRD::LightStorage::reflection_probe_instance_free(RID p_instance)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE, std::get<8>(*rpi));
+	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE, tuple_get<8>(*rpi));
 	reflection_probe_release_atlas_index(p_instance);
 	reflection_probe_instance_owner.free(p_instance);
 }
@@ -1797,8 +1799,8 @@ void RendererRD::LightStorage::reflection_probe_instance_set_transform(
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	std::get<9>(*rpi) = p_transform;
-	std::get<3>(*rpi) = true;
+	tuple_get<9>(*rpi) = p_transform;
+	tuple_get<3>(*rpi) = true;
 }
 
 bool RendererRD::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
@@ -1806,11 +1808,11 @@ bool RendererRD::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<2>(*rpi).is_null()) {
+	if (tuple_get<2>(*rpi).is_null()) {
 		return false;
 	}
 
-	return std::get<1>(*rpi) >= 0;
+	return tuple_get<1>(*rpi) >= 0;
 }
 
 void RendererRD::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
@@ -1818,25 +1820,25 @@ void RendererRD::LightStorage::reflection_probe_release_atlas_index(RID p_instan
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	if (std::get<2>(*rpi).is_null()) {
+	if (tuple_get<2>(*rpi).is_null()) {
 		return; // nothing to release
 	}
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL(atlas);
-	ERR_FAIL_INDEX(std::get<1>(*rpi), std::get<11>(*atlas).size());
-	std::get<11>(*atlas).write[std::get<1>(*rpi)].first = RID();
+	ERR_FAIL_INDEX(tuple_get<1>(*rpi), tuple_get<11>(*atlas).size());
+	tuple_get<11>(*atlas).write[tuple_get<1>(*rpi)].first = RID();
 
 	// TODO investigate if this is enough? shouldn't we be freeing our textures and framebuffers?
 
-	if (std::get<4>(*rpi)) {
+	if (tuple_get<4>(*rpi)) {
 		// We were cancelled mid rendering, trigger refresh.
-		std::get<4>(*rpi) = false;
-		std::get<3>(*rpi) = true;
-		std::get<5>(*rpi) = 1;
+		tuple_get<4>(*rpi) = false;
+		tuple_get<3>(*rpi) = true;
+		tuple_get<5>(*rpi) = 1;
 	}
 
-	std::get<1>(*rpi) = -1;
-	std::get<2>(*rpi) = RID();
+	tuple_get<1>(*rpi) = -1;
+	tuple_get<2>(*rpi) = RID();
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
@@ -1844,20 +1846,20 @@ bool RendererRD::LightStorage::reflection_probe_instance_needs_redraw(RID p_inst
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<4>(*rpi)) {
+	if (tuple_get<4>(*rpi)) {
 		return false;
 	}
 
-	if (std::get<3>(*rpi)) {
+	if (tuple_get<3>(*rpi)) {
 		return true;
 	}
 
-	if (RendererRD::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
+	if (RendererRD::LightStorage::reflection_probe_get_update_mode(tuple_get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		return true;
 	}
 
-	return std::get<1>(*rpi) == -1;
+	return tuple_get<1>(*rpi) == -1;
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_has_reflection(RID p_instance)
@@ -1865,7 +1867,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_has_reflection(RID p_in
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	return std::get<2>(*rpi).is_valid();
+	return tuple_get<2>(*rpi).is_valid();
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
@@ -1876,25 +1878,25 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 	ERR_FAIL_NULL_V(atlas, false);
 
 	ERR_FAIL_COND_V_MSG(
-		std::get<1>(*atlas) < 2, false, "Attempted to render to a reflection atlas of invalid resolution.");
+		tuple_get<1>(*atlas) < 2, false, "Attempted to render to a reflection atlas of invalid resolution.");
 	ERR_FAIL_COND_V_MSG(
-		std::get<0>(*atlas) < 1, false, "Attempted to render to a reflection atlas of size < 1.");
+		tuple_get<0>(*atlas) < 1, false, "Attempted to render to a reflection atlas of size < 1.");
 
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (std::get<12>(*atlas).is_null()) {
-		std::get<12>(*atlas).instantiate();
+	if (tuple_get<12>(*atlas).is_null()) {
+		tuple_get<12>(*atlas).instantiate();
 	}
 
 	RD::draw_command_begin_label("Reflection Probe Render");
 
 	const bool update_always = RendererRD::LightStorage::reflection_probe_get_update_mode(
-								   std::get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS;
-	if (update_always && std::get<5>(*atlas).is_valid() && std::get<1>(*atlas) != 256) {
+								   tuple_get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS;
+	if (update_always && tuple_get<5>(*atlas).is_valid() && tuple_get<1>(*atlas) != 256) {
 		WARN_PRINT("ReflectionProbes set to UPDATE_ALWAYS must have an atlas size of 256. Please "
 				   "update the atlas size in the ProjectSettings.");
-		reflection_atlas_set_size(p_reflection_atlas, 256, std::get<0>(*atlas));
+		reflection_atlas_set_size(p_reflection_atlas, 256, tuple_get<0>(*atlas));
 	}
 
 	// Reflection atlas only allows recreating the texture at a lower resolution when going from not
@@ -1904,115 +1906,115 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 	// being used simultaneously.
 	const int required_real_time_mipmaps = 7;
 	const bool switched_to_real_time =
-		!std::get<4>(*atlas) && update_always && std::get<5>(*atlas).is_valid();
+		!tuple_get<4>(*atlas) && update_always && tuple_get<5>(*atlas).is_valid();
 	const bool real_time_mipmaps_different =
-		update_always && std::get<5>(*atlas).is_valid() &&
-		std::get<11>(*atlas)[0].second.layers[0].size() != required_real_time_mipmaps;
+		update_always && tuple_get<5>(*atlas).is_valid() &&
+		tuple_get<11>(*atlas)[0].second.layers[0].size() != required_real_time_mipmaps;
 	if (switched_to_real_time || real_time_mipmaps_different) {
 		_reflection_atlas_clear(atlas);
 	}
 
-	if (std::get<5>(*atlas).is_null()) {
+	if (tuple_get<5>(*atlas).is_null()) {
 		ERR_FAIL_COND_V_MSG(
 			!RendererRD::CopyEffects::is_initialized(), false, "Effects haven't been initialized");
 
 		int mipmaps = MIN(RendererSceneRenderRD::get_sky()->roughness_layers,
-			Image::get_image_required_mipmaps(std::get<1>(*atlas), std::get<1>(*atlas), Image::FORMAT_RGBAH) + 1);
+			Image::get_image_required_mipmaps(tuple_get<1>(*atlas), tuple_get<1>(*atlas), Image::FORMAT_RGBAH) + 1);
 		mipmaps = update_always ? required_real_time_mipmaps : mipmaps;
 
 		// Double size to approximate texel density of cubemaps + add border for proper
 		// filtering/mipmapping.
 		uint32_t padding_pixels = (1 << (mipmaps - 1));
-		std::get<2>(*atlas) = std::get<1>(*atlas) * 2 + padding_pixels * 2;
-		std::get<3>(*atlas) = float(padding_pixels) / float(std::get<2>(*atlas));
+		tuple_get<2>(*atlas) = tuple_get<1>(*atlas) * 2 + padding_pixels * 2;
+		tuple_get<3>(*atlas) = float(padding_pixels) / float(tuple_get<2>(*atlas));
 
 		bool use_storage =
 			!((CopyEffects::get_raster_effects() & CopyEffects::RASTER_EFFECT_OCTMAP) != 0);
 		{
 			RDC::TextureFormat tf;
-			tf.array_layers = std::get<0>(*atlas);
+			tf.array_layers = tuple_get<0>(*atlas);
 			tf.format = get_reflection_probe_color_format();
 			tf.texture_type = RDC::TEXTURE_TYPE_2D_ARRAY;
 			tf.mipmaps = mipmaps;
-			tf.width = std::get<2>(*atlas);
-			tf.height = std::get<2>(*atlas);
+			tf.width = tuple_get<2>(*atlas);
+			tf.height = tuple_get<2>(*atlas);
 			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage);
-			std::get<5>(*atlas) = RD::texture_create(tf, RDD::TextureView());
+			tuple_get<5>(*atlas) = RD::texture_create(tf, RDD::TextureView());
 		}
 		{
 			RDC::TextureFormat tf;
 			tf.array_layers = 6;
 			tf.format = get_reflection_probe_color_format();
 			tf.texture_type = RDC::TEXTURE_TYPE_CUBE;
-			tf.width = std::get<1>(*atlas);
-			tf.height = std::get<1>(*atlas);
+			tf.width = tuple_get<1>(*atlas);
+			tf.height = tuple_get<1>(*atlas);
 			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage);
-			std::get<6>(*atlas) = RD::texture_create(tf, RDD::TextureView());
+			tuple_get<6>(*atlas) = RD::texture_create(tf, RDD::TextureView());
 		}
 		{
 			RDC::TextureFormat tf;
 			tf.format = get_reflection_probe_depth_format();
-			tf.width = std::get<1>(*atlas);
-			tf.height = std::get<1>(*atlas);
+			tf.width = tuple_get<1>(*atlas);
+			tf.height = tuple_get<1>(*atlas);
 			tf.usage_bits = get_reflection_probe_depth_usage_bits();
-			std::get<9>(*atlas) = RD::texture_create(tf, RDD::TextureView());
+			tuple_get<9>(*atlas) = RD::texture_create(tf, RDD::TextureView());
 		}
-		std::get<11>(*atlas).resize(std::get<0>(*atlas));
-		for (int i = 0; i < std::get<0>(*atlas); i++) {
-			std::get<11>(*atlas).write[i].second.update_reflection_data(std::get<2>(*atlas),
-				mipmaps, false, std::get<5>(*atlas), i, update_always,
+		tuple_get<11>(*atlas).resize(tuple_get<0>(*atlas));
+		for (int i = 0; i < tuple_get<0>(*atlas); i++) {
+			tuple_get<11>(*atlas).write[i].second.update_reflection_data(tuple_get<2>(*atlas),
+				mipmaps, false, tuple_get<5>(*atlas), i, update_always,
 				RendererSceneRenderRD::get_sky()->roughness_layers,
 				RendererSceneRenderRD::_render_buffers_get_preferred_color_format(),
-				std::get<3>(*atlas));
+				tuple_get<3>(*atlas));
 		}
 
 		for (int i = 0; i < 6; i++) {
-			std::get<7>(*atlas)[i] =
-				RD::texture_create_shared_from_slice(RD::TextureView(), std::get<6>(*atlas), i, 0);
-			std::get<8>(*atlas)[i] = RendererSceneRenderRD::reflection_probe_create_framebuffer(
-				std::get<7>(*atlas)[i], std::get<9>(*atlas));
+			tuple_get<7>(*atlas)[i] =
+				RD::texture_create_shared_from_slice(RD::TextureView(), tuple_get<6>(*atlas), i, 0);
+			tuple_get<8>(*atlas)[i] = RendererSceneRenderRD::reflection_probe_create_framebuffer(
+				tuple_get<7>(*atlas)[i], tuple_get<9>(*atlas));
 		}
 
 		Vector<RID> fbs;
-		fbs.push_back(std::get<9>(*atlas));
-		std::get<10>(*atlas) = RD::framebuffer_create(fbs);
+		fbs.push_back(tuple_get<9>(*atlas));
+		tuple_get<10>(*atlas) = RD::framebuffer_create(fbs);
 
-		std::get<12>(*atlas)->configure_for_reflections(Size2i(std::get<1>(*atlas), std::get<1>(*atlas)));
-		std::get<4>(*atlas) = update_always;
+		tuple_get<12>(*atlas)->configure_for_reflections(Size2i(tuple_get<1>(*atlas), tuple_get<1>(*atlas)));
+		tuple_get<4>(*atlas) = update_always;
 	}
 
-	if (std::get<1>(*rpi) == -1) {
-		for (int i = 0; i < std::get<11>(*atlas).size(); i++) {
-			if (std::get<11>(*atlas)[i].first.is_null()) {
-				std::get<1>(*rpi) = i;
+	if (tuple_get<1>(*rpi) == -1) {
+		for (int i = 0; i < tuple_get<11>(*atlas).size(); i++) {
+			if (tuple_get<11>(*atlas)[i].first.is_null()) {
+				tuple_get<1>(*rpi) = i;
 				break;
 			}
 		}
 		// find the one used last
-		if (std::get<1>(*rpi) == -1) {
+		if (tuple_get<1>(*rpi) == -1) {
 			// everything is in use, find the one least used via LRU
 			uint64_t pass_min = 0;
 
-			for (int i = 0; i < std::get<11>(*atlas).size(); i++) {
+			for (int i = 0; i < tuple_get<11>(*atlas).size(); i++) {
 				ReflectionProbeInstance* rpi2 =
 
-					reflection_probe_instance_owner.get_or_null(std::get<11>(*atlas)[i].first);
-				if (std::get<6>(*rpi2) < pass_min) {
-					pass_min = std::get<6>(*rpi2);
-					std::get<1>(*rpi) = i;
+					reflection_probe_instance_owner.get_or_null(tuple_get<11>(*atlas)[i].first);
+				if (tuple_get<6>(*rpi2) < pass_min) {
+					pass_min = tuple_get<6>(*rpi2);
+					tuple_get<1>(*rpi) = i;
 				}
 			}
 		}
 	}
 
-	if (std::get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
-		std::get<11>(*atlas).write[std::get<1>(*rpi)].first = p_instance;
+	if (tuple_get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
+		tuple_get<11>(*atlas).write[tuple_get<1>(*rpi)].first = p_instance;
 	}
 
-	std::get<2>(*rpi) = p_reflection_atlas;
-	std::get<4>(*rpi) = true;
-	std::get<3>(*rpi) = false;
-	std::get<5>(*rpi) = 1;
+	tuple_get<2>(*rpi) = p_reflection_atlas;
+	tuple_get<4>(*rpi) = true;
+	tuple_get<3>(*rpi) = false;
+	tuple_get<5>(*rpi) = 1;
 
 	RD::draw_command_end_label();
 
@@ -2032,9 +2034,9 @@ bool RendererRD::LightStorage::reflection_probe_instance_end_render(
 	ERR_FAIL_NULL_V(rpi, false);
 
 	RD::draw_command_begin_label("Convert reflection probe to octahedral");
-	CopyEffects::copy_cubemap_to_octmap(std::get<6>(*atlas),
-		std::get<11>(*atlas).write[std::get<1>(*rpi)].second.layers[0][0].first,
-		std::get<3>(*atlas));
+	CopyEffects::copy_cubemap_to_octmap(tuple_get<6>(*atlas),
+		tuple_get<11>(*atlas).write[tuple_get<1>(*rpi)].second.layers[0][0].first,
+		tuple_get<3>(*atlas));
 	RD::draw_command_end_label();
 
 	return true;
@@ -2046,40 +2048,40 @@ Ref<RenderSceneBuffers> RendererRD::LightStorage::reflection_probe_atlas_get_ren
 	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(p_reflection_atlas);
 	ERR_FAIL_NULL_V(atlas, Ref<RenderSceneBuffersRD>());
 
-	return std::get<12>(*atlas);
+	return tuple_get<12>(*atlas);
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_postprocess_step(RID p_instance)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
-	ERR_FAIL_COND_V(!std::get<4>(*rpi), false);
+	ERR_FAIL_COND_V(!tuple_get<4>(*rpi), false);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
-	if (!atlas || std::get<1>(*rpi) == -1) {
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
+	if (!atlas || tuple_get<1>(*rpi) == -1) {
 		// Does not belong to an atlas anymore, cancel (was removed from atlas or atlas changed
 		// while rendering).
-		std::get<4>(*rpi) = false;
+		tuple_get<4>(*rpi) = false;
 		return false;
 	}
 
-	if (RendererRD::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
+	if (RendererRD::LightStorage::reflection_probe_get_update_mode(tuple_get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		// Using real time reflections, all roughness is done in one step
-		std::get<11>(*atlas).write[std::get<1>(*rpi)].second.create_reflection_fast_filter(false);
-		std::get<4>(*rpi) = false;
-		std::get<5>(*rpi) = 1;
+		tuple_get<11>(*atlas).write[tuple_get<1>(*rpi)].second.create_reflection_fast_filter(false);
+		tuple_get<4>(*rpi) = false;
+		tuple_get<5>(*rpi) = 1;
 		return true;
 	}
 
-	std::get<11>(*atlas).write[std::get<1>(*rpi)].second.create_reflection_importance_sample(
-		false, std::get<5>(*rpi), RendererSceneRenderRD::get_sky()->sky_ggx_samples_quality);
+	tuple_get<11>(*atlas).write[tuple_get<1>(*rpi)].second.create_reflection_importance_sample(
+		false, tuple_get<5>(*rpi), RendererSceneRenderRD::get_sky()->sky_ggx_samples_quality);
 
-	std::get<5>(*rpi)++;
-	if (std::get<5>(*rpi) ==
-		(int)std::get<11>(*atlas)[std::get<1>(*rpi)].second.layers[0].size()) {
-		std::get<4>(*rpi) = false;
-		std::get<5>(*rpi) = 1;
+	tuple_get<5>(*rpi)++;
+	if (tuple_get<5>(*rpi) ==
+		(int)tuple_get<11>(*atlas)[tuple_get<1>(*rpi)].second.layers[0].size()) {
+		tuple_get<4>(*rpi) = false;
+		tuple_get<5>(*rpi) = 1;
 		return true;
 	}
 
@@ -2091,9 +2093,9 @@ uint32_t RendererRD::LightStorage::reflection_probe_instance_get_resolution(RID 
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
-	return std::get<1>(*atlas);
+	return tuple_get<1>(*atlas);
 }
 
 RID RendererRD::LightStorage::reflection_probe_instance_get_framebuffer(RID p_instance, int p_index)
@@ -2102,16 +2104,16 @@ RID RendererRD::LightStorage::reflection_probe_instance_get_framebuffer(RID p_in
 	ERR_FAIL_NULL_V(rpi, RID());
 	ERR_FAIL_INDEX_V(p_index, 6, RID());
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, RID());
-	ERR_FAIL_COND_V_MSG(std::get<1>(*rpi) < 0, RID(),
+	ERR_FAIL_COND_V_MSG(tuple_get<1>(*rpi) < 0, RID(),
 		"Reflection probe atlas index invalid. Maximum amount of reflection probes in use (" +
-			itos(std::get<0>(*atlas)) +
+			itos(tuple_get<0>(*atlas)) +
 			") may have been exceeded, reflections will not display properly. Consider increasing "
 			"Rendering > Reflections > Reflection Atlas > Reflection Count in the Project "
 			"Settings.");
 
-	return std::get<8>(*atlas)[p_index];
+	return tuple_get<8>(*atlas)[p_index];
 }
 
 RID RendererRD::LightStorage::reflection_probe_instance_get_depth_framebuffer(
@@ -2121,28 +2123,28 @@ RID RendererRD::LightStorage::reflection_probe_instance_get_depth_framebuffer(
 	ERR_FAIL_NULL_V(rpi, RID());
 	ERR_FAIL_INDEX_V(p_index, 6, RID());
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, RID());
-	return std::get<10>(*atlas);
+	return tuple_get<10>(*atlas);
 }
 
 ClusterBuilderRD* RendererRD::LightStorage::reflection_probe_instance_get_cluster_builder(
 	RID p_instance, ClusterBuilderSharedDataRD* p_cluster_builder_shared)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(tuple_get<2>(*rpi));
 	if (!ra) {
 		ERR_PRINT("reflection probe has no reflection atlas! Bug?");
 		return nullptr;
 	}
 	else {
-		if (std::get<13>(*ra) == nullptr) {
-			std::get<13>(*ra) = memnew(ClusterBuilderRD);
-			std::get<13>(*ra)->set_shared(p_cluster_builder_shared);
-			std::get<13>(*ra)->setup(
-				Size2i(std::get<1>(*ra), std::get<1>(*ra)), get_max_cluster_elements(), RID(), RID(), RID());
+		if (tuple_get<13>(*ra) == nullptr) {
+			tuple_get<13>(*ra) = memnew(ClusterBuilderRD);
+			tuple_get<13>(*ra)->set_shared(p_cluster_builder_shared);
+			tuple_get<13>(*ra)->setup(
+				Size2i(tuple_get<1>(*ra), tuple_get<1>(*ra)), get_max_cluster_elements(), RID(), RID(), RID());
 		}
-		return std::get<13>(*ra);
+		return tuple_get<13>(*ra);
 	}
 }
 
@@ -2188,7 +2190,7 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 		if (!rpi) {
 			continue;
 		}
-		ReflectionProbe* probe = reflection_probe_owner.get_or_null(std::get<0>(*rpi));
+		ReflectionProbe* probe = reflection_probe_owner.get_or_null(tuple_get<0>(*rpi));
 		Vector3 extents = probe->size / 2;
 		float probe_size = extents.length();
 
@@ -2206,25 +2208,25 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 	for (uint32_t i = 0; i < reflection_count; i++) {
 		ReflectionProbeInstance* rpi = reflection_sort[i].instance;
 
-		std::get<6>(*rpi) = RendererCompositor::get_frame_number();
+		tuple_get<6>(*rpi) = RendererCompositor::get_frame_number();
 
 		if (using_forward_ids) {
 			ForwardIDStorage::map_forward_id(
-				FORWARD_ID_TYPE_REFLECTION_PROBE, std::get<8>(*rpi), i, std::get<6>(*rpi));
+				FORWARD_ID_TYPE_REFLECTION_PROBE, tuple_get<8>(*rpi), i, tuple_get<6>(*rpi));
 		}
 
-		ReflectionProbe* probe = reflection_probe_owner.get_or_null(std::get<0>(*rpi));
+		ReflectionProbe* probe = reflection_probe_owner.get_or_null(tuple_get<0>(*rpi));
 
 		ReflectionData& reflection_ubo = reflections[i];
 
 		Vector3 extents = probe->size / 2;
 
-		std::get<7>(*rpi) = probe->reflection_mask;
+		tuple_get<7>(*rpi) = probe->reflection_mask;
 
 		reflection_ubo.box_extents[0] = extents.x;
 		reflection_ubo.box_extents[1] = extents.y;
 		reflection_ubo.box_extents[2] = extents.z;
-		reflection_ubo.index = std::get<1>(*rpi);
+		reflection_ubo.index = tuple_get<1>(*rpi);
 
 		Vector3 origin_offset = probe->origin_offset;
 
@@ -2254,7 +2256,7 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 		reflection_ubo.ambient[1] = ambient_linear.g * interior_ambient_energy;
 		reflection_ubo.ambient[2] = ambient_linear.b * interior_ambient_energy;
 
-		Transform3D transform = std::get<9>(*rpi);
+		Transform3D transform = tuple_get<9>(*rpi);
 		Transform3D proj = (p_camera_inverse_transform * transform).inverse();
 		MaterialStorage::store_transform(proj, reflection_ubo.local_matrix);
 
@@ -2615,17 +2617,17 @@ void RendererRD::LightStorage::shadow_atlas_free(RID p_atlas)
 
 void RendererRD::LightStorage::_update_shadow_atlas(ShadowAtlas* shadow_atlas)
 {
-	if (std::get<3>(*shadow_atlas) > 0 && std::get<5>(*shadow_atlas).is_null()) {
+	if (tuple_get<3>(*shadow_atlas) > 0 && tuple_get<5>(*shadow_atlas).is_null()) {
 		RDC::TextureFormat tf;
-		tf.format = get_shadow_atlas_depth_format(std::get<4>(*shadow_atlas));
-		tf.width = std::get<3>(*shadow_atlas);
-		tf.height = std::get<3>(*shadow_atlas);
+		tf.format = get_shadow_atlas_depth_format(tuple_get<4>(*shadow_atlas));
+		tf.width = tuple_get<3>(*shadow_atlas);
+		tf.height = tuple_get<3>(*shadow_atlas);
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
 
-		std::get<5>(*shadow_atlas) = RD::texture_create(tf, RDD::TextureView());
+		tuple_get<5>(*shadow_atlas) = RD::texture_create(tf, RDD::TextureView());
 		Vector<RID> fb_tex;
-		fb_tex.push_back(std::get<5>(*shadow_atlas));
-		std::get<6>(*shadow_atlas) = RD::framebuffer_create(fb_tex);
+		fb_tex.push_back(tuple_get<5>(*shadow_atlas));
+		tuple_get<6>(*shadow_atlas) = RD::framebuffer_create(fb_tex);
 	}
 }
 
@@ -2636,34 +2638,34 @@ void RendererRD::LightStorage::shadow_atlas_set_size(RID p_atlas, int p_size, bo
 	ERR_FAIL_COND(p_size < 0);
 	p_size = Math::next_power_of_2((uint32_t)p_size);
 
-	if (p_size == std::get<3>(*shadow_atlas) && p_16_bits == std::get<4>(*shadow_atlas)) {
+	if (p_size == tuple_get<3>(*shadow_atlas) && p_16_bits == tuple_get<4>(*shadow_atlas)) {
 		return;
 	}
 
 	// erasing atlas
-	if (std::get<5>(*shadow_atlas).is_valid()) {
-		RD::free_rid(std::get<5>(*shadow_atlas));
-		std::get<5>(*shadow_atlas) = RID();
+	if (tuple_get<5>(*shadow_atlas).is_valid()) {
+		RD::free_rid(tuple_get<5>(*shadow_atlas));
+		tuple_get<5>(*shadow_atlas) = RID();
 	}
 	for (int i = 0; i < 4; i++) {
 		// clear subdivisions
-		std::get<1>(std::get<0>(*shadow_atlas)[i]).clear();
-		std::get<1>(std::get<0>(*shadow_atlas)[i]).resize(int64_t(
-			std::get<0>(std::get<0>(*shadow_atlas)[i]) * std::get<0>(std::get<0>(*shadow_atlas)[i])));
+		tuple_get<1>(tuple_get<0>(*shadow_atlas)[i]).clear();
+		tuple_get<1>(tuple_get<0>(*shadow_atlas)[i]).resize(int64_t(
+			tuple_get<0>(tuple_get<0>(*shadow_atlas)[i]) * tuple_get<0>(tuple_get<0>(*shadow_atlas)[i])));
 	}
 
 	// erase shadow atlas reference from lights
-	for (const KeyValue<RID, uint32_t>& E : std::get<9>(*shadow_atlas)) {
+	for (const KeyValue<RID, uint32_t>& E : tuple_get<9>(*shadow_atlas)) {
 		LightInstance* li = light_instance_owner.get_or_null(E.key);
 		ERR_CONTINUE(!li);
 		li->shadow_atlases.erase(p_atlas);
 	}
 
 	// clear owners
-	std::get<9>(*shadow_atlas).clear();
+	tuple_get<9>(*shadow_atlas).clear();
 
-	std::get<3>(*shadow_atlas) = p_size;
-	std::get<4>(*shadow_atlas) = p_16_bits;
+	tuple_get<3>(*shadow_atlas) = p_size;
+	tuple_get<4>(*shadow_atlas) = p_16_bits;
 }
 
 void RendererRD::LightStorage::shadow_atlas_set_quadrant_subdivision(
@@ -2683,38 +2685,38 @@ void RendererRD::LightStorage::shadow_atlas_set_quadrant_subdivision(
 
 	// obtain the number that will be x*x
 
-	if (std::get<0>(std::get<0>(*shadow_atlas)[p_quadrant]) == subdiv) {
+	if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[p_quadrant]) == subdiv) {
 		return;
 	}
 
 	// erase all data from quadrant
-	for (int i = 0; i < std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).size(); i++) {
-		if (std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]).is_valid()) {
-			std::get<9>(*shadow_atlas).erase(std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]));
+	for (int i = 0; i < tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).size(); i++) {
+		if (tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]).is_valid()) {
+			tuple_get<9>(*shadow_atlas).erase(tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]));
 			LightInstance* li = light_instance_owner.get_or_null(
-				std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant])[i]));
+				tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant])[i]));
 			ERR_CONTINUE(!li);
 			li->shadow_atlases.erase(p_atlas);
 		}
 	}
 
-	std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).clear();
-	std::get<1>(std::get<0>(*shadow_atlas)[p_quadrant]).resize(subdiv * subdiv);
-	std::get<0>(std::get<0>(*shadow_atlas)[p_quadrant]) = subdiv;
+	tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).clear();
+	tuple_get<1>(tuple_get<0>(*shadow_atlas)[p_quadrant]).resize(subdiv * subdiv);
+	tuple_get<0>(tuple_get<0>(*shadow_atlas)[p_quadrant]) = subdiv;
 
 	// cache the smallest subdiv (for faster allocation in light update)
 
-	std::get<2>(*shadow_atlas) = 1 << 30;
+	tuple_get<2>(*shadow_atlas) = 1 << 30;
 
 	for (int i = 0; i < 4; i++) {
-		if (std::get<0>(std::get<0>(*shadow_atlas)[i])) {
-			std::get<2>(*shadow_atlas) =
-				MIN(std::get<2>(*shadow_atlas), std::get<0>(std::get<0>(*shadow_atlas)[i]));
+		if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[i])) {
+			tuple_get<2>(*shadow_atlas) =
+				MIN(tuple_get<2>(*shadow_atlas), tuple_get<0>(tuple_get<0>(*shadow_atlas)[i]));
 		}
 	}
 
-	if (std::get<2>(*shadow_atlas) == 1 << 30) {
-		std::get<2>(*shadow_atlas) = 0;
+	if (tuple_get<2>(*shadow_atlas) == 1 << 30) {
+		tuple_get<2>(*shadow_atlas) = 0;
 	}
 
 	// resort the size orders, simple bublesort for 4 elements..
@@ -2724,9 +2726,9 @@ void RendererRD::LightStorage::shadow_atlas_set_quadrant_subdivision(
 		swaps = 0;
 
 		for (int i = 0; i < 3; i++) {
-			if (std::get<0>(std::get<0>(*shadow_atlas)[std::get<1>(*shadow_atlas)[i]]) <
-				std::get<0>(std::get<0>(*shadow_atlas)[std::get<1>(*shadow_atlas)[i + 1]])) {
-				SWAP(std::get<1>(*shadow_atlas)[i], std::get<1>(*shadow_atlas)[i + 1]);
+			if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[tuple_get<1>(*shadow_atlas)[i]]) <
+				tuple_get<0>(tuple_get<0>(*shadow_atlas)[tuple_get<1>(*shadow_atlas)[i + 1]])) {
+				SWAP(tuple_get<1>(*shadow_atlas)[i], tuple_get<1>(*shadow_atlas)[i + 1]);
 				swaps++;
 			}
 		}
@@ -2740,13 +2742,13 @@ bool RendererRD::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atl
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (std::get<0>(std::get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
+		if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// look for an empty space
-		int sc = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).size();
-		const RendererShadowAtlasShadow* sarr = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).ptr();
+		int sc = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).size();
+		const RendererShadowAtlasShadow* sarr = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).ptr();
 
 		int found_free_idx = -1; // found a free one
 		int found_used_idx = -1; // found existing one, must steal it
@@ -2754,17 +2756,17 @@ bool RendererRD::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atl
 			0; // pass of the existing one, try to use the least recently used one (LRU fashion)
 
 		for (int j = 0; j < sc; j++) {
-			if (!std::get<0>(sarr[j]).is_valid()) {
+			if (!tuple_get<0>(sarr[j]).is_valid()) {
 				found_free_idx = j;
 				break;
 			}
 
-			LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
+			LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(sarr[j]));
 			ERR_CONTINUE(!sli);
 
 			if (sli->last_scene_pass != RendererSceneRenderRD::get_scene_pass()) {
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - tuple_get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 
@@ -2799,13 +2801,13 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (std::get<0>(std::get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
+		if (tuple_get<0>(tuple_get<0>(*shadow_atlas)[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// look for an empty space
-		int sc = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).size();
-		const RendererShadowAtlasShadow* sarr = std::get<1>(std::get<0>(*shadow_atlas)[qidx]).ptr();
+		int sc = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).size();
+		const RendererShadowAtlasShadow* sarr = tuple_get<1>(tuple_get<0>(*shadow_atlas)[qidx]).ptr();
 
 		int found_idx = -1;
 		uint64_t min_pass =
@@ -2814,8 +2816,8 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 		for (int j = 0; j < sc - 1; j++) {
 			uint64_t pass = 0;
 
-			if (std::get<0>(sarr[j]).is_valid()) {
-				LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
+			if (tuple_get<0>(sarr[j]).is_valid()) {
+				LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(sarr[j]));
 				ERR_CONTINUE(!sli);
 
 				if (sli->last_scene_pass == RendererSceneRenderRD::get_scene_pass()) {
@@ -2823,14 +2825,14 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 				}
 
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - tuple_get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 				pass += sli->last_scene_pass;
 			}
 
-			if (std::get<0>(sarr[j + 1]).is_valid()) {
-				LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j + 1]));
+			if (tuple_get<0>(sarr[j + 1]).is_valid()) {
+				LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(sarr[j + 1]));
 				ERR_CONTINUE(!sli);
 
 				if (sli->last_scene_pass == RendererSceneRenderRD::get_scene_pass()) {
@@ -2838,7 +2840,7 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 				}
 
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - std::get<4>(sarr[j + 1]) < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - tuple_get<4>(sarr[j + 1]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 				pass += sli->last_scene_pass;
@@ -2877,12 +2879,12 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 	LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL_V(li, false);
 
-	if (std::get<3>(*shadow_atlas) == 0 || std::get<2>(*shadow_atlas) == 0) {
+	if (tuple_get<3>(*shadow_atlas) == 0 || tuple_get<2>(*shadow_atlas) == 0) {
 		return false;
 	}
 
-	uint32_t quad_size = std::get<3>(*shadow_atlas) >> 1;
-	int desired_fit = MIN(quad_size / std::get<2>(*shadow_atlas),
+	uint32_t quad_size = tuple_get<3>(*shadow_atlas) >> 1;
+	int desired_fit = MIN(quad_size / tuple_get<2>(*shadow_atlas),
 		Math::next_power_of_2(uint32_t(quad_size * p_coverage)));
 
 	int valid_quadrants[4];
@@ -2892,8 +2894,8 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 
 	// find the quadrants this fits into, and the best possible size it can fit into
 	for (int i = 0; i < 4; i++) {
-		int q = std::get<1>(*shadow_atlas)[i];
-		int sd = std::get<0>(std::get<0>(*shadow_atlas)[q]);
+		int q = tuple_get<1>(*shadow_atlas)[i];
+		int sd = tuple_get<0>(tuple_get<0>(*shadow_atlas)[q]);
 		if (sd == 0) {
 			continue; // unused
 		}
@@ -2924,26 +2926,26 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 	bool should_realloc = false;
 	bool should_redraw = false;
 
-	if (std::get<9>(*shadow_atlas).has(p_light_instance)) {
-		old_key = std::get<9>(*shadow_atlas)[p_light_instance];
+	if (tuple_get<9>(*shadow_atlas).has(p_light_instance)) {
+		old_key = tuple_get<9>(*shadow_atlas)[p_light_instance];
 		old_quadrant = (old_key >> QUADRANT_SHIFT) & 0x3;
 		old_shadow = old_key & SHADOW_INDEX_MASK;
 
 		should_realloc =
-			std::get<0>(std::get<0>(*shadow_atlas)[old_quadrant]) != (uint32_t)best_subdiv &&
-			(tick - std::get<4>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) >
+			tuple_get<0>(tuple_get<0>(*shadow_atlas)[old_quadrant]) != (uint32_t)best_subdiv &&
+			(tick - tuple_get<4>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) >
 				shadow_atlas_realloc_tolerance_msec);
 		should_redraw =
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) != p_light_version;
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant])[old_shadow]) != p_light_version;
 
 		if (!should_realloc) {
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) =
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) =
 				p_light_version;
 			// already existing, see if it should redraw or it's just OK
 			return should_redraw;
 		}
 
-		old_subdivision = std::get<0>(std::get<0>(*shadow_atlas)[old_quadrant]);
+		old_subdivision = tuple_get<0>(tuple_get<0>(*shadow_atlas)[old_quadrant]);
 	}
 
 	bool is_omni = li->light_type == RSE::LIGHT_OMNI;
@@ -2962,12 +2964,12 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 
 	if (found_shadow) {
 		if (old_quadrant != SHADOW_INVALID) {
-			std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = 0;
-			std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = RID();
+			tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = 0;
+			tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow]) = RID();
 
 			if (old_key & OMNI_LIGHT_FLAG) {
-				std::get<2>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow + 1]) = 0;
-				std::get<0>(std::get<1>(std::get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow + 1]) = RID();
+				tuple_get<2>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow + 1]) = 0;
+				tuple_get<0>(tuple_get<1>(tuple_get<0>(*shadow_atlas)[old_quadrant]).write[old_shadow + 1]) = RID();
 			}
 		}
 
@@ -2975,31 +2977,31 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 		new_key |= new_shadow;
 
 		RendererShadowAtlasShadow* sh =
-			&std::get<1>(std::get<0>(*shadow_atlas)[new_quadrant]).write[new_shadow];
+			&tuple_get<1>(tuple_get<0>(*shadow_atlas)[new_quadrant]).write[new_shadow];
 		_shadow_atlas_invalidate_shadow(sh, p_atlas, shadow_atlas, new_quadrant, new_shadow);
 
-		std::get<0>(*sh) = p_light_instance;
-		std::get<4>(*sh) = tick;
-		std::get<2>(*sh) = p_light_version;
+		tuple_get<0>(*sh) = p_light_instance;
+		tuple_get<4>(*sh) = tick;
+		tuple_get<2>(*sh) = p_light_version;
 
 		if (is_omni) {
 			new_key |= OMNI_LIGHT_FLAG;
 
 			int new_omni_shadow = new_shadow + 1;
 			RendererShadowAtlasShadow* extra_sh =
-				&std::get<1>(std::get<0>(*shadow_atlas)[new_quadrant]).write[new_omni_shadow];
+				&tuple_get<1>(tuple_get<0>(*shadow_atlas)[new_quadrant]).write[new_omni_shadow];
 			_shadow_atlas_invalidate_shadow(
 				extra_sh, p_atlas, shadow_atlas, new_quadrant, new_omni_shadow);
 
-			std::get<0>(*extra_sh) = p_light_instance;
-			std::get<4>(*extra_sh) = tick;
-			std::get<2>(*extra_sh) = p_light_version;
+			tuple_get<0>(*extra_sh) = p_light_instance;
+			tuple_get<4>(*extra_sh) = tick;
+			tuple_get<2>(*extra_sh) = p_light_version;
 		}
 
 		li->shadow_atlases.insert(p_atlas);
 
 		// update it in map
-		std::get<9>(*shadow_atlas)[p_light_instance] = new_key;
+		tuple_get<9>(*shadow_atlas)[p_light_instance] = new_key;
 		// make it dirty, as it should redraw anyway
 		return true;
 	}
@@ -3011,22 +3013,22 @@ void RendererRD::LightStorage::_shadow_atlas_invalidate_shadow(
 	RendererShadowAtlasShadow* p_shadow, RID p_atlas, ShadowAtlas* p_shadow_atlas,
 	uint32_t p_quadrant, uint32_t p_shadow_idx)
 {
-	if (std::get<0>(*p_shadow).is_valid()) {
-		LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(*p_shadow));
-		uint32_t old_key = std::get<9>(*p_shadow_atlas)[std::get<0>(*p_shadow)];
+	if (tuple_get<0>(*p_shadow).is_valid()) {
+		LightInstance* sli = light_instance_owner.get_or_null(tuple_get<0>(*p_shadow));
+		uint32_t old_key = tuple_get<9>(*p_shadow_atlas)[tuple_get<0>(*p_shadow)];
 
 		if (old_key & OMNI_LIGHT_FLAG) {
 			uint32_t s = old_key & SHADOW_INDEX_MASK;
 			uint32_t omni_shadow_idx = p_shadow_idx + (s == (uint32_t)p_shadow_idx ? 1 : -1);
 			RendererShadowAtlasShadow* omni_shadow =
-				&std::get<1>(std::get<0>(*p_shadow_atlas)[p_quadrant]).write[omni_shadow_idx];
-			std::get<2>(*omni_shadow) = 0;
-			std::get<0>(*omni_shadow) = RID();
+				&tuple_get<1>(tuple_get<0>(*p_shadow_atlas)[p_quadrant]).write[omni_shadow_idx];
+			tuple_get<2>(*omni_shadow) = 0;
+			tuple_get<0>(*omni_shadow) = RID();
 		}
 
-		std::get<9>(*p_shadow_atlas).erase(std::get<0>(*p_shadow));
-		std::get<2>(*p_shadow) = 0;
-		std::get<0>(*p_shadow) = RID();
+		tuple_get<9>(*p_shadow_atlas).erase(tuple_get<0>(*p_shadow));
+		tuple_get<2>(*p_shadow) = 0;
+		tuple_get<0>(*p_shadow) = RID();
 		sli->shadow_atlases.erase(p_atlas);
 	}
 }
@@ -4107,7 +4109,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 			Vector3 scale = to_collider.basis.get_scale();
 			to_collider.basis.orthonormalize();
 
-			if (std::get<0>(*pc) <= RSE::PARTICLES_COLLISION_TYPE_VECTOR_FIELD_ATTRACT) {
+			if (tuple_get<0>(*pc) <= RSE::PARTICLES_COLLISION_TYPE_VECTOR_FIELD_ATTRACT) {
 				// attractor
 				if (frame_params.attractor_count >= ParticlesFrameParams::MAX_ATTRACTORS) {
 					continue;
@@ -4117,14 +4119,14 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					frame_params.attractors[frame_params.attractor_count];
 
 				RendererRD::MaterialStorage::store_transform(to_collider, attr.transform);
-				attr.strength = std::get<4>(*pc);
-				attr.attenuation = std::get<5>(*pc);
-				attr.directionality = std::get<6>(*pc);
+				attr.strength = tuple_get<4>(*pc);
+				attr.attenuation = tuple_get<5>(*pc);
+				attr.directionality = tuple_get<6>(*pc);
 
-				switch (std::get<0>(*pc)) {
+				switch (tuple_get<0>(*pc)) {
 				case RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT: {
 					attr.type = ParticlesFrameParams::ATTRACTOR_TYPE_SPHERE;
-					float radius = std::get<2>(*pc);
+					float radius = tuple_get<2>(*pc);
 					radius *= (scale.x + scale.y + scale.z) / 3.0;
 					attr.extents[0] = radius;
 					attr.extents[1] = radius;
@@ -4132,7 +4134,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 				} break;
 				case RSE::PARTICLES_COLLISION_TYPE_BOX_ATTRACT: {
 					attr.type = ParticlesFrameParams::ATTRACTOR_TYPE_BOX;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					attr.extents[0] = extents.x;
 					attr.extents[1] = extents.y;
 					attr.extents[2] = extents.z;
@@ -4142,13 +4144,13 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 						continue;
 					}
 					attr.type = ParticlesFrameParams::ATTRACTOR_TYPE_VECTOR_FIELD;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					attr.extents[0] = extents.x;
 					attr.extents[1] = extents.y;
 					attr.extents[2] = extents.z;
 					attr.texture_index = collision_3d_textures_used;
 
-					collision_3d_textures[collision_3d_textures_used] = std::get<7>(*pc);
+					collision_3d_textures[collision_3d_textures_used] = tuple_get<7>(*pc);
 					collision_3d_textures_used++;
 				} break;
 				default: {
@@ -4167,10 +4169,10 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					frame_params.colliders[frame_params.collider_count];
 
 				RendererRD::MaterialStorage::store_transform(to_collider, col.transform);
-				switch (std::get<0>(*pc)) {
+				switch (tuple_get<0>(*pc)) {
 				case RSE::PARTICLES_COLLISION_TYPE_SPHERE_COLLIDE: {
 					col.type = ParticlesFrameParams::COLLISION_TYPE_SPHERE;
-					float radius = std::get<2>(*pc);
+					float radius = tuple_get<2>(*pc);
 					radius *= (scale.x + scale.y + scale.z) / 3.0;
 					col.extents[0] = radius;
 					col.extents[1] = radius;
@@ -4178,7 +4180,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 				} break;
 				case RSE::PARTICLES_COLLISION_TYPE_BOX_COLLIDE: {
 					col.type = ParticlesFrameParams::COLLISION_TYPE_BOX;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					col.extents[0] = extents.x;
 					col.extents[1] = extents.y;
 					col.extents[2] = extents.z;
@@ -4188,7 +4190,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 						continue;
 					}
 					col.type = ParticlesFrameParams::COLLISION_TYPE_SDF;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					col.extents[0] = extents.x;
 					col.extents[1] = extents.y;
 					col.extents[2] = extents.z;
@@ -4196,7 +4198,7 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					col.scale = (scale.x + scale.y + scale.z) *
 								0.333333333333; // non uniform scale non supported
 
-					collision_3d_textures[collision_3d_textures_used] = std::get<7>(*pc);
+					collision_3d_textures[collision_3d_textures_used] = tuple_get<7>(*pc);
 					collision_3d_textures_used++;
 				} break;
 				case RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE: {
@@ -4205,11 +4207,11 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 					}
 
 					col.type = ParticlesFrameParams::COLLISION_TYPE_HEIGHT_FIELD;
-					Vector3 extents = std::get<3>(*pc) * scale;
+					Vector3 extents = tuple_get<3>(*pc) * scale;
 					col.extents[0] = extents.x;
 					col.extents[1] = extents.y;
 					col.extents[2] = extents.z;
-					collision_heightmap_texture = std::get<8>(*pc);
+					collision_heightmap_texture = tuple_get<8>(*pc);
 				} break;
 				default: {
 				}
@@ -4442,10 +4444,10 @@ void ParticlesStorage::particles_collision_free(RID p_rid)
 {
 	ParticlesCollision* particles_collision = particles_collision_owner.get_or_null(p_rid);
 
-	if (std::get<8>(*particles_collision).is_valid()) {
-		RD::free_rid(std::get<8>(*particles_collision));
+	if (tuple_get<8>(*particles_collision).is_valid()) {
+		RD::free_rid(tuple_get<8>(*particles_collision));
 	}
-	std::get<13>(*particles_collision).deleted_notify(p_rid);
+	tuple_get<13>(*particles_collision).deleted_notify(p_rid);
 	particles_collision_owner.free(p_rid);
 }
 
@@ -4456,22 +4458,22 @@ RID ParticlesStorage::particles_collision_get_heightfield_framebuffer(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, RID());
 	ERR_FAIL_COND_V(
-		std::get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, RID());
+		tuple_get<0>(*particles_collision) != RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE, RID());
 
-	if (std::get<8>(*particles_collision) == RID()) {
+	if (tuple_get<8>(*particles_collision) == RID()) {
 		// create
 		const int resolutions[RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_MAX] = {
 			256, 512, 1024, 2048, 4096, 8192};
 		Size2i size;
-		if (std::get<3>(*particles_collision).x > std::get<3>(*particles_collision).z) {
-			size.x = resolutions[std::get<12>(*particles_collision)];
+		if (tuple_get<3>(*particles_collision).x > tuple_get<3>(*particles_collision).z) {
+			size.x = resolutions[tuple_get<12>(*particles_collision)];
 			size.y =
-				int32_t(std::get<3>(*particles_collision).z / std::get<3>(*particles_collision).x * size.x);
+				int32_t(tuple_get<3>(*particles_collision).z / tuple_get<3>(*particles_collision).x * size.x);
 		}
 		else {
-			size.y = resolutions[std::get<12>(*particles_collision)];
+			size.y = resolutions[tuple_get<12>(*particles_collision)];
 			size.x =
-				int32_t(std::get<3>(*particles_collision).x / std::get<3>(*particles_collision).z * size.y);
+				int32_t(tuple_get<3>(*particles_collision).x / tuple_get<3>(*particles_collision).z * size.y);
 		}
 
 		RDC::TextureFormat tf;
@@ -4482,15 +4484,15 @@ RID ParticlesStorage::particles_collision_get_heightfield_framebuffer(
 		tf.usage_bits =
 			RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 
-		std::get<8>(*particles_collision) = RD::texture_create(tf, RDD::TextureView());
+		tuple_get<8>(*particles_collision) = RD::texture_create(tf, RDD::TextureView());
 
 		Vector<RID> fb_tex;
-		fb_tex.push_back(std::get<8>(*particles_collision));
-		std::get<9>(*particles_collision) = RD::framebuffer_create(fb_tex);
-		std::get<10>(*particles_collision) = size;
+		fb_tex.push_back(tuple_get<8>(*particles_collision));
+		tuple_get<9>(*particles_collision) = RD::framebuffer_create(fb_tex);
+		tuple_get<10>(*particles_collision) = size;
 	}
 
-	return std::get<9>(*particles_collision);
+	return tuple_get<9>(*particles_collision);
 }
 
 void ParticlesStorage::particles_collision_set_collision_type(
@@ -4500,16 +4502,16 @@ void ParticlesStorage::particles_collision_set_collision_type(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	if (p_type == std::get<0>(*particles_collision)) {
+	if (p_type == tuple_get<0>(*particles_collision)) {
 		return;
 	}
 
-	if (std::get<8>(*particles_collision).is_valid()) {
-		RD::free_rid(std::get<8>(*particles_collision));
-		std::get<8>(*particles_collision) = RID();
+	if (tuple_get<8>(*particles_collision).is_valid()) {
+		RD::free_rid(tuple_get<8>(*particles_collision));
+		tuple_get<8>(*particles_collision) = RID();
 	}
-	std::get<0>(*particles_collision) = p_type;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<0>(*particles_collision) = p_type;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_cull_mask(
@@ -4518,8 +4520,8 @@ void ParticlesStorage::particles_collision_set_cull_mask(
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<1>(*particles_collision) = p_cull_mask;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
+	tuple_get<1>(*particles_collision) = p_cull_mask;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_CULL_MASK);
 }
 
 uint32_t ParticlesStorage::particles_collision_get_cull_mask(RID p_particles_collision)
@@ -4527,7 +4529,7 @@ uint32_t ParticlesStorage::particles_collision_get_cull_mask(RID p_particles_col
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, 0);
-	return std::get<1>(*particles_collision);
+	return tuple_get<1>(*particles_collision);
 }
 
 uint32_t ParticlesStorage::particles_collision_get_height_field_mask(
@@ -4536,7 +4538,7 @@ uint32_t ParticlesStorage::particles_collision_get_height_field_mask(
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, false);
-	return std::get<11>(*particles_collision);
+	return tuple_get<11>(*particles_collision);
 }
 
 void ParticlesStorage::particles_collision_set_height_field_mask(
@@ -4545,7 +4547,7 @@ void ParticlesStorage::particles_collision_set_height_field_mask(
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<11>(*particles_collision) = p_heightfield_mask;
+	tuple_get<11>(*particles_collision) = p_heightfield_mask;
 }
 
 void ParticlesStorage::particles_collision_set_sphere_radius(
@@ -4555,8 +4557,8 @@ void ParticlesStorage::particles_collision_set_sphere_radius(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<2>(*particles_collision) = p_radius;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<2>(*particles_collision) = p_radius;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_box_extents(
@@ -4566,8 +4568,8 @@ void ParticlesStorage::particles_collision_set_box_extents(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<3>(*particles_collision) = p_extents;
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<3>(*particles_collision) = p_extents;
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_attractor_strength(
@@ -4577,7 +4579,7 @@ void ParticlesStorage::particles_collision_set_attractor_strength(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<4>(*particles_collision) = p_strength;
+	tuple_get<4>(*particles_collision) = p_strength;
 }
 
 void ParticlesStorage::particles_collision_set_attractor_directionality(
@@ -4587,7 +4589,7 @@ void ParticlesStorage::particles_collision_set_attractor_directionality(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<6>(*particles_collision) = p_directionality;
+	tuple_get<6>(*particles_collision) = p_directionality;
 }
 
 void ParticlesStorage::particles_collision_set_attractor_attenuation(
@@ -4597,7 +4599,7 @@ void ParticlesStorage::particles_collision_set_attractor_attenuation(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<5>(*particles_collision) = p_curve;
+	tuple_get<5>(*particles_collision) = p_curve;
 }
 
 void ParticlesStorage::particles_collision_set_field_texture(
@@ -4607,7 +4609,7 @@ void ParticlesStorage::particles_collision_set_field_texture(
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
 
-	std::get<7>(*particles_collision) = p_texture;
+	tuple_get<7>(*particles_collision) = p_texture;
 }
 
 void ParticlesStorage::particles_collision_height_field_update(RID p_particles_collision)
@@ -4615,7 +4617,7 @@ void ParticlesStorage::particles_collision_height_field_update(RID p_particles_c
 	ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);
-	std::get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	tuple_get<13>(*particles_collision).changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void ParticlesStorage::particles_collision_set_height_field_resolution(
@@ -4626,15 +4628,15 @@ void ParticlesStorage::particles_collision_set_height_field_resolution(
 	ERR_FAIL_NULL(particles_collision);
 	ERR_FAIL_INDEX(p_resolution, RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_MAX);
 
-	if (std::get<12>(*particles_collision) == p_resolution) {
+	if (tuple_get<12>(*particles_collision) == p_resolution) {
 		return;
 	}
 
-	std::get<12>(*particles_collision) = p_resolution;
+	tuple_get<12>(*particles_collision) = p_resolution;
 
-	if (std::get<8>(*particles_collision).is_valid()) {
-		RD::free_rid(std::get<8>(*particles_collision));
-		std::get<8>(*particles_collision) = RID();
+	if (tuple_get<8>(*particles_collision).is_valid()) {
+		RD::free_rid(tuple_get<8>(*particles_collision));
+		tuple_get<8>(*particles_collision) = RID();
 	}
 }
 
@@ -4644,18 +4646,18 @@ AABB ParticlesStorage::particles_collision_get_aabb(RID p_particles_collision)
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, AABB());
 
-	switch (std::get<0>(*particles_collision)) {
+	switch (tuple_get<0>(*particles_collision)) {
 	case RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT:
 	case RSE::PARTICLES_COLLISION_TYPE_SPHERE_COLLIDE: {
 		AABB aabb;
-		aabb.position = -Vector3(1, 1, 1) * std::get<2>(*particles_collision);
-		aabb.size = Vector3(2, 2, 2) * std::get<2>(*particles_collision);
+		aabb.position = -Vector3(1, 1, 1) * tuple_get<2>(*particles_collision);
+		aabb.size = Vector3(2, 2, 2) * tuple_get<2>(*particles_collision);
 		return aabb;
 	}
 	default: {
 		AABB aabb;
-		aabb.position = -std::get<3>(*particles_collision);
-		aabb.size = std::get<3>(*particles_collision) * 2;
+		aabb.position = -tuple_get<3>(*particles_collision);
+		aabb.size = tuple_get<3>(*particles_collision) * 2;
 		return aabb;
 	}
 	}
@@ -4666,7 +4668,7 @@ Vector3 ParticlesStorage::particles_collision_get_extents(RID p_particles_collis
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, Vector3());
-	return std::get<3>(*particles_collision);
+	return tuple_get<3>(*particles_collision);
 }
 
 bool ParticlesStorage::particles_collision_is_heightfield(RID p_particles_collision)
@@ -4674,7 +4676,7 @@ bool ParticlesStorage::particles_collision_is_heightfield(RID p_particles_collis
 	const ParticlesCollision* particles_collision =
 		particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(particles_collision, false);
-	return std::get<0>(*particles_collision) == RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE;
+	return tuple_get<0>(*particles_collision) == RSE::PARTICLES_COLLISION_TYPE_HEIGHTFIELD_COLLIDE;
 }
 
 Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles_collision)
@@ -4682,7 +4684,7 @@ Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles
 	ParticlesCollision* pc = particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL_V(pc, nullptr);
 
-	return &std::get<13>(*pc);
+	return &tuple_get<13>(*pc);
 }
 
 /* Particles collision instance */
@@ -6000,18 +6002,18 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer,
 			flip_cull = !flip_cull;
 		}
 
-		std::get<0>(shadow_pass) = render_list_from;
-		std::get<1>(shadow_pass) = render_list_size;
-		std::get<9>(shadow_pass) = flip_cull;
-		std::get<2>(shadow_pass) = pass_mode;
+		tuple_get<0>(shadow_pass) = render_list_from;
+		tuple_get<1>(shadow_pass) = render_list_size;
+		tuple_get<9>(shadow_pass) = flip_cull;
+		tuple_get<2>(shadow_pass) = pass_mode;
 
-		std::get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
-		std::get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
-		std::get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
+		tuple_get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
+		tuple_get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
+		tuple_get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
 
-		std::get<6>(shadow_pass) = p_framebuffer;
-		std::get<8>(shadow_pass) = p_begin || p_clear_region;
-		std::get<7>(shadow_pass) = p_rect;
+		tuple_get<6>(shadow_pass) = p_framebuffer;
+		tuple_get<8>(shadow_pass) = p_begin || p_clear_region;
+		tuple_get<7>(shadow_pass) = p_rect;
 
 		data->scene_state.shadow_passes.push_back(shadow_pass);
 	}
@@ -6030,7 +6032,7 @@ void RenderForwardMobile::_render_shadow_process()
 		// render passes need to be configured after instance buffer is done, since they need the
 		// latest version
 		SceneState::ShadowPass& shadow_pass = data->scene_state.shadow_passes[i];
-		std::get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
+		tuple_get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
 			false, RID(), RendererRD::MaterialStorage::samplers_rd_get_default(),
 			false, data->scene_state.shadow_passes.size() - 1u - i);
 	}
@@ -6044,15 +6046,15 @@ void RenderForwardMobile::_render_shadow_end()
 
 	for (SceneState::ShadowPass& shadow_pass : data->scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters = make_render_list_params(
-			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + std::get<0>(shadow_pass),
-			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + std::get<0>(shadow_pass),
-			std::get<1>(shadow_pass), std::get<9>(shadow_pass), std::get<2>(shadow_pass),
-			std::get<3>(shadow_pass), SceneShaderForwardMobile::data->default_specialization, false, Vector2(),
-			std::get<4>(shadow_pass), std::get<5>(shadow_pass), 1,
-			std::get<0>(shadow_pass));
-		_render_list_with_draw_list(&render_list_parameters, std::get<6>(shadow_pass),
-			std::get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
-			0.0f, 0, std::get<7>(shadow_pass));
+			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + tuple_get<0>(shadow_pass),
+			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + tuple_get<0>(shadow_pass),
+			tuple_get<1>(shadow_pass), tuple_get<9>(shadow_pass), tuple_get<2>(shadow_pass),
+			tuple_get<3>(shadow_pass), SceneShaderForwardMobile::data->default_specialization, false, Vector2(),
+			tuple_get<4>(shadow_pass), tuple_get<5>(shadow_pass), 1,
+			tuple_get<0>(shadow_pass));
+		_render_list_with_draw_list(&render_list_parameters, tuple_get<6>(shadow_pass),
+			tuple_get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
+			0.0f, 0, tuple_get<7>(shadow_pass));
 	}
 
 	RD::draw_command_end_label();
@@ -7372,7 +7374,7 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 	SceneShaderForwardMobile::ShaderData::PipelineKey pipeline_key;
 	pipeline_key.cull_mode = RDC::POLYGON_CULL_DISABLED;
 	pipeline_key.primitive_type =
-		RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<0>(p_surface));
+		RendererRD::MeshStorage::mesh_surface_get_primitive(tuple_get<0>(p_surface));
 	pipeline_key.wireframe = false;
 
 	const bool multiview_enabled =
@@ -7401,14 +7403,14 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 						buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)),
 						RDC::TextureSamples(((p_global & GPD_TARGET_SAMPLES_MASK) >> GPD_TARGET_SAMPLES_SHIFT)), use_vrs, use_post_pass,
 						use_hdr, 1);
-				_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-					std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+				_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+					tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
-				if (bool(p_global & GPD_USE_LIGHTMAPS) && std::get<8>(p_surface)) {
+				if (bool(p_global & GPD_USE_LIGHTMAPS) && tuple_get<8>(p_surface)) {
 					pipeline_key.version =
 						SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS;
-					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-						std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+						tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 				}
 
 				if (multiview_enabled) {
@@ -7422,14 +7424,14 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 							buffers_can_be_storage, RDC::TextureSamples((p_global & GPD_TEXTURE_SAMPLES_MASK)),
 							RDC::TextureSamples(((p_global & GPD_TARGET_SAMPLES_MASK) >> GPD_TARGET_SAMPLES_SHIFT)), use_vrs, use_post_pass,
 							use_hdr, view_count);
-					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-						std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+						tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
-					if (bool(p_global & GPD_USE_LIGHTMAPS) && std::get<8>(p_surface)) {
+					if (bool(p_global & GPD_USE_LIGHTMAPS) && tuple_get<8>(p_surface)) {
 						pipeline_key.version =
 							SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW;
-						_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-							std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+						_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+							tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 					}
 				}
 			}
@@ -7440,19 +7442,19 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_reflection_probe_color_framebuffer_format_for_pipeline_mobile(octmap_use_storage);
-		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<2>(p_surface), tuple_get<0>(p_surface),
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
-	if (!std::get<7>(p_surface)) {
+	if (!tuple_get<7>(p_surface)) {
 		return;
 	}
 
 	if (bool(p_global & GPD_USE_SHADOW_CUBEMAPS)) {
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS;
 		pipeline_key.framebuffer_format_id = _get_shadow_cubemap_framebuffer_format_for_pipeline_mobile();
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	const uint32_t use_16_bits_start = bool(p_global & GPD_USE_32_BIT_SHADOWS) ? 0 : 1;
@@ -7462,20 +7464,20 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_shadow_atlas_framebuffer_format_for_pipeline_mobile(use_16_bits);
-		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
-			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface), tuple_get<1>(p_surface),
+			tuple_get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		if (bool(p_global & GPD_USE_SHADOW_DUAL_PARABOLOID)) {
 			pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS_DP;
-			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
-				std::get<1>(p_surface), std::get<4>(p_surface), p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface),
+				tuple_get<1>(p_surface), tuple_get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 
 		if (multiview_enabled) {
 			pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS_MULTIVIEW;
-			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
-				std::get<1>(p_surface), std::get<4>(p_surface), p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(tuple_get<3>(p_surface),
+				tuple_get<1>(p_surface), tuple_get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 	}
@@ -7487,18 +7489,18 @@ void RenderForwardMobile::_mesh_generate_all_pipelines_for_surface_cache(
 	bool uses_alpha_pass =
 		(p_surface_cache->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
 	SurfacePipelineData surface;
-	std::get<0>(surface) = p_surface_cache->surface;
-	std::get<1>(surface) = p_surface_cache->surface_shadow;
-	std::get<2>(surface) = p_surface_cache->shader;
-	std::get<3>(surface) = p_surface_cache->shader_shadow;
-	std::get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
-	std::get<5>(surface) = !uses_alpha_pass;
-	std::get<6>(surface) = uses_alpha_pass;
-	std::get<7>(surface) =
+	tuple_get<0>(surface) = p_surface_cache->surface;
+	tuple_get<1>(surface) = p_surface_cache->surface_shadow;
+	tuple_get<2>(surface) = p_surface_cache->shader;
+	tuple_get<3>(surface) = p_surface_cache->shader_shadow;
+	tuple_get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
+	tuple_get<5>(surface) = !uses_alpha_pass;
+	tuple_get<6>(surface) = uses_alpha_pass;
+	tuple_get<7>(surface) =
 		(p_surface_cache->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) != 0;
-	std::get<8>(surface) =
+	tuple_get<8>(surface) =
 		p_surface_cache->owner->lightmap_instance.is_valid() || p_surface_cache->owner->lightmap_sh;
 	_mesh_compile_pipelines_for_surface(surface, p_global, RSE::PIPELINE_SOURCE_SURFACE);
 }
@@ -7808,26 +7810,26 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 		uint32_t stencil_mask = 255;
 
 		RDC::PipelineDepthStencilState::StencilOperationState op = RDC::PipelineDepthStencilState::make_stencil_op_state();
-		std::get<0>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<1>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<2>(op) = RDC::STENCIL_OP_KEEP;
-		std::get<3>(op) = stencil_compare_rd_table[stencil_compare];
-		std::get<4>(op) = 0;
-		std::get<5>(op) = 0;
-		std::get<6>(op) = stencil_reference;
+		tuple_get<0>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<1>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<2>(op) = RDC::STENCIL_OP_KEEP;
+		tuple_get<3>(op) = stencil_compare_rd_table[stencil_compare];
+		tuple_get<4>(op) = 0;
+		tuple_get<5>(op) = 0;
+		tuple_get<6>(op) = stencil_reference;
 
 		if (stencil_flags & STENCIL_FLAG_READ) {
-			std::get<4>(op) = stencil_mask;
+			tuple_get<4>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE) {
-			std::get<1>(op) = RDC::STENCIL_OP_REPLACE;
-			std::get<5>(op) = stencil_mask;
+			tuple_get<1>(op) = RDC::STENCIL_OP_REPLACE;
+			tuple_get<5>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
-			std::get<2>(op) = RDC::STENCIL_OP_REPLACE;
-			std::get<5>(op) = stencil_mask;
+			tuple_get<2>(op) = RDC::STENCIL_OP_REPLACE;
+			tuple_get<5>(op) = stencil_mask;
 		}
 
 		depth_stencil_state.front_op = op;
@@ -7851,18 +7853,18 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
 
 	RDC::PipelineMultisampleState multisample_state;
-	std::get<0>(multisample_state) =
+	tuple_get<0>(multisample_state) =
 		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
 
 	RDC::PipelineColorBlendState blend_state;
 	if (uses_alpha || uses_blend_alpha) {
 		// These flags should only go through if we have some form of MSAA.
 		if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
-			std::get<4>(multisample_state) = true;
+			tuple_get<4>(multisample_state) = true;
 		}
 		else if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
-			std::get<4>(multisample_state) = true;
-			std::get<5>(multisample_state) = true;
+			tuple_get<4>(multisample_state) = true;
+			tuple_get<5>(multisample_state) = true;
 		}
 
 		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS ||
@@ -7980,13 +7982,13 @@ uint64_t SceneShaderForwardMobile::ShaderData::get_vertex_input_mask(
 	// intentional for the range of the input masks to be different than the versions available in
 	// the shaders as it'll only ever use the regular variants or the FP16 ones.
 	uint32_t input_mask_index = p_shader_version + (p_ubershader ? SHADER_VERSION_MAX : 0);
-	uint64_t input_mask = vertex_input_masks[input_mask_index].load(std::memory_order_relaxed);
+	uint64_t input_mask = vertex_input_masks[input_mask_index].load(ATOMIC_MEM_RELAXED);
 	if (input_mask == 0) {
 		RID shader_rid = get_shader_variant(p_shader_version, p_ubershader);
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
 
 		input_mask = RD::shader_get_vertex_input_attribute_mask(shader_rid);
-		vertex_input_masks[input_mask_index].store(input_mask, std::memory_order_relaxed);
+		vertex_input_masks[input_mask_index].store(input_mask, ATOMIC_MEM_RELAXED);
 	}
 
 	return input_mask;

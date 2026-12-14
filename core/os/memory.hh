@@ -31,7 +31,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <new> // IWYU pragma: keep // `new` operators.
 #include <type_traits>
 
@@ -346,78 +345,76 @@ public:
 #define SAFE_NUMERIC_TYPE_PUN_GUARANTEES(m_type)                                                   \
 	static_assert(sizeof(SafeNumeric<m_type>) == sizeof(m_type));                                  \
 	static_assert(alignof(SafeNumeric<m_type>) == alignof(m_type));                                \
-	static_assert(std::is_trivially_destructible_v<std::atomic<m_type>>);
+	static_assert(std::is_trivially_destructible_v<Atomic<m_type>>);
 #define SAFE_FLAG_TYPE_PUN_GUARANTEES                                                              \
 	static_assert(sizeof(SafeFlag) == sizeof(bool));                                               \
 	static_assert(alignof(SafeFlag) == alignof(bool));
 
 template <typename T> class SafeNumeric
 {
-	std::atomic<T> value;
-
-	static_assert(std::atomic<T>::is_always_lock_free);
+	Atomic<T> value;
 
 public:
-	_ALWAYS_INLINE_ void set(T p_value) { value.store(p_value, std::memory_order_release); }
+	_ALWAYS_INLINE_ void set(T p_value) { value.store(p_value, ATOMIC_MEM_RELEASE); }
 
-	_ALWAYS_INLINE_ T get() const { return value.load(std::memory_order_acquire); }
+	_ALWAYS_INLINE_ T get() const { return value.load(ATOMIC_MEM_ACQUIRE); }
 
-	_ALWAYS_INLINE_ T increment() { return value.fetch_add(1, std::memory_order_acq_rel) + 1; }
-
-	// Returns the original value instead of the new one
-	_ALWAYS_INLINE_ T postincrement() { return value.fetch_add(1, std::memory_order_acq_rel); }
-
-	_ALWAYS_INLINE_ T decrement() { return value.fetch_sub(1, std::memory_order_acq_rel) - 1; }
+	_ALWAYS_INLINE_ T increment() { return value.fetch_add(1, ATOMIC_MEM_ACQ_REL) + 1; }
 
 	// Returns the original value instead of the new one
-	_ALWAYS_INLINE_ T postdecrement() { return value.fetch_sub(1, std::memory_order_acq_rel); }
+	_ALWAYS_INLINE_ T postincrement() { return value.fetch_add(1, ATOMIC_MEM_ACQ_REL); }
+
+	_ALWAYS_INLINE_ T decrement() { return value.fetch_sub(1, ATOMIC_MEM_ACQ_REL) - 1; }
+
+	// Returns the original value instead of the new one
+	_ALWAYS_INLINE_ T postdecrement() { return value.fetch_sub(1, ATOMIC_MEM_ACQ_REL); }
 
 	_ALWAYS_INLINE_ T add(T p_value)
 	{
-		return value.fetch_add(p_value, std::memory_order_acq_rel) + p_value;
+		return value.fetch_add(p_value, ATOMIC_MEM_ACQ_REL) + p_value;
 	}
 
 	// Returns the original value instead of the new one
 	_ALWAYS_INLINE_ T postadd(T p_value)
 	{
-		return value.fetch_add(p_value, std::memory_order_acq_rel);
+		return value.fetch_add(p_value, ATOMIC_MEM_ACQ_REL);
 	}
 
 	_ALWAYS_INLINE_ T sub(T p_value)
 	{
-		return value.fetch_sub(p_value, std::memory_order_acq_rel) - p_value;
+		return value.fetch_sub(p_value, ATOMIC_MEM_ACQ_REL) - p_value;
 	}
 
 	_ALWAYS_INLINE_ T bit_or(T p_value)
 	{
-		return value.fetch_or(p_value, std::memory_order_acq_rel);
+		return value.fetch_or(p_value, ATOMIC_MEM_ACQ_REL);
 	}
 
 	_ALWAYS_INLINE_ T bit_and(T p_value)
 	{
-		return value.fetch_and(p_value, std::memory_order_acq_rel);
+		return value.fetch_and(p_value, ATOMIC_MEM_ACQ_REL);
 	}
 
 	_ALWAYS_INLINE_ T bit_xor(T p_value)
 	{
-		return value.fetch_xor(p_value, std::memory_order_acq_rel);
+		return value.fetch_xor(p_value, ATOMIC_MEM_ACQ_REL);
 	}
 
 	// Returns the original value instead of the new one
 	_ALWAYS_INLINE_ T postsub(T p_value)
 	{
-		return value.fetch_sub(p_value, std::memory_order_acq_rel);
+		return value.fetch_sub(p_value, ATOMIC_MEM_ACQ_REL);
 	}
 
 	_ALWAYS_INLINE_ T exchange_if_greater(T p_value)
 	{
 		while (true) {
-			T tmp = value.load(std::memory_order_acquire);
+			T tmp = value.load(ATOMIC_MEM_ACQUIRE);
 			if (tmp >= p_value) {
 				return tmp; // already greater, or equal
 			}
 
-			if (value.compare_exchange_weak(tmp, p_value, std::memory_order_acq_rel)) {
+			if (value.compare_exchange_weak(tmp, p_value, ATOMIC_MEM_ACQ_REL)) {
 				return p_value;
 			}
 		}
@@ -426,11 +423,11 @@ public:
 	_ALWAYS_INLINE_ T conditional_increment()
 	{
 		while (true) {
-			T c = value.load(std::memory_order_acquire);
+			T c = value.load(ATOMIC_MEM_ACQUIRE);
 			if (c == 0) {
 				return 0;
 			}
-			if (value.compare_exchange_weak(c, c + 1, std::memory_order_acq_rel)) {
+			if (value.compare_exchange_weak(c, c + 1, ATOMIC_MEM_ACQ_REL)) {
 				return c + 1;
 			}
 		}
@@ -441,22 +438,20 @@ public:
 
 class SafeFlag
 {
-	std::atomic_bool flag;
-
-	static_assert(std::atomic_bool::is_always_lock_free);
+	AtomicBool flag;
 
 public:
-	_ALWAYS_INLINE_ bool is_set() const { return flag.load(std::memory_order_acquire); }
+	_ALWAYS_INLINE_ bool is_set() const { return flag.load(ATOMIC_MEM_ACQUIRE); }
 
-	_ALWAYS_INLINE_ void set() { flag.store(true, std::memory_order_release); }
+	_ALWAYS_INLINE_ void set() { flag.store(true, ATOMIC_MEM_RELEASE); }
 
-	_ALWAYS_INLINE_ bool set_if_clear() { return !flag.exchange(true, std::memory_order_acq_rel); }
+	_ALWAYS_INLINE_ bool set_if_clear() { return !flag.exchange(true, ATOMIC_MEM_ACQ_REL); }
 
-	_ALWAYS_INLINE_ void clear() { flag.store(false, std::memory_order_release); }
+	_ALWAYS_INLINE_ void clear() { flag.store(false, ATOMIC_MEM_RELEASE); }
 
-	_ALWAYS_INLINE_ bool clear_if_set() { return flag.exchange(false, std::memory_order_acq_rel); }
+	_ALWAYS_INLINE_ bool clear_if_set() { return flag.exchange(false, ATOMIC_MEM_ACQ_REL); }
 
-	_ALWAYS_INLINE_ void set_to(bool p_value) { flag.store(p_value, std::memory_order_release); }
+	_ALWAYS_INLINE_ void set_to(bool p_value) { flag.store(p_value, ATOMIC_MEM_RELEASE); }
 
 	_ALWAYS_INLINE_ explicit SafeFlag(bool p_value = false) { set_to(p_value); }
 };

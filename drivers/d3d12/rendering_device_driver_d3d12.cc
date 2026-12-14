@@ -28,6 +28,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
 
@@ -3181,46 +3182,46 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::_framebuffer_create(RenderPassID 
 
 	// Bookkeep.
 	FramebufferInfo *fb_info = VersatileResource::allocate<FramebufferInfo>(resources_allocator);
-	std::get<0>(*fb_info) = p_is_screen;
+	tuple_get<0>(*fb_info) = p_is_screen;
 
-	std::get<3>(*fb_info) = rtv_alloc;
-	std::get<4>(*fb_info) = dsv_alloc;
+	tuple_get<3>(*fb_info) = rtv_alloc;
+	tuple_get<4>(*fb_info) = dsv_alloc;
 
-	std::get<2>(*fb_info).resize(p_attachments.size());
-	std::get<5>(*fb_info).reserve(num_color + num_depth_stencil);
+	tuple_get<2>(*fb_info).resize(p_attachments.size());
+	tuple_get<5>(*fb_info).reserve(num_color + num_depth_stencil);
 
 	uint32_t color_idx = 0;
 	uint32_t depth_stencil_idx = 0;
 	for (uint32_t i = 0; i < p_attachments.size(); i++) {
 		const TextureInfo *tex_info = (const TextureInfo *)p_attachments[i].id;
 
-		if (std::get<1>(*fb_info).x == 0) {
-			std::get<1>(*fb_info) = Size2i(tex_info->desc.Width, tex_info->desc.Height);
+		if (tuple_get<1>(*fb_info).x == 0) {
+			tuple_get<1>(*fb_info) = Size2i(tex_info->desc.Width, tex_info->desc.Height);
 		}
 
 		if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 			D3D12_RENDER_TARGET_VIEW_DESC rtv_desc = _make_rtv_for_texture(tex_info, 0, 0, UINT32_MAX);
-			device->CreateRenderTargetView(tex_info->resource, &rtv_desc, get_cpu_handle(std::get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size));
+			device->CreateRenderTargetView(tex_info->resource, &rtv_desc, get_cpu_handle(tuple_get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size));
 
-			std::get<2>(*fb_info)[i] = color_idx;
-			std::get<5>(*fb_info).push_back(p_attachments[i]);
+			tuple_get<2>(*fb_info)[i] = color_idx;
+			tuple_get<5>(*fb_info).push_back(p_attachments[i]);
 			color_idx++;
 		} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
 			D3D12_DEPTH_STENCIL_VIEW_DESC dsv_desc = _make_dsv_for_texture(tex_info, 0, 0, UINT32_MAX);
-			device->CreateDepthStencilView(tex_info->resource, &dsv_desc, get_cpu_handle(std::get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size));
+			device->CreateDepthStencilView(tex_info->resource, &dsv_desc, get_cpu_handle(tuple_get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size));
 
-			std::get<2>(*fb_info)[i] = depth_stencil_idx;
-			std::get<5>(*fb_info).push_back(p_attachments[i]);
+			tuple_get<2>(*fb_info)[i] = depth_stencil_idx;
+			tuple_get<5>(*fb_info).push_back(p_attachments[i]);
 			depth_stencil_idx++;
 		} else if (i == vrs_index) {
-			std::get<6>(*fb_info) = p_attachments[i];
+			tuple_get<6>(*fb_info) = p_attachments[i];
 		} else {
 			DEV_ASSERT(false);
 		}
 	}
 
-	DEV_ASSERT(std::get<5>(*fb_info).size() == color_idx + depth_stencil_idx);
-	DEV_ASSERT((std::get<6>(*fb_info).id != 0) == (vrs_index != UINT32_MAX));
+	DEV_ASSERT(tuple_get<5>(*fb_info).size() == color_idx + depth_stencil_idx);
+	DEV_ASSERT((tuple_get<6>(*fb_info).id != 0) == (vrs_index != UINT32_MAX));
 
 	return FramebufferID(fb_info);
 }
@@ -3232,8 +3233,8 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::framebuffer_create(RenderPassID p
 void RenderingDeviceDriverD3D12::framebuffer_free(FramebufferID p_framebuffer) {
 	FramebufferInfo *fb_info = (FramebufferInfo *)p_framebuffer.id;
 
-	rtv_descriptor_heap_pool.free(std::get<3>(*fb_info));
-	dsv_descriptor_heap_pool.free(std::get<4>(*fb_info));
+	rtv_descriptor_heap_pool.free(tuple_get<3>(*fb_info));
+	dsv_descriptor_heap_pool.free(tuple_get<4>(*fb_info));
 
 	VersatileResource::free(resources_allocator, fb_info);
 }
@@ -3283,17 +3284,17 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
 	ERR_FAIL_NULL_V_MSG(shader_container_d3d12, ShaderID(), "Shader container is not a recognized format.");
 
 	RenderingShaderContainerD3D12::ShaderReflectionD3D12 shader_refl_d3d12 = shader_container_d3d12->get_shader_reflection_d3d12();
-	if (std::get<1>(shader_refl_d3d12) != 0) {
+	if (tuple_get<1>(shader_refl_d3d12) != 0) {
 		shader_info_in.dxil_push_constant_size = shader_refl.push_constant_size;
 	}
 
-	shader_info_in.spirv_specialization_constants_ids_mask = std::get<0>(shader_refl_d3d12);
-	shader_info_in.nir_runtime_data_root_param_idx = std::get<2>(shader_refl_d3d12);
+	shader_info_in.spirv_specialization_constants_ids_mask = tuple_get<0>(shader_refl_d3d12);
+	shader_info_in.nir_runtime_data_root_param_idx = tuple_get<2>(shader_refl_d3d12);
 	shader_info_in.pipeline_type = shader_refl.pipeline_type;
 
 	shader_info_in.sets.resize(shader_refl.uniform_sets.size());
 	for (uint32_t i = 0; i < shader_info_in.sets.size(); i++) {
-		const RenderingShaderContainerD3D12::ReflectionBindingSetDataD3D12 &set_d3d12 = std::get<3>(shader_refl_d3d12)[i];
+		const RenderingShaderContainerD3D12::ReflectionBindingSetDataD3D12 &set_d3d12 = tuple_get<3>(shader_refl_d3d12)[i];
 
 		ShaderInfo::UniformSet &set = shader_info_in.sets[i];
 		set.resource_root_param_idx = set_d3d12.resource_root_param_idx;
@@ -3304,16 +3305,16 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
 		set.bindings.resize(shader_refl.uniform_sets[i].size());
 		for (uint32_t j = 0; j < set.bindings.size(); j++) {
 			const ShaderUniform &uniform = shader_refl.uniform_sets[i][j];
-			const RenderingShaderContainerD3D12::ReflectionBindingDataD3D12 &uniform_d3d12 = std::get<4>(shader_refl_d3d12)[i][j];
+			const RenderingShaderContainerD3D12::ReflectionBindingDataD3D12 &uniform_d3d12 = tuple_get<4>(shader_refl_d3d12)[i][j];
 			ShaderInfo::UniformBindingInfo &binding = set.bindings[j];
-			std::get<0>(binding) = uniform_d3d12.dxil_stages;
-			std::get<1>(binding) = (ResourceClass)(uniform_d3d12.resource_class);
-			std::get<2>(binding) = UniformType(uniform.type);
-			std::get<3>(binding) = uniform.length;
-			std::get<4>(binding) = uniform.writable;
-			std::get<5>(binding) = uniform_d3d12.resource_descriptor_offset;
-			std::get<6>(binding) = uniform_d3d12.sampler_descriptor_offset;
-			std::get<7>(binding) = uniform_d3d12.root_param_idx;
+			tuple_get<0>(binding) = uniform_d3d12.dxil_stages;
+			tuple_get<1>(binding) = (ResourceClass)(uniform_d3d12.resource_class);
+			tuple_get<2>(binding) = UniformType(uniform.type);
+			tuple_get<3>(binding) = uniform.length;
+			tuple_get<4>(binding) = uniform.writable;
+			tuple_get<5>(binding) = uniform_d3d12.resource_descriptor_offset;
+			tuple_get<6>(binding) = uniform_d3d12.sampler_descriptor_offset;
+			tuple_get<7>(binding) = uniform_d3d12.root_param_idx;
 		}
 	}
 
@@ -3321,7 +3322,7 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
 	for (uint32_t i = 0; i < shader_info_in.specialization_constants.size(); i++) {
 		ShaderInfo::SpecializationConstant &sc = shader_info_in.specialization_constants[i];
 		const ShaderSpecializationConstant &src_sc = shader_refl.specialization_constants[i];
-		const RenderingShaderContainerD3D12::ReflectionSpecializationDataD3D12 &src_sc_d3d12 = std::get<5>(shader_refl_d3d12)[i];
+		const RenderingShaderContainerD3D12::ReflectionSpecializationDataD3D12 &src_sc_d3d12 = tuple_get<5>(shader_refl_d3d12)[i];
 		sc.first.first = src_sc.constant_id;
 		sc.first.second = src_sc.int_value;
 		memcpy(sc.second.data(), src_sc_d3d12.data(), sizeof(sc.second));
@@ -3347,15 +3348,15 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
 	PFN_D3D12_CREATE_ROOT_SIGNATURE_DESERIALIZER d3d_D3D12CreateRootSignatureDeserializer = (PFN_D3D12_CREATE_ROOT_SIGNATURE_DESERIALIZER)(void *)GetProcAddress(context_driver->lib_d3d12, "D3D12CreateRootSignatureDeserializer");
 	ERR_FAIL_NULL_V(d3d_D3D12CreateRootSignatureDeserializer, ShaderID());
 
-	HRESULT res = d3d_D3D12CreateRootSignatureDeserializer(std::get<6>(shader_refl_d3d12).ptr(), std::get<6>(shader_refl_d3d12).size(), IID_PPV_ARGS(shader_info_in.root_signature_deserializer.GetAddressOf()));
+	HRESULT res = d3d_D3D12CreateRootSignatureDeserializer(tuple_get<6>(shader_refl_d3d12).ptr(), tuple_get<6>(shader_refl_d3d12).size(), IID_PPV_ARGS(shader_info_in.root_signature_deserializer.GetAddressOf()));
 	ERR_FAIL_COND_V_MSG(!SUCCEEDED(res), ShaderID(), "D3D12CreateRootSignatureDeserializer failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
 
 	ComPtr<ID3D12RootSignature> root_signature;
-	res = device->CreateRootSignature(0, std::get<6>(shader_refl_d3d12).ptr(), std::get<6>(shader_refl_d3d12).size(), IID_PPV_ARGS(shader_info_in.root_signature.GetAddressOf()));
+	res = device->CreateRootSignature(0, tuple_get<6>(shader_refl_d3d12).ptr(), tuple_get<6>(shader_refl_d3d12).size(), IID_PPV_ARGS(shader_info_in.root_signature.GetAddressOf()));
 	ERR_FAIL_COND_V_MSG(!SUCCEEDED(res), ShaderID(), "CreateRootSignature failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
 
 	shader_info_in.root_signature_desc = shader_info_in.root_signature_deserializer->GetRootSignatureDesc();
-	shader_info_in.root_signature_crc = std::get<7>(shader_refl_d3d12);
+	shader_info_in.root_signature_crc = tuple_get<7>(shader_refl_d3d12);
 
 	// Bookkeep.
 	ShaderInfo *shader_info_ptr = VersatileResource::allocate<ShaderInfo>(resources_allocator);
@@ -3466,7 +3467,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				if (create_samplers) {
 					for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 						const D3D12_SAMPLER_DESC &sampler_desc = samplers[uniform.ids[j].id];
-						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, std::get<6>(binding) + j, sampler_descriptor_heap.increment_size));
+						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, tuple_get<6>(binding) + j, sampler_descriptor_heap.increment_size));
 					}
 				}
 			} break;
@@ -3474,11 +3475,11 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				for (uint32_t j = 0; j < uniform.ids.size(); j += 2) {
 					if (create_samplers) {
 						const D3D12_SAMPLER_DESC &sampler_desc = samplers[uniform.ids[j].id];
-						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, std::get<6>(binding) + (j / 2), sampler_descriptor_heap.increment_size));
+						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, tuple_get<6>(binding) + (j / 2), sampler_descriptor_heap.increment_size));
 					}
 
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j + 1].id;
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding) + (j / 2), resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding) + (j / 2), resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3488,7 +3489,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 			case UNIFORM_TYPE_TEXTURE: {
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding) + j, resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding) + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3498,7 +3499,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 			case UNIFORM_TYPE_IMAGE: {
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
-					device->CreateUnorderedAccessView(texture_info->resource, nullptr, &texture_info->uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding) + j, resource_descriptor_heap.increment_size));
+					device->CreateUnorderedAccessView(texture_info->resource, nullptr, &texture_info->uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding) + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3524,7 +3525,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 					cbv_desc.BufferLocation = buf_info->gpu_virtual_address;
 					cbv_desc.SizeInBytes = STEPIFY(buf_info->size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
 
-					device->CreateConstantBufferView(&cbv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding), resource_descriptor_heap.increment_size));
+					device->CreateConstantBufferView(&cbv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding), resource_descriptor_heap.increment_size));
 				} else {
 					ERR_FAIL_COND_V_MSG(!buf_info->is_dynamic(), UniformSetID(),
 							"Sent a buffer without BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" + itos(uniform.binding) + "), set (" + itos(p_set_index) + ") is UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC instead of UNIFORM_TYPE_UNIFORM_BUFFER.");
@@ -3550,7 +3551,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 							"Sent a buffer with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" + itos(uniform.binding) + "), set (" + itos(p_set_index) + ") is UNIFORM_TYPE_STORAGE_BUFFER instead of UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC.");
 
 					// Create UAV or SRV depending on whether the uniform is writable.
-					if (std::get<4>(binding)) {
+					if (tuple_get<4>(binding)) {
 						D3D12_UNORDERED_ACCESS_VIEW_DESC uav_desc = {};
 						uav_desc.Format = DXGI_FORMAT_R32_TYPELESS;
 						uav_desc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
@@ -3559,7 +3560,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 						uav_desc.Buffer.StructureByteStride = 0;
 						uav_desc.Buffer.CounterOffsetInBytes = 0;
 						uav_desc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-						device->CreateUnorderedAccessView(buf_info->resource, nullptr, &uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding), resource_descriptor_heap.increment_size));
+						device->CreateUnorderedAccessView(buf_info->resource, nullptr, &uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding), resource_descriptor_heap.increment_size));
 					} else {
 						D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
 						srv_desc.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -3569,7 +3570,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 						srv_desc.Buffer.NumElements = (buf_info->size + 3u) / 4u;
 						srv_desc.Buffer.StructureByteStride = 0;
 						srv_desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-						device->CreateShaderResourceView(buf_info->resource, &srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding), resource_descriptor_heap.increment_size));
+						device->CreateShaderResourceView(buf_info->resource, &srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding), resource_descriptor_heap.increment_size));
 					}
 
 				} else {
@@ -3586,13 +3587,13 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				NeededState &ns = resource_states[buf_info];
 				ns.first.second |= ((uint64_t)1 << i);
 				ns.first.first = true;
-				ns.second |= (std::get<4>(binding) ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+				ns.second |= (tuple_get<4>(binding) ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
 			} break;
 			case UNIFORM_TYPE_INPUT_ATTACHMENT: {
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
 
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, std::get<5>(binding) + j, resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, tuple_get<5>(binding) + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3694,17 +3695,17 @@ void RenderingDeviceDriverD3D12::command_uniform_set_prepare_for_use(CommandBuff
 				inv_uniforms_mask |= bit_mask;
 
 				const ShaderInfo::UniformBindingInfo &binding = shader_set.bindings[bit];
-				if (unlikely(!std::get<0>(binding))) {
+				if (unlikely(!tuple_get<0>(binding))) {
 					continue;
 				}
 
 				if (stages) { // Second occurrence at least?
-					CRASH_COND_MSG(std::get<4>(binding) != writable, "A resource is used in the same uniform set both as R/O and R/W. That's not supported and shouldn't happen.");
+					CRASH_COND_MSG(tuple_get<4>(binding) != writable, "A resource is used in the same uniform set both as R/O and R/W. That's not supported and shouldn't happen.");
 					CRASH_COND_MSG(sr.second.first != wanted_state, "A resource is used in the same uniform set with different resource states. The code needs to be enhanced to support that.");
 				} else {
 					wanted_state = sr.second.first;
-					stages |= std::get<0>(binding);
-					writable = std::get<4>(binding);
+					stages |= tuple_get<0>(binding);
+					writable = tuple_get<4>(binding);
 				}
 
 				DEV_ASSERT((wanted_state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) == (bool)(wanted_state & D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
@@ -3732,7 +3733,7 @@ void RenderingDeviceDriverD3D12::command_uniform_set_prepare_for_use(CommandBuff
 			inv_uniforms_mask |= bit_mask;
 
 			const ShaderInfo::UniformBindingInfo &binding = shader_set.bindings[bit];
-			if (unlikely(!std::get<0>(binding))) {
+			if (unlikely(!tuple_get<0>(binding))) {
 				continue;
 			}
 
@@ -3745,7 +3746,7 @@ void RenderingDeviceDriverD3D12::command_uniform_set_prepare_for_use(CommandBuff
 				}
 			}
 
-			stages |= std::get<0>(binding);
+			stages |= tuple_get<0>(binding);
 
 			if (stages == (SHADER_STAGE_VERTEX_BIT | SHADER_STAGE_FRAGMENT_BIT) || stages == SHADER_STAGE_COMPUTE_BIT) {
 				// By now, we already know the resource is used, and as both PS/NON_PS; no need to check further.
@@ -4312,10 +4313,10 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 		}
 	};
 
-	if (std::get<0>(*fb_info) || !barrier_capabilities_enhanced_barriers_supported) {
+	if (tuple_get<0>(*fb_info) || !barrier_capabilities_enhanced_barriers_supported) {
 		// Screen framebuffers must perform this transition even if enhanced barriers are supported.
-		for (uint32_t i = 0; i < std::get<5>(*fb_info).size(); i++) {
-			TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
+		for (uint32_t i = 0; i < tuple_get<5>(*fb_info).size(); i++) {
+			TextureInfo *tex_info = (TextureInfo *)tuple_get<5>(*fb_info)[i].id;
 			if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 				_transition_subresources(tex_info, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
@@ -4324,8 +4325,8 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 				DEV_ASSERT(false);
 			}
 		}
-		if (std::get<6>(*fb_info)) {
-			TextureInfo *tex_info = (TextureInfo *)std::get<6>(*fb_info).id;
+		if (tuple_get<6>(*fb_info)) {
+			TextureInfo *tex_info = (TextureInfo *)tuple_get<6>(*fb_info).id;
 			_transition_subresources(tex_info, D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE);
 		}
 
@@ -4339,8 +4340,8 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 			p_rect.position.y + p_rect.size.y);
 	cmd_buf_info->rp_region_is_all = (cmd_buf_info->rp_region_rect.left == 0 &&
 			cmd_buf_info->rp_region_rect.top == 0 &&
-			cmd_buf_info->rp_region_rect.right == std::get<1>(*fb_info).x &&
-			cmd_buf_info->rp_region_rect.bottom == std::get<1>(*fb_info).y);
+			cmd_buf_info->rp_region_rect.right == tuple_get<1>(*fb_info).x &&
+			cmd_buf_info->rp_region_rect.bottom == tuple_get<1>(*fb_info).y);
 
 	cmd_buf_info->rp_attachment_layouts.resize(pass_info->first.first.size());
 
@@ -4353,12 +4354,12 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 		}
 
 		if (attachment.load_op == ATTACHMENT_LOAD_OP_DONT_CARE) {
-			const TextureInfo *tex_info = (const TextureInfo *)std::get<5>(*fb_info)[i].id;
+			const TextureInfo *tex_info = (const TextureInfo *)tuple_get<5>(*fb_info)[i].id;
 			_discard_texture_subresources(tex_info, cmd_buf_info);
 		}
 	}
 
-	if (std::get<6>(*fb_info) && std::get<5>(fsr_capabilities)) {
+	if (tuple_get<6>(*fb_info) && tuple_get<5>(fsr_capabilities)) {
 		static const D3D12_SHADING_RATE_COMBINER COMBINERS[D3D12_RS_SET_SHADING_RATE_COMBINER_COUNT] = {
 			D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
 			D3D12_SHADING_RATE_COMBINER_OVERRIDE,
@@ -4375,7 +4376,7 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 	uint32_t num_clears = 0;
 
 	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
-		TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
+		TextureInfo *tex_info = (TextureInfo *)tuple_get<5>(*fb_info)[i].id;
 		if (!tex_info) {
 			continue;
 		}
@@ -4458,7 +4459,7 @@ void RenderingDeviceDriverD3D12::_render_pass_enhanced_barriers_flush(CommandBuf
 
 	for (uint32_t i = 0; i < cmd_buf_info->rp_attachment_layouts.size(); i++) {
 		RenderPassAttachmentLayout &attachment_layout = cmd_buf_info->rp_attachment_layouts[i];
-		TextureID tex = std::get<5>(*(cmd_buf_info->rp_fb_info))[i];
+		TextureID tex = tuple_get<5>(*(cmd_buf_info->rp_fb_info))[i];
 		TextureInfo *tex_info = (TextureInfo *)tex.id;
 
 		for (uint32_t j = 0; j < TEXTURE_ASPECT_MAX; j++) {
@@ -4500,10 +4501,10 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
 	const Subpass &subpass = pass_info->first.second[cmd_buf_info->rp_current_subpass];
 
-	if (std::get<0>(*fb_info)) {
+	if (tuple_get<0>(*fb_info)) {
 		// Screen framebuffers must transition back to present state when the render pass is finished.
-		for (uint32_t i = 0; i < std::get<5>(*fb_info).size(); i++) {
-			TextureInfo *src_tex_info = (TextureInfo *)(std::get<5>(*fb_info)[i].id);
+		for (uint32_t i = 0; i < tuple_get<5>(*fb_info).size(); i++) {
+			TextureInfo *src_tex_info = (TextureInfo *)(tuple_get<5>(*fb_info)[i].id);
 			uint32_t src_subresource = D3D12CalcSubresource(src_tex_info->base_mip, src_tex_info->base_layer, 0, src_tex_info->desc.MipLevels, src_tex_info->desc.ArraySize());
 			_resource_transition_batch(cmd_buf_info, src_tex_info, src_subresource, 1, D3D12_RESOURCE_STATE_PRESENT);
 		}
@@ -4518,12 +4519,12 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 		uint32_t color_index = subpass.color_references[i].attachment;
 		uint32_t resolve_index = subpass.resolve_references[i].attachment;
 		DEV_ASSERT((color_index == AttachmentReference::UNUSED) == (resolve_index == AttachmentReference::UNUSED));
-		if (color_index == AttachmentReference::UNUSED || !std::get<5>(*fb_info)[color_index]) {
+		if (color_index == AttachmentReference::UNUSED || !tuple_get<5>(*fb_info)[color_index]) {
 			continue;
 		}
 
-		TextureInfo *src_tex_info = (TextureInfo *)std::get<5>(*fb_info)[color_index].id;
-		TextureInfo *dst_tex_info = (TextureInfo *)std::get<5>(*fb_info)[resolve_index].id;
+		TextureInfo *src_tex_info = (TextureInfo *)tuple_get<5>(*fb_info)[color_index].id;
+		TextureInfo *dst_tex_info = (TextureInfo *)tuple_get<5>(*fb_info)[resolve_index].id;
 
 		DEV_ASSERT(src_tex_info->mipmaps == dst_tex_info->mipmaps && src_tex_info->layers == dst_tex_info->layers);
 
@@ -4578,7 +4579,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 	const FramebufferInfo *fb_info = cmd_buf_info->rp_fb_info;
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
 
-	if (std::get<6>(*fb_info) && std::get<5>(fsr_capabilities)) {
+	if (tuple_get<6>(*fb_info) && tuple_get<5>(fsr_capabilities)) {
 		cmd_buf_info->cmd_list_5->RSSetShadingRateImage(nullptr);
 	}
 
@@ -4604,7 +4605,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 	if (!barrier_capabilities_enhanced_barriers_supported) {
 		for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
 			if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
-				TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
+				TextureInfo *tex_info = (TextureInfo *)tuple_get<5>(*fb_info)[i].id;
 				if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 					_transition_subresources(tex_info, D3D12_RESOURCE_STATE_RENDER_TARGET);
 				} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
@@ -4630,7 +4631,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 
 	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
 		if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
-			const TextureInfo *tex_info = (const TextureInfo *)std::get<5>(*fb_info)[i].id;
+			const TextureInfo *tex_info = (const TextureInfo *)tuple_get<5>(*fb_info)[i].id;
 			_discard_texture_subresources(tex_info, cmd_buf_info);
 		}
 	}
@@ -4675,8 +4676,8 @@ void RenderingDeviceDriverD3D12::command_next_render_subpass(CommandBufferID p_c
 		if (attachment == AttachmentReference::UNUSED) {
 			rtv_handles[i] = null_rtv_alloc.cpu_handle;
 		} else {
-			uint32_t rt_index = std::get<2>(*fb_info)[attachment];
-			rtv_handles[i] = get_cpu_handle(std::get<3>(*fb_info).cpu_handle, rt_index, rtv_descriptor_heap_pool.increment_size);
+			uint32_t rt_index = tuple_get<2>(*fb_info)[attachment];
+			rtv_handles[i] = get_cpu_handle(tuple_get<3>(*fb_info).cpu_handle, rt_index, rtv_descriptor_heap_pool.increment_size);
 
 			cmd_buf_info->rp_attachment_layouts[attachment][TEXTURE_ASPECT_COLOR].second = color_reference.layout;
 		}
@@ -4685,8 +4686,8 @@ void RenderingDeviceDriverD3D12::command_next_render_subpass(CommandBufferID p_c
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle = {};
 	{
 		if (subpass.depth_stencil_reference.attachment != AttachmentReference::UNUSED) {
-			uint32_t ds_index = std::get<2>(*fb_info)[subpass.depth_stencil_reference.attachment];
-			dsv_handle = get_cpu_handle(std::get<4>(*fb_info).cpu_handle, ds_index, dsv_descriptor_heap_pool.increment_size);
+			uint32_t ds_index = tuple_get<2>(*fb_info)[subpass.depth_stencil_reference.attachment];
+			dsv_handle = get_cpu_handle(tuple_get<4>(*fb_info).cpu_handle, ds_index, dsv_descriptor_heap_pool.increment_size);
 
 			RenderPassAttachmentLayout &attachment_layout = cmd_buf_info->rp_attachment_layouts[subpass.depth_stencil_reference.attachment];
 			attachment_layout[TEXTURE_ASPECT_DEPTH].second = subpass.depth_stencil_reference.layout;
@@ -4766,14 +4767,14 @@ void RenderingDeviceDriverD3D12::command_render_clear_attachments(CommandBufferI
 			const D3D12_RECT *rect_ptr = cmd_buf_info->rp_region_is_all ? nullptr : &rect;
 
 			if (is_render_target) {
-				uint32_t color_idx = std::get<2>(*fb_info)[attachment];
+				uint32_t color_idx = tuple_get<2>(*fb_info)[attachment];
 				cmd_buf_info->cmd_list->ClearRenderTargetView(
-						get_cpu_handle(std::get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size),
+						get_cpu_handle(tuple_get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size),
 						p_attachment_clears[i].value.color.as_float4_buffer(),
 						rect_ptr ? 1 : 0,
 						rect_ptr);
 			} else {
-				uint32_t depth_stencil_idx = std::get<2>(*fb_info)[attachment];
+				uint32_t depth_stencil_idx = tuple_get<2>(*fb_info)[attachment];
 				D3D12_CLEAR_FLAGS flags = {};
 				if (p_attachment_clears[i].aspect.has_flag(TEXTURE_ASPECT_DEPTH_BIT)) {
 					flags |= D3D12_CLEAR_FLAG_DEPTH;
@@ -4782,7 +4783,7 @@ void RenderingDeviceDriverD3D12::command_render_clear_attachments(CommandBufferI
 					flags |= D3D12_CLEAR_FLAG_STENCIL;
 				}
 				cmd_buf_info->cmd_list->ClearDepthStencilView(
-						get_cpu_handle(std::get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size),
+						get_cpu_handle(tuple_get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size),
 						flags,
 						p_attachment_clears[i].value.depth,
 						p_attachment_clears[i].value.stencil,
@@ -4854,19 +4855,19 @@ void RenderingDeviceDriverD3D12::command_bind_render_uniform_sets(CommandBufferI
 			p_dynamic_offsets >>= 4;
 
 			const ShaderInfo::UniformBindingInfo &binding = uniform_set_shader_info.bindings[dynamic_buffer.second];
-			if (std::get<7>(binding) != UINT_MAX) {
+			if (tuple_get<7>(binding) != UINT_MAX) {
 				D3D12_GPU_VIRTUAL_ADDRESS buffer_location = dynamic_buffer.first->gpu_virtual_address + (dynamic_buffer.first->size * frame_index);
-				switch (std::get<1>(binding)) {
+				switch (tuple_get<1>(binding)) {
 					case RES_CLASS_INVALID: {
 					} break;
 					case RES_CLASS_CBV: {
-						cmd_buf_info->cmd_list->SetGraphicsRootConstantBufferView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetGraphicsRootConstantBufferView(tuple_get<7>(binding), buffer_location);
 					} break;
 					case RES_CLASS_SRV: {
-						cmd_buf_info->cmd_list->SetGraphicsRootShaderResourceView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetGraphicsRootShaderResourceView(tuple_get<7>(binding), buffer_location);
 					} break;
 					case RES_CLASS_UAV: {
-						cmd_buf_info->cmd_list->SetGraphicsRootUnorderedAccessView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetGraphicsRootUnorderedAccessView(tuple_get<7>(binding), buffer_location);
 					} break;
 				}
 			}
@@ -5205,18 +5206,18 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	}
 	(&pipeline_desc.RasterizerState)->ForcedSampleCount = 0;
 	(&pipeline_desc.RasterizerState)->ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
-	(&pipeline_desc.RasterizerState)->MultisampleEnable = TEXTURE_SAMPLES_COUNT[std::get<0>(p_multisample_state)] != 1;
+	(&pipeline_desc.RasterizerState)->MultisampleEnable = TEXTURE_SAMPLES_COUNT[tuple_get<0>(p_multisample_state)] != 1;
 	(&pipeline_desc.RasterizerState)->AntialiasedLineEnable = true;
 
 	// In D3D12, there's no line width.
 	ERR_FAIL_COND_V(!Math::is_equal_approx(p_rasterization_state.line_width, 1.0f), PipelineID());
 
 	// Multisample.
-	ERR_FAIL_COND_V(std::get<1>(p_multisample_state), PipelineID()); // How one enables this in D3D12?
+	ERR_FAIL_COND_V(tuple_get<1>(p_multisample_state), PipelineID()); // How one enables this in D3D12?
 	if ((&pipeline_desc.RTVFormats)->NumRenderTargets || pipeline_desc.DSVFormat != DXGI_FORMAT_UNKNOWN) {
 		uint32_t sample_count = MIN(
 				pass_info->second.second,
-				TEXTURE_SAMPLES_COUNT[std::get<0>(p_multisample_state)]);
+				TEXTURE_SAMPLES_COUNT[tuple_get<0>(p_multisample_state)]);
 		(&pipeline_desc.SampleDesc)->Count = sample_count;
 	} else {
 		(&pipeline_desc.SampleDesc)->Count = 1;
@@ -5226,12 +5227,12 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	} else {
 		(&pipeline_desc.SampleDesc)->Quality = 0;
 	}
-	if (std::get<3>(p_multisample_state).size()) {
-		for (int i = 1; i < std::get<3>(p_multisample_state).size(); i++) {
+	if (tuple_get<3>(p_multisample_state).size()) {
+		for (int i = 1; i < tuple_get<3>(p_multisample_state).size(); i++) {
 			// In D3D12 there's a single sample mask for every pixel.
-			ERR_FAIL_COND_V(std::get<3>(p_multisample_state)[i] != std::get<3>(p_multisample_state)[0], PipelineID());
+			ERR_FAIL_COND_V(tuple_get<3>(p_multisample_state)[i] != tuple_get<3>(p_multisample_state)[0], PipelineID());
 		}
-		pipeline_desc.SampleMask = std::get<3>(p_multisample_state)[0];
+		pipeline_desc.SampleMask = tuple_get<3>(p_multisample_state)[0];
 	} else {
 		pipeline_desc.SampleMask = 0xffffffff;
 	}
@@ -5249,21 +5250,21 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 		(&pipeline_desc.DepthStencilState)->StencilEnable = p_depth_stencil_state.enable_stencil;
 
 		// In D3D12 some elements can't be different across front and back.
-		ERR_FAIL_COND_V(std::get<4>(p_depth_stencil_state.front_op) != std::get<4>(p_depth_stencil_state.back_op), PipelineID());
-		ERR_FAIL_COND_V(std::get<5>(p_depth_stencil_state.front_op) != std::get<5>(p_depth_stencil_state.back_op), PipelineID());
-		ERR_FAIL_COND_V(std::get<6>(p_depth_stencil_state.front_op) != std::get<6>(p_depth_stencil_state.back_op), PipelineID());
-		(&pipeline_desc.DepthStencilState)->StencilReadMask = std::get<4>(p_depth_stencil_state.front_op);
-		(&pipeline_desc.DepthStencilState)->StencilWriteMask = std::get<5>(p_depth_stencil_state.front_op);
+		ERR_FAIL_COND_V(tuple_get<4>(p_depth_stencil_state.front_op) != tuple_get<4>(p_depth_stencil_state.back_op), PipelineID());
+		ERR_FAIL_COND_V(tuple_get<5>(p_depth_stencil_state.front_op) != tuple_get<5>(p_depth_stencil_state.back_op), PipelineID());
+		ERR_FAIL_COND_V(tuple_get<6>(p_depth_stencil_state.front_op) != tuple_get<6>(p_depth_stencil_state.back_op), PipelineID());
+		(&pipeline_desc.DepthStencilState)->StencilReadMask = tuple_get<4>(p_depth_stencil_state.front_op);
+		(&pipeline_desc.DepthStencilState)->StencilWriteMask = tuple_get<5>(p_depth_stencil_state.front_op);
 
-		(&pipeline_desc.DepthStencilState)->FrontFace.StencilFailOp = RD_TO_D3D12_STENCIL_OP[std::get<0>(p_depth_stencil_state.front_op)];
-		(&pipeline_desc.DepthStencilState)->FrontFace.StencilPassOp = RD_TO_D3D12_STENCIL_OP[std::get<1>(p_depth_stencil_state.front_op)];
-		(&pipeline_desc.DepthStencilState)->FrontFace.StencilDepthFailOp = RD_TO_D3D12_STENCIL_OP[std::get<2>(p_depth_stencil_state.front_op)];
-		(&pipeline_desc.DepthStencilState)->FrontFace.StencilFunc = RD_TO_D3D12_COMPARE_OP[std::get<3>(p_depth_stencil_state.front_op)];
+		(&pipeline_desc.DepthStencilState)->FrontFace.StencilFailOp = RD_TO_D3D12_STENCIL_OP[tuple_get<0>(p_depth_stencil_state.front_op)];
+		(&pipeline_desc.DepthStencilState)->FrontFace.StencilPassOp = RD_TO_D3D12_STENCIL_OP[tuple_get<1>(p_depth_stencil_state.front_op)];
+		(&pipeline_desc.DepthStencilState)->FrontFace.StencilDepthFailOp = RD_TO_D3D12_STENCIL_OP[tuple_get<2>(p_depth_stencil_state.front_op)];
+		(&pipeline_desc.DepthStencilState)->FrontFace.StencilFunc = RD_TO_D3D12_COMPARE_OP[tuple_get<3>(p_depth_stencil_state.front_op)];
 
-		(&pipeline_desc.DepthStencilState)->BackFace.StencilFailOp = RD_TO_D3D12_STENCIL_OP[std::get<0>(p_depth_stencil_state.back_op)];
-		(&pipeline_desc.DepthStencilState)->BackFace.StencilPassOp = RD_TO_D3D12_STENCIL_OP[std::get<1>(p_depth_stencil_state.back_op)];
-		(&pipeline_desc.DepthStencilState)->BackFace.StencilDepthFailOp = RD_TO_D3D12_STENCIL_OP[std::get<2>(p_depth_stencil_state.back_op)];
-		(&pipeline_desc.DepthStencilState)->BackFace.StencilFunc = RD_TO_D3D12_COMPARE_OP[std::get<3>(p_depth_stencil_state.back_op)];
+		(&pipeline_desc.DepthStencilState)->BackFace.StencilFailOp = RD_TO_D3D12_STENCIL_OP[tuple_get<0>(p_depth_stencil_state.back_op)];
+		(&pipeline_desc.DepthStencilState)->BackFace.StencilPassOp = RD_TO_D3D12_STENCIL_OP[tuple_get<1>(p_depth_stencil_state.back_op)];
+		(&pipeline_desc.DepthStencilState)->BackFace.StencilDepthFailOp = RD_TO_D3D12_STENCIL_OP[tuple_get<2>(p_depth_stencil_state.back_op)];
+		(&pipeline_desc.DepthStencilState)->BackFace.StencilFunc = RD_TO_D3D12_COMPARE_OP[tuple_get<3>(p_depth_stencil_state.back_op)];
 
 		if (misc_features_support_depth_bounds_supported) {
 			render_dyn_params.second.first.first = p_depth_stencil_state.enable_depth_range ? p_depth_stencil_state.depth_range_min : 0.0f;
@@ -5274,11 +5275,11 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 			}
 		}
 
-		render_dyn_params.second.second = std::get<6>(p_depth_stencil_state.front_op);
+		render_dyn_params.second.second = tuple_get<6>(p_depth_stencil_state.front_op);
 	}
 
 	// Blend states.
-	(&pipeline_desc.BlendState)->AlphaToCoverageEnable = std::get<4>(p_multisample_state);
+	(&pipeline_desc.BlendState)->AlphaToCoverageEnable = tuple_get<4>(p_multisample_state);
 	{
 		bool all_attachments_same_blend = true;
 		for (int i = 0; i < p_blend_state.attachments.size(); i++) {
@@ -5416,19 +5417,19 @@ void RenderingDeviceDriverD3D12::command_bind_compute_uniform_sets(CommandBuffer
 			p_dynamic_offsets >>= 4;
 
 			const ShaderInfo::UniformBindingInfo &binding = uniform_set_shader_info.bindings[dynamic_buffer.second];
-			if (std::get<7>(binding) != UINT_MAX) {
+			if (tuple_get<7>(binding) != UINT_MAX) {
 				D3D12_GPU_VIRTUAL_ADDRESS buffer_location = dynamic_buffer.first->gpu_virtual_address + (dynamic_buffer.first->size * frame_index);
-				switch (std::get<1>(binding)) {
+				switch (tuple_get<1>(binding)) {
 					case RES_CLASS_INVALID: {
 					} break;
 					case RES_CLASS_CBV: {
-						cmd_buf_info->cmd_list->SetComputeRootConstantBufferView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetComputeRootConstantBufferView(tuple_get<7>(binding), buffer_location);
 					} break;
 					case RES_CLASS_SRV: {
-						cmd_buf_info->cmd_list->SetComputeRootShaderResourceView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetComputeRootShaderResourceView(tuple_get<7>(binding), buffer_location);
 					} break;
 					case RES_CLASS_UAV: {
-						cmd_buf_info->cmd_list->SetComputeRootUnorderedAccessView(std::get<7>(binding), buffer_location);
+						cmd_buf_info->cmd_list->SetComputeRootUnorderedAccessView(tuple_get<7>(binding), buffer_location);
 					} break;
 				}
 			}
@@ -6148,12 +6149,12 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 	res = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &options6, sizeof(options6));
 	if (SUCCEEDED(res)) {
 		if (options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_1) {
-			std::get<3>(fsr_capabilities) = true;
+			tuple_get<3>(fsr_capabilities) = true;
 			if (options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2) {
-				std::get<4>(fsr_capabilities) = true;
-				std::get<5>(fsr_capabilities) = true;
-				std::get<0>(fsr_capabilities) = Size2i(options6.ShadingRateImageTileSize, options6.ShadingRateImageTileSize);
-				std::get<1>(fsr_capabilities) = Size2i(8, 8);
+				tuple_get<4>(fsr_capabilities) = true;
+				tuple_get<5>(fsr_capabilities) = true;
+				tuple_get<0>(fsr_capabilities) = Size2i(options6.ShadingRateImageTileSize, options6.ShadingRateImageTileSize);
+				tuple_get<1>(fsr_capabilities) = Size2i(8, 8);
 			}
 		}
 	}
@@ -6171,16 +6172,16 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 		sampler_capabilities_aniso_filter_with_point_mip_supported = options19.AnisoFilterWithPointMipSupported;
 	}
 
-	if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) || std::get<5>(fsr_capabilities)) {
+	if (tuple_get<3>(fsr_capabilities) || tuple_get<4>(fsr_capabilities) || tuple_get<5>(fsr_capabilities)) {
 		print_verbose("- D3D12 Variable Rate Shading supported:");
-		if (std::get<3>(fsr_capabilities)) {
+		if (tuple_get<3>(fsr_capabilities)) {
 			print_verbose("  Draw call");
 		}
-		if (std::get<4>(fsr_capabilities)) {
+		if (tuple_get<4>(fsr_capabilities)) {
 			print_verbose("  Primitive");
 		}
-		if (std::get<5>(fsr_capabilities)) {
-			print_verbose(String("  Screen-space image (tile size: ") + itos(std::get<0>(fsr_capabilities).x) + ")");
+		if (tuple_get<5>(fsr_capabilities)) {
+			print_verbose(String("  Screen-space image (tile size: ") + itos(tuple_get<0>(fsr_capabilities).x) + ")");
 		}
 	} else {
 		print_verbose("- D3D12 Variable Rate Shading not supported");
@@ -6966,19 +6967,21 @@ constexpr size_t ALLOC_HEADER_SIZE = sizeof(Win32Heap *) * 2;
 
 extern "C" {
 void *godot_nir_malloc(size_t p_size) {
-	thread_local std::unique_ptr<Win32Heap, void (*)(Win32Heap *)> holder(
-			create_win32_heap(),
-			[](Win32Heap *p_heap) {
-				if (p_heap->second.unref()) {
-					destroy_win32_heap(p_heap);
-				}
-			});
+	struct Win32HeapHolder {
+		Win32Heap *ptr;
+		~Win32HeapHolder() {
+			if (ptr && ptr->second.unref()) {
+				destroy_win32_heap(ptr);
+			}
+		}
+	};
+	thread_local Win32HeapHolder holder{ create_win32_heap() };
 
-	void *block = HeapAlloc(holder->first, 0, p_size + ALLOC_HEADER_SIZE);
+	void *block = HeapAlloc(holder.ptr->first, 0, p_size + ALLOC_HEADER_SIZE);
 
 	// Store the heap in the allocation for the realloc/free operations.
-	*(Win32Heap **)block = holder.get();
-	holder->second.ref();
+	*(Win32Heap **)block = holder.ptr;
+	holder.ptr->second.ref();
 
 	return (uint8_t *)block + ALLOC_HEADER_SIZE;
 }
@@ -7848,19 +7851,19 @@ RenderingShaderContainerD3D12::RenderingShaderContainerD3D12(void *p_lib_d3d12) 
 
 RenderingShaderContainerD3D12::ShaderReflectionD3D12 RenderingShaderContainerD3D12::get_shader_reflection_d3d12() const {
 	ShaderReflectionD3D12 reflection;
-	std::get<0>(reflection) = reflection_data_d3d12.spirv_specialization_constants_ids_mask;
-	std::get<1>(reflection) = reflection_data_d3d12.dxil_push_constant_stages;
-	std::get<2>(reflection) = reflection_data_d3d12.nir_runtime_data_root_param_idx;
-	std::get<3>(reflection) = reflection_binding_set_data_d3d12;
-	std::get<5>(reflection) = reflection_specialization_data_d3d12;
-	std::get<6>(reflection) = root_signature_bytes;
-	std::get<7>(reflection) = root_signature_crc;
+	tuple_get<0>(reflection) = reflection_data_d3d12.spirv_specialization_constants_ids_mask;
+	tuple_get<1>(reflection) = reflection_data_d3d12.dxil_push_constant_stages;
+	tuple_get<2>(reflection) = reflection_data_d3d12.nir_runtime_data_root_param_idx;
+	tuple_get<3>(reflection) = reflection_binding_set_data_d3d12;
+	tuple_get<5>(reflection) = reflection_specialization_data_d3d12;
+	tuple_get<6>(reflection) = root_signature_bytes;
+	tuple_get<7>(reflection) = root_signature_crc;
 
 	// Transform data vector into a vector of vectors that's easier to user.
 	uint32_t uniform_index = 0;
-	std::get<4>(reflection).resize(reflection_binding_set_uniforms_count.size());
-	for (int64_t i = 0; i < std::get<4>(reflection).size(); i++) {
-		Vector<ReflectionBindingDataD3D12> &uniforms = std::get<4>(reflection).ptrw()[i];
+	tuple_get<4>(reflection).resize(reflection_binding_set_uniforms_count.size());
+	for (int64_t i = 0; i < tuple_get<4>(reflection).size(); i++) {
+		Vector<ReflectionBindingDataD3D12> &uniforms = tuple_get<4>(reflection).ptrw()[i];
 		uniforms.resize(reflection_binding_set_uniforms_count[i]);
 		for (int64_t j = 0; j < uniforms.size(); j++) {
 			uniforms.ptrw()[j] = reflection_binding_set_uniforms_data_d3d12[uniform_index];

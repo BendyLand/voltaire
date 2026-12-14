@@ -721,12 +721,12 @@ void RichTextLabel::_update_fx(RichTextLabel::Item* p_frame, double p_delta_time
 		}
 
 		FXData& ifx = *it->fx;
-		std::get<0>(ifx) += p_delta_time;
+		tuple_get<0>(ifx) += p_delta_time;
 
 		if (it->type == ITEM_SHAKE) {
-			bool cycle = (std::get<0>(ifx) > (1.0f / std::get<3>(ifx)));
+			bool cycle = (tuple_get<0>(ifx) > (1.0f / tuple_get<3>(ifx)));
 			if (cycle) {
-				std::get<0>(ifx) -= (1.0f / std::get<3>(ifx));
+				tuple_get<0>(ifx) -= (1.0f / tuple_get<3>(ifx));
 				_fx_reroll_random(ifx);
 			}
 		}
@@ -3887,7 +3887,7 @@ void TextEdit::begin_complex_operation()
 	_push_current_op();
 	if (complex_operation_count == 0) {
 		next_operation_is_complex = true;
-		std::get<0>(current_op) = carets;
+		tuple_get<0>(current_op) = carets;
 	}
 	complex_operation_count++;
 }
@@ -3906,19 +3906,19 @@ void TextEdit::end_complex_operation()
 		return;
 	}
 
-	std::get<1>(undo_stack.back()->get()) = carets;
-	if (std::get<10>(undo_stack.back()->get())) {
-		std::get<10>(undo_stack.back()->get()) = false;
+	tuple_get<1>(undo_stack.back()->get()) = carets;
+	if (tuple_get<10>(undo_stack.back()->get())) {
+		tuple_get<10>(undo_stack.back()->get()) = false;
 		return;
 	}
 
-	std::get<11>(undo_stack.back()->get()) = true;
+	tuple_get<11>(undo_stack.back()->get()) = true;
 }
 
 bool TextEdit::has_undo() const
 {
 	if (undo_stack_pos == nullptr) {
-		int pending = std::get<2>(current_op) == TEXT_OP_NONE ? 0 : 1;
+		int pending = tuple_get<2>(current_op) == TEXT_OP_NONE ? 0 : 1;
 		return undo_stack.size() + pending > 0;
 	}
 	return undo_stack_pos != undo_stack.front();
@@ -3959,8 +3959,8 @@ void TextEdit::undo()
 	TextOperation op = undo_stack_pos->get();
 	_do_text_op(op, true);
 
-	std::get<9>(current_op) = std::get<8>(op);
-	if (std::get<11>(undo_stack_pos->get())) {
+	tuple_get<9>(current_op) = tuple_get<8>(op);
+	if (tuple_get<11>(undo_stack_pos->get())) {
 		// This was part of a complex operation, undo until the chain forward at the start of the
 		// complex operation.
 		while (true) {
@@ -3968,26 +3968,26 @@ void TextEdit::undo()
 			undo_stack_pos = undo_stack_pos->prev();
 			op = undo_stack_pos->get();
 			_do_text_op(op, true);
-			std::get<9>(current_op) = std::get<8>(op);
-			if (std::get<10>(undo_stack_pos->get())) {
+			tuple_get<9>(current_op) = tuple_get<8>(op);
+			if (tuple_get<10>(undo_stack_pos->get())) {
 				break;
 			}
 		}
 	}
 
 	_update_scrollbars();
-	bool dirty_carets = get_caret_count() != std::get<0>(undo_stack_pos->get()).size();
+	bool dirty_carets = get_caret_count() != tuple_get<0>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (std::get<9>(carets[i]) != std::get<9>(std::get<0>(undo_stack_pos->get())[i]) ||
-				std::get<10>(carets[i]) != std::get<10>(std::get<0>(undo_stack_pos->get())[i])) {
+			if (tuple_get<9>(carets[i]) != tuple_get<9>(tuple_get<0>(undo_stack_pos->get())[i]) ||
+				tuple_get<10>(carets[i]) != tuple_get<10>(tuple_get<0>(undo_stack_pos->get())[i])) {
 				dirty_carets = true;
 				break;
 			}
 		}
 	}
 
-	carets = std::get<0>(undo_stack_pos->get());
+	carets = tuple_get<0>(undo_stack_pos->get());
 
 	_unhide_carets();
 
@@ -4018,8 +4018,8 @@ void TextEdit::redo()
 
 	TextOperation op = undo_stack_pos->get();
 	_do_text_op(op, false);
-	std::get<9>(current_op) = std::get<9>(op);
-	if (std::get<10>(undo_stack_pos->get())) {
+	tuple_get<9>(current_op) = tuple_get<9>(op);
+	if (tuple_get<10>(undo_stack_pos->get())) {
 		// This was part of a complex operation, redo until the chain backward at the end of the
 		// complex operation.
 		while (true) {
@@ -4027,26 +4027,26 @@ void TextEdit::redo()
 			undo_stack_pos = undo_stack_pos->next();
 			op = undo_stack_pos->get();
 			_do_text_op(op, false);
-			std::get<9>(current_op) = std::get<9>(op);
-			if (std::get<11>(undo_stack_pos->get())) {
+			tuple_get<9>(current_op) = tuple_get<9>(op);
+			if (tuple_get<11>(undo_stack_pos->get())) {
 				break;
 			}
 		}
 	}
 
 	_update_scrollbars();
-	bool dirty_carets = get_caret_count() != std::get<1>(undo_stack_pos->get()).size();
+	bool dirty_carets = get_caret_count() != tuple_get<1>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (std::get<9>(carets[i]) != std::get<9>(std::get<1>(undo_stack_pos->get())[i]) ||
-				std::get<10>(carets[i]) != std::get<10>(std::get<1>(undo_stack_pos->get())[i])) {
+			if (tuple_get<9>(carets[i]) != tuple_get<9>(tuple_get<1>(undo_stack_pos->get())[i]) ||
+				tuple_get<10>(carets[i]) != tuple_get<10>(tuple_get<1>(undo_stack_pos->get())[i])) {
 				dirty_carets = true;
 				break;
 			}
 		}
 	}
 
-	carets = std::get<1>(undo_stack_pos->get());
+	carets = tuple_get<1>(undo_stack_pos->get());
 	undo_stack_pos = undo_stack_pos->next();
 
 	_unhide_carets();
@@ -4062,20 +4062,20 @@ void TextEdit::redo()
 void TextEdit::clear_undo_history()
 {
 	saved_version = 0;
-	std::get<2>(current_op) = TEXT_OP_NONE;
+	tuple_get<2>(current_op) = TEXT_OP_NONE;
 	undo_stack_pos = nullptr;
 	undo_stack.clear();
 }
 
 bool TextEdit::is_insert_text_operation() const
 {
-	return (std::get<2>(current_op) == TEXT_OP_INSERT ||
+	return (tuple_get<2>(current_op) == TEXT_OP_INSERT ||
 			current_action == EditAction::ACTION_TYPING);
 }
 
 void TextEdit::tag_saved_version() { saved_version = get_version(); }
 
-uint32_t TextEdit::get_version() const { return std::get<9>(current_op); }
+uint32_t TextEdit::get_version() const { return tuple_get<9>(current_op); }
 
 uint32_t TextEdit::get_saved_version() const { return saved_version; }
 
@@ -4510,7 +4510,7 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		const int caret_line = get_caret_line(i);
 		const int caret_column = get_caret_column(i);
 		bool is_selected =
-			has_selection(i) || std::get<8>(carets[i]) != std::get<3>(carets[i]);
+			has_selection(i) || tuple_get<8>(carets[i]) != tuple_get<3>(carets[i]);
 		const int selection_origin_line = get_selection_origin_line(i);
 		const int selection_origin_column = get_selection_origin_column(i);
 		const int caret_wrap_index = get_caret_wrap_index(i);
@@ -4538,9 +4538,9 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		// Copy the selection origin and last fit.
 		set_selection_origin_line(selection_origin_line, true, -1, new_caret_index);
 		set_selection_origin_column(selection_origin_column, new_caret_index);
-		std::get<8>(carets.write[new_caret_index]) = std::get<8>(carets[i]);
-		std::get<3>(carets.write[new_caret_index]) =
-			std::get<3>(carets[i]);
+		tuple_get<8>(carets.write[new_caret_index]) = tuple_get<8>(carets[i]);
+		tuple_get<3>(carets.write[new_caret_index]) =
+			tuple_get<3>(carets[i]);
 
 		// Move the caret up or down one visible line.
 		if (!p_below) {
@@ -4614,9 +4614,9 @@ void TextEdit::add_caret_at_carets(bool p_below)
 			select(get_selection_origin_line(new_caret_index),
 				get_selection_origin_column(new_caret_index), get_caret_line(new_caret_index),
 				get_caret_column(new_caret_index), new_caret_index);
-			std::get<8>(carets.write[new_caret_index]) = std::get<8>(carets[i]);
-			std::get<3>(carets.write[new_caret_index]) =
-				std::get<3>(carets[i]);
+			tuple_get<8>(carets.write[new_caret_index]) = tuple_get<8>(carets[i]);
+			tuple_get<3>(carets.write[new_caret_index]) =
+				tuple_get<3>(carets[i]);
 		}
 
 		bool check_edges = !has_selection(0) || !has_selection(new_caret_index);
@@ -4910,13 +4910,13 @@ bool TextEdit::multicaret_edit_ignore_caret(int p_caret) const
 bool TextEdit::is_caret_visible(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), false);
-	return std::get<7>(carets[p_caret]);
+	return tuple_get<7>(carets[p_caret]);
 }
 
 Point2 TextEdit::get_caret_draw_pos(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), Point2(0, 0));
-	return std::get<6>(carets[p_caret]);
+	return tuple_get<6>(carets[p_caret]);
 }
 
 void TextEdit::set_caret_line(
@@ -4949,12 +4949,12 @@ void TextEdit::set_caret_line(
 		}
 	}
 	bool caret_moved = get_caret_line(p_caret) != p_line;
-	std::get<9>(carets.write[p_caret]) = p_line;
+	tuple_get<9>(carets.write[p_caret]) = p_line;
 
 	int n_col;
 	if (p_wrap_index >= 0) {
 		// Keep caret in same visual x position it was at previously.
-		n_col = _get_char_pos_for_line(std::get<8>(carets[p_caret]), p_line, p_wrap_index);
+		n_col = _get_char_pos_for_line(tuple_get<8>(carets[p_caret]), p_line, p_wrap_index);
 		if (n_col != 0 && get_line_wrapping_mode() != LineWrappingMode::LINE_WRAPPING_NONE &&
 			p_wrap_index < get_line_wrap_count(p_line)) {
 			// Offset by one to not go past the end of the wrapped line.
@@ -4968,7 +4968,7 @@ void TextEdit::set_caret_line(
 		n_col = MIN(get_caret_column(p_caret), get_line(p_line).length());
 	}
 	caret_moved = (caret_moved || get_caret_column(p_caret) != n_col);
-	std::get<10>(carets.write[p_caret]) = n_col;
+	tuple_get<10>(carets.write[p_caret]) = n_col;
 
 	// Unselect if the caret moved to the selection origin.
 	if (p_wrap_index >= 0 && has_selection(p_caret) &&
@@ -4992,7 +4992,7 @@ void TextEdit::set_caret_line(
 int TextEdit::get_caret_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), 0);
-	return std::get<9>(carets[p_caret]);
+	return tuple_get<9>(carets[p_caret]);
 }
 
 void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_caret)
@@ -5002,15 +5002,15 @@ void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_care
 	p_column = CLAMP(p_column, 0, get_line(get_caret_line(p_caret)).length());
 
 	bool caret_moved = get_caret_column(p_caret) != p_column;
-	std::get<10>(carets.write[p_caret]) = p_column;
+	tuple_get<10>(carets.write[p_caret]) = p_column;
 
-	std::get<8>(carets.write[p_caret]) = _get_column_x_offset_for_line(
+	tuple_get<8>(carets.write[p_caret]) = _get_column_x_offset_for_line(
 		get_caret_column(p_caret), get_caret_line(p_caret), get_caret_column(p_caret));
 
 	if (!has_selection(p_caret)) {
 		// Set the selection origin last fit x to be the same, so we can tell if there was a
 		// selection.
-		std::get<3>(carets.write[p_caret]) = std::get<8>(carets[p_caret]);
+		tuple_get<3>(carets.write[p_caret]) = tuple_get<8>(carets[p_caret]);
 	}
 
 	// Unselect if the caret moved to the selection origin.
@@ -5032,7 +5032,7 @@ void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_care
 int TextEdit::get_caret_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), 0);
-	return std::get<10>(carets[p_caret]);
+	return tuple_get<10>(carets[p_caret]);
 }
 
 int TextEdit::get_caret_wrap_index(int p_caret) const
@@ -5277,10 +5277,10 @@ bool TextEdit::has_selection(int p_caret) const
 {
 	ERR_FAIL_COND_V(p_caret >= carets.size() || p_caret < -1, false);
 	if (p_caret >= 0) {
-		return std::get<0>(carets[p_caret]);
+		return tuple_get<0>(carets[p_caret]);
 	}
 	for (int i = 0; i < carets.size(); i++) {
-		if (std::get<0>(carets[i])) {
+		if (tuple_get<0>(carets[i])) {
 			return true;
 		}
 	}
@@ -5391,13 +5391,13 @@ void TextEdit::set_selection_origin_line(
 	}
 
 	bool selection_moved = get_selection_origin_line(p_caret) != p_line;
-	std::get<1>(carets.write[p_caret]) = p_line;
+	tuple_get<1>(carets.write[p_caret]) = p_line;
 
 	int n_col;
 	if (p_wrap_index >= 0) {
 		// Keep selection origin in same visual x position it was at previously.
 		n_col = _get_char_pos_for_line(
-			std::get<3>(carets[p_caret]), p_line, p_wrap_index);
+			tuple_get<3>(carets[p_caret]), p_line, p_wrap_index);
 		if (n_col != 0 && get_line_wrapping_mode() != LineWrappingMode::LINE_WRAPPING_NONE &&
 			p_wrap_index < get_line_wrap_count(p_line)) {
 			// Offset by one to not go past the end of the wrapped line.
@@ -5411,7 +5411,7 @@ void TextEdit::set_selection_origin_line(
 		n_col = MIN(get_selection_origin_column(p_caret), get_line(p_line).length());
 	}
 	selection_moved = (selection_moved || get_selection_origin_column(p_caret) != n_col);
-	std::get<2>(carets.write[p_caret]) = n_col;
+	tuple_get<2>(carets.write[p_caret]) = n_col;
 
 	// Unselect if the selection origin moved to the caret.
 	if (p_wrap_index >= 0 && has_selection(p_caret) &&
@@ -5436,9 +5436,9 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	bool selection_moved = get_selection_origin_column(p_caret) != p_column;
 
-	std::get<2>(carets.write[p_caret]) = p_column;
+	tuple_get<2>(carets.write[p_caret]) = p_column;
 
-	std::get<3>(carets.write[p_caret]) =
+	tuple_get<3>(carets.write[p_caret]) =
 		_get_column_x_offset_for_line(get_selection_origin_column(p_caret),
 			get_selection_origin_line(p_caret), get_selection_origin_column(p_caret));
 
@@ -5450,8 +5450,8 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	if (get_selection_mode() == SELECTION_MODE_NONE ||
 		get_selection_mode() == SELECTION_MODE_SHIFT) {
-		std::get<4>(carets.write[p_caret]) = p_column;
-		std::get<5>(carets.write[p_caret]) = p_column;
+		tuple_get<4>(carets.write[p_caret]) = p_column;
+		tuple_get<5>(carets.write[p_caret]) = p_column;
 	}
 
 	if (selection_moved && has_selection(p_caret)) {
@@ -5462,13 +5462,13 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 int TextEdit::get_selection_origin_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return std::get<1>(carets[p_caret]);
+	return tuple_get<1>(carets[p_caret]);
 }
 
 int TextEdit::get_selection_origin_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return std::get<2>(carets[p_caret]);
+	return tuple_get<2>(carets[p_caret]);
 }
 
 int TextEdit::get_next_composite_character_column(int p_line, int p_column) const
@@ -5500,25 +5500,25 @@ int TextEdit::get_selection_from_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return std::get<9>(carets[p_caret]);
+		return tuple_get<9>(carets[p_caret]);
 	}
-	return MIN(std::get<1>(carets[p_caret]), std::get<9>(carets[p_caret]));
+	return MIN(tuple_get<1>(carets[p_caret]), tuple_get<9>(carets[p_caret]));
 }
 
 int TextEdit::get_selection_from_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return std::get<10>(carets[p_caret]);
+		return tuple_get<10>(carets[p_caret]);
 	}
-	if (std::get<1>(carets[p_caret]) < std::get<9>(carets[p_caret])) {
-		return std::get<2>(carets[p_caret]);
+	if (tuple_get<1>(carets[p_caret]) < tuple_get<9>(carets[p_caret])) {
+		return tuple_get<2>(carets[p_caret]);
 	}
-	else if (std::get<1>(carets[p_caret]) > std::get<9>(carets[p_caret])) {
-		return std::get<10>(carets[p_caret]);
+	else if (tuple_get<1>(carets[p_caret]) > tuple_get<9>(carets[p_caret])) {
+		return tuple_get<10>(carets[p_caret]);
 	}
 	else {
-		return MIN(std::get<2>(carets[p_caret]), std::get<10>(carets[p_caret]));
+		return MIN(tuple_get<2>(carets[p_caret]), tuple_get<10>(carets[p_caret]));
 	}
 }
 
@@ -5526,25 +5526,25 @@ int TextEdit::get_selection_to_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return std::get<9>(carets[p_caret]);
+		return tuple_get<9>(carets[p_caret]);
 	}
-	return MAX(std::get<1>(carets[p_caret]), std::get<9>(carets[p_caret]));
+	return MAX(tuple_get<1>(carets[p_caret]), tuple_get<9>(carets[p_caret]));
 }
 
 int TextEdit::get_selection_to_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return std::get<10>(carets[p_caret]);
+		return tuple_get<10>(carets[p_caret]);
 	}
-	if (std::get<1>(carets[p_caret]) < std::get<9>(carets[p_caret])) {
-		return std::get<10>(carets[p_caret]);
+	if (tuple_get<1>(carets[p_caret]) < tuple_get<9>(carets[p_caret])) {
+		return tuple_get<10>(carets[p_caret]);
 	}
-	else if (std::get<1>(carets[p_caret]) > std::get<9>(carets[p_caret])) {
-		return std::get<2>(carets[p_caret]);
+	else if (tuple_get<1>(carets[p_caret]) > tuple_get<9>(carets[p_caret])) {
+		return tuple_get<2>(carets[p_caret]);
 	}
 	else {
-		return MAX(std::get<2>(carets[p_caret]), std::get<10>(carets[p_caret]));
+		return MAX(tuple_get<2>(carets[p_caret]), tuple_get<10>(carets[p_caret]));
 	}
 }
 
@@ -5554,9 +5554,9 @@ bool TextEdit::is_caret_after_selection_origin(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return true;
 	}
-	return std::get<9>(carets[p_caret]) > std::get<1>(carets[p_caret]) ||
-		   (std::get<9>(carets[p_caret]) == std::get<1>(carets[p_caret]) &&
-			   std::get<10>(carets[p_caret]) >= std::get<2>(carets[p_caret]));
+	return tuple_get<9>(carets[p_caret]) > tuple_get<1>(carets[p_caret]) ||
+		   (tuple_get<9>(carets[p_caret]) == tuple_get<1>(carets[p_caret]) &&
+			   tuple_get<10>(carets[p_caret]) >= tuple_get<2>(carets[p_caret]));
 }
 
 void TextEdit::set_selection_handle_enabled(bool p_enabled)
@@ -6155,19 +6155,19 @@ void TextEdit::_push_current_op()
 		start_action(EditAction::ACTION_NONE);
 		return;
 	}
-	if (std::get<2>(current_op) == TEXT_OP_NONE) {
+	if (tuple_get<2>(current_op) == TEXT_OP_NONE) {
 		return;
 	}
 
 	if (next_operation_is_complex) {
-		std::get<10>(current_op) = true;
+		tuple_get<10>(current_op) = true;
 		next_operation_is_complex = false;
 	}
 
 	undo_stack.push_back(current_op);
-	std::get<2>(current_op) = TEXT_OP_NONE;
-	std::get<7>(current_op) = "";
-	std::get<10>(current_op) = false;
+	tuple_get<2>(current_op) = TEXT_OP_NONE;
+	tuple_get<7>(current_op) = "";
+	tuple_get<10>(current_op) = false;
 
 	if (undo_stack.size() > undo_stack_max_size) {
 		undo_stack.pop_front();
@@ -6176,9 +6176,9 @@ void TextEdit::_push_current_op()
 
 void TextEdit::_do_text_op(const TextOperation& p_op, bool p_reverse)
 {
-	ERR_FAIL_COND(std::get<2>(p_op) == TEXT_OP_NONE);
+	ERR_FAIL_COND(tuple_get<2>(p_op) == TEXT_OP_NONE);
 
-	bool insert = std::get<2>(p_op) == TEXT_OP_INSERT;
+	bool insert = tuple_get<2>(p_op) == TEXT_OP_INSERT;
 	if (p_reverse) {
 		insert = !insert;
 	}
@@ -6186,12 +6186,12 @@ void TextEdit::_do_text_op(const TextOperation& p_op, bool p_reverse)
 	if (insert) {
 		int check_line;
 		int check_column;
-		_base_insert_text(std::get<3>(p_op), std::get<4>(p_op), std::get<7>(p_op), check_line, check_column);
-		ERR_FAIL_COND(check_line != std::get<5>(p_op));	   // BUG.
-		ERR_FAIL_COND(check_column != std::get<6>(p_op)); // BUG.
+		_base_insert_text(tuple_get<3>(p_op), tuple_get<4>(p_op), tuple_get<7>(p_op), check_line, check_column);
+		ERR_FAIL_COND(check_line != tuple_get<5>(p_op));	   // BUG.
+		ERR_FAIL_COND(check_column != tuple_get<6>(p_op)); // BUG.
 	}
 	else {
-		_base_remove_text(std::get<3>(p_op), std::get<4>(p_op), std::get<5>(p_op), std::get<6>(p_op));
+		_base_remove_text(tuple_get<3>(p_op), tuple_get<4>(p_op), tuple_get<5>(p_op), tuple_get<6>(p_op));
 	}
 }
 
@@ -6426,7 +6426,7 @@ void TextEdit::_pre_shift_selection(int p_caret)
 	// Prepare selection to start at current caret position.
 	set_selection_origin_line(get_caret_line(p_caret), true, -1, p_caret);
 	set_selection_origin_column(get_caret_column(p_caret), p_caret);
-	std::get<0>(carets.write[p_caret]) = true;
+	tuple_get<0>(carets.write[p_caret]) = true;
 }
 
 bool TextEdit::_selection_contains(

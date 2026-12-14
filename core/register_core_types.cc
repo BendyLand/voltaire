@@ -6536,7 +6536,9 @@ String InputEvent::to_string() const { return as_text(); }
 // OS, MainLoop & MIDIDriver
 // ---------------------------------------------------------------------------
 
-#ifdef MINGW_ENABLED
+#if defined(UNIX_ENABLED)
+#include <unistd.h>
+#elif defined(MINGW_ENABLED)
 #define MINGW_STDTHREAD_REDUNDANCY_WARNING
 #include <thirdparty/mingw-std-threads/mingw.thread.h>
 #define THREADING_NAMESPACE mingw_stdthread
@@ -6864,7 +6866,15 @@ void OS::set_cmdline(
 
 String OS::get_unique_id() { return ""; }
 
-int OS::get_processor_count() { return THREADING_NAMESPACE::thread::hardware_concurrency(); }
+int OS::get_processor_count()
+{
+#if defined(UNIX_ENABLED)
+	long n = sysconf(_SC_NPROCESSORS_ONLN);
+	return n > 0 ? (int)n : 1;
+#else
+	return THREADING_NAMESPACE::thread::hardware_concurrency();
+#endif
+}
 
 String OS::get_processor_name() { return ""; }
 
@@ -7955,7 +7965,7 @@ void _global_unlock() {
 	_global_mutex.unlock();
 }
 
-#ifdef THREADS_ENABLED
+#if defined(THREADS_ENABLED) && !defined(UNIX_ENABLED)
 
 template class MutexImpl<THREADING_NAMESPACE::recursive_mutex>;
 template class MutexImpl<THREADING_NAMESPACE::mutex>;
@@ -7999,12 +8009,49 @@ void Thread::callback(
 	}
 }
 
+#if defined(UNIX_ENABLED)
+struct _PosixThreadStartData
+{
+	Thread::ID caller_id;
+	Thread::Settings settings;
+	Thread::Callback cb;
+	void* userdata;
+};
+
+void* Thread::_posix_thread_entry(void* p_userdata)
+{
+	_PosixThreadStartData* data = static_cast<_PosixThreadStartData*>(p_userdata);
+	Thread::ID cid = data->caller_id;
+	Thread::Settings settings = data->settings;
+	Thread::Callback cb = data->cb;
+	void* userdata = data->userdata;
+	memdelete(data);
+	Thread::callback(cid, settings, cb, userdata);
+	return nullptr;
+}
+#endif
+
 Thread::ID Thread::start(Thread::Callback p_callback, void* p_user, const Settings& p_settings)
 {
 	ERR_FAIL_COND_V_MSG(id != UNASSIGNED_ID, UNASSIGNED_ID,
 		"A Thread object has been re-started without wait_to_finish() having been called on it.");
 	id = id_counter.increment();
+#if defined(UNIX_ENABLED)
+	_PosixThreadStartData* data = memnew(_PosixThreadStartData);
+	data->caller_id = id;
+	data->settings = p_settings;
+	data->cb = p_callback;
+	data->userdata = p_user;
+	int err = pthread_create(&pthread, nullptr, &Thread::_posix_thread_entry, data);
+	if (unlikely(err != 0)) {
+		memdelete(data);
+		id = UNASSIGNED_ID;
+		ERR_FAIL_V_MSG(UNASSIGNED_ID, "Failed to create POSIX thread.");
+	}
+	started = true;
+#else
 	thread = THREADING_NAMESPACE::thread(&Thread::callback, id, p_settings, p_callback, p_user);
+#endif
 	return id;
 }
 
@@ -8016,9 +8063,18 @@ void Thread::wait_to_finish()
 		id == UNASSIGNED_ID, "Attempt of waiting to finish on a thread that was never started.");
 	ERR_FAIL_COND_MSG(id == get_caller_id(),
 		"Threads can't wait to finish on themselves, another thread must wait.");
+#if defined(UNIX_ENABLED)
+	if (started) {
+		pthread_join(pthread, nullptr);
+		pthread = pthread_t{};
+		started = false;
+		id = UNASSIGNED_ID;
+	}
+#else
 	thread.join();
 	thread = THREADING_NAMESPACE::thread();
 	id = UNASSIGNED_ID;
+#endif
 }
 
 void Thread::make_main_thread()
@@ -8056,7 +8112,15 @@ Thread::~Thread()
 			"A Thread object is being destroyed without its completion having been realized.\n"
 			"Please call wait_to_finish() on it to ensure correct cleanup.");
 #endif
+#if defined(UNIX_ENABLED)
+		if (started) {
+			pthread_detach(pthread);
+			pthread = pthread_t{};
+			started = false;
+		}
+#else
 		thread.detach();
+#endif
 	}
 }
 

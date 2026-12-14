@@ -166,8 +166,8 @@ real_t Geometry3D::get_closest_distance_between_segments(const Vector3 &p_p0, co
 void Geometry3D::optimize_mesh_vertices(MeshData &r_mesh) {
 	HashMap<int, int> vtx_remap;
 
-	for (MeshDataFace &face : std::get<0>(r_mesh)) {
-		for (int &index : std::get<1>(face)) {
+	for (MeshDataFace &face : tuple_get<0>(r_mesh)) {
+		for (int &index : tuple_get<1>(face)) {
 			if (!vtx_remap.has(index)) {
 				int ni = vtx_remap.size();
 				vtx_remap[index] = ni;
@@ -176,9 +176,9 @@ void Geometry3D::optimize_mesh_vertices(MeshData &r_mesh) {
 		}
 	}
 
-	for (MeshDataEdge &edge : std::get<1>(r_mesh)) {
-		int a = std::get<0>(edge);
-		int b = std::get<1>(edge);
+	for (MeshDataEdge &edge : tuple_get<1>(r_mesh)) {
+		int a = tuple_get<0>(edge);
+		int b = tuple_get<1>(edge);
 
 		if (!vtx_remap.has(a)) {
 			int ni = vtx_remap.size();
@@ -189,19 +189,19 @@ void Geometry3D::optimize_mesh_vertices(MeshData &r_mesh) {
 			vtx_remap[b] = ni;
 		}
 
-		std::get<0>(edge) = vtx_remap[a];
-		std::get<1>(edge) = vtx_remap[b];
+		tuple_get<0>(edge) = vtx_remap[a];
+		tuple_get<1>(edge) = vtx_remap[b];
 	}
 
 	LocalVector<Vector3> new_vertices;
 	new_vertices.resize(vtx_remap.size());
 
-	for (uint32_t i = 0; i < std::get<2>(r_mesh).size(); i++) {
+	for (uint32_t i = 0; i < tuple_get<2>(r_mesh).size(); i++) {
 		if (vtx_remap.has(i)) {
-			new_vertices[vtx_remap[i]] = std::get<2>(r_mesh)[i];
+			new_vertices[vtx_remap[i]] = tuple_get<2>(r_mesh)[i];
 		}
 	}
-	std::get<2>(r_mesh) = new_vertices;
+	tuple_get<2>(r_mesh) = new_vertices;
 }
 
 
@@ -682,38 +682,38 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 		// Add face indices.
 		for (const Vector3 &vertex : vertices) {
 			int idx = -1;
-			for (uint32_t k = 0; k < std::get<2>(mesh).size(); k++) {
-				if (std::get<2>(mesh)[k].distance_to(vertex) < 0.001f) {
+			for (uint32_t k = 0; k < tuple_get<2>(mesh).size(); k++) {
+				if (tuple_get<2>(mesh)[k].distance_to(vertex) < 0.001f) {
 					idx = k;
 					break;
 				}
 			}
 
 			if (idx == -1) {
-				idx = std::get<2>(mesh).size();
-				std::get<2>(mesh).push_back(vertex);
+				idx = tuple_get<2>(mesh).size();
+				tuple_get<2>(mesh).push_back(vertex);
 			}
 
-			std::get<1>(face).push_back(idx);
+			tuple_get<1>(face).push_back(idx);
 		}
-		std::get<0>(face) = p;
-		std::get<0>(mesh).push_back(face);
+		tuple_get<0>(face) = p;
+		tuple_get<0>(mesh).push_back(face);
 
 		// Add edge.
 
-		for (uint32_t j = 0; j < std::get<1>(face).size(); j++) {
-			int a = std::get<1>(face)[j];
-			int b = std::get<1>(face)[(j + 1) % std::get<1>(face).size()];
+		for (uint32_t j = 0; j < tuple_get<1>(face).size(); j++) {
+			int a = tuple_get<1>(face)[j];
+			int b = tuple_get<1>(face)[(j + 1) % tuple_get<1>(face).size()];
 
 			bool found = false;
 			int found_idx = -1;
-			for (uint32_t k = 0; k < std::get<1>(mesh).size(); k++) {
-				if (std::get<0>(std::get<1>(mesh)[k]) == a && std::get<1>(std::get<1>(mesh)[k]) == b) {
+			for (uint32_t k = 0; k < tuple_get<1>(mesh).size(); k++) {
+				if (tuple_get<0>(tuple_get<1>(mesh)[k]) == a && tuple_get<1>(tuple_get<1>(mesh)[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
 				}
-				if (std::get<1>(std::get<1>(mesh)[k]) == a && std::get<0>(std::get<1>(mesh)[k]) == b) {
+				if (tuple_get<1>(tuple_get<1>(mesh)[k]) == a && tuple_get<0>(tuple_get<1>(mesh)[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
@@ -721,15 +721,15 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 			}
 
 			if (found) {
-				std::get<3>(std::get<1>(mesh)[found_idx]) = j;
+				tuple_get<3>(tuple_get<1>(mesh)[found_idx]) = j;
 				continue;
 			}
 			MeshDataEdge edge;
-			std::get<0>(edge) = a;
-			std::get<1>(edge) = b;
-			std::get<2>(edge) = j;
-			std::get<3>(edge) = -1;
-			std::get<1>(mesh).push_back(edge);
+			tuple_get<0>(edge) = a;
+			tuple_get<1>(edge) = b;
+			tuple_get<2>(edge) = j;
+			tuple_get<3>(edge) = -1;
+			tuple_get<1>(mesh).push_back(edge);
 		}
 	}
 
@@ -1418,15 +1418,15 @@ int TriangleMesh::_create_bvh(
 	}
 
 	AABB aabb;
-	aabb = std::get<0>(*p_bb[p_from]);
+	aabb = tuple_get<0>(*p_bb[p_from]);
 	for (int i = 1; i < p_size; i++) {
-		aabb.merge_with(std::get<0>(*p_bb[p_from + i]));
+		aabb.merge_with(tuple_get<0>(*p_bb[p_from + i]));
 	}
 
 	int li = aabb.get_longest_axis_index();
 
 	auto bvh_cmp = [li](const BVH* p_left, const BVH* p_right) {
-		return std::get<1>(*p_left)[li] < std::get<1>(*p_right)[li];
+		return tuple_get<1>(*p_left)[li] < tuple_get<1>(*p_right)[li];
 	};
 	SortArray<BVH*, decltype(bvh_cmp)> sorter{ bvh_cmp };
 	sorter.nth_element(0, p_size, p_size / 2, &p_bb[p_from]);
@@ -1437,11 +1437,11 @@ int TriangleMesh::_create_bvh(
 
 	int index = r_max_alloc++;
 	BVH* _new = &p_bvh[index];
-	std::get<0>(*_new) = aabb;
-	std::get<1>(*_new) = aabb.get_center();
-	std::get<4>(*_new) = -1;
-	std::get<2>(*_new) = left;
-	std::get<3>(*_new) = right;
+	tuple_get<0>(*_new) = aabb;
+	tuple_get<1>(*_new) = aabb.get_center();
+	tuple_get<4>(*_new) = -1;
+	tuple_get<2>(*_new) = left;
+	tuple_get<3>(*_new) = right;
 
 	return index;
 }
@@ -1509,20 +1509,20 @@ void TriangleMesh::create(const Vector<Vector3>& p_faces, const Vector<int32_t>&
 
 				f.indices[j] = vidx;
 				if (j == 0) {
-					std::get<0>(bw[i]).position = vs;
+					tuple_get<0>(bw[i]).position = vs;
 				}
 				else {
-					std::get<0>(bw[i]).expand_to(vs);
+					tuple_get<0>(bw[i]).expand_to(vs);
 				}
 			}
 
 			f.normal = Face3(r[i * 3 + 0], r[i * 3 + 1], r[i * 3 + 2]).get_plane().get_normal();
 			f.surface_index = si ? si[i] : 0;
 
-			std::get<2>(bw[i]) = -1;
-			std::get<3>(bw[i]) = -1;
-			std::get<4>(bw[i]) = i;
-			std::get<1>(bw[i]) = std::get<0>(bw[i]).get_center();
+			tuple_get<2>(bw[i]) = -1;
+			tuple_get<3>(bw[i]) = -1;
+			tuple_get<4>(bw[i]) = i;
+			tuple_get<1>(bw[i]) = tuple_get<0>(bw[i]).get_center();
 		}
 
 		vertices.resize(db.size());
@@ -1589,12 +1589,12 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			if (!std::get<0>(b).intersects_segment(p_begin, p_end)) {
+			if (!tuple_get<0>(b).intersects_segment(p_begin, p_end)) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			}
 			else {
-				if (std::get<4>(b) >= 0) {
-					const Triangle& s = triangleptr[std::get<4>(b)];
+				if (tuple_get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[tuple_get<4>(b)];
 					Face3 f3(
 						vertexptr[s.indices[0]], vertexptr[s.indices[1]], vertexptr[s.indices[2]]);
 
@@ -1610,7 +1610,7 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 								*r_surf_index = s.surface_index;
 							}
 							if (r_face_index) {
-								*r_face_index = std::get<4>(b);
+								*r_face_index = tuple_get<4>(b);
 							}
 							inters = true;
 						}
@@ -1628,13 +1628,13 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -1704,12 +1704,12 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			if (!std::get<0>(b).intersects_ray(p_begin, p_dir)) {
+			if (!tuple_get<0>(b).intersects_ray(p_begin, p_dir)) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			}
 			else {
-				if (std::get<4>(b) >= 0) {
-					const Triangle& s = triangleptr[std::get<4>(b)];
+				if (tuple_get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[tuple_get<4>(b)];
 					Face3 f3(
 						vertexptr[s.indices[0]], vertexptr[s.indices[1]], vertexptr[s.indices[2]]);
 
@@ -1725,7 +1725,7 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 								*r_surf_index = s.surface_index;
 							}
 							if (r_face_index) {
-								*r_face_index = std::get<4>(b);
+								*r_face_index = tuple_get<4>(b);
 							}
 							inters = true;
 						}
@@ -1743,13 +1743,13 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -1817,20 +1817,20 @@ bool TriangleMesh::inside_convex_shape(const Plane* p_planes, int p_plane_count,
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			bool intersects = scale.xform(std::get<0>(b)).intersects_convex_shape(
+			bool intersects = scale.xform(tuple_get<0>(b)).intersects_convex_shape(
 				p_planes, p_plane_count, p_points, p_point_count);
 			if (!intersects) {
 				return false;
 			}
 
-			bool inside = scale.xform(std::get<0>(b)).inside_convex_shape(p_planes, p_plane_count);
+			bool inside = scale.xform(tuple_get<0>(b)).inside_convex_shape(p_planes, p_plane_count);
 			if (inside) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 
 			}
 			else {
-				if (std::get<4>(b) >= 0) {
-					const Triangle& s = triangleptr[std::get<4>(b)];
+				if (tuple_get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[tuple_get<4>(b)];
 					for (int j = 0; j < 3; ++j) {
 						Vector3 point = scale.xform(vertexptr[s.indices[j]]);
 						for (int i = 0; i < p_plane_count; i++) {
@@ -1853,13 +1853,13 @@ bool TriangleMesh::inside_convex_shape(const Plane* p_planes, int p_plane_count,
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
+			stack[level] = tuple_get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -4584,7 +4584,7 @@ public:
 	}
 
 private:
-	using IntermediateHull = std::array<Vertex*, 4>;
+	using IntermediateHull = FixedArray<Vertex*, 4>;
 
 	enum Orientation { ORIENTATION_NONE,
 		ORIENTATION_CLOCKWISE,
@@ -6179,7 +6179,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 	ConvexHullComputer ch;
 	ch.compute(p_points.ptr(), p_points.size(), -1.0, -1.0);
 
-	std::get<2>(r_mesh) = ch.vertices;
+	tuple_get<2>(r_mesh) = ch.vertices;
 
 	// Tag which face each edge belongs to
 	LocalVector<int32_t> edge_faces;
@@ -6201,7 +6201,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 	}
 
 	// Copy the edges over. There's two "half-edges" for every edge, so we pick only one of them.
-	std::get<1>(r_mesh).resize(ch.edges.size() / 2);
+	tuple_get<1>(r_mesh).resize(ch.edges.size() / 2);
 	AHashMap<uint64_t, int32_t> edge_map(ch.edges.size() * 4); // The higher the capacity, the faster the insert
 
 	uint32_t edges_copied = 0;
@@ -6211,11 +6211,11 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 		uint32_t a = (&ch.edges[i])->get_source_vertex();
 		uint32_t b = (&ch.edges[i])->get_target_vertex();
 		if (a < b) { // Copy only the "canonical" edge. For the reverse edge, this will be false.
-			ERR_BREAK(edges_copied >= (uint32_t)std::get<1>(r_mesh).size());
-			std::get<0>(std::get<1>(r_mesh)[edges_copied]) = a;
-			std::get<1>(std::get<1>(r_mesh)[edges_copied]) = b;
-			std::get<2>(std::get<1>(r_mesh)[edges_copied]) = edge_faces[i];
-			std::get<3>(std::get<1>(r_mesh)[edges_copied]) = -1;
+			ERR_BREAK(edges_copied >= (uint32_t)tuple_get<1>(r_mesh).size());
+			tuple_get<0>(tuple_get<1>(r_mesh)[edges_copied]) = a;
+			tuple_get<1>(tuple_get<1>(r_mesh)[edges_copied]) = b;
+			tuple_get<2>(tuple_get<1>(r_mesh)[edges_copied]) = edge_faces[i];
+			tuple_get<3>(tuple_get<1>(r_mesh)[edges_copied]) = -1;
 
 			uint64_t key = a;
 			key <<= 32;
@@ -6231,39 +6231,39 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 			if (!index_ptr) {
 				ERR_PRINT("Invalid edge");
 			} else {
-				std::get<3>(std::get<1>(r_mesh)[*index_ptr]) = edge_faces[i];
+				tuple_get<3>(tuple_get<1>(r_mesh)[*index_ptr]) = edge_faces[i];
 			}
 		}
 	}
 
-	if (edges_copied != (uint32_t)std::get<1>(r_mesh).size()) {
+	if (edges_copied != (uint32_t)tuple_get<1>(r_mesh).size()) {
 		ERR_PRINT("Invalid edge count.");
 	}
 
-	std::get<0>(r_mesh).resize(ch.faces.size());
+	tuple_get<0>(r_mesh).resize(ch.faces.size());
 	for (uint32_t i = 0; i < ch.faces.size(); i++) {
 		const Edge *e_start = &ch.edges[ch.faces[i]];
 		const Edge *e = e_start;
-		Geometry3D::MeshDataFace &face = std::get<0>(r_mesh)[i];
+		Geometry3D::MeshDataFace &face = tuple_get<0>(r_mesh)[i];
 
 		do {
-			std::get<1>(face).push_back(e->get_target_vertex());
+			tuple_get<1>(face).push_back(e->get_target_vertex());
 
 			e = e->get_next_edge_of_face();
 		} while (e != e_start);
 
 		// reverse indices: Godot wants clockwise, but this is counter-clockwise
-		if (std::get<1>(face).size() > 2) {
+		if (tuple_get<1>(face).size() > 2) {
 			// reverse all but the first index.
-			int *indices = std::get<1>(face).ptr();
-			for (uint32_t c = 0; c < (std::get<1>(face).size() - 1) / 2; c++) {
-				SWAP(indices[c + 1], indices[std::get<1>(face).size() - 1 - c]);
+			int *indices = tuple_get<1>(face).ptr();
+			for (uint32_t c = 0; c < (tuple_get<1>(face).size() - 1) / 2; c++) {
+				SWAP(indices[c + 1], indices[tuple_get<1>(face).size() - 1 - c]);
 			}
 		}
 
 		// compute normal
-		if (std::get<1>(face).size() >= 3) {
-			std::get<0>(face) = Plane(std::get<2>(r_mesh)[std::get<1>(face)[0]], std::get<2>(r_mesh)[std::get<1>(face)[1]], std::get<2>(r_mesh)[std::get<1>(face)[2]]);
+		if (tuple_get<1>(face).size() >= 3) {
+			tuple_get<0>(face) = Plane(tuple_get<2>(r_mesh)[tuple_get<1>(face)[0]], tuple_get<2>(r_mesh)[tuple_get<1>(face)[1]], tuple_get<2>(r_mesh)[tuple_get<1>(face)[2]]);
 		} else {
 			WARN_PRINT("Too few vertices per face.");
 		}
@@ -6578,10 +6578,10 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 	for (const Face &E : faces) {
 		Geometry3D::MeshDataFace f;
-		std::get<0>(f) = E.plane;
+		tuple_get<0>(f) = E.plane;
 
 		for (int i = 0; i < 3; i++) {
-			std::get<1>(f).push_back(E.vertices[i]);
+			tuple_get<1>(f).push_back(E.vertices[i]);
 		}
 
 		List<Geometry3D::MeshDataFace>::Element *F = ret_faces.push_back(f);
@@ -6609,9 +6609,9 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	for (List<Geometry3D::MeshDataFace>::Element *E = ret_faces.front(); E; E = E->next()) {
 		Geometry3D::MeshDataFace &f = E->get();
 
-		for (uint32_t i = 0; i < std::get<1>(f).size(); i++) {
-			int a = std::get<1>(E->get())[i];
-			int b = std::get<1>(E->get())[(i + 1) % std::get<1>(f).size()];
+		for (uint32_t i = 0; i < tuple_get<1>(f).size(); i++) {
+			int a = tuple_get<1>(E->get())[i];
+			int b = tuple_get<1>(E->get())[(i + 1) % tuple_get<1>(f).size()];
 			Edge e(a, b);
 
 			HashMap<Edge, RetFaceConnect, Edge>::Iterator F = ret_edges.find(e);
@@ -6621,22 +6621,22 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 			ERR_CONTINUE(O == E);
 			ERR_CONTINUE(O == nullptr);
 
-			if (std::get<0>(O->get()).is_equal_approx(std::get<0>(f))) {
+			if (tuple_get<0>(O->get()).is_equal_approx(tuple_get<0>(f))) {
 				//merge and delete edge and contiguous face, while repointing edges (uuugh!)
-				int o_index_size = std::get<1>(O->get()).size();
+				int o_index_size = tuple_get<1>(O->get()).size();
 
 				for (int j = 0; j < o_index_size; j++) {
 					//search a
-					if (std::get<1>(O->get())[j] == a) {
+					if (tuple_get<1>(O->get())[j] == a) {
 						//append the rest
 						for (int k = 0; k < o_index_size; k++) {
-							int idx = std::get<1>(O->get())[(k + j) % o_index_size];
-							int idxn = std::get<1>(O->get())[(k + j + 1) % o_index_size];
+							int idx = tuple_get<1>(O->get())[(k + j) % o_index_size];
+							int idxn = tuple_get<1>(O->get())[(k + j + 1) % o_index_size];
 							if (idx == b && idxn == a) { //already have b!
 								break;
 							}
 							if (idx != a) {
-								std::get<1>(f).insert(i + 1, idx);
+								tuple_get<1>(f).insert(i + 1, idx);
 								i++;
 							}
 							Edge e2(idx, idxn);
@@ -6673,30 +6673,30 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	}
 
 	//fill mesh
-	std::get<0>(r_mesh).clear();
-	std::get<0>(r_mesh).resize(ret_faces.size());
+	tuple_get<0>(r_mesh).clear();
+	tuple_get<0>(r_mesh).resize(ret_faces.size());
 
 	HashMap<List<Geometry3D::MeshDataFace>::Element *, int> face_indices;
 
 	int idx = 0;
 	for (List<Geometry3D::MeshDataFace>::Element *E = ret_faces.front(); E; E = E->next()) {
 		face_indices[E] = idx;
-		std::get<0>(r_mesh)[idx++] = E->get();
+		tuple_get<0>(r_mesh)[idx++] = E->get();
 	}
-	std::get<1>(r_mesh).resize(ret_edges.size());
+	tuple_get<1>(r_mesh).resize(ret_edges.size());
 	idx = 0;
 	for (const KeyValue<Edge, RetFaceConnect> &E : ret_edges) {
 		Geometry3D::MeshDataEdge e;
-		std::get<0>(e) = E.key.vertices[0];
-		std::get<1>(e) = E.key.vertices[1];
+		tuple_get<0>(e) = E.key.vertices[0];
+		tuple_get<1>(e) = E.key.vertices[1];
 		ERR_CONTINUE(!face_indices.has(E.value.first));
 		ERR_CONTINUE(!face_indices.has(E.value.second));
-		std::get<2>(e) = face_indices[E.value.first];
-		std::get<3>(e) = face_indices[E.value.second];
-		std::get<1>(r_mesh)[idx++] = e;
+		tuple_get<2>(e) = face_indices[E.value.first];
+		tuple_get<3>(e) = face_indices[E.value.second];
+		tuple_get<1>(r_mesh)[idx++] = e;
 	}
 
-	std::get<2>(r_mesh) = p_points;
+	tuple_get<2>(r_mesh) = p_points;
 
 	return OK;
 }

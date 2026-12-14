@@ -28,6 +28,9 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+#define VOLTAIRE_BACKEND_DRIVERS 1
+
+#include <cerrno>
 
 #ifdef WAYLAND_ENABLED
 #define VOLTAIRE_LINUXBSD_WAYLAND_HEADERS
@@ -1306,12 +1309,12 @@ void WaylandThread::_wl_registry_on_global_remove(
 			godot_embedding_compositor_get_state(registry->godot_embedding_compositor);
 		ERR_FAIL_NULL(es);
 
-		std::get<1>(*es).clear();
+		tuple_get<1>(*es).clear();
 
-		for (struct godot_embedded_client* client : std::get<0>(*es)) {
+		for (struct godot_embedded_client* client : tuple_get<0>(*es)) {
 			godot_embedded_client_destroy(client);
 		}
-		std::get<0>(*es).clear();
+		tuple_get<0>(*es).clear();
 
 		memdelete(es);
 
@@ -1398,18 +1401,18 @@ void WaylandThread::_wl_output_on_geometry(void* data, struct wl_output* wl_outp
 	ScreenState* ss = (ScreenState*)data;
 	ERR_FAIL_NULL(ss);
 
-	std::get<0>(ss->second.first).x = x;
+	tuple_get<0>(ss->second.first).x = x;
 
-	std::get<0>(ss->second.first).x = x;
-	std::get<0>(ss->second.first).y = y;
+	tuple_get<0>(ss->second.first).x = x;
+	tuple_get<0>(ss->second.first).y = y;
 
-	std::get<4>(ss->second.first).width = physical_width;
-	std::get<4>(ss->second.first).height = physical_height;
+	tuple_get<4>(ss->second.first).width = physical_width;
+	tuple_get<4>(ss->second.first).height = physical_height;
 
-	std::get<1>(ss->second.first).clear();
-	std::get<1>(ss->second.first).append_utf8(make);
-	std::get<2>(ss->second.first).clear();
-	std::get<2>(ss->second.first).append_utf8(model);
+	tuple_get<1>(ss->second.first).clear();
+	tuple_get<1>(ss->second.first).append_utf8(make);
+	tuple_get<2>(ss->second.first).clear();
+	tuple_get<2>(ss->second.first).append_utf8(model);
 
 	// `wl_output::done` is a version 2 addition. We'll directly update the data
 	// for compatibility.
@@ -1428,10 +1431,10 @@ void WaylandThread::_wl_output_on_mode(void* data, struct wl_output* wl_output, 
 		return;
 	}
 
-	std::get<3>(ss->second.first).width = width;
-	std::get<3>(ss->second.first).height = height;
+	tuple_get<3>(ss->second.first).width = width;
+	tuple_get<3>(ss->second.first).height = height;
 
-	std::get<5>(ss->second.first) = refresh ? refresh / 1000.0f : -1;
+	tuple_get<5>(ss->second.first) = refresh ? refresh / 1000.0f : -1;
 
 	// `wl_output::done` is a version 2 addition. We'll directly update the data
 	// for compatibility.
@@ -1450,7 +1453,7 @@ void WaylandThread::_wl_output_on_done(void* data, struct wl_output* wl_output)
 
 	ss->second.second = ss->second.first;
 
-	ss->first.second->_update_scale(std::get<6>(ss->second.second));
+	ss->first.second->_update_scale(tuple_get<6>(ss->second.second));
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Output %x done.", (size_t)wl_output));
 }
@@ -1460,7 +1463,7 @@ void WaylandThread::_wl_output_on_scale(void* data, struct wl_output* wl_output,
 	ScreenState* ss = (ScreenState*)data;
 	ERR_FAIL_NULL(ss);
 
-	std::get<6>(ss->second.first) = factor;
+	tuple_get<6>(ss->second.first) = factor;
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Output %x scale %d", (size_t)wl_output, factor));
 }
@@ -2023,10 +2026,10 @@ void WaylandThread::_wl_pointer_on_enter(void* data, struct wl_pointer* wl_point
 	PointerData& pd = ss->pointer_data_buffer;
 
 	ss->pointer_enter_serial = serial;
-	std::get<7>(pd) = ws->id;
-	std::get<8>(pd) = ws->id;
-	std::get<0>(pd).x = wl_fixed_to_double(surface_x);
-	std::get<0>(pd).y = wl_fixed_to_double(surface_y);
+	tuple_get<7>(pd) = ws->id;
+	tuple_get<8>(pd) = ws->id;
+	tuple_get<0>(pd).x = wl_fixed_to_double(surface_x);
+	tuple_get<0>(pd).y = wl_fixed_to_double(surface_y);
 
 	seat_state_update_cursor(ss);
 
@@ -2049,14 +2052,14 @@ void WaylandThread::_wl_pointer_on_leave(
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	if (std::get<7>(pd) == DisplayServerEnums::INVALID_WINDOW_ID) {
+	if (tuple_get<7>(pd) == DisplayServerEnums::INVALID_WINDOW_ID) {
 		// We're probably on a decoration or some other third-party thing.
 		return;
 	}
 
-	DisplayServerEnums::WindowID id = std::get<7>(pd);
+	DisplayServerEnums::WindowID id = tuple_get<7>(pd);
 
-	std::get<7>(pd) = DisplayServerEnums::INVALID_WINDOW_ID;
+	tuple_get<7>(pd) = DisplayServerEnums::INVALID_WINDOW_ID;
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Pointer left window %d.", id));
 
@@ -2073,10 +2076,10 @@ void WaylandThread::_wl_pointer_on_motion(void* data, struct wl_pointer* wl_poin
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	std::get<0>(pd).x = wl_fixed_to_double(surface_x);
-	std::get<0>(pd).y = wl_fixed_to_double(surface_y);
+	tuple_get<0>(pd).x = wl_fixed_to_double(surface_x);
+	tuple_get<0>(pd).y = wl_fixed_to_double(surface_y);
 
-	std::get<1>(pd) = time;
+	tuple_get<1>(pd) = time;
 
 	if (wl_pointer_get_version(wl_pointer) < WL_POINTER_FRAME_SINCE_VERSION) {
 		_wl_pointer_on_frame(data, wl_pointer);
@@ -2095,15 +2098,15 @@ void WaylandThread::_wl_pointer_on_axis(
 
 	switch (axis) {
 	case WL_POINTER_AXIS_VERTICAL_SCROLL: {
-		std::get<13>(pd).y = wl_fixed_to_double(value);
+		tuple_get<13>(pd).y = wl_fixed_to_double(value);
 	} break;
 
 	case WL_POINTER_AXIS_HORIZONTAL_SCROLL: {
-		std::get<13>(pd).x = wl_fixed_to_double(value);
+		tuple_get<13>(pd).x = wl_fixed_to_double(value);
 	} break;
 	}
 
-	std::get<10>(pd) = time;
+	tuple_get<10>(pd) = time;
 
 	if (wl_pointer_get_version(wl_pointer) < WL_POINTER_FRAME_SINCE_VERSION) {
 		_wl_pointer_on_frame(data, wl_pointer);
@@ -2116,7 +2119,7 @@ void WaylandThread::_wl_pointer_on_axis_source(
 	SeatState* ss = (SeatState*)data;
 	ERR_FAIL_NULL(ss);
 
-	std::get<12>(ss->pointer_data_buffer) = axis_source;
+	tuple_get<12>(ss->pointer_data_buffer) = axis_source;
 }
 
 void WaylandThread::_wl_pointer_on_axis_stop(
@@ -2139,11 +2142,11 @@ void WaylandThread::_wl_pointer_on_axis_discrete(
 	// assign it) as the spec guarantees only one event per axis type.
 
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-		std::get<14>(pd).y = discrete * 120;
+		tuple_get<14>(pd).y = discrete * 120;
 	}
 
 	if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
-		std::get<14>(pd).x = discrete * 120;
+		tuple_get<14>(pd).x = discrete * 120;
 	}
 }
 
@@ -2157,11 +2160,11 @@ void WaylandThread::_wl_pointer_on_axis_value120(
 	PointerData& pd = ss->pointer_data_buffer;
 
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-		std::get<14>(pd).y += value120;
+		tuple_get<14>(pd).y += value120;
 	}
 
 	if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
-		std::get<14>(pd).x += value120;
+		tuple_get<14>(pd).x += value120;
 	}
 }
 
@@ -2987,10 +2990,10 @@ void WaylandThread::_wp_relative_pointer_on_relative_motion(void* data,
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	std::get<2>(pd).x = wl_fixed_to_double(dx);
-	std::get<2>(pd).y = wl_fixed_to_double(dy);
+	tuple_get<2>(pd).x = wl_fixed_to_double(dx);
+	tuple_get<2>(pd).y = wl_fixed_to_double(dy);
 
-	std::get<3>(pd) = uptime_lo;
+	tuple_get<3>(pd) = uptime_lo;
 }
 
 void WaylandThread::_wp_pointer_gesture_pinch_on_begin(void* data,
@@ -3021,19 +3024,19 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 	WaylandThread* wayland_thread = ss->wayland_thread;
 	ERR_FAIL_NULL(wayland_thread);
 
-	WindowState* ws = wayland_thread->window_get_state(std::get<7>(pd));
+	WindowState* ws = wayland_thread->window_get_state(tuple_get<7>(pd));
 	ERR_FAIL_NULL(ws);
 
 	double win_scale = window_state_get_scale_factor(ws);
 
 	if (ss->active_gesture == Gesture::MAGNIFY) {
 		InputEvent mg = InputEvent::make_magnify_gesture();
-		mg.window_id = ws ? ws->id : std::get<7>(pd);
+		mg.window_id = ws ? ws->id : tuple_get<7>(pd);
 		mg.set_shift_pressed(ss->shift_pressed);
 		mg.set_ctrl_pressed(ss->ctrl_pressed);
 		mg.set_alt_pressed(ss->alt_pressed);
 		mg.set_meta_pressed(ss->meta_pressed);
-		mg.gesture.first.first = std::get<0>(pd) * win_scale;
+		mg.gesture.first.first = tuple_get<0>(pd) * win_scale;
 
 		wl_fixed_t scale_delta = scale - ss->old_pinch_scale;
 		mg.gesture.second = 1 + wl_fixed_to_double(scale_delta);
@@ -3042,12 +3045,12 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		magnify_msg->event = mg;
 
 		InputEvent pg = InputEvent::make_pan_gesture();
-		pg.window_id = ws ? ws->id : std::get<7>(pd);
+		pg.window_id = ws ? ws->id : tuple_get<7>(pd);
 		pg.set_shift_pressed(ss->shift_pressed);
 		pg.set_ctrl_pressed(ss->ctrl_pressed);
 		pg.set_alt_pressed(ss->alt_pressed);
 		pg.set_meta_pressed(ss->meta_pressed);
-		pg.gesture.first.first = std::get<0>(pd) * win_scale;
+		pg.gesture.first.first = tuple_get<0>(pd) * win_scale;
 		pg.gesture.first.second = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
 
 		Ref<Message> pan_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
@@ -3171,7 +3174,7 @@ void WaylandThread::_wp_tablet_tool_on_type(
 	TabletToolState* state = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 
 	if (state && tool_type == ZWP_TABLET_TOOL_V2_TYPE_ERASER) {
-		std::get<1>(*state) = true;
+		tuple_get<1>(*state) = true;
 	}
 }
 
@@ -3204,7 +3207,7 @@ void WaylandThread::_wp_tablet_tool_on_removed(
 		return;
 	}
 
-	SeatState* ss = wl_seat_get_seat_state(std::get<0>(*ts));
+	SeatState* ss = wl_seat_get_seat_state(tuple_get<0>(*ts));
 	if (!ss) {
 		return;
 	}
@@ -3235,12 +3238,12 @@ void WaylandThread::_wp_tablet_tool_on_proximity_in(void* data,
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	std::get<11>(std::get<2>(*ts)) = serial;
-	std::get<9>(std::get<2>(*ts)) = ws->id;
-	std::get<10>(std::get<2>(*ts)) = ws->id;
+	tuple_get<11>(tuple_get<2>(*ts)) = serial;
+	tuple_get<9>(tuple_get<2>(*ts)) = ws->id;
+	tuple_get<10>(tuple_get<2>(*ts)) = ws->id;
 
 	DEBUG_LOG_WAYLAND_THREAD(
-		vformat("Tablet tool entered window %d.", std::get<9>(std::get<2>(*ts))));
+		vformat("Tablet tool entered window %d.", tuple_get<9>(tuple_get<2>(*ts))));
 }
 
 void WaylandThread::_wp_tablet_tool_on_motion(
@@ -3251,10 +3254,10 @@ void WaylandThread::_wp_tablet_tool_on_motion(
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	TabletToolData& td = std::get<2>(*ts);
+	TabletToolData& td = tuple_get<2>(*ts);
 
-	std::get<0>(td).x = wl_fixed_to_double(x);
-	std::get<0>(td).y = wl_fixed_to_double(y);
+	tuple_get<0>(td).x = wl_fixed_to_double(x);
+	tuple_get<0>(td).y = wl_fixed_to_double(y);
 }
 
 void WaylandThread::_wp_tablet_tool_on_pressure(
@@ -3263,7 +3266,7 @@ void WaylandThread::_wp_tablet_tool_on_pressure(
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	std::get<2>(std::get<2>(*ts)) = pressure;
+	tuple_get<2>(tuple_get<2>(*ts)) = pressure;
 }
 
 void WaylandThread::_wp_tablet_tool_on_distance(
@@ -3278,10 +3281,10 @@ void WaylandThread::_wp_tablet_tool_on_tilt(
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	TabletToolData& td = std::get<2>(*ts);
+	TabletToolData& td = tuple_get<2>(*ts);
 
-	std::get<1>(td).x = wl_fixed_to_double(tilt_x);
-	std::get<1>(td).y = wl_fixed_to_double(tilt_y);
+	tuple_get<1>(td).x = wl_fixed_to_double(tilt_x);
+	tuple_get<1>(td).y = wl_fixed_to_double(tilt_y);
 }
 
 void WaylandThread::_wp_tablet_tool_on_rotation(
@@ -3481,13 +3484,13 @@ void WaylandThread::_godot_embedding_compositor_on_client(void* data,
 	ERR_FAIL_NULL(state);
 
 	EmbeddedClientState* client_state = memnew(EmbeddedClientState);
-	std::get<0>(*client_state) = godot_embedding_compositor;
-	std::get<1>(*client_state) = pid;
+	tuple_get<0>(*client_state) = godot_embedding_compositor;
+	tuple_get<1>(*client_state) = pid;
 	godot_embedded_client_add_listener(
 		godot_embedded_client, &godot_embedded_client_listener, client_state);
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("New client %d.", pid));
-	std::get<0>(*state).push_back(godot_embedded_client);
+	tuple_get<0>(*state).push_back(godot_embedded_client);
 }
 
 void WaylandThread::_godot_embedded_client_on_disconnected(
@@ -3497,16 +3500,16 @@ void WaylandThread::_godot_embedded_client_on_disconnected(
 	ERR_FAIL_NULL(state);
 
 	EmbeddingCompositorState* ecomp_state =
-		godot_embedding_compositor_get_state(std::get<0>(*state));
+		godot_embedding_compositor_get_state(tuple_get<0>(*state));
 	ERR_FAIL_NULL(ecomp_state);
 
-	std::get<0>(*ecomp_state).erase_unordered(godot_embedded_client);
-	std::get<1>(*ecomp_state).erase(std::get<1>(*state));
+	tuple_get<0>(*ecomp_state).erase_unordered(godot_embedded_client);
+	tuple_get<1>(*ecomp_state).erase(tuple_get<1>(*state));
 
 	memfree(state);
 	godot_embedded_client_destroy(godot_embedded_client);
 
-	DEBUG_LOG_WAYLAND_THREAD(vformat("Client %d disconnected.", std::get<1>(*state)));
+	DEBUG_LOG_WAYLAND_THREAD(vformat("Client %d disconnected.", tuple_get<1>(*state)));
 }
 
 void WaylandThread::_godot_embedded_client_on_window_embedded(
@@ -3516,15 +3519,15 @@ void WaylandThread::_godot_embedded_client_on_window_embedded(
 	ERR_FAIL_NULL(state);
 
 	EmbeddingCompositorState* ecomp_state =
-		godot_embedding_compositor_get_state(std::get<0>(*state));
+		godot_embedding_compositor_get_state(tuple_get<0>(*state));
 	ERR_FAIL_NULL(ecomp_state);
 
-	std::get<2>(*state) = true;
+	tuple_get<2>(*state) = true;
 
-	ERR_FAIL_COND_MSG(std::get<1>(*ecomp_state).has(std::get<1>(*state)),
+	ERR_FAIL_COND_MSG(tuple_get<1>(*ecomp_state).has(tuple_get<1>(*state)),
 		"More than one Wayland client per PID tried to create a window.");
 
-	std::get<1>(*ecomp_state)[std::get<1>(*state)] = godot_embedded_client;
+	tuple_get<1>(*ecomp_state)[tuple_get<1>(*state)] = godot_embedded_client;
 }
 
 void WaylandThread::_godot_embedded_client_on_window_focus_in(
@@ -3534,11 +3537,11 @@ void WaylandThread::_godot_embedded_client_on_window_focus_in(
 	ERR_FAIL_NULL(state);
 
 	EmbeddingCompositorState* ecomp_state =
-		godot_embedding_compositor_get_state(std::get<0>(*state));
+		godot_embedding_compositor_get_state(tuple_get<0>(*state));
 	ERR_FAIL_NULL(ecomp_state);
 
-	std::get<2>(*ecomp_state) = std::get<1>(*state);
-	DEBUG_LOG_WAYLAND_THREAD(vformat("Embedded client pid %d focus in", std::get<1>(*state)));
+	tuple_get<2>(*ecomp_state) = tuple_get<1>(*state);
+	DEBUG_LOG_WAYLAND_THREAD(vformat("Embedded client pid %d focus in", tuple_get<1>(*state)));
 }
 
 void WaylandThread::_godot_embedded_client_on_window_focus_out(
@@ -3548,11 +3551,11 @@ void WaylandThread::_godot_embedded_client_on_window_focus_out(
 	ERR_FAIL_NULL(state);
 
 	EmbeddingCompositorState* ecomp_state =
-		godot_embedding_compositor_get_state(std::get<0>(*state));
+		godot_embedding_compositor_get_state(tuple_get<0>(*state));
 	ERR_FAIL_NULL(ecomp_state);
 
-	std::get<2>(*ecomp_state) = -1;
-	DEBUG_LOG_WAYLAND_THREAD(vformat("Embedded client pid %d focus out", std::get<1>(*state)));
+	tuple_get<2>(*ecomp_state) = -1;
+	DEBUG_LOG_WAYLAND_THREAD(vformat("Embedded client pid %d focus out", tuple_get<1>(*state)));
 }
 
 void WaylandThread::_clipboard_send(Vector<uint8_t>& p_data, const char* p_media_type, int32_t p_fd)
@@ -3796,14 +3799,14 @@ int WaylandThread::window_state_get_preferred_buffer_scale(WindowState* p_ws)
 	for (struct wl_output* wl_output : p_ws->wayland_thread->wl_outputs) {
 		ScreenState* ss = wl_output_get_screen_state(wl_output);
 
-		if (ss && std::get<6>(ss->second.first) > max_size) {
+		if (ss && tuple_get<6>(ss->second.first) > max_size) {
 			// NOTE: For some mystical reason, wl_output.done is emitted _after_ windows
 			// get resized but the scale event gets sent _before_ that. I'm still leaning
 			// towards the idea that rescaling when a window gets a resolution change is a
 			// pretty good approach, but this means that we'll have to use the screen data
 			// before it's "committed".
 			// FIXME: Use the committed data. Somehow.
-			max_size = std::get<6>(ss->second.first);
+			max_size = tuple_get<6>(ss->second.first);
 		}
 	}
 
@@ -3999,11 +4002,11 @@ void WaylandThread::seat_state_warp_pointer(SeatState* p_ss, int p_x, int p_y)
 		return;
 	}
 
-	if (std::get<7>(p_ss->pointer_data) == DisplayServerEnums::INVALID_WINDOW_ID) {
+	if (tuple_get<7>(p_ss->pointer_data) == DisplayServerEnums::INVALID_WINDOW_ID) {
 		return;
 	}
 
-	struct wl_surface* surface = window_get_wl_surface(std::get<7>(p_ss->pointer_data));
+	struct wl_surface* surface = window_get_wl_surface(tuple_get<7>(p_ss->pointer_data));
 	ERR_FAIL_NULL(surface);
 
 	wp_pointer_warp_v1_warp_pointer(wp_pointer_warp, surface, p_ss->wl_pointer,
@@ -4054,9 +4057,9 @@ void WaylandThread::seat_state_update_cursor(SeatState* p_ss)
 		CustomCursor* custom_cursor = thread->custom_cursors.getptr(shape);
 
 		if (custom_cursor) {
-			cursor_buffer = std::get<0>(*custom_cursor);
-			hotspot_x = std::get<3>(*custom_cursor).x;
-			hotspot_y = std::get<3>(*custom_cursor).y;
+			cursor_buffer = tuple_get<0>(*custom_cursor);
+			hotspot_x = tuple_get<3>(*custom_cursor).x;
+			hotspot_y = tuple_get<3>(*custom_cursor).y;
 
 			// We can't really reasonably scale custom cursors, so we'll let the
 			// compositor do it for us (badly).
@@ -4546,12 +4549,12 @@ void WaylandThread::window_start_drag(DisplayServerEnums::WindowID p_window_id)
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
 	if (ss && ws.xdg_toplevel) {
-		xdg_toplevel_move(ws.xdg_toplevel, ss->wl_seat, std::get<11>(ss->pointer_data));
+		xdg_toplevel_move(ws.xdg_toplevel, ss->wl_seat, tuple_get<11>(ss->pointer_data));
 	}
 
 #ifdef LIBDECOR_ENABLED
 	if (ws.libdecor_frame) {
-		libdecor_frame_move(ws.libdecor_frame, ss->wl_seat, std::get<11>(ss->pointer_data));
+		libdecor_frame_move(ws.libdecor_frame, ss->wl_seat, tuple_get<11>(ss->pointer_data));
 	}
 #endif
 }
@@ -4593,7 +4596,7 @@ void WaylandThread::window_start_resize(
 		default:
 			break;
 		}
-		xdg_toplevel_resize(ws.xdg_toplevel, ss->wl_seat, std::get<11>(ss->pointer_data), edge);
+		xdg_toplevel_resize(ws.xdg_toplevel, ss->wl_seat, tuple_get<11>(ss->pointer_data), edge);
 	}
 
 #ifdef LIBDECOR_ENABLED
@@ -4627,7 +4630,7 @@ void WaylandThread::window_start_resize(
 		default:
 			break;
 		}
-		libdecor_frame_resize(ws.libdecor_frame, ss->wl_seat, std::get<11>(ss->pointer_data), edge);
+		libdecor_frame_resize(ws.libdecor_frame, ss->wl_seat, tuple_get<11>(ss->pointer_data), edge);
 	}
 #endif
 }
@@ -5244,15 +5247,15 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_pointed_window_id() cons
 			TabletToolState* ts = wp_tablet_tool_get_state(tool);
 			ERR_CONTINUE(ts == nullptr);
 
-			TabletToolData& td = std::get<3>(*ts);
+			TabletToolData& td = tuple_get<3>(*ts);
 
 			if (!max_ts) {
 				max_ts = ts;
 				continue;
 			}
 
-			if (MAX(std::get<7>(td), std::get<8>(td)) >
-				MAX(std::get<7>(std::get<3>(*max_ts)), std::get<8>(std::get<3>(*max_ts)))) {
+			if (MAX(tuple_get<7>(td), tuple_get<8>(td)) >
+				MAX(tuple_get<7>(tuple_get<3>(*max_ts)), tuple_get<8>(tuple_get<3>(*max_ts)))) {
 				max_ts = ts;
 			}
 		}
@@ -5260,15 +5263,15 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_pointed_window_id() cons
 		const PointerData& pd = ss->pointer_data;
 
 		Pair<uint32_t, DisplayServerEnums::WindowID> best;
-		best.first = MAX(std::get<10>(pd), std::get<1>(pd));
-		best.second = std::get<7>(pd);
+		best.first = MAX(tuple_get<10>(pd), tuple_get<1>(pd));
+		best.second = tuple_get<7>(pd);
 
 		if (max_ts) {
-			TabletToolData& td = std::get<3>(*max_ts);
+			TabletToolData& td = tuple_get<3>(*max_ts);
 
 			Pair<uint32_t, DisplayServerEnums::WindowID> cur;
-			cur.first = MAX(std::get<7>(td), std::get<8>(td));
-			cur.second = std::get<9>(td);
+			cur.first = MAX(tuple_get<7>(td), tuple_get<8>(td));
+			cur.second = tuple_get<9>(td);
 
 			if (cur.first > best.first && window_exists(cur.second)) {
 				best = cur;
@@ -5302,15 +5305,15 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_last_pointed_window_id()
 			TabletToolState* ts = wp_tablet_tool_get_state(tool);
 			ERR_CONTINUE(ts == nullptr);
 
-			TabletToolData& td = std::get<3>(*ts);
+			TabletToolData& td = tuple_get<3>(*ts);
 
 			if (!max_ts) {
 				max_ts = ts;
 				continue;
 			}
 
-			if (MAX(std::get<7>(td), std::get<8>(td)) >
-				MAX(std::get<7>(std::get<3>(*max_ts)), std::get<8>(std::get<3>(*max_ts)))) {
+			if (MAX(tuple_get<7>(td), tuple_get<8>(td)) >
+				MAX(tuple_get<7>(tuple_get<3>(*max_ts)), tuple_get<8>(tuple_get<3>(*max_ts)))) {
 				max_ts = ts;
 			}
 		}
@@ -5318,13 +5321,13 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_last_pointed_window_id()
 		const PointerData& pd = ss->pointer_data;
 
 		if (max_ts) {
-			TabletToolData& td = std::get<3>(*max_ts);
-			if (MAX(std::get<7>(td), std::get<8>(td)) > MAX(std::get<10>(pd), std::get<1>(pd))) {
-				return std::get<10>(td);
+			TabletToolData& td = tuple_get<3>(*max_ts);
+			if (MAX(tuple_get<7>(td), tuple_get<8>(td)) > MAX(tuple_get<10>(pd), tuple_get<1>(pd))) {
+				return tuple_get<10>(td);
 			}
 		}
 
-		return std::get<8>(ss->pointer_data);
+		return tuple_get<8>(ss->pointer_data);
 	}
 
 	return DisplayServerEnums::INVALID_WINDOW_ID;
@@ -5337,7 +5340,7 @@ void WaylandThread::pointer_set_constraint(PointerConstraint p_constraint)
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 	ERR_FAIL_NULL(ss);
 
-	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
+	WindowState* ws = window_get_state(tuple_get<7>(ss->pointer_data));
 	if (ws) {
 		seat_state_unlock_pointer(ss);
 		if (pointer_constraint == PointerConstraint::LOCKED) {
@@ -5358,7 +5361,7 @@ void WaylandThread::pointer_set_hint(const Point2i& p_hint)
 		return;
 	}
 
-	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
+	WindowState* ws = window_get_state(tuple_get<7>(ss->pointer_data));
 	if (!ws) {
 		return;
 	}
@@ -5383,7 +5386,7 @@ void WaylandThread::pointer_warp(const Point2i& p_to)
 		return;
 	}
 
-	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
+	WindowState* ws = window_get_state(tuple_get<7>(ss->pointer_data));
 	if (!ws) {
 		return;
 	}
@@ -5440,7 +5443,7 @@ uint32_t WaylandThread::pointer_get_button_mask() const
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
 	if (ss) {
-		return std::get<4>(ss->pointer_data);
+		return tuple_get<4>(ss->pointer_data);
 	}
 
 	return uint32_t();
@@ -5663,28 +5666,28 @@ void WaylandThread::cursor_shape_set_custom_image(
 	ERR_FAIL_COND(fd == -1);
 
 	CustomCursor& cursor = custom_cursors[p_cursor_shape];
-	std::get<3>(cursor) = p_hotspot;
+	tuple_get<3>(cursor) = p_hotspot;
 
-	if (std::get<0>(cursor)) {
+	if (tuple_get<0>(cursor)) {
 		// Clean up the old Wayland buffer.
-		wl_buffer_destroy(std::get<0>(cursor));
+		wl_buffer_destroy(tuple_get<0>(cursor));
 	}
 
-	if (std::get<1>(cursor)) {
+	if (tuple_get<1>(cursor)) {
 		// Clean up the old buffer data.
-		munmap(std::get<1>(cursor), std::get<2>(cursor));
+		munmap(tuple_get<1>(cursor), tuple_get<2>(cursor));
 	}
 
-	std::get<1>(cursor) =
+	tuple_get<1>(cursor) =
 		(uint32_t*)mmap(nullptr, data_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	std::get<2>(cursor) = data_size;
+	tuple_get<2>(cursor) = data_size;
 
 	// Create the Wayland buffer.
 	struct wl_shm_pool* wl_shm_pool = wl_shm_create_pool(wl_shm, fd, data_size);
 	// TODO: Make sure that WL_SHM_FORMAT_ARGB8888 format is supported. It
 	// technically isn't garaunteed to be supported, but I think that'd be a
 	// pretty unlikely thing to stumble upon.
-	std::get<0>(cursor) = wl_shm_pool_create_buffer(
+	tuple_get<0>(cursor) = wl_shm_pool_create_buffer(
 		wl_shm_pool, 0, image_size.width, image_size.height, image_stride, WL_SHM_FORMAT_ARGB8888);
 	wl_shm_pool_destroy(wl_shm_pool);
 
@@ -5694,11 +5697,11 @@ void WaylandThread::cursor_shape_set_custom_image(
 		int row_index = std::floor(index / image_size.width);
 		int column_index = (index % int(image_size.width));
 
-		std::get<1>(cursor)[index] = p_image->get_pixel(column_index, row_index).to_argb32();
+		tuple_get<1>(cursor)[index] = p_image->get_pixel(column_index, row_index).to_argb32();
 
 		// Wayland buffers, unless specified, require associated alpha, so we'll just
 		// associate the alpha in-place.
-		uint8_t* pixel_data = (uint8_t*)&std::get<1>(cursor)[index];
+		uint8_t* pixel_data = (uint8_t*)&tuple_get<1>(cursor)[index];
 		pixel_data[0] = pixel_data[0] * pixel_data[3] / 255;
 		pixel_data[1] = pixel_data[1] * pixel_data[3] / 255;
 		pixel_data[2] = pixel_data[2] * pixel_data[3] / 255;
@@ -5711,12 +5714,12 @@ void WaylandThread::cursor_shape_clear_custom_image(DisplayServerEnums::CursorSh
 		CustomCursor cursor = custom_cursors[p_cursor_shape];
 		custom_cursors.erase(p_cursor_shape);
 
-		if (std::get<0>(cursor)) {
-			wl_buffer_destroy(std::get<0>(cursor));
+		if (tuple_get<0>(cursor)) {
+			wl_buffer_destroy(tuple_get<0>(cursor));
 		}
 
-		if (std::get<1>(cursor)) {
-			munmap(std::get<1>(cursor), std::get<2>(cursor));
+		if (tuple_get<1>(cursor)) {
+			munmap(tuple_get<1>(cursor), tuple_get<2>(cursor));
 		}
 	}
 }
@@ -5884,7 +5887,7 @@ void WaylandThread::selection_set_text(const String& p_text)
 
 	// TODO: Implement a good way of getting the latest serial from the user.
 	wl_data_device_set_selection(ss->wl_data_device, ss->wl_data_source_selection,
-		MAX(std::get<11>(ss->pointer_data), ss->last_key_pressed_serial));
+		MAX(tuple_get<11>(ss->pointer_data), ss->last_key_pressed_serial));
 
 	// Wait for the message to get to the server before continuing, otherwise the
 	// clipboard update might come with a delay.
@@ -6020,7 +6023,7 @@ void WaylandThread::primary_set_text(const String& p_text)
 	// TODO: Implement a good way of getting the latest serial from the user.
 	zwp_primary_selection_device_v1_set_selection(ss->wp_primary_selection_device,
 		ss->wp_primary_selection_source,
-		MAX(std::get<11>(ss->pointer_data), ss->last_key_pressed_serial));
+		MAX(tuple_get<11>(ss->pointer_data), ss->last_key_pressed_serial));
 
 	// Wait for the message to get to the server before continuing, otherwise the
 	// clipboard update might come with a delay.
@@ -6255,7 +6258,7 @@ ProcessID WaylandThread::embedded_compositor_get_focused_pid()
 		godot_embedding_compositor_get_state(godot_embedding_compositor);
 	ERR_FAIL_NULL_V(ecomp_state, -1);
 
-	return std::get<2>(*ecomp_state);
+	return tuple_get<2>(*ecomp_state);
 }
 
 void WaylandThread::destroy()
