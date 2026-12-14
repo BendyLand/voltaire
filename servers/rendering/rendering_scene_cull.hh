@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_scene_cull.h                                                */
+/*  rendering_scene_cull.hh                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -3190,7 +3190,6 @@ namespace Delaunay3D
 			triangles_inserted.clear();
 		}
 
-		//print_line("end with simplices: " + itos(simplex_list.size()));
 		Vector<OutputSimplex> ret_simplices;
 		ret_simplices.resize(simplex_list.size());
 		OutputSimplex *ret_simplicesw = ret_simplices.ptrw();
@@ -3602,7 +3601,6 @@ inline bool triangle_sphere_intersection_test(const Vector3 &p_triangle_a, const
 	if (Geometry3D::point_in_projected_triangle(contact, p_triangle_a, p_triangle_b, p_triangle_c)) {
 		r_triangle_contact = contact;
 		r_sphere_contact = p_sphere_pos - p_normal * p_sphere_radius;
-		//printf("solved inside triangle\n");
 		return true;
 	}
 
@@ -6257,8 +6255,7 @@ public:
 #include "core/io/ip.hh"
 
 /**
- * Plain C-style tagged XR interface data type (replaces XRInterface / MobileVRInterface /
- * WebXRInterface / OpenXRInterface virtual inheritance hierarchy).
+ * Tagged XR interface supporting MobileVR, WebXR, and OpenXR backends.
  */
 
 struct Projection;
@@ -6274,11 +6271,11 @@ public:
 		KIND_OPENXR = 3,
 	};
 
-	// Plain C data record for sensor-fused mobile stereo VR state (KIND_MOBILE_VR).
+	// Sensor-fused mobile stereo VR state (KIND_MOBILE_VR).
 	struct MobileVRData;
-	// Plain C data record for browser WebXR session & view state (KIND_WEBXR).
+	// Browser WebXR session and view state (KIND_WEBXR).
 	struct WebXRData;
-	// Plain C data record for OpenXR session, action sets, swapchains & extensions state (KIND_OPENXR).
+	// OpenXR session, action sets, swapchains, and extensions state (KIND_OPENXR).
 	struct OpenXRData;
 
 	enum Capabilities

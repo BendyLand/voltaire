@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  physics_2d_raycast_servers.cpp                                        */
+/*  physics_2d_raycast_servers.cc                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1533,6 +1533,10 @@ _FORCE_INLINE_ static bool _can_collide_with(GodotCollisionObject2D* p_object,
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// PhysicsDirectSpaceState2D
+// ---------------------------------------------------------------------------
+
 PhysicsDirectSpaceState2D::PhysicsDirectSpaceState2D(GodotSpace2D* p_space) : space(p_space) {}
 
 int PhysicsDirectSpaceState2D::intersect_point(
@@ -1679,7 +1683,38 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	return true;
 }
 
+int PhysicsDirectSpaceState2D::intersect_shape(
+	const PS2DT::ShapeParameters& p_parameters,
+	PS2DT::ShapeResult* r_results, int p_result_max)
+{
+	return 0;
+}
 
+bool PhysicsDirectSpaceState2D::cast_motion(
+	const PS2DT::ShapeParameters& p_parameters, real_t& p_closest_safe,
+	real_t& p_closest_unsafe)
+{
+	return false;
+}
+
+bool PhysicsDirectSpaceState2D::collide_shape(
+	const PS2DT::ShapeParameters& p_parameters, Vector2* r_results,
+	int p_result_max, int& r_result_count)
+{
+	r_result_count = 0;
+	return false;
+}
+
+bool PhysicsDirectSpaceState2D::rest_info(
+	const PS2DT::ShapeParameters& p_parameters,
+	PS2DT::ShapeRestInfo* r_info)
+{
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// GodotSpace2D & GodotStep2D
+// ---------------------------------------------------------------------------
 
 int GodotSpace2D::_cull_aabb_for_body(GodotBody2D* p_body, const Rect2& p_aabb)
 {
@@ -1958,35 +1993,6 @@ bool GodotSpace2D::test_body_motion(GodotBody2D* p_body,
 	return false;
 }
 
-int PhysicsDirectSpaceState2D::intersect_shape(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeResult* r_results, int p_result_max)
-{
-	return 0;
-}
-
-bool PhysicsDirectSpaceState2D::cast_motion(
-	const PS2DT::ShapeParameters& p_parameters, real_t& p_closest_safe,
-	real_t& p_closest_unsafe)
-{
-	return false;
-}
-
-bool PhysicsDirectSpaceState2D::collide_shape(
-	const PS2DT::ShapeParameters& p_parameters, Vector2* r_results,
-	int p_result_max, int& r_result_count)
-{
-	r_result_count = 0;
-	return false;
-}
-
-bool PhysicsDirectSpaceState2D::rest_info(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeRestInfo* r_info)
-{
-	return false;
-}
-
 // GodotStep2D
 
 #define BODY_ISLAND_COUNT_RESERVE 128
@@ -2259,9 +2265,9 @@ GodotStep2D* step2d_alloc()
 	return s;
 }
 
-#include "servers/display/display_server.hh"
-
-// --- GodotCollisionObject2D ---
+// ---------------------------------------------------------------------------
+// GodotCollisionObject2D, GodotArea2D, GodotBody2D & PhysicsDirectBodyState2D
+// ---------------------------------------------------------------------------
 
 void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D &p_transform, bool p_disabled) {
 	Shape s;
@@ -2485,7 +2491,9 @@ GodotCollisionObject2D::GodotCollisionObject2D(Type p_type) :
 	type = p_type;
 }
 
-// --- GodotArea2D ---
+// ---------------------------------------------------------------------------
+// GodotArea2D
+// ---------------------------------------------------------------------------
 
 GodotArea2D::BodyKey GodotArea2D::_make_body_key(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
@@ -2602,7 +2610,9 @@ GodotArea2D::~GodotArea2D() {}
 
 void GodotArea2D::call_queries() {}
 
-// --- GodotBody2D ---
+// ---------------------------------------------------------------------------
+// GodotBody2D
+// ---------------------------------------------------------------------------
 
 void GodotBody2D::_mass_properties_changed()
 {
@@ -2930,7 +2940,9 @@ void GodotBody2D::integrate_velocities(real_t p_step)
 
 void GodotBody2D::call_queries() {}
 
-// --- PhysicsDirectBodyState2D ---
+// ---------------------------------------------------------------------------
+// PhysicsDirectBodyState2D
+// ---------------------------------------------------------------------------
 
 PhysicsDirectBodyState2D::PhysicsDirectBodyState2D(GodotBody2D* p_body) : body(p_body) {}
 
@@ -3205,6 +3217,10 @@ void PhysicsDirectBodyState2D::integrate_forces()
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// GodotShape2D, GodotCollisionSolver2D & GodotConstraint2D
+// ---------------------------------------------------------------------------
 
 void GodotShape2D::configure(const Rect2& p_aabb)
 {
@@ -4087,7 +4103,7 @@ void GodotShape2D::cull(
 
 #include "servers/display/display_server.hh"
 
-// Plain C SAT contact-collector callback context and separating-axis cache.
+// SAT contact-collector callback context and separating-axis cache.
 struct _CollectorCallback2D {
 	GodotCollisionSolver2D::CallbackResult callback = nullptr;
 	void *userdata = nullptr;
@@ -5548,7 +5564,7 @@ bool GodotCollisionSolver2D::solve_separation_ray(const GodotShape2D *p_shape_A,
 	return true;
 }
 
-// Plain C broadphase cull callback context for 2D concave polygon collision solving.
+// Broadphase cull callback context for 2D concave polygon collision solving.
 struct _ConcaveCollisionInfo2D {
 	const Transform2D *transform_A = nullptr;
 	const GodotShape2D *shape_A = nullptr;
@@ -6290,28 +6306,9 @@ GodotConstraint2D::~GodotConstraint2D() {
 	_arr[1]->remove_constraint(this, 1);
 }
 
-// GodotJoint2D (based on Chipmunk joint constraints)
-
-/* Copyright (c) 2007 Scott Lembcke
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR _arr[0] PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
+// ---------------------------------------------------------------------------
+// GodotJoint2D (Chipmunk-style 2D joint constraints; Copyright (c) 2007 Scott Lembcke)
+// ---------------------------------------------------------------------------
 
 void GodotConstraint2D::copy_settings_from(GodotJoint2D *p_joint) {
 	set_self(p_joint->get_self());
@@ -6444,7 +6441,9 @@ void GodotConstraint2D::_solve_joint(real_t p_step) {
 	}
 }
 
-// --- Pin Joint ---
+// ---------------------------------------------------------------------------
+// Pin Joint 2D
+// ---------------------------------------------------------------------------
 
 bool GodotConstraint2D::_setup_pin(real_t p_step) {
 	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
@@ -6676,7 +6675,9 @@ GodotConstraint2D::GodotConstraint2D(const Vector2 &p_pos, GodotBody2D *p_body_a
 	}
 }
 
-// --- Groove Joint ---
+// ---------------------------------------------------------------------------
+// Groove Joint 2D
+// ---------------------------------------------------------------------------
 
 bool GodotConstraint2D::_setup_groove(real_t p_step) {
 	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
@@ -6777,7 +6778,9 @@ GodotConstraint2D::GodotConstraint2D(const Vector2 &p_a_groove1, const Vector2 &
 	_arr[1]->add_constraint(this, 1);
 }
 
-// --- Damped Spring Joint ---
+// ---------------------------------------------------------------------------
+// Damped Spring Joint 2D
+// ---------------------------------------------------------------------------
 
 bool GodotConstraint2D::_setup_damped_spring(real_t p_step) {
 	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
@@ -6887,7 +6890,11 @@ GodotConstraint2D::GodotConstraint2D(const Vector2 &p_anchor_a, const Vector2 &p
 	_arr[1]->add_constraint(this, 1);
 }
 #endif // PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// PhysicsServer2D
+// ---------------------------------------------------------------------------
+
 
 #include "core/version_generated.gen.h"
 
@@ -7877,6 +7884,11 @@ bool PhysicsDirectSpaceState2D::rest_info(
 }
 
 #endif // !MODULE_GODOT_PHYSICS_2D_ENABLED
+
+// ---------------------------------------------------------------------------
+// RaycastOcclusionCull & VHACD
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_RAYCAST_ENABLED)
 #include "servers/display/display_server.hh"
 #include <embree4/rtcore.h>
@@ -7892,7 +7904,7 @@ namespace
 {
 using InstanceID = Pair<RID, RID>;
 using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
-// Plain C Embree raycast occluder mesh instance state within a scenario.
+// Embree raycast occluder mesh instance state within a scenario.
 struct OccluderInstance
 {
 	RID occluder;
@@ -7907,7 +7919,7 @@ static OccluderInstance make_occluder_instance()
 	return OccluderInstance();
 }
 
-// Plain C Embree raycast occlusion-culling scenario state and dirty instance queues.
+// Embree raycast occlusion-culling scenario state and dirty instance queues.
 struct Scenario
 {
 	Thread* commit_thread = nullptr;
@@ -7945,7 +7957,7 @@ static void scenario_free(Scenario& r_s)
 namespace RaycastOcclusionCull
 {
 	using HZBuffer = RendererSceneOcclusionCull::HZBuffer;
-	// Plain C Embree raycast occlusion-culling singleton state.
+	// Embree raycast occlusion-culling singleton state.
 	struct Data
 	{
 		RTCDevice ebr_device = nullptr;

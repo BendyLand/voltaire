@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  wayland_thread.cpp                                                    */
+/*  wayland_thread.cc                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -73,6 +73,10 @@
 #define FIFO_INTERFACE_NAME "wp_fifo_manager_v1"
 
 // Read the content pointed by fd into a Vector<uint8_t>.
+// ---------------------------------------------------------------------------
+// File Descriptors, SHM, Seat Helpers & Cursor Theme
+// ---------------------------------------------------------------------------
+
 Vector<uint8_t> WaylandThread::_read_fd(int fd)
 {
 	// This is pretty much an arbitrary size.
@@ -492,6 +496,10 @@ void WaylandThread::_update_scale(int p_scale)
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Registry, Surface, Output & XDG Shell Callbacks
+// ---------------------------------------------------------------------------
 
 void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_registry,
 	uint32_t name, const char* interface, uint32_t version)
@@ -1713,6 +1721,10 @@ void WaylandThread::_xdg_toplevel_decoration_on_configure(
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Libdecor Window Decoration Callbacks
+// ---------------------------------------------------------------------------
+
 #ifdef LIBDECOR_ENABLED
 void WaylandThread::libdecor_on_error(
 	struct libdecor* context, enum libdecor_error error, const char* message)
@@ -1824,6 +1836,10 @@ void WaylandThread::libdecor_frame_on_dismiss_popup(
 {
 }
 #endif // LIBDECOR_ENABLED
+
+// ---------------------------------------------------------------------------
+// Seat, Pointer, Keyboard & Touch Callbacks
+// ---------------------------------------------------------------------------
 
 void WaylandThread::_wl_seat_on_capabilities(
 	void* data, struct wl_seat* wl_seat, uint32_t capabilities)
@@ -2552,6 +2568,10 @@ void WaylandThread::_wl_touch_on_orientation(
 }
 
 // NOTE: Don't forget to `memfree` the offer's state.
+// ---------------------------------------------------------------------------
+// Clipboard & Drag-and-Drop Data Device Callbacks
+// ---------------------------------------------------------------------------
+
 void WaylandThread::_wl_data_device_on_data_offer(
 	void* data, struct wl_data_device* wl_data_device, struct wl_data_offer* id)
 {
@@ -2723,6 +2743,10 @@ void WaylandThread::_wl_data_source_on_action(
 	void* data, struct wl_data_source* wl_data_source, uint32_t dnd_action)
 {
 }
+
+// ---------------------------------------------------------------------------
+// Pointer Constraints, Color Management, Tablet & Text Input (IME) Callbacks
+// ---------------------------------------------------------------------------
 
 void WaylandThread::_zwp_locked_pointer_v1_on_locked(
 	void* data, struct zwp_locked_pointer_v1* zwp_locked_pointer_v1)
@@ -3628,6 +3652,10 @@ void WaylandThread::_poll_events_thread(void* p_data)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Proxy Tagging, Window/Seat State & Message Queue
+// ---------------------------------------------------------------------------
+
 struct wl_display* WaylandThread::get_wl_display() const { return wl_display; }
 
 // NOTE: Stuff like libdecor can (and will) register foreign proxies which
@@ -4136,6 +4164,10 @@ Ref<WaylandThread::Message> WaylandThread::pop_message()
 	// the `Ref`'s validity anyways.
 	return Ref<Message>();
 }
+
+// ---------------------------------------------------------------------------
+// Window Management API
+// ---------------------------------------------------------------------------
 
 void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, const Size2i& p_size,
 	DisplayServerEnums::WindowID p_parent_id)
@@ -5184,6 +5216,10 @@ void WaylandThread::window_set_color_profile(
 	wp_image_description_v1_destroy(image_desc);
 }
 
+// ---------------------------------------------------------------------------
+// Screen Queries, Pointer Constraints & Connection Init
+// ---------------------------------------------------------------------------
+
 WaylandThread::ScreenData WaylandThread::screen_get_data(int p_screen) const
 {
 	ERR_FAIL_INDEX_V(p_screen, wl_outputs.size(), make_screen_data());
@@ -5465,13 +5501,6 @@ Error WaylandThread::init()
 
 	if (Engine::is_embedded_in_editor()) {
 		embedder_socket_path = OS::get_environment("GODOT_WAYLAND_DISPLAY");
-#if 0
-		// Debug
-		OS::set_environment("WAYLAND_DEBUG", "1");
-		int fd = open("/tmp/gdembedded.log", O_CREAT | O_RDWR, 0666);
-		dup2(fd, 1);
-		dup2(fd, 2);
-#endif
 	}
 
 	if (embedder_socket_path.is_empty()) {
@@ -5588,6 +5617,10 @@ Error WaylandThread::init()
 	initialized = true;
 	return OK;
 }
+
+// ---------------------------------------------------------------------------
+// Cursor, IME & XKB Keyboard Layout API
+// ---------------------------------------------------------------------------
 
 void WaylandThread::cursor_set_visible(bool p_visible)
 {
@@ -5811,6 +5844,10 @@ void WaylandThread::keyboard_echo_keys()
 		seat_state_echo_keys(ss);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Selection/Clipboard API, Frame Sync & Thread Lifecycle
+// ---------------------------------------------------------------------------
 
 void WaylandThread::selection_set_text(const String& p_text)
 {

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  gles3_effects_particles.cpp                                           */
+/*  gles3_effects_particles.cc                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -57,11 +57,12 @@
 
 #ifdef GLES3_ENABLED
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
 
 #ifdef GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// RasterizerCanvasGLES3 — 2D Canvas Item, Light & SDF Rendering
+// ---------------------------------------------------------------------------
 
 void RasterizerCanvasGLES3::_update_transform_2d_to_mat4(
 	const Transform2D& p_transform, float* p_mat4)
@@ -3369,15 +3370,14 @@ void RasterizerCanvasGLES3::finalize()
 }
 
 #endif // GLES3_ENABLED
-#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// GLES3::Effects — Post-Processing, Copy, Glow & Cubemap Filter
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
-
 using namespace GLES3;
-
-// GLES3::Effects
 
 void Effects::initialize()
 {
@@ -4161,15 +4161,14 @@ void Effects::post_copy(GLuint p_dest_framebuffer, Size2i p_dest_size, GLuint p_
 }
 
 #endif // GLES3_ENABLED
-#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// MeshStorage — Mesh API
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
-
 using namespace GLES3;
-
-/* MESH API */
 
 RID MeshStorage::mesh_allocate() { return mesh_owner.allocate_rid(); }
 
@@ -5385,7 +5384,9 @@ void MeshStorage::mesh_surface_remove(RID p_mesh, int p_surface)
 	}
 }
 
-/* MESH INSTANCE API */
+// ---------------------------------------------------------------------------
+// MeshStorage — Mesh Instance API
+// ---------------------------------------------------------------------------
 
 RID MeshStorage::mesh_instance_create(RID p_base)
 {
@@ -5930,7 +5931,9 @@ void MeshStorage::update_mesh_instances()
 	glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
 }
 
-/* MULTIMESH API */
+// ---------------------------------------------------------------------------
+// MeshStorage — MultiMesh API
+// ---------------------------------------------------------------------------
 
 RID MeshStorage::_multimesh_allocate() { return multimesh_owner.allocate_rid(); }
 
@@ -6828,7 +6831,9 @@ void GLES3::MeshStorage::multimesh_vertex_attrib_setup(GLuint p_instance_buffer,
 	}
 }
 
-/* SKELETON API */
+// ---------------------------------------------------------------------------
+// MeshStorage — Skeleton API
+// ---------------------------------------------------------------------------
 
 RID MeshStorage::skeleton_allocate() { return skeleton_owner.allocate_rid(); }
 
@@ -7054,11 +7059,11 @@ void MeshStorage::skeleton_update_dependency(RID p_skeleton, DependencyTracker* 
 
 #endif // GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// ParticlesStorage — Particles API & GPU Simulation
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
 
 using namespace GLES3;
 
@@ -8471,7 +8476,9 @@ bool ParticlesStorage::particles_is_inactive(RID p_particles)
 	return !particles->emitting && particles->inactive;
 }
 
-/* PARTICLES COLLISION API */
+// ---------------------------------------------------------------------------
+// ParticlesStorage — Particles Collision API
+// ---------------------------------------------------------------------------
 
 RID ParticlesStorage::particles_collision_allocate()
 {
@@ -8756,7 +8763,9 @@ Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles
 	return &std::get<13>(*pc);
 }
 
-/* Particles collision instance */
+// ---------------------------------------------------------------------------
+// ParticlesStorage — Particles Collision Instance API
+// ---------------------------------------------------------------------------
 
 RID ParticlesStorage::particles_collision_instance_create(RID p_collision)
 {

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_gui_controls.h                                                  */
+/*  scene_gui_controls.hh                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1346,8 +1346,6 @@ public:
 };
 
 #include "core/io/ip.hh"
-
-/*************************************************************************/
 
 class LabelSettings : public Resource
 {
@@ -7338,7 +7336,6 @@ public:
 	int get_index();
 
 #ifdef DEV_ENABLED
-	// This debugging code can be removed once the current refactoring of this class is complete.
 	void validate_cache() const;
 #else
 	void validate_cache() const {}

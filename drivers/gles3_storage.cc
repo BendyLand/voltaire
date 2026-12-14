@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  gles3_storage.cpp                                                     */
+/*  gles3_storage.cc                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -58,16 +58,13 @@
 #ifdef GLES3_ENABLED
 #include "main/splash.gen.h"
 
-#include "servers/display/display_server.hh"
-
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 using namespace GLES3;
 
-/* Light API */
+// ---------------------------------------------------------------------------
+// LightStorage — Light API
+// ---------------------------------------------------------------------------
 
 void GLES3::LightStorage::_light_initialize(RID p_light, RSE::LightType p_type)
 {
@@ -468,7 +465,9 @@ AABB GLES3::LightStorage::light_get_aabb(RID p_light)
 	ERR_FAIL_V(AABB());
 }
 
-/* LIGHT INSTANCE API */
+// ---------------------------------------------------------------------------
+// LightStorage — Light Instance API
+// ---------------------------------------------------------------------------
 
 RID GLES3::LightStorage::light_instance_create(RID p_light)
 {
@@ -549,7 +548,9 @@ void GLES3::LightStorage::light_instance_mark_visible(RID p_light_instance)
 	light_instance->last_scene_pass = RasterizerSceneGLES3::get_scene_pass();
 }
 
-/* PROBE API */
+// ---------------------------------------------------------------------------
+// LightStorage — Reflection Probe & Atlas API
+// ---------------------------------------------------------------------------
 
 RID GLES3::LightStorage::reflection_probe_allocate()
 {
@@ -1238,7 +1239,9 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_inst
 	return std::get<5>(*atlas)[std::get<1>(*rpi)].second[p_index];
 }
 
-/* LIGHTMAP CAPTURE */
+// ---------------------------------------------------------------------------
+// LightStorage — Lightmap Capture & Instance API
+// ---------------------------------------------------------------------------
 
 RID GLES3::LightStorage::lightmap_allocate() { return lightmap_owner.allocate_rid(); }
 
@@ -1475,7 +1478,9 @@ void GLES3::LightStorage::lightmap_instance_set_transform(
 	li->second = p_transform;
 }
 
-/* SHADOW ATLAS API */
+// ---------------------------------------------------------------------------
+// LightStorage — Shadow Atlas & Directional Shadow API
+// ---------------------------------------------------------------------------
 
 RID GLES3::LightStorage::shadow_atlas_create()
 {
@@ -2003,11 +2008,11 @@ void GLES3::LightStorage::initialize()
 
 #endif // !GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// MaterialStorage — Global Shader Uniforms, Shaders & Materials
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
 
 using namespace GLES3;
 
@@ -2697,11 +2702,6 @@ void GLES3::MaterialStorage::shader_set_code(RID p_shader, const String& p_code)
 	}
 	else if (mode_string == "sky") {
 		new_mode = RSE::SHADER_SKY;
-		/*
-		}
-		else if (mode_string == "fog") {
-			new_mode = RSE::SHADER_FOG;
-			*/
 	}
 	else if (mode_string == "texture_blit") {
 		new_mode = RSE::SHADER_TEXTURE_BLIT;
@@ -3173,24 +3173,6 @@ void ShaderData::_set_code_canvas(const String& p_code)
 	uses_screen_texture = std::get<11>(gen_code);
 	uses_screen_texture_mipmaps = std::get<10>(gen_code);
 
-#if 0
-	print_line("**compiling shader:");
-	print_line("**defines:\n");
-	for (int i = 0; i < std::get<0>(gen_code).size(); i++) {
-		print_line(std::get<0>(gen_code)[i]);
-	}
-
-	HashMap<String, String>::Iterator el = std::get<6>(gen_code).begin();
-	while (el) {
-		print_line("\n**code " + el->key + ":\n" + el->value);
-		++el;
-	}
-
-	print_line("\n**uniforms:\n" + std::get<4>(gen_code));
-	print_line("\n**vertex_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX]);
-	print_line("\n**fragment_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT]);
-#endif
-
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(std::get<1>(gen_code));
 
@@ -3311,24 +3293,6 @@ void ShaderData::_set_code_sky(const String& p_code)
 	if (version.is_null()) {
 		version = std::get<1>(*MaterialStorage::shaders).version_create();
 	}
-
-#if 0
-	print_line("**compiling shader:");
-	print_line("**defines:\n");
-	for (int i = 0; i < std::get<0>(gen_code).size(); i++) {
-		print_line(std::get<0>(gen_code)[i]);
-	}
-
-	HashMap<String, String>::Iterator el = std::get<6>(gen_code).begin();
-	while (el) {
-		print_line("\n**code " + el->key + ":\n" + el->value);
-		++el;
-	}
-
-	print_line("\n**uniforms:\n" + std::get<4>(gen_code));
-	print_line("\n**vertex_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX]);
-	print_line("\n**fragment_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT]);
-#endif
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(std::get<1>(gen_code));
@@ -3584,24 +3548,6 @@ void ShaderData::_set_code_scene(const String& p_code)
 	}
 #endif
 
-#if 0
-	print_line("**compiling shader:");
-	print_line("**defines:\n");
-	for (int i = 0; i < std::get<0>(gen_code).size(); i++) {
-		print_line(std::get<0>(gen_code)[i]);
-	}
-
-	HashMap<String, String>::Iterator el = std::get<6>(gen_code).begin();
-	while (el) {
-		print_line("\n**code " + el->key + ":\n" + el->value);
-		++el;
-	}
-
-	print_line("\n**uniforms:\n" + std::get<4>(gen_code));
-	print_line("\n**vertex_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX]);
-	print_line("\n**fragment_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT]);
-#endif
-
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(std::get<1>(gen_code));
 
@@ -3732,24 +3678,6 @@ void ShaderData::_set_code_tex_blit(const String& p_code)
 	}
 
 	blend_mode = BlendMode(blend_modei);
-
-#if 0
-	print_line("**compiling shader:");
-	print_line("**defines:\n");
-	for (int i = 0; i < std::get<0>(gen_code).size(); i++) {
-		print_line(std::get<0>(gen_code)[i]);
-	}
-
-	HashMap<String, String>::Iterator el = std::get<6>(gen_code).begin();
-	while (el) {
-		print_line("\n**code " + el->key + ":\n" + el->value);
-		++el;
-	}
-
-	print_line("\n**uniforms:\n" + std::get<4>(gen_code));
-	print_line("\n**vertex_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX]);
-	print_line("\n**fragment_globals:\n" + std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT]);
-#endif
 
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(std::get<1>(gen_code));
@@ -4398,11 +4326,11 @@ void GLES3::MaterialStorage::finalize()
 
 #endif // !GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// TextureStorage — Textures, Atlases, Decals & Render Targets
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
 
 using namespace GLES3;
 
@@ -4506,7 +4434,9 @@ void GLES3::TextureStorage::_tex_blit_shader_free()
 	}
 }
 
-/* Canvas Texture API */
+// ---------------------------------------------------------------------------
+// TextureStorage — Canvas Texture API
+// ---------------------------------------------------------------------------
 
 RID GLES3::TextureStorage::canvas_texture_allocate() { return canvas_texture_owner.allocate_rid(); }
 
@@ -4566,7 +4496,9 @@ void GLES3::TextureStorage::canvas_texture_set_texture_repeat(
 	ct->texture_repeat = p_repeat;
 }
 
-/* Texture API */
+// ---------------------------------------------------------------------------
+// TextureStorage — Texture API
+// ---------------------------------------------------------------------------
 
 static inline Error _get_gl_uncompressed_format(const Ref<Image>& p_image, Image::Format p_format,
 	Image::Format& r_real_format, GLenum& r_gl_format, GLenum& r_gl_internal_format,
@@ -6452,7 +6384,9 @@ void GLES3::TextureStorage::texture_bind(RID p_texture, uint32_t p_texture_no)
 	glBindTexture(texture->target, texture->tex_id);
 }
 
-/* TEXTURE ATLAS API */
+// ---------------------------------------------------------------------------
+// TextureStorage — Texture & Decal Atlas API
+// ---------------------------------------------------------------------------
 
 void GLES3::TextureStorage::texture_add_to_texture_atlas(RID p_texture)
 {
@@ -6703,7 +6637,9 @@ void GLES3::TextureStorage::decal_set_normal_fade(RID p_decal, float p_fade) {}
 
 AABB GLES3::TextureStorage::decal_get_aabb(RID p_decal) { return AABB(); }
 
-/* RENDER TARGET API */
+// ---------------------------------------------------------------------------
+// TextureStorage — Render Target & SDF API
+// ---------------------------------------------------------------------------
 
 void GLES3::TextureStorage::_update_render_target_color(RenderTarget* rt)
 {
@@ -7144,7 +7080,6 @@ void GLES3::TextureStorage::render_target_free(RID p_rid)
 		if (rt->overridden_color.is_null()) {
 			texture_free(rt->texture);
 		}
-		// memdelete(t);
 	}
 	render_target_owner.free(p_rid);
 }
@@ -8079,7 +8014,9 @@ String GLES3::TextureStorage::get_framebuffer_error(GLenum p_status)
 	}
 }
 
-/* Lifecycle & Defaults */
+// ---------------------------------------------------------------------------
+// TextureStorage — Lifecycle & Default Textures
+// ---------------------------------------------------------------------------
 
 void GLES3::TextureStorage::initialize()
 {

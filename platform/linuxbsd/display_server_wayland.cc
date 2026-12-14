@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  display_server_wayland.cpp                                            */
+/*  display_server_wayland.cc                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -76,6 +76,10 @@
 
 #define WAYLAND_MAX_FRAME_TIME_US (1'000'000)
 #define WINDOW_READY_TIMEOUT_MS (10'000)
+
+// ---------------------------------------------------------------------------
+// Window Events, Input Dispatch, TTS & System Theme
+// ---------------------------------------------------------------------------
 
 String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Context p_context)
 {
@@ -380,6 +384,10 @@ Color DisplayServerWayland::get_accent_color() const
 
 void DisplayServerWayland::beep() const { wayland_thread.beep(); }
 
+// ---------------------------------------------------------------------------
+// Mouse, Clipboard & Primary Selection
+// ---------------------------------------------------------------------------
+
 void DisplayServerWayland::_mouse_update_mode()
 {
 	DisplayServerEnums::MouseMode wanted_mouse_mode =
@@ -592,6 +600,10 @@ String DisplayServerWayland::clipboard_get_primary() const
 	return String::utf8((const char*)data.ptr(), data.size());
 }
 
+// ---------------------------------------------------------------------------
+// Screen & Monitor Management
+// ---------------------------------------------------------------------------
+
 int DisplayServerWayland::get_screen_count() const
 {
 	MutexLock mutex_lock(wayland_thread.mutex);
@@ -727,6 +739,10 @@ bool DisplayServerWayland::screen_is_kept_on() const
 	return wayland_thread.window_get_idle_inhibition(DisplayServerEnums::MAIN_WINDOW_ID);
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// Window Management, IME, VSync & HDR Output
+// ---------------------------------------------------------------------------
 
 Vector<DisplayServerEnums::WindowID> DisplayServerWayland::get_window_list() const
 {
@@ -1576,6 +1592,10 @@ float DisplayServerWayland::window_get_output_max_linear_value(
 	return 1.0f;
 }
 
+// ---------------------------------------------------------------------------
+// Cursor, Process Embedding, XKB Keyboard & Event Processing
+// ---------------------------------------------------------------------------
+
 void DisplayServerWayland::cursor_set_shape(DisplayServerEnums::CursorShape p_shape)
 {
 	ERR_FAIL_INDEX(p_shape, DisplayServerEnums::CURSOR_MAX);
@@ -1997,6 +2017,10 @@ void DisplayServerWayland::process_events()
 	Input::flush_buffered_events();
 }
 
+// ---------------------------------------------------------------------------
+// OpenGL/Vulkan Contexts & Server Lifecycle
+// ---------------------------------------------------------------------------
+
 void DisplayServerWayland::release_rendering_thread()
 {
 #ifdef GLES3_ENABLED
@@ -2066,9 +2090,6 @@ DisplayServerDriver* DisplayServerWayland::create_func(const String& p_rendering
 	uint32_t p_flags, const Point2i* p_position, const Size2i& p_resolution, int p_screen,
 	DisplayServerEnums::Context p_context, int64_t p_parent_window, Error& r_error)
 {
-	// Reject native Wayland and bail early
-	// WARN_PRINT("Native Wayland support is currently disabled. Please run through X11/Xwayland via "
-	// 		   "'--display-driver x11'.");
 	r_error = ERR_UNAVAILABLE;
 	return nullptr;
 }
@@ -2453,6 +2474,11 @@ void register_wayland_display_server_driver()
 #endif
 
 #endif // WAYLAND_ENABLED
+
+// ---------------------------------------------------------------------------
+// Wayland Editor Process Embedder Proxy (WaylandEmbedder)
+// ---------------------------------------------------------------------------
+
 #ifdef WAYLAND_ENABLED
 
 #ifdef TOOLS_ENABLED
@@ -2857,8 +2883,6 @@ String WaylandEmbedder::stringify_message_body(ProxyDirection p_direction, const
 
 				String new_interface_name = "[ERROR]";
 
-				//uint32_t new_version = std::get<1>(*p_object);
-
 				if (new_interface) {
 					new_interface_name = new_interface->name;
 				} else if (last_str_len != 0) {
@@ -2866,7 +2890,6 @@ String WaylandEmbedder::stringify_message_body(ProxyDirection p_direction, const
 					// string and an unsigned integer representing the interface and the
 					// version requested.
 					new_interface_name = String::utf8((char *)(body + last_str_buf_idx + 1), last_str_len);
-					//new_version = body[arg_idx - 1];
 				}
 
 				bool is_local = false;

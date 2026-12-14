@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_gui_text_editors.cpp                                          */
+/*  scene_gui_text_editors.cc                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -58,7 +58,19 @@
 #include "core/version_generated.gen.h"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// RichTextLabel
+// ---------------------------------------------------------------------------
 
+Rect2i _merge_or_copy_rect(const Rect2i& p_a, const Rect2i& p_b)
+{
+	if (!p_a.has_area()) {
+		return p_b;
+	}
+	else {
+		return p_a.merge(p_b);
+	}
+}
 
 void RichTextLabel::Item::_clear_children()
 { // Only ever called on main or a paragraph (Line).
@@ -134,16 +146,6 @@ RichTextLabel::Item::~Item()
 	} break;
 	default:
 		break;
-	}
-}
-
-Rect2i _merge_or_copy_rect(const Rect2i& p_a, const Rect2i& p_b)
-{
-	if (!p_a.has_area()) {
-		return p_b;
-	}
-	else {
-		return p_a.merge(p_b);
 	}
 }
 
@@ -668,7 +670,6 @@ void RichTextLabel::_find_click(Item* p_frame, const Point2i& p_click,
 	if (text_rect.size.y > total_height) {
 		switch (vertical_alignment) {
 		case VERTICAL_ALIGNMENT_TOP: {
-			// Nothing.
 		} break;
 		case VERTICAL_ALIGNMENT_CENTER: {
 			vbegin = (text_rect.size.y - total_height) / 2;
@@ -1372,10 +1373,8 @@ Size2 RichTextLabel::_get_image_size(
 {
 	Size2 ret;
 	if (p_width > 0) {
-		// custom width
 		ret.width = p_width;
 		if (p_height > 0) {
-			// custom height
 			ret.height = p_height;
 		}
 		else {
@@ -1390,7 +1389,6 @@ Size2 RichTextLabel::_get_image_size(
 	}
 	else {
 		if (p_height > 0) {
-			// custom height
 			ret.height = p_height;
 			// calculate width to keep aspect ratio
 			if (p_region.has_area()) {
@@ -2002,7 +2000,7 @@ String RichTextLabel::_get_line_text(Item* p_frame, int p_line) const
 	}
 
 	if (!sel_from_line_found) {
-		return txt; // Empty.
+		return txt;
 	}
 
 	int chars = -1; // Unless the current line is the `to` line.
@@ -2490,8 +2488,6 @@ Control::CursorShape RichTextLabel::get_cursor_shape(const Vector2& p_pos) const
 	return Control::CURSOR_ARROW;
 }
 
-// --- rich_text_label.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 void RichTextLabel::_push_font_bind_compat_79053(const Ref<Font>& p_font, int p_size)
@@ -2504,6 +2500,10 @@ void RichTextLabel::_push_font_bind_compat_79053(const Ref<Font>& p_font, int p_
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// TextEdit::Text
+// ---------------------------------------------------------------------------
 
 void TextEdit::Text::set_font(const Ref<Font>& p_font)
 {
@@ -2731,10 +2731,6 @@ void TextEdit::Text::invalidate_all_lines()
 	tab_size_dirty = false;
 }
 
-void TextEdit::_selection_changed(int p_caret) {}
-
-void TextEdit::set_text_direction(TextDirection p_text_direction) {}
-
 void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {}
 
 void TextEdit::Text::invalidate_font()
@@ -2919,6 +2915,15 @@ bool TextEdit::Text::is_custom_word_separators_enabled() const
 	return use_custom_word_separators;
 }
 
+void TextEdit::Text::set_custom_word_separators(const String& p_separators)
+{
+	if (custom_word_separators == p_separators) {
+		return;
+	}
+	custom_word_separators = p_separators;
+	invalidate_all_lines();
+}
+
 String TextEdit::Text::get_custom_word_separators() const { return custom_word_separators; }
 
 String TextEdit::Text::get_default_word_separators() const
@@ -2944,6 +2949,14 @@ String TextEdit::Text::get_enabled_word_separators() const
 	}
 	return all_separators;
 }
+
+// ---------------------------------------------------------------------------
+// TextEdit
+// ---------------------------------------------------------------------------
+
+void TextEdit::_selection_changed(int p_caret) {}
+
+void TextEdit::set_text_direction(TextDirection p_text_direction) {}
 
 Ref<StyleBox> TextEdit::_get_current_stylebox() const
 {
@@ -3998,7 +4011,7 @@ void TextEdit::redo()
 	_push_current_op();
 
 	if (!has_redo()) {
-		return; // Nothing to do.
+		return;
 	}
 
 	deselect();
@@ -4630,7 +4643,6 @@ void TextEdit::add_caret_at_carets(bool p_below)
 	merge_overlapping_carets();
 	end_multicaret_edit();
 }
-
 
 Vector<int> TextEdit::get_sorted_carets(bool p_include_ignored_carets) const
 {
@@ -6022,15 +6034,6 @@ void TextEdit::set_custom_word_separators(const String& p_separators)
 	text.set_custom_word_separators(p_separators);
 }
 
-void TextEdit::Text::set_custom_word_separators(const String& p_separators)
-{
-	if (custom_word_separators == p_separators) {
-		return;
-	}
-	custom_word_separators = p_separators;
-	invalidate_all_lines();
-}
-
 bool TextEdit::is_custom_word_separators_enabled() const
 {
 	return text.is_custom_word_separators_enabled();
@@ -6038,7 +6041,6 @@ bool TextEdit::is_custom_word_separators_enabled() const
 
 String TextEdit::get_custom_word_separators() const { return text.get_custom_word_separators(); }
 
-// Enable or disable custom word separators.
 void TextEdit::set_use_custom_word_separators(bool p_enabled)
 {
 	text.set_use_custom_word_separators(p_enabled);
@@ -6154,7 +6156,7 @@ void TextEdit::_push_current_op()
 		return;
 	}
 	if (std::get<2>(current_op) == TEXT_OP_NONE) {
-		return; // Nothing to do.
+		return;
 	}
 
 	if (next_operation_is_complex) {
@@ -6196,7 +6198,7 @@ void TextEdit::_do_text_op(const TextOperation& p_op, bool p_reverse)
 void TextEdit::_clear_redo()
 {
 	if (undo_stack_pos == nullptr) {
-		return; // Nothing to clear.
+		return;
 	}
 
 	_push_current_op();
@@ -6998,7 +7000,7 @@ String TextEdit::_get_accessibility_name() const { return String(); }
 
 void TextEdit::_draw_guidelines() {}
 
-/* Code Mode / CodeFeatures implementation */
+// Code-editing features.
 
 void TextEdit::set_indent_size(const int p_size)
 {
@@ -8390,7 +8392,6 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 						continue;
 					}
 
-					/* search the line */
 					bool match = true;
 					const char32_t* start_key = delimiters[d].second.first.get_data();
 					for (int k = 0; k < start_key_length; k++) {
@@ -8427,7 +8428,6 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 			}
 
 			/* if we are in one find the end key */
-			/* search the line */
 			int region_end_index = -1;
 			int end_key_length = delimiters[in_region].second.second.length();
 			const char32_t* end_key = delimiters[in_region].second.second.get_data();
@@ -8689,8 +8689,6 @@ void TextEdit::_code_line_col_changed()
 
 void TextEdit::_code_text_changed() {}
 
-// --- text_edit.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 void TextEdit::_set_selection_mode_bind_compat_86978(
@@ -8708,5 +8706,4 @@ Point2i TextEdit::_get_line_column_at_pos_bind_compat_100913(
 void TextEdit::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-
 

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  net_socket.h                                                          */
+/*  net_socket.hh                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,9 +32,21 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <tuple>
 
+#include "core/io/file_access.hh"
 #include "core/io/ip.hh"
+#include "core/math/vector2.hh"
+#include "core/os/mutex.hh"
+#include "core/string/ustring.hh"
+#include "core/templates/list.hh"
+#include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// NetSocket
+// ---------------------------------------------------------------------------
 
 class NetSocket final : public RefCounted
 {
@@ -215,6 +227,10 @@ public:
 using NetSocketUnix = NetSocket;
 using NetSocketWinSock = NetSocket;
 
+// ---------------------------------------------------------------------------
+// Cryptography & TLS
+// ---------------------------------------------------------------------------
+
 class HashingContext : public RefCounted
 {
 public:
@@ -369,13 +385,6 @@ public:
 	~Crypto();
 };
 
-#include "core/typedefs.hh"
-
-#include <cstddef>
-#include <cstdint>
-
-class String;
-
 namespace CryptoCore
 {
 	extern bool initialized;
@@ -465,9 +474,12 @@ public:
 	void finish();
 };
 
+// ---------------------------------------------------------------------------
+// Resource Loading
+// ---------------------------------------------------------------------------
+
 namespace ResourceLoaderConstants
 {
-
 enum CacheMode
 {
 	CACHE_MODE_IGNORE,
@@ -476,10 +488,7 @@ enum CacheMode
 	CACHE_MODE_IGNORE_DEEP,
 	CACHE_MODE_REPLACE_DEEP,
 };
-
 } // namespace ResourceLoaderConstants
-
-#include "core/os/mutex.hh"
 
 namespace CoreBind
 {
@@ -491,8 +500,7 @@ class ConditionVariable;
 template <int Tag> class SafeBinaryMutex;
 
 /*
- * Plain C function-pointer resource loader table (replaces ResourceFormatLoader /
- * ResourceFormatLoaderBinary / ResourceFormatLoaderText virtual inheritance hierarchy).
+ * Function-pointer dispatch table for loading resources of a specific format.
  */
 class ResourceFormatLoader final : public RefCounted
 {
@@ -837,8 +845,9 @@ public:
 	static void finalize();
 };
 
-#include "core/io/file_access.hh"
-#include "core/math/vector2.hh"
+// ---------------------------------------------------------------------------
+// Image & ImageLoader
+// ---------------------------------------------------------------------------
 
 /**
  * Image storage class. This is used to store an image in user memory, as well as
@@ -1338,8 +1347,6 @@ public:
 
 	void copy_internals_from(const Ref<Image>& p_image);
 };
-#include "core/string/ustring.hh"
-#include "core/templates/list.hh"
 
 class ImageFormatLoader final : public RefCounted
 {
@@ -1399,9 +1406,12 @@ namespace ImageLoader
 	void cleanup();
 } // namespace ImageLoader
 
+// ---------------------------------------------------------------------------
+// Resource Saving & Binary Serialization
+// ---------------------------------------------------------------------------
+
 /*
- * Plain C function-pointer resource saver table (replaces ResourceFormatSaver /
- * ResourceFormatSaverBinary / ResourceFormatSaverText virtual inheritance hierarchy).
+ * Function-pointer dispatch table for saving resources in a specific format.
  */
 class ResourceFormatSaver final : public RefCounted
 {
@@ -1496,7 +1506,7 @@ public:
 	static void remove_custom_savers();
 };
 
-/* Plain C-style binary resource reader state. */
+/* Binary resource reader state. */
 struct ResourceLoaderBinary
 {
 	bool translation_remapped = false;
@@ -1558,7 +1568,7 @@ struct ResourceLoaderBinary
 	void get_classes_used(Ref<FileAccess> p_file, HashSet<String>* p_classes);
 };
 
-/* Plain C-style binary resource writer state (non-virtual, non-inheriting). */
+/* Binary resource writer state. */
 struct BinaryResourceSaver
 {
 	enum
@@ -1611,6 +1621,10 @@ Error png_to_image(const uint8_t *p_source, size_t p_size, bool p_force_linear, 
 // Contents of p_buffer is unspecified if error returned.
 Error image_to_png(const Ref<Image> &p_image, Vector<uint8_t> &p_buffer);
 } // namespace PNGDriverCommon
+
+// ---------------------------------------------------------------------------
+// Resource Importing
+// ---------------------------------------------------------------------------
 
 class ResourceImporter;
 
@@ -1689,9 +1703,8 @@ namespace ResourceFormatImporter
 		String& r_import_group_file);
 } // namespace ResourceFormatImporter
 
-
 /*
- * Plain C-style tagged resource importer descriptor (zero virtual methods, zero subclasses).
+ * Tagged resource importer descriptor and format dispatch callbacks.
  */
 class ResourceImporter final : public RefCounted
 {
@@ -1962,6 +1975,10 @@ static inline double decode_double(const uint8_t* p_arr)
 
 Vector<float> vector3_to_float32_array(const Vector3* p_vecs, size_t p_count);
 
+// ---------------------------------------------------------------------------
+// ConfigFile, PList, JSON & XMLParser
+// ---------------------------------------------------------------------------
+
 class ConfigFile : public RefCounted
 {
 	Error _internal_load(const String& p_path, Ref<FileAccess> p_file);
@@ -2039,8 +2056,6 @@ public:
 
 	Ref<PListNode> get_root();
 };
-
-/*************************************************************************/
 
 class PListNode : public RefCounted
 {
@@ -2211,9 +2226,12 @@ public:
 	~XMLParser();
 };
 
+// ---------------------------------------------------------------------------
+// StreamPeer, HTTPClient, PacketPeer & SocketServer
+// ---------------------------------------------------------------------------
+
 /**
- * Plain C-style tagged stream peer data type (replaces StreamPeer / StreamPeerBuffer /
- * StreamPeerGZIP / StreamPeerTLS / StreamPeerSocket virtual inheritance hierarchy).
+ * Tagged byte-stream transport supporting memory buffers, GZIP compression, TLS, and TCP/Unix sockets.
  */
 class StreamPeer final : public RefCounted
 {
@@ -2249,14 +2267,14 @@ public:
 		TLS_STATUS_ERROR_HOSTNAME_MISMATCH = 4,
 	};
 
-	// Plain C-style data record for in-memory byte buffer streams (KIND_BUFFER).
+	// State for in-memory byte buffer streams (KIND_BUFFER).
 	struct BufferData
 	{
 		Vector<uint8_t> data;
 		int pointer = 0;
 	};
 
-	// Plain C-style data record for zlib/gzip compression streams (KIND_GZIP).
+	// State for zlib/gzip compression streams (KIND_GZIP).
 	struct GzipData
 	{
 		void* ctx = nullptr; // Holds z_stream instance.
@@ -2265,7 +2283,7 @@ public:
 		Vector<uint8_t> buffer;
 	};
 
-	// Plain C-style data record for TCP / Unix domain socket streams (KIND_SOCKET).
+	// State for TCP / Unix domain socket streams (KIND_SOCKET).
 	struct SocketData
 	{
 		Domain domain = DOMAIN_TCP;
@@ -2849,8 +2867,10 @@ public:
 	~SocketServer();
 };
 
-//@ TODO, excellent candidate for THREAD_SAFE MACRO, should go through all these and add THREAD_SAFE
-// where it applies
+// ---------------------------------------------------------------------------
+// DirAccess, Virtual FileAccess Backends & Archives
+// ---------------------------------------------------------------------------
+
 class DirAccess : public RefCounted
 {
 public:

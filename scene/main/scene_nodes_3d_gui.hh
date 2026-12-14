@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_3d_gui.h                                                  */
+/*  scene_nodes_3d_gui.hh                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -4707,7 +4707,7 @@ public:
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
 
-// Plain non-virtual composed component for 3D collision state (shared by PhysicsBody3D and Area3D).
+// Composed 3D collision state shared by PhysicsBody3D and Area3D.
 // Supports both inline ShapeSlots directly on the body/area and child CollisionShape3D/CollisionPolygon3D owners.
 struct CollisionState3D {
 	enum DisableMode {

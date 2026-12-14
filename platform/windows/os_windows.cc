@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  os_windows.cpp                                                        */
+/*  os_windows.cc                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -33,7 +33,10 @@
 #include "core/io/packet_peer_udp.hh"
 
 #include "servers/display/display_server.hh"
-// --- Inlined from platform/windows/lang_table.h ---
+// ---------------------------------------------------------------------------
+// Windows Locale Language Table
+// ---------------------------------------------------------------------------
+
 #include <windef.h>
 
 #include <tuple>
@@ -190,10 +193,12 @@ static const _WinLocale _win_locales[] = {
 	{ nullptr, 0, 0 },
 };
 
-// --- End platform/windows/lang_table.h ---
+// ---------------------------------------------------------------------------
+// OS_Windows: Core Lifecycle & Debugging
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #include "core/debugger/script_debugger.h"
 #include "core/os/os.hh"
 #include "core/version_generated.gen.h"
@@ -616,6 +621,10 @@ void debug_dynamic_library_check_dependencies(const String &p_path, HashSet<Stri
 	}
 }
 #endif
+
+// ---------------------------------------------------------------------------
+// OS_Windows: Dynamic Libraries & Hardware Info
+// ---------------------------------------------------------------------------
 
 Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
 	String path = p_path;
@@ -1051,6 +1060,10 @@ bool OS_Windows::get_user_prefers_integrated_gpu() const {
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// OS_Windows: Date, Time, Encodings & Memory
+// ---------------------------------------------------------------------------
+
 OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
 	SYSTEMTIME systemtime;
 	if (p_utc) {
@@ -1425,6 +1438,10 @@ Dictionary OS_Windows::get_memory_info() const {
 
 	return meminfo;
 }
+
+// ---------------------------------------------------------------------------
+// OS_Windows: Process Execution & Lifecycle
+// ---------------------------------------------------------------------------
 
 Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String> &p_arguments, bool p_blocking) {
 #define CLEAN_PIPES \
@@ -1837,6 +1854,10 @@ String OS_Windows::get_cwd() const {
 	GetCurrentDirectoryW(real_current_dir_name.size(), (LPWSTR)real_current_dir_name.ptrw());
 	return String::utf16((const char16_t *)real_current_dir_name.get_data()).trim_prefix(R"(\\?\)").replace_char('\\', '/');
 }
+
+// ---------------------------------------------------------------------------
+// OS_Windows: System Fonts, Environment & Paths
+// ---------------------------------------------------------------------------
 
 Vector<String> OS_Windows::get_system_fonts() const {
 	if (!dwrite_init) {
@@ -3079,7 +3100,10 @@ OS_Windows::~OS_Windows() {
 }
 
 
-// --- Merged from platform/windows/windows_terminal_logger.cpp ---
+// ---------------------------------------------------------------------------
+// WindowsTerminalLogger
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #ifdef WINDOWS_ENABLED
@@ -3093,8 +3117,10 @@ OS_Windows::~OS_Windows() {
 
 #endif // WINDOWS_ENABLED
 
+// ---------------------------------------------------------------------------
+// WindowsUtils (PDB & Symbol Copy Helpers)
+// ---------------------------------------------------------------------------
 
-// --- Merged from platform/windows/windows_utils.cpp ---
 #include "servers/display/display_server.hh"
 
 #ifdef WINDOWS_ENABLED
@@ -3341,7 +3367,10 @@ void WindowsUtils::remove_temp_pdbs(const String &p_dll_path) {
 #endif // WINDOWS_ENABLED
 
 
-// --- Merged from platform/windows/godot_windows.cpp ---
+// ---------------------------------------------------------------------------
+// Windows Main & LibGodot Entry Points
+// ---------------------------------------------------------------------------
+
 #if !defined(LIBGODOT_ENABLED)
 #include "servers/display/display_server.hh"
 
@@ -3467,7 +3496,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif // !defined(LIBGODOT_ENABLED)
 
 
-// --- Merged from platform/windows/libgodot_windows.cpp ---
 #if defined(LIBGODOT_ENABLED)
 #include "servers/display/display_server.hh"
 
@@ -3511,7 +3539,10 @@ void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
 }
 #endif // defined(LIBGODOT_ENABLED)
 
-// --- Merged from platform/windows/key_mapping_windows.cpp ---
+// ---------------------------------------------------------------------------
+// KeyMappingWindows
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #include "core/io/ip.hh"
@@ -3927,7 +3958,10 @@ KeyLocation KeyMappingWindows::get_location(unsigned int p_code, bool p_extended
 }
 
 
-// --- Merged from platform/windows/native_menu_windows.cpp ---
+// ---------------------------------------------------------------------------
+// NativeMenuWindows
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -5134,34 +5168,9 @@ NativeMenuWindows::NativeMenuWindows() {}
 NativeMenuWindows::~NativeMenuWindows() {}
 
 
-// === Merged from drivers/wasapi/audio_driver_wasapi.cpp ===
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// AudioDriverWASAPI
+// ---------------------------------------------------------------------------
 
 #ifdef WASAPI_ENABLED
 
@@ -6188,36 +6197,11 @@ AudioDriverWASAPI::AudioDriverWASAPI() {
 
 #endif // WASAPI_ENABLED
 
-// === Merged from drivers/xaudio2/audio_driver_xaudio2.cpp ===
-#ifdef XAUDIO2_ENABLED
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// AudioDriverXAudio2
+// ---------------------------------------------------------------------------
 
+#ifdef XAUDIO2_ENABLED
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -6370,7 +6354,10 @@ AudioDriverXAudio2::AudioDriverXAudio2() {
 }
 #endif // XAUDIO2_ENABLED
 
-// === Merged from platform/windows/crash_handler_windows_seh.cpp & crash_handler_windows_signal.cpp ===
+// ---------------------------------------------------------------------------
+// Crash Handler & Process Lifecycle (SEH & Signal)
+// ---------------------------------------------------------------------------
+
 #if defined(_MSC_VER)
 #include "servers/display/display_server.hh"
 

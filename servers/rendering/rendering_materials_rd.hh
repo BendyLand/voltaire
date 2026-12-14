@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_materials_rd.h                                              */
+/*  rendering_materials_rd.hh                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1919,8 +1919,7 @@ class Texture3D;
 class Shader : public Resource
 {
 public:
-	// Must be kept in sync with the List<String> of shader types in
-	// `servers/rendering/shader_types.cpp`.
+	// Must be kept in sync with the List<String> of shader types in ShaderTypes.
 	enum Mode
 	{
 		MODE_SPATIAL,
@@ -1959,7 +1958,6 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
-	// void set_mode(Mode p_mode);
 	virtual Mode get_mode() const;
 
 	virtual void set_path(const String& p_path, bool p_take_over = false) override;
@@ -1987,9 +1985,8 @@ public:
 #include "core/templates/rb_set.hh"
 
 /**
- * Plain C-style tagged material resource data type (replaces Material / ShaderMaterial /
- * StandardMaterial3D / CanvasItemMaterial / ParticleProcessMaterial / SkyMaterial virtual
- * inheritance hierarchy).
+ * Tagged material resource supporting spatial 3D, custom shader, 2D canvas item, GPU particle
+ * process, and sky/fog materials.
  */
 class Material final : public Resource
 {
@@ -2328,7 +2325,7 @@ public:
 	};
 	using SkyMode = Mode;
 
-	// Plain C-style reference-counted generated shader cache entry.
+	// Reference-counted generated shader cache entry.
 	struct CachedShaderEntry
 	{
 		RID shader;
@@ -2336,7 +2333,7 @@ public:
 	};
 	using ShaderData = CachedShaderEntry;
 
-	// Plain C-style bitfield key for generated StandardMaterial3D spatial shaders.
+	// Bitfield key for generated StandardMaterial3D spatial shaders.
 	struct Standard3DMaterialKey
 	{
 		uint64_t texture_filter : Math::get_num_bits(TEXTURE_FILTER_MAX - 1);
@@ -2391,7 +2388,7 @@ public:
 	using CanvasItemMaterialKey = uint32_t;
 	static constexpr CanvasItemMaterialKey INVALID_CANVAS_MATERIAL_KEY = 1u << 9;
 
-	// Plain C-style bitfield key for generated ParticleProcessMaterial compute shaders.
+	// Bitfield key for generated ParticleProcessMaterial compute shaders.
 	struct ParticleProcessMaterialKey
 	{
 		uint64_t texture_mask : PARAM_MAX;
@@ -2433,7 +2430,7 @@ public:
 		}
 	};
 
-	// Plain C-style data record for custom user-shader materials (KIND_SHADER).
+	// Custom user-shader material state (KIND_SHADER).
 	struct ShaderMaterialState
 	{
 		Ref<Shader> shader;
@@ -2441,7 +2438,7 @@ public:
 		Mutex material_rid_mutex;
 	};
 
-	// Plain C-style data record for PBR / spatial 3D materials (KIND_STANDARD_3D).
+	// PBR / spatial 3D material state (KIND_STANDARD_3D).
 	struct Standard3DState
 	{
 		Mutex material_rid_mutex;
@@ -2593,7 +2590,7 @@ public:
 		}
 	};
 
-	// Plain C-style data record for 2D canvas item & texture-blit materials (KIND_CANVAS_ITEM).
+	// 2D canvas item and texture-blit material state (KIND_CANVAS_ITEM).
 	struct CanvasItemState
 	{
 		CanvasItemMaterialKey current_key = INVALID_CANVAS_MATERIAL_KEY;
@@ -2618,7 +2615,7 @@ public:
 		}
 	};
 
-	// Plain C-style data record for GPU particle process materials (KIND_PARTICLE_PROCESS).
+	// GPU particle process material state (KIND_PARTICLE_PROCESS).
 	struct ParticleProcessState
 	{
 		ParticleProcessMaterialKey current_key;
@@ -2700,7 +2697,7 @@ public:
 		explicit ParticleProcessState(Material* p_owner) : element(p_owner) {}
 	};
 
-	// Plain C-style data record for procedural/panorama/physical sky & fog materials (KIND_SKY).
+	// Procedural, panorama, and physical sky & fog material state (KIND_SKY).
 	struct SkyState
 	{
 		Mode mode = MODE_PROCEDURAL;

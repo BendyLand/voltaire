@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  core_math_geometry.cpp                                                */
+/*  core_math_geometry.cc                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,7 +54,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Geometry3D
+// ---------------------------------------------------------------------------
 
 void Geometry3D::get_closest_points_between_segments(const Vector3 &p_p0, const Vector3 &p_p1, const Vector3 &p_q0, const Vector3 &p_q1, Vector3 &r_ps, Vector3 &r_qt) {
 	// Based on David Eberly's Computation of Distance Between Line Segments algorithm.
@@ -994,7 +996,9 @@ Vector<int8_t> Geometry3D::generate_sdf8(const Vector<uint32_t> &p_positive, con
 	return sdf8;
 }
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// DynamicBVH & TriangleMesh
+// ---------------------------------------------------------------------------
 
 void DynamicBVH::_delete_node(Node *p_node) {
 	node_allocator.free(p_node);
@@ -1398,8 +1402,6 @@ int DynamicBVH::get_max_depth() const {
 DynamicBVH::~DynamicBVH() {
 	clear();
 }
-
-#include "servers/display/display_server.hh"
 
 int TriangleMesh::_create_bvh(
 	BVH* p_bvh, BVH** p_bb, int p_from, int p_size, int p_depth, int& r_max_depth, int& r_max_alloc)
@@ -1940,6 +1942,10 @@ TriangleMesh::TriangleMesh()
 	max_depth = 0;
 }
 
+// ---------------------------------------------------------------------------
+// Expression
+// ---------------------------------------------------------------------------
+
 bool Expression::_compile_expression()
 {
 	if (!expression_dirty) {
@@ -2011,7 +2017,9 @@ Expression::ENode* Expression::_parse_expression()
 	return nullptr;
 }
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AStar3D, AStar2D & AStarGrid2D
+// ---------------------------------------------------------------------------
 
 int64_t AStar3D::get_available_point_id() const
 {
@@ -2559,6 +2567,20 @@ bool AStar3D::is_point_disabled(int64_t p_id) const
 
 AStar3D::~AStar3D() { clear(); }
 
+#ifndef DISABLE_DEPRECATED
+Vector<int64_t> AStar3D::_get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
+{
+	return get_id_path(p_from_id, p_to_id, false);
+}
+
+Vector<Vector3> AStar3D::_get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
+{
+	return get_point_path(p_from_id, p_to_id, false);
+}
+
+void AStar3D::_bind_compatibility_methods() {}
+#endif // DISABLE_DEPRECATED
+
 int64_t AStar2D::get_available_point_id() const { return astar.get_available_point_id(); }
 
 void AStar2D::add_point(int64_t p_id, const Vector2& p_pos, real_t p_weight_scale)
@@ -2868,22 +2890,7 @@ bool AStar2D::_solve(
 	return found_route;
 }
 
-// --- a_star.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
-
-Vector<int64_t> AStar3D::_get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_id_path(p_from_id, p_to_id, false);
-}
-
-Vector<Vector3> AStar3D::_get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_point_path(p_from_id, p_to_id, false);
-}
-
-void AStar3D::_bind_compatibility_methods() {}
-
 Vector<int64_t> AStar2D::_get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
 {
 	return get_id_path(p_from_id, p_to_id, false);
@@ -2897,8 +2904,6 @@ Vector<Vector2> AStar2D::_get_point_path_bind_compat_88047(int64_t p_from_id, in
 void AStar2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-
-// --- a_star_grid_2d.cpp ---
 
 static real_t heuristic_euclidean(const Vector2i& p_from, const Vector2i& p_to)
 {
@@ -3557,8 +3562,6 @@ Vector<Vector2> AStarGrid2D::get_point_path(
 
 Vector<Vector2i> AStarGrid2D::get_id_path(Vector2i const&, Vector2i const&, bool) {}
 
-// --- a_star_grid_2d.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 Vector<Vector2i> AStarGrid2D::_get_id_path_bind_compat_88047(
@@ -3577,7 +3580,9 @@ void AStarGrid2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Geometry2D & Triangulate
+// ---------------------------------------------------------------------------
 
 VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Walloc-zero")
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
@@ -3936,8 +3941,6 @@ Vector<Vector3i> Geometry2D::partial_pack_rects(const Vector<Vector2i> &p_sizes,
 	return ret;
 }
 
-// --- triangulate.cpp ---
-
 real_t Triangulate::get_area(const Vector<Vector2> &p_contour) {
 	int n = p_contour.size();
 	const Vector2 *c = &p_contour[0];
@@ -4110,17 +4113,9 @@ bool Triangulate::triangulate(const Vector<Vector2> &p_contour, Vector<int> &r_r
 	return true;
 }
 
-#include "servers/display/display_server.hh"
-
-#include <cfloat> // FLT_MAX
-
-//#define DEBUG_CONVEX_HULL
-//#define SHOW_ITERATIONS
-
-// -- GODOT start --
-// Assembly optimizations are not used at the moment.
-//#define USE_X86_64_ASM
-// -- GODOT end --
+// ---------------------------------------------------------------------------
+// ConvexHullComputer & QuickHull
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_ENABLED
 #define CHULL_ASSERT(m_cond) \
@@ -6277,8 +6272,6 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 	return OK;
 }
 
-// --- quick_hull.cpp ---
-
 uint32_t QuickHull::debug_stop_after = 0xFFFFFFFF;
 
 Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_mesh) {
@@ -6708,7 +6701,9 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	return OK;
 }
 
-// --- vector2.cpp ---
+// ---------------------------------------------------------------------------
+// Vector2, Vector2i, Vector3, Vector3i, Vector4 & Vector4i
+// ---------------------------------------------------------------------------
 
 real_t Vector2::angle() const {
 	return Math::atan2(y, x);
@@ -6901,8 +6896,6 @@ Vector2::operator Vector2i() const {
 	return Vector2i(x, y);
 }
 
-// --- vector2i.cpp ---
-
 Vector2i Vector2i::clamp(const Vector2i &p_min, const Vector2i &p_max) const {
 	return Vector2i(
 			CLAMP(x, p_min.x, p_max.x),
@@ -6942,8 +6935,6 @@ Vector2i::operator String() const {
 Vector2i::operator Vector2() const {
 	return Vector2((int32_t)x, (int32_t)y);
 }
-
-// --- vector3.cpp ---
 
 void Vector3::rotate(const Vector3 &p_axis, real_t p_angle) {
 	*this = Basis(p_axis, p_angle).xform(*this);
@@ -7072,8 +7063,6 @@ Vector3::operator Vector3i() const {
 	return Vector3i(x, y, z);
 }
 
-// --- vector3i.cpp ---
-
 Vector3i::Axis Vector3i::min_axis_index() const {
 	return x < y ? (x < z ? Vector3i::AXIS_X : Vector3i::AXIS_Z) : (y < z ? Vector3i::AXIS_Y : Vector3i::AXIS_Z);
 }
@@ -7117,8 +7106,6 @@ Vector3i::operator String() const {
 Vector3i::operator Vector3() const {
 	return Vector3(x, y, z);
 }
-
-// --- vector4.cpp ---
 
 Vector4::Axis Vector4::min_axis_index() const {
 	uint32_t min_index = 0;
@@ -7320,8 +7307,6 @@ Vector4::operator Vector4i() const {
 	return Vector4i(x, y, z, w);
 }
 
-// --- vector4i.cpp ---
-
 Vector4i::Axis Vector4i::min_axis_index() const {
 	uint32_t min_index = 0;
 	int32_t min_value = x;
@@ -7388,7 +7373,9 @@ Vector4i::operator Vector4() const {
 
 static_assert(sizeof(Vector4i) == 4 * sizeof(int32_t));
 
-// --- rect2.cpp ---
+// ---------------------------------------------------------------------------
+// Rect2 & Rect2i
+// ---------------------------------------------------------------------------
 
 bool Rect2::is_equal_approx(const Rect2 &p_rect) const {
 	return position.is_equal_approx(p_rect.position) && size.is_equal_approx(p_rect.size);
@@ -7766,8 +7753,6 @@ Rect2::operator Rect2i() const {
 	return Rect2i(position, size);
 }
 
-// --- rect2i.cpp ---
-
 Rect2i::operator String() const {
 	return "[P: " + String(position) + ", S: " + String(size) + "]";
 }
@@ -7776,14 +7761,9 @@ Rect2i::operator Rect2() const {
 	return Rect2(position, size);
 }
 
-#include "core/math/color_names.inc"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "core/version_generated.gen.h"
-
-#include <thirdparty/misc/ok_color.h>
-
-// --- plane.cpp ---
+// ---------------------------------------------------------------------------
+// Plane, Face3 & AABB
+// ---------------------------------------------------------------------------
 
 void Plane::set_normal(const Vector3& p_normal) { normal = p_normal; }
 
@@ -7925,8 +7905,6 @@ Plane::operator String() const
 {
 	return "[N: " + normal.operator String() + ", D: " + String::num_real(d, false) + "]";
 }
-
-// --- face3.cpp ---
 
 int Face3::split_by_plane(const Plane &p_plane, Face3 p_res[3], bool p_is_point_over[3]) const {
 	ERR_FAIL_COND_V(is_degenerate(), 0);
@@ -8247,8 +8225,6 @@ Vector3 Face3::get_closest_point_to(const Vector3 &p_point) const {
 
 	return vertex[0] + s * edge0 + t * edge1;
 }
-
-// --- aabb.cpp ---
 
 real_t AABB::get_volume() const { return size.x * size.y * size.z; }
 
@@ -8660,7 +8636,12 @@ void AABB::get_edge(int p_edge, Vector3& r_from, Vector3& r_to) const
 
 AABB::operator String() const { return "[P: " + String(position) + ", S: " + String(size) + "]"; }
 
-// --- color.cpp ---
+// ---------------------------------------------------------------------------
+// Color
+// ---------------------------------------------------------------------------
+
+#include "core/math/color_names.inc"
+#include <thirdparty/misc/ok_color.h>
 
 uint32_t Color::to_argb32() const {
 	uint32_t c = (uint8_t)Math::round(a * 255.0f);
@@ -9156,7 +9137,9 @@ float Color::get_ok_hsl_l() const {
 	return CLAMP(ok_hsl.l, 0.0f, 1.0f);
 }
 
-// --- math_funcs.cpp ---
+// ---------------------------------------------------------------------------
+// Math, RandomPCG & StaticRaycaster
+// ---------------------------------------------------------------------------
 
 static RandomPCG default_rand;
 
@@ -9306,8 +9289,6 @@ int Math::random(int p_from, int p_to) {
 	return default_rand.random(p_from, p_to);
 }
 
-// --- random_pcg.cpp ---
-
 RandomPCG::RandomPCG(uint64_t p_seed, uint64_t p_inc) :
 		pcg(),
 		current_inc(p_inc) {
@@ -9369,8 +9350,6 @@ int RandomPCG::random(int p_from, int p_to) {
 	return static_cast<int64_t>(rand(diff + 1U)) + min;
 }
 
-// --- static_raycaster.cpp ---
-
 #if !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
 
 Ref<StaticRaycaster> StaticRaycaster::create() { return Ref<StaticRaycaster>(); }
@@ -9397,6 +9376,3 @@ StaticRaycaster::StaticRaycaster() {}
 StaticRaycaster::~StaticRaycaster() {}
 
 #endif // !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
-
-#include "servers/display/display_server.hh"
-

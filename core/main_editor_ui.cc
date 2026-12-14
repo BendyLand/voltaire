@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  main_editor_ui.cpp                                                    */
+/*  main_editor_ui.cc                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -59,12 +59,23 @@ extern bool s_quit_requested;
 
 extern String s_initial_launch_cwd;
 
+
+String _detect_voltaire_engine_root();
+uint64_t _file_mtime_ns(const String& p_path);
+bool _host_supports_cpp_builds();
+const char* _primary_game_module_relpath();
+const char* _primary_build_script_name();
+
 #ifdef TOOLS_ENABLED
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
 
-// Composable, zero-inheritance Canvas UI state structs and drawing primitives
-// shared by Voltaire's EditorUI and ProjectManager.
+#define EditorString(m_name) SceneStrings::_get_data()->m_name
+
+// ---------------------------------------------------------------------------
+// UI Widgets, Layout & UIDraw Primitives
+// ---------------------------------------------------------------------------
+
+// Shared Canvas UI state structs, layout helpers, and immediate drawing primitives.
 
 /* Shared viewport, canvas, font, and input dispatch state for EditorUI and ProjectManager. */
 struct UIContext
@@ -175,500 +186,583 @@ void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
 	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap);
 void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap);
 
+
 namespace UIDraw
 {
-float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size);
+float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size)
+{
+	if (p_font.is_valid()) {
+		float ascent = p_font->get_ascent(p_font_size);
+		float descent = p_font->get_descent(p_font_size);
+		if (ascent > 0.0f) {
+			return Math::round(p_rect.position.y + (p_rect.size.y + ascent - descent) * 0.5f);
+		}
+	}
+	return Math::round(p_rect.position.y + p_rect.size.y * 0.65f);
+}
 
-void draw_bordered_rect(RID p_ci, const Rect2& p_rect, const Color& p_fill, const Color& p_border,
-	float p_border_w = 1.0f);
+void draw_bordered_rect(
+	RID p_ci, const Rect2& p_rect, const Color& p_fill, const Color& p_border, float p_border_w = 1.0f)
+{
+	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
+		return;
+	}
+	Renderer::canvas_item_add_rect(p_ci, p_rect, p_fill);
+	const float bw = MIN(p_border_w, MIN(p_rect.size.x * 0.5f, p_rect.size.y * 0.5f));
+	if (bw > 0.0f) {
+		Renderer::canvas_item_add_rect(
+			p_ci, Rect2(p_rect.position.x, p_rect.position.y, p_rect.size.x, bw), p_border);
+		Renderer::canvas_item_add_rect(p_ci,
+			Rect2(p_rect.position.x, p_rect.position.y + p_rect.size.y - bw, p_rect.size.x, bw),
+			p_border);
+		Renderer::canvas_item_add_rect(
+			p_ci, Rect2(p_rect.position.x, p_rect.position.y, bw, p_rect.size.y), p_border);
+		Renderer::canvas_item_add_rect(p_ci,
+			Rect2(p_rect.position.x + p_rect.size.x - bw, p_rect.position.y, bw, p_rect.size.y),
+			p_border);
+	}
+}
 
-void draw_header_banner(RID p_ci, const Rect2& p_rect, const Color& p_bg, const Color& p_accent,
-	float p_strip_w = 4.0f);
+void draw_header_banner(
+	RID p_ci, const Rect2& p_rect, const Color& p_bg, const Color& p_accent, float p_strip_w = 4.0f)
+{
+	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
+		return;
+	}
+	Renderer::canvas_item_add_rect(p_ci, p_rect, p_bg);
+	Renderer::canvas_item_add_rect(p_ci,
+		Rect2(p_rect.position.x, p_rect.position.y, MIN(p_strip_w, p_rect.size.x), p_rect.size.y),
+		p_accent);
+}
 
 void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, const String& p_title,
 	const Color& p_dock_bg, const Color& p_hdr_bg, const Color& p_title_col, float p_hdr_h = 30.0f,
-	float p_right_reserve = 12.0f);
-
-void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13);
-
-bool clip_segment(const Rect2& p_bounds, Point2& r_a, Point2& r_b);
-
-void draw_clipped_line(RID p_ci, const Rect2& p_clip, Point2 p_a, Point2 p_b, const Color& p_col,
-	float p_width = 1.0f);
-
-String read_project_name(const String& p_dir);
-} // namespace UIDraw
-
-namespace EditorUI
+	float p_right_reserve = 12.0f)
 {
-	inline bool _initialized = false;
+	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
+		return;
+	}
+	Renderer::canvas_item_add_rect(p_ci, p_rect, p_dock_bg);
+	Rect2 hdr(p_rect.position.x, p_rect.position.y, p_rect.size.x, MIN(p_hdr_h, p_rect.size.y));
+	Renderer::canvas_item_add_rect(p_ci, hdr, p_hdr_bg);
+	if (p_font.is_valid()) {
+		float max_w = MAX(0.0f, p_rect.size.x - 10.0f - p_right_reserve);
+		if (max_w > 8.0f) {
+			const int hdr_fs = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
+			p_font->draw_string(p_ci,
+				Point2(p_rect.position.x + 10.0f, centered_baseline_y(p_font, hdr, hdr_fs)), p_title,
+				HORIZONTAL_ALIGNMENT_LEFT, max_w, hdr_fs, p_title_col);
+		}
+	}
+}
 
-	inline constexpr int DEFAULT_WINDOW_WIDTH = 1280;
-	inline constexpr int DEFAULT_WINDOW_HEIGHT = 720;
+void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13)
+{
+	if (p_btn.rect.size.x <= 2.0f || p_btn.rect.size.y <= 2.0f) {
+		return;
+	}
+	const bool enabled = (p_btn.is_enabled == nullptr) || p_btn.is_enabled();
 
-	enum ViewMode
-	{
-		VIEW_2D = 0,
-		VIEW_3D = 1,
-		VIEW_SCRIPT = 2,
-		VIEW_IMAGE = 3,
-	};
+	Color bg(0.19f, 0.23f, 0.29f, 1.0f);
+	Color accent(0.0f, 0.75f, 0.95f, 1.0f);
+	Color text_col(0.92f, 0.94f, 0.96f, 1.0f);
 
-	enum FocusField
-	{
-		FOCUS_NONE = 0,
-		FOCUS_NODE_NAME,
-		FOCUS_SCRIPT_EDITOR,
-		FOCUS_PS_NAME,
-		FOCUS_PS_MAIN_SCENE,
-		FOCUS_FS_SEARCH,
-	};
-
-	/* Lightweight 2D editor scene entity state for .vscn scenes and runtime simulation. */
-	struct SceneEntity
-	{
-		String name;
-		String type = "Node2D";
-		Vector2 position;
-		Size2 size = Size2(96.0f, 64.0f);
-		Color color = Color(0.0f, 0.75f, 0.95f, 1.0f);
-		Vector2 sim_pos;
-		Vector2 sim_vel = Vector2(140.0f, 95.0f);
-		Rect2 tree_row_rect;
-		bool hovered = false;
-		String texture_path;
-		Ref<Texture2D> texture;
-		String script_path;
-	};
-	inline SceneEntity make_scene_entity()
-	{
-		return SceneEntity{};
+	if (!enabled) {
+		bg = Color(0.13f, 0.15f, 0.18f, 1.0f);
+		accent = Color(0.20f, 0.24f, 0.29f, 1.0f);
+		text_col = Color(0.45f, 0.49f, 0.55f, 1.0f);
+	}
+	else if (p_btn.primary) {
+		if (p_btn.pressed && p_btn.hovered) {
+			bg = Color(0.0f, 0.50f, 0.68f, 1.0f);
+		}
+		else if (p_btn.hovered) {
+			bg = Color(0.06f, 0.68f, 0.88f, 1.0f);
+		}
+		else {
+			bg = Color(0.02f, 0.58f, 0.78f, 1.0f);
+		}
+		accent = Color(0.45f, 0.92f, 1.0f, 1.0f);
+		text_col = Color(0.98f, 0.99f, 1.0f, 1.0f);
+	}
+	else if (p_btn.active_tab) {
+		bg = p_btn.hovered ? Color(0.24f, 0.34f, 0.44f, 1.0f) : Color(0.20f, 0.30f, 0.40f, 1.0f);
+		accent = Color(0.0f, 0.85f, 1.0f, 1.0f);
+	}
+	else {
+		if (p_btn.pressed && p_btn.hovered) {
+			bg = Color(0.15f, 0.20f, 0.27f, 1.0f);
+		}
+		else if (p_btn.hovered) {
+			bg = Color(0.27f, 0.34f, 0.44f, 1.0f);
+		}
 	}
 
-	/* FileSystem dock row entry (file or directory). */
-	struct FileEntry
-	{
-		String name;
-		String path;
-		bool is_dir = false;
-		Rect2 rect;
-		bool hovered = false;
-	};
+	const float strip_h = p_btn.active_tab ? 3.0f : 2.0f;
+	Renderer::canvas_item_add_rect(p_ci, p_btn.rect, bg);
+	Renderer::canvas_item_add_rect(p_ci,
+		Rect2(p_btn.rect.position.x, p_btn.rect.position.y + p_btn.rect.size.y - strip_h,
+			p_btn.rect.size.x, strip_h),
+		accent);
 
-	/* Clickable color palette swatch in the Inspector dock. */
-	struct ColorSwatch
-	{
-		Color color;
-		Rect2 rect;
-		bool hovered = false;
-	};
+	if (p_font.is_valid() && p_btn.rect.size.x > 14.0f) {
+		const float pad_x = 6.0f;
+		const float avail_w = p_btn.rect.size.x - pad_x * 2.0f;
+		const int scaled_fs = CLAMP(
+			(int)Math::round((float)p_font_size * DisplayScale::get_button_scale()), 9, 34);
+		const float base_y = centered_baseline_y(p_font, p_btn.rect, scaled_fs);
+		p_font->draw_string(p_ci, Point2(p_btn.rect.position.x + pad_x, base_y), p_btn.label,
+			HORIZONTAL_ALIGNMENT_CENTER, avail_w, scaled_fs, text_col);
+	}
+}
 
-	/* Live C++ preview SceneTree hierarchy row state. */
-	struct CppNodeEntry
-	{
-		Node* node = nullptr;
-		String display_name;
-		String type_label;
-		int depth = 0;
-		Color badge_color;
-		Rect2 row_rect;
-		Rect2 arrow_rect;
-		bool hovered = false;
-		bool has_children = false;
-	};
-
-	struct Data
-	{
-		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui = make_ui_context();
-		UISplitLayout layout;
-		UIButtonGroup top_buttons;
-		UIButtonGroup dock_buttons;
-		UIButtonGroup inspector_buttons;
-		UIButtonGroup runtime_buttons;
-		UITextField inspector_name_field;
-		VoltaireProjectFile project_data;
-		bool show_project_settings = false;
-		VoltaireProjectFile ps_draft;
-		UITextField ps_name_field;
-		UITextField ps_main_scene_field;
-		UIButtonGroup ps_buttons;
-
-		String project_path;
-		String project_name = "Untitled Project";
-
-		ViewMode view_mode = VIEW_2D;
-		FocusField focus_field = FOCUS_NONE;
-
-		bool playing = false;
-		bool live_scenetree_active = false;
-		bool launched_directly_to_play = false;
-		ProcessID game_pid = 0;
-		double play_time = 0.0;
-		double fps_accum = 0.0;
-		int fps_frames = 0;
-		int display_fps = 60;
-
-		// Viewport interaction state
-		Rect2 center_viewport_rect;
-		Vector2 pan_2d = Vector2(0.0f, 0.0f);
-		float zoom_2d = 0.58f;
-		bool zoom_2d_auto = true;
-		bool dragging_node_2d = false;
-		Vector2 drag_node_offset;
-		bool panning_viewport = false;
-		bool panning_3d_target = false;
-		bool freelook_3d = false;
-		bool vp_pick_pending_3d = false;
-		bool vp_dragged_3d = false;
-		Point2 vp_press_pos_3d;
-		float orbit_yaw = 0.65f;
-		float orbit_pitch = 0.42f;
-		float orbit_distance = 10.5f;
-		Vector3 orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
-		float default_orbit_yaw = 0.65f;
-		float default_orbit_pitch = 0.42f;
-		float default_orbit_distance = 10.5f;
-		Vector3 default_orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
-
-		// Live C++ GameModule offscreen preview state
-		bool cpp_preview_active = false;
-		bool cpp_has_3d_content = false;
-		bool cpp_has_2d_content = false;
-		bool use_game_cam_3d = false;
-		Size2i preview_vp_size;
-		Camera3D* editor_cam_3d = nullptr;
-		Camera3D* game_cam_3d = nullptr;
-		Light3D* editor_fallback_light = nullptr;
-		WorldEnvironment* editor_fallback_env = nullptr;
-		LocalVector<CppNodeEntry> cpp_nodes;
-		HashSet<String> expanded_cpp_paths;
-		String selected_cpp_path;
-		int selected_cpp_idx = 0;
-		bool dragging_cpp_node_2d = false;
-		Vector2 drag_cpp_offset_2d;
-		Point2 drag_cpp_start_local_2d;
-		Point2 drag_cpp_start_global_2d;
-		bool play_after_build = false;
-
-		// Dock scroll & hit-testing rects
-		int scene_scroll_idx = 0;
-		int fs_scroll_idx = 0;
-		Rect2 scene_dock_rect;
-		Rect2 fs_dock_rect;
-
-		// Scene & Inspector state
-		LocalVector<SceneEntity> entities;
-		int selected_entity_idx = 0;
-		int next_entity_serial = 1;
-		bool scene_dirty = false;
-		LocalVector<ColorSwatch> swatches;
-
-		// FileSystem & Script editor state
-		LocalVector<FileEntry> files;
-		int selected_file_idx = -1;
-		String open_file_path;
-		String open_file_name;
-		Vector<String> script_lines;
-		int caret_line = 0;
-		int script_scroll_line = 0;
-		bool script_dirty = false;
-
-		// Output log
-		Vector<String> logs;
-
-		// Asynchronous build_game.sh runner state
-		ProcessID build_pid = 0;
-		String build_log_path;
-		int64_t build_log_offset = 0;
-		uint64_t build_start_msec = 0;
-
-		bool pending_return_to_pm = false;
-		uint32_t prewarm_frames = 0;
-		uint32_t preview_settle_frames = 0;
-	};
-
-	inline Data* data = nullptr;
-
-	bool is_initialized() { return _initialized; }
-	bool is_playing_live() { return _initialized && data && data->playing && data->live_scenetree_active; }
-
-	void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
-		const String& p_project_name, bool p_start_playing = false);
-	void poll(double p_delta = 0.016);
-	void process_and_draw();
-	void finalize();
-
-	void handle_input_event(const InputEvent& p_event);
-	void add_log(const String& p_msg);
-	void scan_project_files();
-	void load_scene();
-	void save_scene();
-	void open_text_file(const String& p_path);
-	void save_open_text_file();
-	void start_play();
-	void stop_play();
-	bool refresh_cpp_preview(bool p_reset_camera = false);
-	void teardown_cpp_preview();
-	void rebuild_cpp_node_list();
-	void sync_preview_camera_and_viewport(const Rect2& p_vp_rect);
-	void sync_cpp_selected_node_position(Node* p_node, bool p_is_3d, const Vector3& p_old_local,
-		const Vector3& p_new_local, const Vector3& p_old_global, const Vector3& p_new_global);
-	void sync_cpp_selected_node_color(Node* p_node, const Color& p_old_col, const Color& p_new_col);
-
-	// Button callbacks
-	void _back_to_project_list();
-	void _switch_view_2d();
-	void _switch_view_3d();
-	void _switch_view_script();
-	void _switch_view_image();
-	void _add_node();
-	void _save_all();
-	void _build_game();
-	void _toggle_play();
-	void _stop_and_edit();
-	void _reset_simulation();
-	void _reset_camera_view();
-	void _focus_selected_node();
-	void _toggle_preview_camera_mode();
-	void _reload_cpp_preview();
-	void _find_selected_in_cpp();
-	void _refresh_files();
-	void _new_script_file();
-	void _new_image_file();
-	void _clear_output();
-	void _duplicate_selected_node();
-	void _delete_selected_node();
-	void _nudge_pos_x_neg();
-	void _nudge_pos_x_pos();
-	void _nudge_pos_y_neg();
-	void _nudge_pos_y_pos();
-	void _nudge_pos_z_neg();
-	void _nudge_pos_z_pos();
-	void _nudge_size_w_neg();
-	void _nudge_size_w_pos();
-	void _nudge_size_h_neg();
-	void _nudge_size_h_pos();
-	void _open_project_settings();
-	void _open_display_scale_modal();
-	void _close_project_settings();
-	void _save_project_settings();
-	void _ps_width_dec();
-	void _ps_width_inc();
-	void _ps_height_dec();
-	void _ps_height_inc();
-	void _ps_ticks_dec();
-	void _ps_ticks_inc();
-	void _ps_toggle_vsync();
-	void _ps_toggle_resizable();
-	void _ps_toggle_borderless();
-	void _ps_toggle_use_3d();
-
-	bool _can_modify_selected_node();
-	bool _can_delete_selected_node();
-	bool _can_build_game();
-
-	void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
-		bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
-		const Vector<String>& p_new_lines);
-	void editor_script_set_caret(
-		const Vector<String>& p_lines, int& r_caret_line, int p_line, int p_col);
-	bool editor_script_is_dragging();
-	bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font,
-		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
-		int& r_scroll_line, int& r_caret_line);
-	bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font,
-		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
-		int& r_scroll_line, int& r_caret_line);
-	bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, float p_line_h,
-		Vector<String>& r_lines, int& r_scroll_line, int& r_caret_line, bool& r_dirty);
-	void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
-		float p_gutter_w, float p_line_h, const String& p_open_file_name,
-		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
-		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
-	bool editor_create_lua_prototype_script(const String& p_project_path,
-		const String& p_project_name, bool p_use_3d, String& r_created_path, bool& r_is_entry_script);
-	bool editor_find_node_in_project_sources(const String& p_project_path,
-		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
-		String& r_best_file, int& r_best_line);
-	void editor_fs_reset();
-	void editor_fs_focus_search();
-	String editor_fs_get_current_subdir();
-	void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
-		int& r_selected_idx, int& r_scroll_idx);
-	void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
-		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
-		UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
-		int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
-		const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
-		const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
-		const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext);
-	bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
-		const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files);
-	int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
-		int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
-		int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path);
-	void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font);
-	int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
-		LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
-		bool& r_keep_focus, String& r_pick_file_path);
-
-	void editor_img_reset();
-	void editor_img_hide_overlays();
-	bool editor_img_is_image_file(const String& p_path);
-	bool editor_img_is_dirty();
-	String editor_img_get_open_path();
-	String editor_img_get_open_rel_name();
-	void editor_img_ensure_default_canvas(const String& p_project_path);
-	bool editor_img_open_file(const String& p_path, const String& p_project_path, String& r_log_msg);
-	bool editor_img_create_new(const String& p_project_path, const String& p_subdir, int p_w, int p_h,
-		String& r_created_path, String& r_log_msg);
-	bool editor_img_save(const String& p_project_path, const String& p_subdir, String& r_saved_path,
-		bool& r_created_new_file, String& r_log_msg);
-	void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
-		const Rect2& p_right_dock, bool p_show_right_dock, float p_ui_sc, float p_dock_sc,
-		bool p_can_assign_2d_entity);
-	bool editor_img_handle_mouse_button(const InputEvent& p_event, const Rect2& p_vp,
-		const Rect2& p_right_dock, bool p_show_right_dock, const String& p_project_path,
-		const String& p_subdir, int& r_action_out, String& r_log_msg);
-	bool editor_img_handle_mouse_motion(const InputEvent& p_event, Vector2 p_delta, const Rect2& p_vp,
-		const Rect2& p_right_dock, bool p_show_right_dock);
-	bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_path,
-		const String& p_subdir, int& r_action_out, String& r_log_msg);
-	bool editor_img_is_name_focused();
-	void editor_img_unfocus_name();
-} // namespace EditorUI
-
-namespace ProjectManager
+bool clip_segment(const Rect2& p_bounds, Point2& r_a, Point2& r_b)
 {
-	inline bool _initialized = false;
+	const float xmin = p_bounds.position.x;
+	const float ymin = p_bounds.position.y;
+	const float xmax = p_bounds.position.x + p_bounds.size.x;
+	const float ymax = p_bounds.position.y + p_bounds.size.y;
 
-	inline constexpr int DEFAULT_WINDOW_WIDTH = 1152;
-	inline constexpr int DEFAULT_WINDOW_HEIGHT = 648;
-
-	enum ModalMode
-	{
-		MODAL_NONE = 0,
-		MODAL_NEW_PROJECT,
-		MODAL_IMPORT_PROJECT,
-		MODAL_SCAN_PROJECTS,
+	auto outcode = [&](const Point2& p) -> int {
+		int code = 0;
+		if (p.x < xmin) {
+			code |= 1;
+		}
+		else if (p.x > xmax) {
+			code |= 2;
+		}
+		if (p.y < ymin) {
+			code |= 4;
+		}
+		else if (p.y > ymax) {
+			code |= 8;
+		}
+		return code;
 	};
 
-	enum ActiveField
-	{
-		FIELD_NONE = 0,
-		FIELD_SEARCH,
-		FIELD_MODAL_PRIMARY,
-		FIELD_MODAL_SECONDARY,
+	int c0 = outcode(r_a);
+	int c1 = outcode(r_b);
+	for (int iter = 0; iter < 12; iter++) {
+		if (!(c0 | c1)) {
+			return true;
+		}
+		if (c0 & c1) {
+			return false;
+		}
+		int cout = c0 ? c0 : c1;
+		Point2 p;
+		if (cout & 8) {
+			p.x = r_a.x + (r_b.x - r_a.x) * (ymax - r_a.y) / (r_b.y - r_a.y);
+			p.y = ymax;
+		}
+		else if (cout & 4) {
+			p.x = r_a.x + (r_b.x - r_a.x) * (ymin - r_a.y) / (r_b.y - r_a.y);
+			p.y = ymin;
+		}
+		else if (cout & 2) {
+			p.y = r_a.y + (r_b.y - r_a.y) * (xmax - r_a.x) / (r_b.x - r_a.x);
+			p.x = xmax;
+		}
+		else {
+			p.y = r_a.y + (r_b.y - r_a.y) * (xmin - r_a.x) / (r_b.x - r_a.x);
+			p.x = xmin;
+		}
+		if (cout == c0) {
+			r_a = p;
+			c0 = outcode(r_a);
+		}
+		else {
+			r_b = p;
+			c1 = outcode(r_b);
+		}
+	}
+	return false;
+}
+
+void draw_clipped_line(
+	RID p_ci, const Rect2& p_clip, Point2 p_a, Point2 p_b, const Color& p_col, float p_width = 1.0f)
+{
+	if (clip_segment(p_clip, p_a, p_b)) {
+		Renderer::canvas_item_add_line(p_ci, p_a, p_b, p_col, p_width, true);
+	}
+}
+
+bool read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
+{
+	if (!r_out) {
+		return false;
+	}
+	String proj_file = p_dir.path_join("project.vltr");
+	Ref<FileAccess> fa = FileAccess::open(proj_file, FileAccess::READ);
+	if (fa.is_null() || fa->get_length() < (int64_t)sizeof(VoltaireProjectFile)) {
+		return false;
+	}
+	fa->get_buffer((uint8_t*)r_out, sizeof(VoltaireProjectFile));
+	return vltr_project_valid(r_out);
+}
+
+String read_project_name(const String& p_dir)
+{
+	VoltaireProjectFile proj;
+	if (read_voltaire_project(p_dir, &proj) && proj.config.project_name[0] != '\0') {
+		return String::utf8(proj.config.project_name);
+	}
+	String fallback = p_dir.get_file();
+	return fallback.is_empty() ? p_dir : fallback;
+}
+} // namespace UIDraw
+
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve)
+{
+	UIDraw::draw_bordered_rect(
+		p_ci, p_tf.rect, p_bg, p_focused ? p_accent : p_border, p_focused ? 2.0f : 1.0f);
+
+	const float max_w = p_tf.rect.size.x - 20.0f - p_right_reserve;
+	if (p_font.is_null() || max_w <= 12.0f) {
+		return;
+	}
+
+	const float text_x = p_tf.rect.position.x + 10.0f;
+	const float base_y = UIDraw::centered_baseline_y(p_font, p_tf.rect, p_font_size);
+
+	if (p_tf.text.is_empty()) {
+		if (!p_tf.placeholder.is_empty()) {
+			p_font->draw_string(p_ci, Point2(text_x, base_y), p_tf.placeholder,
+				HORIZONTAL_ALIGNMENT_LEFT, max_w, p_font_size, Color(0.58f, 0.64f, 0.72f, 1.0f));
+		}
+		if (p_focused) {
+			float caret_h = MAX(12.0f, p_tf.rect.size.y - 14.0f);
+			float caret_y = p_tf.rect.position.y + (p_tf.rect.size.y - caret_h) * 0.5f;
+			Renderer::canvas_item_add_rect(p_ci, Rect2(text_x, caret_y, 2.0f, caret_h), p_accent);
+		}
+		return;
+	}
+
+	int len = p_tf.text.length();
+	int cur = CLAMP(p_tf.caret, 0, len);
+	int anc = CLAMP(p_tf.anchor, 0, len);
+
+	auto prefix_w = [&](int idx) -> float {
+		if (idx <= 0) {
+			return 0.0f;
+		}
+		return p_font
+			->get_string_size(p_tf.text.substr(0, idx), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
+			.x;
 	};
 
-	/* Registered project card state in the Project Manager list. */
-	struct ProjectEntry
-	{
-		String name;
-		String path;
-		bool favorite = false;
-		bool missing = false;
-		Rect2 card_rect;
-		bool hovered = false;
-	};
+	float cur_px = prefix_w(cur);
+	float sx = p_tf.scroll_x;
+	if (cur_px - sx > max_w - 4.0f) {
+		sx = cur_px - max_w + 4.0f;
+	}
+	else if (cur_px - sx < 0.0f) {
+		sx = cur_px;
+	}
+	const_cast<UITextField&>(p_tf).scroll_x = MAX(0.0f, sx);
 
-	struct Data
-	{
-		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui = make_ui_context();
-		UISplitLayout layout;
-		UIScrollView list_scroll;
-		UIButtonGroup buttons;
-		UIButtonGroup sidebar_buttons;
-		UIButtonGroup modal_buttons;
-		UITextField search_field;
-		UITextField modal_primary_field;
-		UITextField modal_secondary_field;
+	// Find visible character slice [vis_start, vis_end) that fits inside max_w
+	int vis_start = 0;
+	while (vis_start < len && prefix_w(vis_start + 1) <= sx) {
+		vis_start++;
+	}
+	float start_px = prefix_w(vis_start);
+	int vis_end = vis_start;
+	while (vis_end < len && (prefix_w(vis_end + 1) - start_px) <= max_w) {
+		vis_end++;
+	}
 
-		String status_text = "Voltaire Project Manager ready.";
-		String config_path;
+	const float caret_h = MAX(12.0f, p_tf.rect.size.y - 12.0f);
+	const float caret_y = p_tf.rect.position.y + (p_tf.rect.size.y - caret_h) * 0.5f;
 
-		LocalVector<ProjectEntry> projects;
-		LocalVector<int> filtered_indices;
-		int selected_project_idx = -1;
-		int hovered_project_idx = -1;
+	// Draw selection highlight rectangle
+	if (p_focused && cur != anc) {
+		int sel_a = CLAMP(MIN(cur, anc), vis_start, vis_end);
+		int sel_b = CLAMP(MAX(cur, anc), vis_start, vis_end);
+		if (sel_b > sel_a) {
+			float x0 = text_x + (prefix_w(sel_a) - start_px);
+			float x1 = text_x + (prefix_w(sel_b) - start_px);
+			Renderer::canvas_item_add_rect(p_ci, Rect2(x0, caret_y, x1 - x0, caret_h),
+				Color(p_accent.r, p_accent.g, p_accent.b, 0.32f));
+		}
+	}
 
-		Rect2 clear_search_rect;
-		bool clear_search_hovered = false;
+	// Draw visible p_tf.text slice
+	String vis_str = p_tf.text.substr(vis_start, vis_end - vis_start);
+	p_font->draw_string(p_ci, Point2(text_x, base_y), vis_str, HORIZONTAL_ALIGNMENT_LEFT, max_w,
+		p_font_size, Color(0.92f, 0.94f, 0.96f, 1.0f));
 
-		ModalMode modal_mode = MODAL_NONE;
-		ActiveField active_field = FIELD_NONE;
-		String modal_error_text;
-		Rect2 modal_panel_rect;
+	// Draw vertical caret bar
+	if (p_focused) {
+		float caret_x = text_x + CLAMP(cur_px - start_px, 0.0f, max_w);
+		Renderer::canvas_item_add_rect(p_ci, Rect2(caret_x, caret_y, 2.0f, caret_h), p_accent);
+	}
+}
 
-		String pending_open_path;
-		String pending_open_name;
-		bool pending_open_play = false;
+void ui_ctx_initialize(
+	UIContext& r_ui, RID p_viewport_rid, Size2i p_size, Size2i p_default_size, Input::EventDispatchFunc p_handler)
+{
+	r_ui.window_size = (p_size.x > 0 && p_size.y > 0) ? p_size : p_default_size;
 
-		ProcessID build_pid = 0;
-		String build_project_name;
-		String build_log_path;
-		int64_t build_log_offset = 0;
-		uint64_t build_start_msec = 0;
-	};
+	if (p_viewport_rid.is_valid()) {
+		r_ui.viewport_rid = p_viewport_rid;
+		r_ui.owns_viewport = false;
+	}
+	else {
+		r_ui.viewport_rid = Renderer::viewport_create();
+		r_ui.owns_viewport = true;
+	}
 
-	inline Data* data = nullptr;
+	r_ui.canvas_rid = Renderer::canvas_create();
+	Renderer::viewport_attach_canvas(r_ui.viewport_rid, r_ui.canvas_rid);
+	Renderer::viewport_set_size(r_ui.viewport_rid, r_ui.window_size.x, r_ui.window_size.y);
+	Renderer::viewport_set_active(r_ui.viewport_rid, true);
+	Renderer::viewport_set_update_mode(r_ui.viewport_rid, RSE::VIEWPORT_UPDATE_ALWAYS);
+	Renderer::viewport_attach_to_screen(r_ui.viewport_rid, Rect2(0, 0, r_ui.window_size.x, r_ui.window_size.y),
+		DisplayServerEnums::MAIN_WINDOW_ID);
 
-	// Lifecycle & Frame Hooks
-	bool is_initialized() { return _initialized; }
+	r_ui.canvas_item_rid = Renderer::canvas_item_create();
+	Renderer::canvas_item_set_parent(r_ui.canvas_item_rid, r_ui.canvas_rid);
+	Renderer::canvas_item_set_visible(r_ui.canvas_item_rid, true);
 
-	void initialize(RID p_viewport_rid, Size2i p_size);
-	void poll();
-	void process_and_draw();
-	void finalize();
+	if (ThemeDB::is_initialized()) {
+		r_ui.font = ThemeDB::get_fallback_font();
+	}
 
-	void handle_input_event(const InputEvent& p_event);
-	void load_projects();
-	void save_projects();
-	void rebuild_filtered_list();
+	if (p_handler && Input::is_initialized() && Input::data) {
+		r_ui.prev_dispatch_fn = Input::data->event_dispatch_function;
+		Input::set_event_dispatch_function(p_handler);
+	}
 
-	// Button callbacks
-	void _new_project();
-	void _import_project();
-	void _scan_projects();
-	void _open_display_scale_modal();
-	void _open_donate_page();
-	void _edit_selected_project();
-	void _run_selected_project();
-	void _build_selected_project();
-	void _open_selected_folder();
-	void _toggle_favorite_selected();
-	void _remove_selected_project();
-	void _quit_manager();
-	void _cancel_modal();
-	void _confirm_modal();
-	void _confirm_modal_and_edit();
+	r_ui.needs_redraw = true;
+}
 
-	bool _has_valid_selected_project();
-	bool _has_any_selected_project();
-	bool _can_build_selected_project();
-	bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
-	String _get_default_projects_dir();
-	void _scan_dir_for_projects(
-		const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found);
-} // namespace ProjectManager
+void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler)
+{
+	if (p_handler && Input::is_initialized() && Input::data &&
+		Input::data->event_dispatch_function == p_handler) {
+		Input::set_event_dispatch_function(r_ui.prev_dispatch_fn);
+	}
+	r_ui.prev_dispatch_fn = nullptr;
 
+	if (r_ui.canvas_item_rid.is_valid()) {
+		Renderer::free_rid(r_ui.canvas_item_rid);
+		r_ui.canvas_item_rid = RID();
+	}
+	if (r_ui.canvas_rid.is_valid()) {
+		Renderer::free_rid(r_ui.canvas_rid);
+		r_ui.canvas_rid = RID();
+	}
+	if (r_ui.owns_viewport && r_ui.viewport_rid.is_valid()) {
+		Renderer::free_rid(r_ui.viewport_rid);
+		r_ui.viewport_rid = RID();
+	}
+	r_ui.owns_viewport = false;
+}
 
-#define EditorString(m_name) SceneStrings::_get_data()->m_name
+void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler)
+{
+	if (p_ui.prev_dispatch_fn && p_ui.prev_dispatch_fn != p_handler) {
+		p_ui.prev_dispatch_fn(p_event);
+	}
+}
 
-#include "servers/display/display_server.hh"
-#endif // TOOLS_ENABLED
+bool ui_ctx_sync_window_size(UIContext& r_ui)
+{
+	if (!DisplayServer::is_initialized()) {
+		return false;
+	}
+	Size2i ds_size = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+	if (ds_size.x > 0 && ds_size.y > 0 && ds_size != r_ui.window_size) {
+		r_ui.window_size = ds_size;
+		Renderer::viewport_set_size(r_ui.viewport_rid, r_ui.window_size.x, r_ui.window_size.y);
+		Renderer::viewport_attach_to_screen(r_ui.viewport_rid, Rect2(0, 0, r_ui.window_size.x, r_ui.window_size.y),
+			DisplayServerEnums::MAIN_WINDOW_ID);
+		r_ui.needs_redraw = true;
+		return true;
+	}
+	return false;
+}
 
-String _detect_voltaire_engine_root();
-uint64_t _file_mtime_ns(const String& p_path);
-bool _host_supports_cpp_builds();
-const char* _primary_game_module_relpath();
-const char* _primary_build_script_name();
+RID ui_ctx_begin_draw(const UIContext& p_ui)
+{
+	if (!p_ui.canvas_item_rid.is_valid()) {
+		return RID();
+	}
+	const float us = DisplayScale::get_ui_scale();
+	DisplayScale::apply_font_oversampling(p_ui.font);
+	Renderer::canvas_item_clear(p_ui.canvas_item_rid);
+	Renderer::canvas_item_set_transform(
+		p_ui.canvas_item_rid, Transform2D(us, 0.0f, 0.0f, us, 0.0f, 0.0f));
+	return p_ui.canvas_item_rid;
+}
 
-#ifdef TOOLS_ENABLED
+Size2 ui_ctx_logical_size(const UIContext& p_ui)
+{
+	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
+	return Size2((float)p_ui.window_size.x / us, (float)p_ui.window_size.y / us);
+}
 
-#include "servers/display/display_server.hh"
+InputEvent ui_ctx_scale_event(const InputEvent& p_event)
+{
+	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
+	if (Math::abs(us - 1.0f) < 0.001f) {
+		return p_event;
+	}
+	InputEvent ev = p_event;
+	if (ev.type == InputEventType::MOUSE_MOTION) {
+		ev.mouse_motion.position /= us;
+		ev.mouse_motion.relative /= us;
+	} else if (ev.type == InputEventType::MOUSE_BUTTON) {
+		ev.mouse_button.position /= us;
+	}
+	return ev;
+}
+
+void ui_buttons_clear_rects(UIButtonGroup& r_group)
+{
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		r_group[i].rect = Rect2();
+	}
+}
+
+void ui_buttons_add(UIButtonGroup& r_group, const String& p_label, void (*p_on_click)(),
+	bool (*p_is_enabled)(), bool p_primary, bool p_active_tab)
+{
+	r_group.push_back({p_label, Rect2(), p_on_click, p_is_enabled, false, false, p_primary, p_active_tab});
+}
+
+bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse)
+{
+	bool changed = false;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		bool h = r_group[i].rect.has_point(p_mouse);
+		if (r_group[i].hovered != h) {
+			r_group[i].hovered = h;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse)
+{
+	bool any = false;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		UIButton& b = r_group[i];
+		b.hovered = b.rect.has_point(p_mouse);
+		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
+		b.pressed = b.hovered && enabled;
+		any |= b.pressed;
+	}
+	return any;
+}
+
+void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))()
+{
+	void (*to_invoke)() = nullptr;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		UIButton& b = r_group[i];
+		const bool was_pressed = b.pressed;
+		b.pressed = false;
+		b.hovered = b.rect.has_point(p_mouse);
+		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
+		if (was_pressed && b.hovered && enabled && b.on_click) {
+			to_invoke = b.on_click;
+		}
+	}
+	return to_invoke;
+}
+
+void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h)
+{
+	r_scroll.max_scroll = MAX(0.0f, p_content_h - p_view_h);
+	r_scroll.offset = CLAMP(r_scroll.offset, 0.0f, r_scroll.max_scroll);
+}
+
+bool ui_scroll_handle_wheel(UIScrollView& r_scroll, MouseButton p_btn, float p_step)
+{
+	if (p_btn == MouseButton::WHEEL_UP) {
+		float next = MAX(0.0f, r_scroll.offset - p_step);
+		if (next != r_scroll.offset) {
+			r_scroll.offset = next;
+			return true;
+		}
+	}
+	else if (p_btn == MouseButton::WHEEL_DOWN) {
+		float next = MIN(r_scroll.max_scroll, r_scroll.offset + p_step);
+		if (next != r_scroll.offset) {
+			r_scroll.offset = next;
+			return true;
+		}
+	}
+	return false;
+}
+
+void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, float p_top_y,
+	float p_view_h, float p_content_h, const Color& p_accent)
+{
+	if (p_scroll.max_scroll <= 0.0f || p_view_h <= 12.0f || p_content_h <= 0.0f) {
+		return;
+	}
+	Renderer::canvas_item_add_rect(
+		p_ci, Rect2(p_track_x, p_top_y, 4.0f, p_view_h), Color(0.08f, 0.09f, 0.11f, 1.0f));
+	float thumb_h = MAX(20.0f, p_view_h * (p_view_h / p_content_h));
+	float thumb_y = p_top_y + (p_view_h - thumb_h) * (p_scroll.offset / p_scroll.max_scroll);
+	Renderer::canvas_item_add_rect(p_ci, Rect2(p_track_x, thumb_y, 4.0f, thumb_h), p_accent);
+}
+
+void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
+	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap)
+{
+	r_layout.show_sidebar = p_area.size.x >= p_min_width_for_sidebar;
+	const float gap = r_layout.show_sidebar ? p_gap : 0.0f;
+	const float side_w =
+		r_layout.show_sidebar ? MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio) : 0.0f;
+	const float prim_w = MAX(0.0f, p_area.size.x - side_w - gap);
+
+	r_layout.primary_rect = Rect2(p_area.position.x, p_area.position.y, prim_w, p_area.size.y);
+	r_layout.sidebar_rect = r_layout.show_sidebar
+		? Rect2(p_area.position.x + prim_w + gap, p_area.position.y, side_w, p_area.size.y)
+		: Rect2();
+}
+
+void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap)
+{
+	const float ds = DisplayScale::get_dock_scale();
+	r_layout.show_bottom = p_area.size.y >= 220.0f;
+	const float bot_gap = r_layout.show_bottom ? p_gap : 0.0f;
+	const float bot_h = r_layout.show_bottom
+		? MIN(Math::round(124.0f * ds), p_area.size.y * CLAMP(0.24f * ds, 0.16f, 0.42f))
+		: 0.0f;
+	const float main_h = MAX(0.0f, p_area.size.y - bot_h - bot_gap);
+
+	r_layout.show_left = p_area.size.x >= 580.0f;
+	r_layout.show_right = p_area.size.x >= 780.0f;
+
+	const float left_w = r_layout.show_left
+		? MIN(Math::round(230.0f * ds), p_area.size.x * CLAMP(0.23f * ds, 0.15f, 0.35f))
+		: 0.0f;
+	const float right_w = r_layout.show_right
+		? MIN(Math::round(250.0f * ds), p_area.size.x * CLAMP(0.25f * ds, 0.15f, 0.36f))
+		: 0.0f;
+	const float center_x = p_area.position.x + (r_layout.show_left ? left_w + p_gap : 0.0f);
+	const float center_w = MAX(0.0f, p_area.size.x - (r_layout.show_left ? left_w + p_gap : 0.0f) -
+										 (r_layout.show_right ? right_w + p_gap : 0.0f));
+
+	r_layout.left_rect = r_layout.show_left ? Rect2(p_area.position.x, p_area.position.y, left_w, main_h) : Rect2();
+	r_layout.center_rect = Rect2(center_x, p_area.position.y, center_w, main_h);
+	r_layout.right_rect = r_layout.show_right ? Rect2(center_x + center_w + p_gap, p_area.position.y, right_w, main_h)
+							: Rect2();
+	r_layout.bottom_rect = r_layout.show_bottom ? Rect2(p_area.position.x, p_area.position.y + main_h + bot_gap,
+									p_area.size.x, bot_h)
+							  : Rect2();
+}
+
+// ---------------------------------------------------------------------------
+// Project Build & Starter Template Helpers
+// ---------------------------------------------------------------------------
 
 namespace
 {
@@ -1370,7 +1464,1827 @@ int _read_build_exit_code(const String& p_log_path)
 	}
 	return (int)txt.to_int();
 }
+} // namespace
 
+// ---------------------------------------------------------------------------
+// Project Manager
+// ---------------------------------------------------------------------------
+
+namespace EditorUI
+{
+void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
+	const String& p_project_name, bool p_start_playing = false);
+} // namespace EditorUI
+
+namespace ProjectManager
+{
+	inline bool _initialized = false;
+
+	inline constexpr int DEFAULT_WINDOW_WIDTH = 1152;
+	inline constexpr int DEFAULT_WINDOW_HEIGHT = 648;
+
+	enum ModalMode
+	{
+		MODAL_NONE = 0,
+		MODAL_NEW_PROJECT,
+		MODAL_IMPORT_PROJECT,
+		MODAL_SCAN_PROJECTS,
+	};
+
+	enum ActiveField
+	{
+		FIELD_NONE = 0,
+		FIELD_SEARCH,
+		FIELD_MODAL_PRIMARY,
+		FIELD_MODAL_SECONDARY,
+	};
+
+	/* Registered project card state in the Project Manager list. */
+	struct ProjectEntry
+	{
+		String name;
+		String path;
+		bool favorite = false;
+		bool missing = false;
+		Rect2 card_rect;
+		bool hovered = false;
+	};
+
+	struct Data
+	{
+		// Composed shared Canvas UI context, layout & widgets
+		UIContext ui = make_ui_context();
+		UISplitLayout layout;
+		UIScrollView list_scroll;
+		UIButtonGroup buttons;
+		UIButtonGroup sidebar_buttons;
+		UIButtonGroup modal_buttons;
+		UITextField search_field;
+		UITextField modal_primary_field;
+		UITextField modal_secondary_field;
+
+		String status_text = "Voltaire Project Manager ready.";
+		String config_path;
+
+		LocalVector<ProjectEntry> projects;
+		LocalVector<int> filtered_indices;
+		int selected_project_idx = -1;
+		int hovered_project_idx = -1;
+
+		Rect2 clear_search_rect;
+		bool clear_search_hovered = false;
+
+		ModalMode modal_mode = MODAL_NONE;
+		ActiveField active_field = FIELD_NONE;
+		String modal_error_text;
+		Rect2 modal_panel_rect;
+
+		String pending_open_path;
+		String pending_open_name;
+		bool pending_open_play = false;
+
+		ProcessID build_pid = 0;
+		String build_project_name;
+		String build_log_path;
+		int64_t build_log_offset = 0;
+		uint64_t build_start_msec = 0;
+	};
+
+	inline Data* data = nullptr;
+
+	// Lifecycle & Frame Hooks
+	bool is_initialized() { return _initialized; }
+
+	void initialize(RID p_viewport_rid, Size2i p_size);
+	void poll();
+	void process_and_draw();
+	void finalize();
+
+	void handle_input_event(const InputEvent& p_event);
+	void load_projects();
+	void save_projects();
+	void rebuild_filtered_list();
+
+	// Button callbacks
+	void _new_project();
+	void _import_project();
+	void _scan_projects();
+	void _open_display_scale_modal();
+	void _open_donate_page();
+	void _edit_selected_project();
+	void _run_selected_project();
+	void _build_selected_project();
+	void _open_selected_folder();
+	void _toggle_favorite_selected();
+	void _remove_selected_project();
+	void _quit_manager();
+	void _cancel_modal();
+	void _confirm_modal();
+	void _confirm_modal_and_edit();
+
+	bool _has_valid_selected_project();
+	bool _has_any_selected_project();
+	bool _can_build_selected_project();
+	bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
+	String _get_default_projects_dir();
+	void _scan_dir_for_projects(
+		const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found);
+
+String _get_default_projects_dir()
+{
+	String home = OS::get_environment("HOME");
+	if (home.is_empty()) {
+		home = OS::get_environment("USERPROFILE");
+	}
+	if (home.is_empty()) {
+		home = OS::get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
+	}
+	if (!home.is_empty()) {
+		return home.simplify_path();
+	}
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da.is_valid()) {
+		return da->get_current_dir();
+	}
+	return ".";
+}
+
+void _scan_dir_for_projects(
+	const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found)
+{
+	if (p_depth > p_max_depth) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+
+	String cur_dir = da->get_current_dir();
+	VoltaireProjectFile tmp;
+	if (_read_voltaire_project(cur_dir, &tmp)) {
+		r_found.push_back(cur_dir);
+		return;
+	}
+
+	da->list_dir_begin();
+	String item = da->get_next();
+	while (!item.is_empty()) {
+		if (item != "." && item != ".." && !item.begins_with(".")) {
+			if (da->current_is_dir()) {
+				_scan_dir_for_projects(cur_dir.path_join(item), p_depth + 1, p_max_depth, r_found);
+			}
+		}
+		item = da->get_next();
+	}
+	da->list_dir_end();
+}
+
+bool _has_valid_selected_project()
+{
+	if (!data || data->selected_project_idx < 0 ||
+		data->selected_project_idx >= (int)data->projects.size()) {
+		return false;
+	}
+	return !data->projects[data->selected_project_idx].missing;
+}
+
+bool _has_any_selected_project()
+{
+	return data && data->selected_project_idx >= 0 &&
+		   data->selected_project_idx < (int)data->projects.size();
+}
+
+bool _can_build_selected_project()
+{
+	return _host_supports_cpp_builds() && _has_valid_selected_project() && data->build_pid == 0;
+}
+
+void load_projects()
+{
+	if (!data) {
+		return;
+	}
+	data->projects.clear();
+
+	String data_dir = EditorPaths::get_data_dir();
+	if (data_dir.is_empty()) {
+		data_dir = OS::get_data_path();
+	}
+	if (data_dir.is_empty()) {
+		data_dir = _get_default_projects_dir().path_join(".local/share/voltaire");
+	}
+	data->config_path = data_dir.path_join("projects.cfg");
+
+	if (FileAccess::exists(data->config_path)) {
+		Ref<FileAccess> fa = FileAccess::open(data->config_path, FileAccess::READ);
+		if (fa.is_valid()) {
+			String current_section;
+			bool current_fav = false;
+			auto flush_section = [&]() {
+				if (!current_section.is_empty()) {
+					ProjectEntry entry;
+					entry.path = current_section.simplify_path();
+					entry.favorite = current_fav;
+					VoltaireProjectFile proj_data;
+					if (_read_voltaire_project(entry.path, &proj_data)) {
+						entry.missing = false;
+						entry.name = String::utf8(proj_data.config.project_name);
+					}
+					else {
+						entry.missing = true;
+						entry.name = entry.path.get_file();
+					}
+					data->projects.push_back(entry);
+				}
+			};
+
+			while (!fa->eof_reached()) {
+				String line = fa->get_line().strip_edges();
+				if (line.is_empty() || line.begins_with(";") || line.begins_with("#")) {
+					continue;
+				}
+				if (line.begins_with("[") && line.ends_with("]")) {
+					flush_section();
+					current_section = line.substr(1, line.length() - 2).strip_edges();
+					current_fav = false;
+				}
+				else if (line.begins_with("favorite=")) {
+					String val = line.substr(9).strip_edges().to_lower();
+					current_fav = (val == "true" || val == "1");
+				}
+			}
+			flush_section();
+		}
+	}
+
+	rebuild_filtered_list();
+	if (!data->filtered_indices.is_empty()) {
+		data->selected_project_idx = data->filtered_indices[0];
+		const ProjectEntry& sel0 = data->projects[data->selected_project_idx];
+		if (!sel0.missing) {
+			_ensure_project_build_script(sel0.path, sel0.name);
+		}
+		data->status_text = vformat("Loaded %d project(s).", data->projects.size());
+	}
+	else {
+		data->selected_project_idx = -1;
+		data->status_text =
+			"No projects registered yet. Click '+ New Project', 'Import', or 'Scan' to begin.";
+	}
+}
+
+void save_projects()
+{
+	if (!data || data->config_path.is_empty()) {
+		return;
+	}
+	String base_dir = data->config_path.get_base_dir();
+	if (!DirAccess::dir_exists_absolute(base_dir)) {
+		DirAccess::make_dir_recursive_absolute(base_dir);
+	}
+	Ref<FileAccess> fa = FileAccess::open(data->config_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return;
+	}
+	for (uint32_t i = 0; i < data->projects.size(); i++) {
+		const ProjectEntry& p = data->projects[i];
+		fa->store_line("[" + p.path + "]");
+		fa->store_line(String("favorite=") + (p.favorite ? "true" : "false"));
+		fa->store_line("");
+	}
+}
+
+void rebuild_filtered_list()
+{
+	if (!data) {
+		return;
+	}
+	data->filtered_indices.clear();
+	String needle = data->search_field.text.strip_edges().to_lower();
+
+	// Pass 1: favorites first, Pass 2: non-favorites
+	for (int pass = 0; pass < 2; pass++) {
+		const bool want_fav = (pass == 0);
+		for (uint32_t i = 0; i < data->projects.size(); i++) {
+			const ProjectEntry& p = data->projects[i];
+			if (p.favorite != want_fav) {
+				continue;
+			}
+			if (!needle.is_empty()) {
+				if (!p.name.to_lower().contains(needle) && !p.path.to_lower().contains(needle)) {
+					continue;
+				}
+			}
+			data->filtered_indices.push_back((int)i);
+		}
+	}
+
+	// Update Favorite button label dynamically based on current selection
+	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+		if (data->sidebar_buttons[i].on_click == &ProjectManager::_toggle_favorite_selected) {
+			if (_has_any_selected_project() &&
+				data->projects[data->selected_project_idx].favorite) {
+				data->sidebar_buttons[i].label = "Unfavorite";
+			}
+			else {
+				data->sidebar_buttons[i].label = "Favorite";
+			}
+		}
+	}
+}
+
+void initialize(RID p_viewport_rid, Size2i p_size)
+{
+	if (data) {
+		return;
+	}
+	data = memnew(Data);
+
+	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+		&ProjectManager::handle_input_event);
+
+	data->search_field.placeholder = "Filter projects by name or path...";
+
+	// Top toolbar buttons
+	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
+	ui_buttons_add(data->buttons, "Import", &ProjectManager::_import_project);
+	ui_buttons_add(data->buttons, "Scan", &ProjectManager::_scan_projects);
+	ui_buttons_add(data->buttons, DisplayScale::format_toolbar_label(), &ProjectManager::_open_display_scale_modal);
+	ui_buttons_add(data->buttons, "Donate", &ProjectManager::_open_donate_page);
+
+	// Right-hand project action sidebar buttons
+	ui_buttons_add(data->sidebar_buttons, "Edit", &ProjectManager::_edit_selected_project,
+		&ProjectManager::_has_valid_selected_project, true);
+	ui_buttons_add(data->sidebar_buttons, "Run", &ProjectManager::_run_selected_project,
+		&ProjectManager::_has_valid_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Build", &ProjectManager::_build_selected_project,
+		&ProjectManager::_can_build_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Open Folder", &ProjectManager::_open_selected_folder,
+		&ProjectManager::_has_valid_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Favorite", &ProjectManager::_toggle_favorite_selected,
+		&ProjectManager::_has_any_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Remove", &ProjectManager::_remove_selected_project,
+		&ProjectManager::_has_any_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Quit", &ProjectManager::_quit_manager);
+
+	load_projects();
+
+	_initialized = true;
+	data->ui.needs_redraw = false;
+	process_and_draw();
+}
+
+void handle_input_event(const InputEvent& p_raw_event)
+{
+	if (!data || p_raw_event.is_null()) {
+		return;
+	}
+	ui_ctx_forward_input(data->ui, p_raw_event, &ProjectManager::handle_input_event);
+
+	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
+	if (p_event.type == InputEventType::MOUSE_MOTION) {
+		data->ui.mouse_pos = p_event.mouse_motion.position;
+	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		data->ui.mouse_pos = p_event.mouse_button.position;
+	}
+
+	if (DisplayScale::is_modal_open()) {
+		bool scales_changed = false;
+		if (DisplayScale::handle_modal_input(
+				p_event, data->ui.mouse_pos, ui_ctx_logical_size(data->ui), scales_changed)) {
+			if (scales_changed) {
+				ui_ctx_sync_window_size(data->ui);
+				data->status_text = vformat("Display Scale: %d%% (saved per-device)",
+					(int)Math::round(DisplayScale::get_ui_scale() * 100.0f));
+			}
+			data->ui.needs_redraw = true;
+			return;
+		}
+	}
+
+	if (p_event.type == InputEventType::MOUSE_MOTION) {
+		data->ui.mouse_pos = p_event.mouse_motion.position;
+		bool changed = false;
+
+		if (data->modal_mode != MODAL_NONE) {
+			changed |= ui_buttons_update_hover(data->modal_buttons, data->ui.mouse_pos);
+			changed |= ui_tf_handle_mouse_motion(data->modal_primary_field, p_event, data->ui.font, 14);
+			changed |= ui_tf_handle_mouse_motion(data->modal_secondary_field, p_event, data->ui.font, 14);
+		}
+		else {
+			changed |= ui_tf_handle_mouse_motion(data->search_field, p_event, data->ui.font, 14);
+			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
+			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
+
+			bool clear_h = !data->search_field.text.is_empty() &&
+						   data->clear_search_rect.has_point(data->ui.mouse_pos);
+			if (data->clear_search_hovered != clear_h) {
+				data->clear_search_hovered = clear_h;
+				changed = true;
+			}
+
+			int new_hover_proj = -1;
+			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
+					int pidx = data->filtered_indices[i];
+					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
+						new_hover_proj = pidx;
+						break;
+					}
+				}
+			}
+			if (data->hovered_project_idx != new_hover_proj) {
+				if (data->hovered_project_idx >= 0 &&
+					data->hovered_project_idx < (int)data->projects.size()) {
+					data->projects[data->hovered_project_idx].hovered = false;
+				}
+				data->hovered_project_idx = new_hover_proj;
+				if (new_hover_proj >= 0) {
+					data->projects[new_hover_proj].hovered = true;
+				}
+				changed = true;
+			}
+		}
+
+		if (changed) {
+			data->ui.needs_redraw = true;
+		}
+		return;
+	}
+
+	if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		const MouseButton btn = p_event.mouse_button.button_index;
+		const bool is_pressed = p_event.is_pressed();
+		data->ui.mouse_pos = p_event.mouse_button.position;
+
+		if (is_pressed && data->modal_mode == MODAL_NONE &&
+			data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+			if (ui_scroll_handle_wheel(data->list_scroll, btn, 40.0f)) {
+				data->ui.needs_redraw = true;
+				return;
+			}
+		}
+
+		if (btn != MouseButton::LEFT) {
+			return;
+		}
+
+		if (data->modal_mode != MODAL_NONE) {
+			if (is_pressed) {
+				bool hit_button = ui_buttons_press(data->modal_buttons, data->ui.mouse_pos);
+				if (!hit_button) {
+					if (ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14)) {
+						data->active_field = FIELD_MODAL_PRIMARY;
+					}
+					else if (data->modal_mode == MODAL_NEW_PROJECT &&
+							   ui_tf_handle_mouse_button(data->modal_secondary_field, 
+								   p_event, data->ui.font, 14)) {
+						data->active_field = FIELD_MODAL_SECONDARY;
+					}
+					else if (!data->modal_panel_rect.has_point(data->ui.mouse_pos)) {
+						_cancel_modal();
+						return;
+					}
+				}
+				data->ui.needs_redraw = true;
+			}
+			else {
+				ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14);
+				ui_tf_handle_mouse_button(data->modal_secondary_field, p_event, data->ui.font, 14);
+				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
+				data->ui.needs_redraw = true;
+				if (to_invoke) {
+					to_invoke();
+				}
+			}
+			return;
+		}
+
+		// Normal (non-modal) left click press / release
+		if (is_pressed) {
+			bool hit_ui = false;
+			hit_ui |= ui_buttons_press(data->buttons, data->ui.mouse_pos);
+			hit_ui |= ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
+
+			if (!data->search_field.text.is_empty() &&
+				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
+				data->search_field.text = String();
+				rebuild_filtered_list();
+				data->active_field = FIELD_SEARCH;
+				data->ui.needs_redraw = true;
+				return;
+			}
+
+			if (ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14)) {
+				data->active_field = FIELD_SEARCH;
+				data->ui.needs_redraw = true;
+				return;
+			}
+
+			if (!hit_ui) {
+				data->active_field = FIELD_NONE;
+			}
+
+			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
+					int pidx = data->filtered_indices[i];
+					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
+						data->selected_project_idx = pidx;
+						rebuild_filtered_list();
+						const ProjectEntry& sel = data->projects[pidx];
+						bool gen_helper = false;
+						if (!sel.missing) {
+							gen_helper = _ensure_project_build_script(sel.path, sel.name);
+						}
+						data->status_text = sel.missing
+												? vformat("Selected missing project: %s", sel.path)
+												: (gen_helper
+													  ? vformat("Selected '%s' (%s) -- generated %s",
+															sel.name, sel.path, _primary_build_script_name())
+													  : vformat("Selected '%s' (%s)", sel.name, sel.path));
+						data->ui.needs_redraw = true;
+						if (p_event.mouse_button.double_click && !sel.missing) {
+							_edit_selected_project();
+						}
+						return;
+					}
+				}
+			}
+
+			data->ui.needs_redraw = true;
+		}
+		else {
+			ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14);
+			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
+			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
+			void (*to_invoke)() = c1 ? c1 : c0;
+			data->ui.needs_redraw = true;
+			if (to_invoke) {
+				to_invoke();
+			}
+		}
+		return;
+	}
+
+	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
+		const Key code = p_event.key.keycode;
+		String scale_msg;
+		if (DisplayScale::handle_shortcut_key(p_event, &scale_msg)) {
+			ui_ctx_sync_window_size(data->ui);
+			data->status_text = scale_msg;
+			data->ui.needs_redraw = true;
+			return;
+		}
+
+		if (code == Key::ESCAPE) {
+			if (data->modal_mode != MODAL_NONE) {
+				_cancel_modal();
+			}
+			else if (data->active_field == FIELD_SEARCH) {
+				if (!data->search_field.text.is_empty()) {
+					data->search_field.text = String();
+					rebuild_filtered_list();
+				}
+				else {
+					data->active_field = FIELD_NONE;
+				}
+				data->ui.needs_redraw = true;
+			}
+			return;
+		}
+
+		if (code == Key::TAB && data->modal_mode == MODAL_NEW_PROJECT) {
+			if (data->active_field == FIELD_MODAL_PRIMARY) {
+				data->active_field = FIELD_MODAL_SECONDARY;
+				ui_tf_select_all(data->modal_secondary_field);
+			}
+			else {
+				data->active_field = FIELD_MODAL_PRIMARY;
+				ui_tf_select_all(data->modal_primary_field);
+			}
+			data->ui.needs_redraw = true;
+			return;
+		}
+
+		if (code == Key::ENTER || code == Key::KP_ENTER) {
+			if (data->modal_mode != MODAL_NONE) {
+				_confirm_modal();
+			}
+			else if (data->active_field == FIELD_SEARCH) {
+				data->active_field = FIELD_NONE;
+				data->ui.needs_redraw = true;
+			}
+			else if (_has_valid_selected_project()) {
+				_edit_selected_project();
+			}
+			return;
+		}
+
+		UITextField* target_field = nullptr;
+		if (data->active_field == FIELD_SEARCH) {
+			target_field = &data->search_field;
+		}
+		else if (data->active_field == FIELD_MODAL_PRIMARY) {
+			target_field = &data->modal_primary_field;
+		}
+		else if (data->active_field == FIELD_MODAL_SECONDARY) {
+			target_field = &data->modal_secondary_field;
+		}
+
+		if (target_field) {
+			if (ui_tf_handle_key(*target_field, p_event)) {
+				if (data->active_field == FIELD_SEARCH) {
+					data->list_scroll.offset = 0.0f;
+					rebuild_filtered_list();
+				}
+				data->modal_error_text = String();
+				data->ui.needs_redraw = true;
+			}
+			return;
+		}
+
+		if (data->modal_mode == MODAL_NONE && !data->filtered_indices.is_empty() &&
+			(code == Key::UP || code == Key::DOWN)) {
+			int cur_pos = -1;
+			for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
+				if (data->filtered_indices[i] == data->selected_project_idx) {
+					cur_pos = (int)i;
+					break;
+				}
+			}
+			if (cur_pos < 0) {
+				cur_pos = 0;
+			}
+			else if (code == Key::UP && cur_pos > 0) {
+				cur_pos--;
+			}
+			else if (code == Key::DOWN && cur_pos + 1 < (int)data->filtered_indices.size()) {
+				cur_pos++;
+			}
+			data->selected_project_idx = data->filtered_indices[cur_pos];
+			rebuild_filtered_list();
+			if (data->selected_project_idx >= 0 &&
+				data->selected_project_idx < (int)data->projects.size()) {
+				const ProjectEntry& sel = data->projects[data->selected_project_idx];
+				if (!sel.missing) {
+					_ensure_project_build_script(sel.path, sel.name);
+				}
+			}
+			data->ui.needs_redraw = true;
+		}
+	}
+}
+
+void poll()
+{
+	if (!data) {
+		return;
+	}
+
+	if (Input::is_initialized()) {
+		Input::flush_buffered_events();
+	}
+
+	if (!data->pending_open_path.is_empty()) {
+		Size2i win_size = data->ui.window_size;
+		String open_path = data->pending_open_path;
+		String open_name = data->pending_open_name;
+		bool open_play = data->pending_open_play;
+		finalize();
+		EditorUI::initialize(RID(), win_size, open_path, open_name, open_play);
+		return;
+	}
+
+	ui_ctx_sync_window_size(data->ui);
+
+	if (data->build_pid != 0) {
+		Vector<String> build_lines;
+		bool still_running = OS::is_process_running(data->build_pid);
+		_drain_build_log_lines(
+			data->build_log_path, data->build_log_offset, !still_running, build_lines);
+		if (!build_lines.is_empty()) {
+			data->status_text = "[" + data->build_project_name + "] " + build_lines[build_lines.size() - 1];
+			data->ui.needs_redraw = true;
+		}
+		if (!still_running) {
+			int exit_code = _read_build_exit_code(data->build_log_path);
+			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
+			data->build_pid = 0;
+			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+				if (data->sidebar_buttons[i].on_click == &ProjectManager::_build_selected_project) {
+					data->sidebar_buttons[i].label = "Build";
+					data->sidebar_buttons[i].active_tab = false;
+				}
+			}
+			if (exit_code == 0) {
+				data->status_text = vformat(
+					"Built '%s' (%s) in %.1fs.", data->build_project_name, _primary_game_module_relpath(), secs);
+			} else {
+				String tail = build_lines.is_empty() ? String() : (" -- " + build_lines[build_lines.size() - 1]);
+				data->status_text = vformat("Build failed for '%s' (exit code %d)%s",
+					data->build_project_name, exit_code, tail);
+			}
+			data->ui.needs_redraw = true;
+		}
+	}
+
+	if (data->ui.needs_redraw) {
+		data->ui.needs_redraw = false;
+		process_and_draw();
+	}
+}
+
+void process_and_draw()
+{
+	if (!data) {
+		return;
+	}
+
+	RID ci = ui_ctx_begin_draw(data->ui);
+	if (!ci.is_valid()) {
+		return;
+	}
+
+	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
+	const float W = logical_sz.x;
+	const float H = logical_sz.y;
+	const float btn_sc = DisplayScale::get_button_scale();
+	const float dock_sc = DisplayScale::get_dock_scale();
+	const float pad = 24.0f;
+	const Ref<Font>& font = data->ui.font;
+
+	// Palette
+	const Color col_bg(0.09f, 0.10f, 0.12f, 1.0f);
+	const Color col_header(0.13f, 0.15f, 0.18f, 1.0f);
+	const Color col_accent(0.0f, 0.75f, 0.95f, 1.0f);
+	const Color col_search_bg(0.06f, 0.07f, 0.09f, 1.0f);
+	const Color col_workspace(0.12f, 0.14f, 0.17f, 1.0f);
+	const Color col_sidebar(0.11f, 0.13f, 0.16f, 1.0f);
+	const Color col_card(0.16f, 0.19f, 0.24f, 1.0f);
+	const Color col_card_hover(0.20f, 0.24f, 0.31f, 1.0f);
+	const Color col_card_selected(0.18f, 0.27f, 0.36f, 1.0f);
+	const Color col_text(0.92f, 0.94f, 0.96f, 1.0f);
+	const Color col_subtext(0.58f, 0.64f, 0.72f, 1.0f);
+	const Color col_warn(0.95f, 0.45f, 0.40f, 1.0f);
+	const Color col_border(0.18f, 0.21f, 0.26f, 1.0f);
+
+	// 1. Full-window background
+	Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), col_bg);
+
+	const float content_w = MAX(0.0f, W - pad * 2.0f);
+	if (content_w <= 0.0f || H <= 0.0f) {
+		return;
+	}
+
+	// 2. Top Header Bar
+	float y = 20.0f;
+	const float header_h = Math::round(48.0f * btn_sc);
+	Rect2 header_rect(pad, y, content_w, header_h);
+	UIDraw::draw_header_banner(ci, header_rect, col_header, col_accent, 4.0f);
+
+	if (data->buttons.size() >= 4) {
+		data->buttons[3].label = DisplayScale::format_toolbar_label();
+		data->buttons[3].active_tab = DisplayScale::is_modal_open();
+	}
+
+	// 3. Toolbar Buttons aligned to the right of the header bar
+	const uint32_t btn_count = data->buttons.size();
+	float btn_w = Math::round(118.0f * btn_sc);
+	const float btn_h = Math::round(34.0f * btn_sc);
+	const float btn_gap = 10.0f;
+	if (btn_count > 0) {
+		const float avail_btn_w = MAX(0.0f, content_w - 20.0f);
+		const float total_gaps = btn_gap * (btn_count - 1);
+		if (avail_btn_w < btn_count * btn_w + total_gaps) {
+			btn_w = MAX(0.0f, (avail_btn_w - total_gaps) / (float)btn_count);
+		}
+	}
+	float btn_x = (W - pad - 10.0f) - (btn_count * (btn_w + btn_gap)) + btn_gap;
+	const float btn_y = y + (header_h - btn_h) * 0.5f;
+
+	if (font.is_valid()) {
+		const float title_max_w = MAX(0.0f, btn_x - (pad + 28.0f));
+		if (title_max_w > 12.0f) {
+			const float title_base_y = UIDraw::centered_baseline_y(font, header_rect, 16);
+			font->draw_string(ci, Point2(pad + 18.0f, title_base_y), "VOLTAIRE // PROJECT MANAGER",
+				HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 16, col_text);
+		}
+	}
+
+	for (uint32_t i = 0; i < btn_count; i++) {
+		UIButton& btn = data->buttons[i];
+		btn.rect = Rect2(btn_x, btn_y, btn_w, btn_h);
+		UIDraw::draw_button(ci, font, btn, 14);
+		btn_x += btn_w + btn_gap;
+	}
+
+	y += header_h + 12.0f;
+
+	// 4. Horizontal Separator
+	Renderer::canvas_item_add_rect(
+		ci, Rect2(pad, y, content_w, 2.0f), Color(0.22f, 0.25f, 0.30f, 1.0f));
+	y += 14.0f;
+
+	// 5. Search Bar Box via composed UITextField
+	const float search_h = Math::round(38.0f * btn_sc);
+	data->search_field.rect = Rect2(pad, y, content_w, search_h);
+	const bool has_clear = !data->search_field.text.is_empty() && content_w > 64.0f;
+	const float clear_reserve = has_clear ? 36.0f : 0.0f;
+	ui_tf_draw(data->search_field, ci, font, data->active_field == FIELD_SEARCH, 14, col_search_bg,
+		col_accent, col_border, clear_reserve);
+
+	data->clear_search_rect = Rect2();
+	if (has_clear) {
+		const float clr_sz = 24.0f;
+		data->clear_search_rect =
+			Rect2(pad + content_w - clr_sz - 8.0f, y + (search_h - clr_sz) * 0.5f, clr_sz, clr_sz);
+		Renderer::canvas_item_add_rect(ci, data->clear_search_rect,
+			data->clear_search_hovered ? Color(0.30f, 0.36f, 0.45f, 1.0f)
+									   : Color(0.16f, 0.19f, 0.24f, 1.0f));
+		if (font.is_valid()) {
+			font->draw_string(ci,
+				Point2(data->clear_search_rect.position.x,
+					UIDraw::centered_baseline_y(font, data->clear_search_rect, 13)),
+				"X", HORIZONTAL_ALIGNMENT_CENTER, clr_sz, 13, col_text);
+		}
+	}
+	y += search_h + 14.0f;
+
+	// 6. Bottom Status Bar reservation & Main Workspace Split via composed UISplitLayout
+	const float status_h = 30.0f;
+	const float workspace_h = MAX(0.0f, H - y - pad - status_h - 10.0f);
+
+	for (uint32_t i = 0; i < data->projects.size(); i++) {
+		data->projects[i].card_rect = Rect2();
+	}
+
+	if (workspace_h > 0.0f) {
+		ui_split_compute_sidebar(data->layout,
+			Rect2(pad, y, content_w, workspace_h), 420.0f, Math::round(180.0f * btn_sc),
+			CLAMP(0.28f * btn_sc, 0.22f, 0.42f), 14.0f);
+		const Rect2 list_rect = data->layout.primary_rect;
+		const Rect2 sidebar_rect = data->layout.sidebar_rect;
+
+		data->list_scroll.bounds = list_rect;
+		Renderer::canvas_item_add_rect(ci, list_rect, col_workspace);
+
+		// Project cards inside list_scroll.bounds
+		const float list_pad = 12.0f;
+		const float card_h = Math::round(66.0f * dock_sc);
+		const float card_gap = 8.0f;
+		const float inner_h = MAX(0.0f, workspace_h - list_pad * 2.0f);
+		const float card_w = MAX(0.0f, list_rect.size.x - list_pad * 2.0f - 8.0f);
+		const uint32_t vis_count = data->filtered_indices.size();
+		const float total_list_h =
+			vis_count > 0 ? vis_count * card_h + (vis_count - 1) * card_gap : 0.0f;
+
+		ui_scroll_update_metrics(data->list_scroll, total_list_h, inner_h);
+
+		if (vis_count == 0) {
+			if (font.is_valid() && card_w > 24.0f && inner_h > 30.0f) {
+				String empty_msg =
+					data->projects.is_empty()
+						? "No projects yet. Use '+ New Project', 'Import', or 'Scan'."
+						: "No projects match the current filter.";
+				font->draw_string(ci, Point2(pad + list_pad, y + workspace_h * 0.5f), empty_msg,
+					HORIZONTAL_ALIGNMENT_CENTER, card_w, 15, col_subtext);
+			}
+		}
+		else if (card_w > 16.0f && inner_h > 16.0f) {
+			const float top_clip = y + list_pad;
+			const float bot_clip = y + workspace_h - list_pad;
+
+			for (uint32_t i = 0; i < vis_count; i++) {
+				int pidx = data->filtered_indices[i];
+				ProjectEntry& proj = data->projects[pidx];
+				float cy = top_clip + i * (card_h + card_gap) - data->list_scroll.offset;
+				if (cy + card_h <= top_clip || cy >= bot_clip) {
+					continue;
+				}
+				float draw_y = MAX(cy, top_clip);
+				float draw_end = MIN(cy + card_h, bot_clip);
+				float draw_h = draw_end - draw_y;
+				if (draw_h <= 4.0f) {
+					continue;
+				}
+
+				Rect2 crect(pad + list_pad, draw_y, card_w, draw_h);
+				proj.card_rect = crect;
+
+				const bool is_sel = (pidx == data->selected_project_idx);
+				Color cbg = is_sel ? col_card_selected : (proj.hovered ? col_card_hover : col_card);
+				Color strip_col =
+					proj.missing ? col_warn
+								 : (is_sel ? col_accent
+										   : (proj.favorite ? Color(0.95f, 0.78f, 0.20f, 1.0f)
+															: Color(0.26f, 0.31f, 0.38f, 1.0f)));
+				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
+
+				if (font.is_valid() && draw_h >= 40.0f && card_w > 32.0f) {
+					String title = proj.favorite ? (String::utf8("[★] ") + proj.name) : proj.name;
+					if (proj.missing) {
+						title += "  [Missing]";
+					}
+					const int ct_fs = CLAMP((int)Math::round(15.0f * dock_sc), 11, 28);
+					const int cp_fs = CLAMP((int)Math::round(12.0f * dock_sc), 9, 22);
+					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.41f), title,
+						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, ct_fs,
+						proj.missing ? col_warn : col_text);
+					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.77f), proj.path,
+						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, cp_fs, col_subtext);
+				}
+			}
+
+			ui_scroll_draw(data->list_scroll, 
+				ci, pad + list_rect.size.x - 8.0f, top_clip, inner_h, total_list_h, col_accent);
+		}
+
+		// Right Action Sidebar
+		if (data->layout.show_sidebar) {
+			const float sx = sidebar_rect.position.x;
+			const float sidebar_w = sidebar_rect.size.x;
+			Renderer::canvas_item_add_rect(ci, sidebar_rect, col_sidebar);
+
+			float sy = y + 12.0f;
+			if (font.is_valid() && sidebar_w > 24.0f) {
+				font->draw_string(ci, Point2(sx + 12.0f, sy + 14.0f), "ACTIONS",
+					HORIZONTAL_ALIGNMENT_LEFT, sidebar_w - 24.0f, 12, col_subtext);
+				sy += 24.0f;
+			}
+
+			const float sbtn_h = Math::round(34.0f * btn_sc);
+			const float sbtn_gap = 8.0f;
+			const float sbtn_w = MAX(0.0f, sidebar_w - 24.0f);
+			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+				UIButton& sbtn = data->sidebar_buttons[i];
+				if (i + 1 == data->sidebar_buttons.size()) {
+					float bottom_y = y + workspace_h - 12.0f - sbtn_h;
+					if (bottom_y > sy + 8.0f) {
+						sy = bottom_y;
+					}
+				}
+				if (sy + sbtn_h <= y + workspace_h - 6.0f) {
+					sbtn.rect = Rect2(sx + 12.0f, sy, sbtn_w, sbtn_h);
+					UIDraw::draw_button(ci, font, sbtn, 14);
+				}
+				else {
+					sbtn.rect = Rect2();
+				}
+				sy += sbtn_h + sbtn_gap;
+			}
+		}
+		else {
+			ui_buttons_clear_rects(data->sidebar_buttons);
+		}
+	}
+
+	// 8. Bottom Status Bar
+	const float status_y = H - pad - status_h;
+	if (status_y > y) {
+		Rect2 status_rect(pad, status_y, content_w, status_h);
+		UIDraw::draw_header_banner(ci, status_rect, col_header, col_accent, 3.0f);
+		if (font.is_valid() && content_w > 24.0f) {
+			String count_badge =
+				vformat("%d / %d projects", data->filtered_indices.size(), data->projects.size());
+			float badge_w = MIN(160.0f, content_w * 0.3f);
+			float msg_w = MAX(0.0f, content_w - badge_w - 32.0f);
+			float sbase_y = UIDraw::centered_baseline_y(font, status_rect, 13);
+			if (msg_w > 16.0f) {
+				font->draw_string(ci, Point2(pad + 14.0f, sbase_y), data->status_text,
+					HORIZONTAL_ALIGNMENT_LEFT, msg_w, 13, col_text);
+			}
+			font->draw_string(ci, Point2(pad + content_w - badge_w - 12.0f, sbase_y), count_badge,
+				HORIZONTAL_ALIGNMENT_RIGHT, badge_w, 13, col_subtext);
+		}
+	}
+
+	// 9. Inline Modal Dialog Overlay (New Project / Import / Scan)
+	if (data->modal_mode != MODAL_NONE) {
+		Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), Color(0.03f, 0.04f, 0.06f, 0.72f));
+
+		const float mw = MIN(540.0f, MAX(240.0f, content_w - 24.0f));
+		const float mh = (data->modal_mode == MODAL_NEW_PROJECT) ? 268.0f : 204.0f;
+		const float mx = (W - mw) * 0.5f;
+		const float my = MAX(20.0f, (H - mh) * 0.5f);
+		data->modal_panel_rect = Rect2(mx, my, mw, mh);
+
+		UIDraw::draw_bordered_rect(
+			ci, data->modal_panel_rect, Color(0.13f, 0.15f, 0.19f, 1.0f), col_accent, 2.0f);
+
+		String modal_title;
+		String label_1;
+		String label_2;
+		if (data->modal_mode == MODAL_NEW_PROJECT) {
+			modal_title = "CREATE NEW VOLTAIRE PROJECT";
+			label_1 = "Project Name:";
+			label_2 = "Parent Directory:";
+		}
+		else if (data->modal_mode == MODAL_IMPORT_PROJECT) {
+			modal_title = "IMPORT EXISTING PROJECT";
+			label_1 = "Project Folder or project.vltr Path:";
+		}
+		else {
+			modal_title = "SCAN DIRECTORY FOR PROJECTS";
+			label_1 = "Directory to Scan Recursively:";
+		}
+
+		float cy = my + 16.0f;
+		const float inner_w = MAX(0.0f, mw - 36.0f);
+		if (font.is_valid() && inner_w > 20.0f) {
+			font->draw_string(ci, Point2(mx + 18.0f, cy + 16.0f), modal_title,
+				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, col_text);
+		}
+		cy += 28.0f;
+		const Color modal_field_border(0.24f, 0.28f, 0.34f, 1.0f);
+		Renderer::canvas_item_add_rect(
+			ci, Rect2(mx + 18.0f, cy, inner_w, 1.0f), modal_field_border);
+		cy += 14.0f;
+
+		// Primary Field
+		if (font.is_valid() && inner_w > 20.0f) {
+			font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_1,
+				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
+		}
+		cy += 18.0f;
+		data->modal_primary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
+		ui_tf_draw(data->modal_primary_field, ci, font, data->active_field == FIELD_MODAL_PRIMARY, 14,
+			col_search_bg, col_accent, modal_field_border);
+		cy += 44.0f;
+
+		// Secondary Field (New Project parent directory)
+		if (data->modal_mode == MODAL_NEW_PROJECT) {
+			if (font.is_valid() && inner_w > 20.0f) {
+				font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_2,
+					HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
+			}
+			cy += 18.0f;
+			data->modal_secondary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
+			ui_tf_draw(data->modal_secondary_field, ci, font, data->active_field == FIELD_MODAL_SECONDARY,
+				14, col_search_bg, col_accent, modal_field_border);
+			cy += 42.0f;
+		}
+		else {
+			data->modal_secondary_field.rect = Rect2();
+		}
+
+		// Modal error or target preview hint
+		const float mbtn_w = 108.0f;
+		const float mbtn_h = 34.0f;
+		const float mbtn_gap = 8.0f;
+		const float total_mbtns_w = data->modal_buttons.size() * (mbtn_w + mbtn_gap) - mbtn_gap;
+
+		if (font.is_valid() && inner_w > 20.0f) {
+			float hint_max_w = MAX(20.0f, inner_w - total_mbtns_w - 14.0f);
+			if (!data->modal_error_text.is_empty()) {
+				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), data->modal_error_text,
+					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_warn);
+			}
+			else if (data->modal_mode == MODAL_NEW_PROJECT) {
+				String folder_slug = data->modal_primary_field.text.strip_edges();
+				String preview =
+					data->modal_secondary_field.text.strip_edges().path_join(folder_slug);
+				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), preview,
+					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_subtext);
+			}
+		}
+
+		// Modal Action Buttons (bottom-right)
+		float mbtn_x = mx + mw - 18.0f - total_mbtns_w;
+		float mbtn_y = my + mh - 16.0f - mbtn_h;
+		for (uint32_t i = 0; i < data->modal_buttons.size(); i++) {
+			data->modal_buttons[i].rect = Rect2(mbtn_x, mbtn_y, mbtn_w, mbtn_h);
+			UIDraw::draw_button(ci, font, data->modal_buttons[i], 13);
+			mbtn_x += mbtn_w + mbtn_gap;
+		}
+	}
+
+	DisplayScale::draw_modal(ci, font, Size2(W, H));
+}
+
+void finalize()
+{
+	if (!data) {
+		return;
+	}
+	ui_ctx_teardown(data->ui, &ProjectManager::handle_input_event);
+	memdelete(data);
+	data = nullptr;
+	_initialized = false;
+}
+
+void _new_project()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_NEW_PROJECT;
+	data->modal_primary_field.text = "New Voltaire Project";
+	data->modal_secondary_field.text = _get_default_projects_dir();
+	data->modal_error_text = String();
+	data->active_field = FIELD_MODAL_PRIMARY;
+	data->modal_buttons.clear();
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Create", &ProjectManager::_confirm_modal);
+	ui_buttons_add(data->modal_buttons, 
+		"Create & Edit", &ProjectManager::_confirm_modal_and_edit, nullptr, true);
+	data->ui.needs_redraw = true;
+}
+
+void _import_project()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_IMPORT_PROJECT;
+	data->modal_primary_field.text = _get_default_projects_dir();
+	data->modal_secondary_field.text = String();
+	data->modal_error_text = String();
+	data->active_field = FIELD_MODAL_PRIMARY;
+	data->modal_buttons.clear();
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Import", &ProjectManager::_confirm_modal, nullptr, true);
+	data->ui.needs_redraw = true;
+}
+
+void _scan_projects()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_SCAN_PROJECTS;
+	data->modal_primary_field.text = _get_default_projects_dir();
+	data->modal_secondary_field.text = String();
+	data->modal_error_text = String();
+	data->active_field = FIELD_MODAL_PRIMARY;
+	data->modal_buttons.clear();
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
+	data->ui.needs_redraw = true;
+}
+
+void _open_display_scale_modal()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_NONE;
+	data->active_field = FIELD_NONE;
+	DisplayScale::set_modal_open(!DisplayScale::is_modal_open());
+	data->ui.needs_redraw = true;
+}
+
+void _open_donate_page()
+{
+	Error err = OS::shell_open("https://ko-fi.com/bendyland");
+	if (data) {
+		data->status_text = (err == OK) ? "Opened support page in browser."
+										: "Support URL: https://ko-fi.com/bendyland";
+		data->ui.needs_redraw = true;
+	}
+}
+
+void _edit_selected_project()
+{
+	if (!_has_valid_selected_project()) {
+		return;
+	}
+	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(proj.path, proj.name);
+	data->pending_open_path = proj.path;
+	data->pending_open_name = proj.name;
+	data->pending_open_play = false;
+}
+
+void _run_selected_project()
+{
+	if (!_has_valid_selected_project()) {
+		return;
+	}
+	if (data->build_pid != 0) {
+		data->status_text = vformat("Build in progress -- wait for %s to finish before running.", _primary_build_script_name());
+		data->ui.needs_redraw = true;
+		return;
+	}
+	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(proj.path, proj.name);
+	data->pending_open_path = proj.path;
+	data->pending_open_name = proj.name;
+	data->pending_open_play = true;
+}
+
+void _build_selected_project()
+{
+	if (!_can_build_selected_project()) {
+		return;
+	}
+	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	String err_msg;
+	ProcessID pid = 0;
+	String log_path;
+	if (!_start_project_build_process(
+			proj.path, proj.name, &pid, &log_path, &err_msg)) {
+		data->status_text = "Build error: " + err_msg;
+		data->ui.needs_redraw = true;
+		return;
+	}
+	data->build_pid = pid;
+	data->build_project_name = proj.name;
+	data->build_log_path = log_path;
+	data->build_log_offset = 0;
+	data->build_start_msec = OS::get_ticks_msec();
+	data->status_text = vformat("Building '%s' via %s ...", data->build_project_name, _primary_build_script_name());
+	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+		if (data->sidebar_buttons[i].on_click == &ProjectManager::_build_selected_project) {
+			data->sidebar_buttons[i].label = "Building...";
+			data->sidebar_buttons[i].active_tab = true;
+		}
+	}
+	data->ui.needs_redraw = true;
+}
+
+void _open_selected_folder()
+{
+	if (!_has_valid_selected_project()) {
+		return;
+	}
+	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(proj.path, proj.name);
+	Error err = OS::shell_show_in_file_manager(proj.path, true);
+	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path)
+									: vformat("Could not open folder: %s", proj.path);
+	data->ui.needs_redraw = true;
+}
+
+void _toggle_favorite_selected()
+{
+	if (!_has_any_selected_project()) {
+		return;
+	}
+	ProjectEntry& proj = data->projects[data->selected_project_idx];
+	proj.favorite = !proj.favorite;
+	String target_path = proj.path;
+	save_projects();
+	rebuild_filtered_list();
+	for (uint32_t i = 0; i < data->projects.size(); i++) {
+		if (data->projects[i].path == target_path) {
+			data->selected_project_idx = (int)i;
+			break;
+		}
+	}
+	data->status_text = proj.favorite ? vformat("Pinned '%s' to favorites.", proj.name)
+									  : vformat("Unpinned '%s' from favorites.", proj.name);
+	data->ui.needs_redraw = true;
+}
+
+void _remove_selected_project()
+{
+	if (!_has_any_selected_project()) {
+		return;
+	}
+	String removed_name = data->projects[data->selected_project_idx].name;
+	data->projects.remove_at(data->selected_project_idx);
+	save_projects();
+	rebuild_filtered_list();
+	if (!data->filtered_indices.is_empty()) {
+		data->selected_project_idx = data->filtered_indices[0];
+	}
+	else {
+		data->selected_project_idx = -1;
+	}
+	data->status_text = vformat("Removed '%s' from project list.", removed_name);
+	data->ui.needs_redraw = true;
+}
+
+void _quit_manager()
+{
+	::s_quit_requested = true;
+}
+
+void _cancel_modal()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_NONE;
+	data->active_field = FIELD_NONE;
+	data->modal_error_text = String();
+	data->modal_buttons.clear();
+	data->ui.needs_redraw = true;
+}
+
+void _confirm_modal_and_edit()
+{
+	if (!data) {
+		return;
+	}
+	_confirm_modal();
+	if (data && data->modal_mode == MODAL_NONE && _has_valid_selected_project()) {
+		_edit_selected_project();
+	}
+}
+
+void _confirm_modal()
+{
+	if (!data) {
+		return;
+	}
+
+	auto register_project_dir = [&](const String& p_dir) -> int {
+		String clean = p_dir.simplify_path();
+		for (uint32_t i = 0; i < data->projects.size(); i++) {
+			if (data->projects[i].path == clean) {
+				VoltaireProjectFile proj_data;
+				if (_read_voltaire_project(clean, &proj_data)) {
+					data->projects[i].missing = false;
+					data->projects[i].name = String::utf8(proj_data.config.project_name);
+				}
+				else {
+					data->projects[i].missing = true;
+					data->projects[i].name = clean.get_file();
+				}
+				return (int)i;
+			}
+		}
+		ProjectEntry entry;
+		entry.path = clean;
+		VoltaireProjectFile proj_data;
+		if (_read_voltaire_project(entry.path, &proj_data)) {
+			entry.missing = false;
+			entry.name = String::utf8(proj_data.config.project_name);
+		}
+		else {
+			entry.missing = true;
+			entry.name = entry.path.get_file();
+		}
+		data->projects.push_back(entry);
+		return (int)data->projects.size() - 1;
+	};
+
+	if (data->modal_mode == MODAL_NEW_PROJECT) {
+		String proj_name = data->modal_primary_field.text.strip_edges();
+		String parent_dir = data->modal_secondary_field.text.strip_edges().simplify_path();
+		if (proj_name.is_empty()) {
+			data->modal_error_text = "Project name cannot be empty.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		if (parent_dir.is_empty()) {
+			data->modal_error_text = "Parent directory cannot be empty.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		String target_dir = parent_dir.path_join(proj_name);
+		String proj_file = target_dir.path_join("project.vltr");
+		if (FileAccess::exists(proj_file)) {
+			data->modal_error_text = "A project already exists at that path.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		Error dir_err = DirAccess::make_dir_recursive_absolute(target_dir);
+		if (dir_err != OK && !DirAccess::dir_exists_absolute(target_dir)) {
+			data->modal_error_text = "Failed to create project directory.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		Ref<FileAccess> fa = FileAccess::open(proj_file, FileAccess::WRITE);
+		if (fa.is_null()) {
+			data->modal_error_text = "Failed to write project.vltr.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+
+		VoltaireProjectFile new_proj;
+		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://main.vscn");
+		new_proj.header.flags |= PROJECT_FLAG_USE_3D;
+		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
+		fa->close();
+		_ensure_project_build_script(target_dir, proj_name);
+		_ensure_project_starter_game_source(target_dir, proj_name);
+
+		int idx = register_project_dir(target_dir);
+		save_projects();
+		rebuild_filtered_list();
+		data->selected_project_idx = idx;
+		rebuild_filtered_list();
+
+		data->status_text = vformat("Created project '%s' at %s", proj_name, target_dir);
+		_cancel_modal();
+		return;
+	}
+
+	if (data->modal_mode == MODAL_IMPORT_PROJECT) {
+		VoltaireProjectFile tmp;
+		String raw_path = data->modal_primary_field.text.strip_edges().simplify_path();
+		if (raw_path.is_empty() || !_read_voltaire_project(raw_path, &tmp)) {
+			data->modal_error_text = "Invalid or missing project.vltr in directory.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		int idx = register_project_dir(raw_path);
+		_ensure_project_build_script(raw_path, data->projects[idx].name);
+		save_projects();
+		rebuild_filtered_list();
+		data->selected_project_idx = idx;
+		rebuild_filtered_list();
+		data->status_text = vformat("Imported project '%s'.", data->projects[idx].name);
+		_cancel_modal();
+		return;
+	}
+
+	if (data->modal_mode == MODAL_SCAN_PROJECTS) {
+		String scan_dir = data->modal_primary_field.text.strip_edges().simplify_path();
+		if (scan_dir.is_empty() || !DirAccess::dir_exists_absolute(scan_dir)) {
+			data->modal_error_text = "Directory does not exist.";
+			data->ui.needs_redraw = true;
+			return;
+		}
+		LocalVector<String> found;
+		_scan_dir_for_projects(scan_dir, 0, 3, found);
+		int added = 0;
+		int last_idx = data->selected_project_idx;
+		for (uint32_t i = 0; i < found.size(); i++) {
+			uint32_t before = data->projects.size();
+			last_idx = register_project_dir(found[i]);
+			if (data->projects.size() > before) {
+				added++;
+			}
+		}
+		save_projects();
+		rebuild_filtered_list();
+		if (last_idx >= 0) {
+			data->selected_project_idx = last_idx;
+			rebuild_filtered_list();
+		}
+		data->status_text =
+			vformat("Scanned %s: %d project(s) found (%d new).", scan_dir, found.size(), added);
+		_cancel_modal();
+		return;
+	}
+}
+
+bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
+{
+	String file_path = p_dir.path_join("project.vltr");
+	Ref<FileAccess> fa = FileAccess::open(file_path, FileAccess::READ);
+	if (fa.is_null() || fa->get_length() < (int64_t)sizeof(VoltaireProjectFile)) {
+		return false;
+	}
+	fa->get_buffer((uint8_t*)r_out, sizeof(VoltaireProjectFile));
+	return vltr_project_valid(r_out);
+}
+} // namespace ProjectManager
+
+// ---------------------------------------------------------------------------
+// EditorUI: State & Declarations
+// ---------------------------------------------------------------------------
+
+namespace EditorUI
+{
+	inline bool _initialized = false;
+
+	inline constexpr int DEFAULT_WINDOW_WIDTH = 1280;
+	inline constexpr int DEFAULT_WINDOW_HEIGHT = 720;
+
+	enum ViewMode
+	{
+		VIEW_2D = 0,
+		VIEW_3D = 1,
+		VIEW_SCRIPT = 2,
+		VIEW_IMAGE = 3,
+	};
+
+	enum FocusField
+	{
+		FOCUS_NONE = 0,
+		FOCUS_NODE_NAME,
+		FOCUS_SCRIPT_EDITOR,
+		FOCUS_PS_NAME,
+		FOCUS_PS_MAIN_SCENE,
+		FOCUS_FS_SEARCH,
+	};
+
+	/* Lightweight 2D editor scene entity state for .vscn scenes and runtime simulation. */
+	struct SceneEntity
+	{
+		String name;
+		String type = "Node2D";
+		Vector2 position;
+		Size2 size = Size2(96.0f, 64.0f);
+		Color color = Color(0.0f, 0.75f, 0.95f, 1.0f);
+		Vector2 sim_pos;
+		Vector2 sim_vel = Vector2(140.0f, 95.0f);
+		Rect2 tree_row_rect;
+		bool hovered = false;
+		String texture_path;
+		Ref<Texture2D> texture;
+		String script_path;
+	};
+	inline SceneEntity make_scene_entity()
+	{
+		return SceneEntity{};
+	}
+
+	/* FileSystem dock row entry (file or directory). */
+	struct FileEntry
+	{
+		String name;
+		String path;
+		bool is_dir = false;
+		Rect2 rect;
+		bool hovered = false;
+	};
+
+	/* Clickable color palette swatch in the Inspector dock. */
+	struct ColorSwatch
+	{
+		Color color;
+		Rect2 rect;
+		bool hovered = false;
+	};
+
+	/* Live C++ preview SceneTree hierarchy row state. */
+	struct CppNodeEntry
+	{
+		Node* node = nullptr;
+		String display_name;
+		String type_label;
+		int depth = 0;
+		Color badge_color;
+		Rect2 row_rect;
+		Rect2 arrow_rect;
+		bool hovered = false;
+		bool has_children = false;
+	};
+
+	struct Data
+	{
+		// Composed shared Canvas UI context, layout & widgets
+		UIContext ui = make_ui_context();
+		UISplitLayout layout;
+		UIButtonGroup top_buttons;
+		UIButtonGroup dock_buttons;
+		UIButtonGroup inspector_buttons;
+		UIButtonGroup runtime_buttons;
+		UITextField inspector_name_field;
+		VoltaireProjectFile project_data;
+		bool show_project_settings = false;
+		VoltaireProjectFile ps_draft;
+		UITextField ps_name_field;
+		UITextField ps_main_scene_field;
+		UIButtonGroup ps_buttons;
+
+		String project_path;
+		String project_name = "Untitled Project";
+
+		ViewMode view_mode = VIEW_2D;
+		FocusField focus_field = FOCUS_NONE;
+
+		bool playing = false;
+		bool live_scenetree_active = false;
+		bool launched_directly_to_play = false;
+		ProcessID game_pid = 0;
+		double play_time = 0.0;
+		double fps_accum = 0.0;
+		int fps_frames = 0;
+		int display_fps = 60;
+
+		// Viewport interaction state
+		Rect2 center_viewport_rect;
+		Vector2 pan_2d = Vector2(0.0f, 0.0f);
+		float zoom_2d = 0.58f;
+		bool zoom_2d_auto = true;
+		bool dragging_node_2d = false;
+		Vector2 drag_node_offset;
+		bool panning_viewport = false;
+		bool panning_3d_target = false;
+		bool freelook_3d = false;
+		bool vp_pick_pending_3d = false;
+		bool vp_dragged_3d = false;
+		Point2 vp_press_pos_3d;
+		float orbit_yaw = 0.65f;
+		float orbit_pitch = 0.42f;
+		float orbit_distance = 10.5f;
+		Vector3 orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+		float default_orbit_yaw = 0.65f;
+		float default_orbit_pitch = 0.42f;
+		float default_orbit_distance = 10.5f;
+		Vector3 default_orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+
+		// Live C++ GameModule offscreen preview state
+		bool cpp_preview_active = false;
+		bool cpp_has_3d_content = false;
+		bool cpp_has_2d_content = false;
+		bool use_game_cam_3d = false;
+		Size2i preview_vp_size;
+		Camera3D* editor_cam_3d = nullptr;
+		Camera3D* game_cam_3d = nullptr;
+		Light3D* editor_fallback_light = nullptr;
+		WorldEnvironment* editor_fallback_env = nullptr;
+		LocalVector<CppNodeEntry> cpp_nodes;
+		HashSet<String> expanded_cpp_paths;
+		String selected_cpp_path;
+		int selected_cpp_idx = 0;
+		bool dragging_cpp_node_2d = false;
+		Vector2 drag_cpp_offset_2d;
+		Point2 drag_cpp_start_local_2d;
+		Point2 drag_cpp_start_global_2d;
+		bool play_after_build = false;
+
+		// Dock scroll & hit-testing rects
+		int scene_scroll_idx = 0;
+		int fs_scroll_idx = 0;
+		Rect2 scene_dock_rect;
+		Rect2 fs_dock_rect;
+
+		// Scene & Inspector state
+		LocalVector<SceneEntity> entities;
+		int selected_entity_idx = 0;
+		int next_entity_serial = 1;
+		bool scene_dirty = false;
+		LocalVector<ColorSwatch> swatches;
+
+		// FileSystem & Script editor state
+		LocalVector<FileEntry> files;
+		int selected_file_idx = -1;
+		String open_file_path;
+		String open_file_name;
+		Vector<String> script_lines;
+		int caret_line = 0;
+		int script_scroll_line = 0;
+		bool script_dirty = false;
+
+		// Output log
+		Vector<String> logs;
+
+		// Asynchronous build_game.sh runner state
+		ProcessID build_pid = 0;
+		String build_log_path;
+		int64_t build_log_offset = 0;
+		uint64_t build_start_msec = 0;
+
+		bool pending_return_to_pm = false;
+		uint32_t prewarm_frames = 0;
+		uint32_t preview_settle_frames = 0;
+	};
+
+	inline Data* data = nullptr;
+
+	bool is_initialized() { return _initialized; }
+	bool is_playing_live() { return _initialized && data && data->playing && data->live_scenetree_active; }
+
+	void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
+		const String& p_project_name, bool p_start_playing);
+	void poll(double p_delta = 0.016);
+	void process_and_draw();
+	void finalize();
+
+	void handle_input_event(const InputEvent& p_event);
+	void add_log(const String& p_msg);
+	void scan_project_files();
+	void load_scene();
+	void save_scene();
+	void open_text_file(const String& p_path);
+	void save_open_text_file();
+	void start_play();
+	void stop_play();
+	bool refresh_cpp_preview(bool p_reset_camera = false);
+	void teardown_cpp_preview();
+	void rebuild_cpp_node_list();
+	void sync_preview_camera_and_viewport(const Rect2& p_vp_rect);
+	void sync_cpp_selected_node_position(Node* p_node, bool p_is_3d, const Vector3& p_old_local,
+		const Vector3& p_new_local, const Vector3& p_old_global, const Vector3& p_new_global);
+	void sync_cpp_selected_node_color(Node* p_node, const Color& p_old_col, const Color& p_new_col);
+
+	// Button callbacks
+	void _back_to_project_list();
+	void _switch_view_2d();
+	void _switch_view_3d();
+	void _switch_view_script();
+	void _switch_view_image();
+	void _add_node();
+	void _save_all();
+	void _build_game();
+	void _toggle_play();
+	void _stop_and_edit();
+	void _reset_simulation();
+	void _reset_camera_view();
+	void _focus_selected_node();
+	void _toggle_preview_camera_mode();
+	void _reload_cpp_preview();
+	void _find_selected_in_cpp();
+	void _refresh_files();
+	void _new_script_file();
+	void _new_image_file();
+	void _clear_output();
+	void _duplicate_selected_node();
+	void _delete_selected_node();
+	void _nudge_pos_x_neg();
+	void _nudge_pos_x_pos();
+	void _nudge_pos_y_neg();
+	void _nudge_pos_y_pos();
+	void _nudge_pos_z_neg();
+	void _nudge_pos_z_pos();
+	void _nudge_size_w_neg();
+	void _nudge_size_w_pos();
+	void _nudge_size_h_neg();
+	void _nudge_size_h_pos();
+	void _open_project_settings();
+	void _open_display_scale_modal();
+	void _close_project_settings();
+	void _save_project_settings();
+	void _ps_width_dec();
+	void _ps_width_inc();
+	void _ps_height_dec();
+	void _ps_height_inc();
+	void _ps_ticks_dec();
+	void _ps_ticks_inc();
+	void _ps_toggle_vsync();
+	void _ps_toggle_resizable();
+	void _ps_toggle_borderless();
+	void _ps_toggle_use_3d();
+
+	bool _can_modify_selected_node();
+	bool _can_delete_selected_node();
+	bool _can_build_game();
+
+	void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
+		bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
+		const Vector<String>& p_new_lines);
+	void editor_script_set_caret(
+		const Vector<String>& p_lines, int& r_caret_line, int p_line, int p_col);
+	bool editor_script_is_dragging();
+	bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, float p_line_h,
+		Vector<String>& r_lines, int& r_scroll_line, int& r_caret_line, bool& r_dirty);
+	void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		float p_gutter_w, float p_line_h, const String& p_open_file_name,
+		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
+		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_create_lua_prototype_script(const String& p_project_path,
+		const String& p_project_name, bool p_use_3d, String& r_created_path, bool& r_is_entry_script);
+	bool editor_find_node_in_project_sources(const String& p_project_path,
+		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
+		String& r_best_file, int& r_best_line);
+	void editor_fs_reset();
+	void editor_fs_focus_search();
+	String editor_fs_get_current_subdir();
+	void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx);
+	void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
+		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
+		UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
+		int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
+		const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
+		const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
+		const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
+		const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files);
+	int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
+		int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path);
+	void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font);
+	int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
+		LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
+		bool& r_keep_focus, String& r_pick_file_path);
+
+	void editor_img_reset();
+	void editor_img_hide_overlays();
+	bool editor_img_is_image_file(const String& p_path);
+	bool editor_img_is_dirty();
+	String editor_img_get_open_path();
+	String editor_img_get_open_rel_name();
+	void editor_img_ensure_default_canvas(const String& p_project_path);
+	bool editor_img_open_file(const String& p_path, const String& p_project_path, String& r_log_msg);
+	bool editor_img_create_new(const String& p_project_path, const String& p_subdir, int p_w, int p_h,
+		String& r_created_path, String& r_log_msg);
+	bool editor_img_save(const String& p_project_path, const String& p_subdir, String& r_saved_path,
+		bool& r_created_new_file, String& r_log_msg);
+	void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, float p_ui_sc, float p_dock_sc,
+		bool p_can_assign_2d_entity);
+	bool editor_img_handle_mouse_button(const InputEvent& p_event, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_handle_mouse_motion(const InputEvent& p_event, Vector2 p_delta, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock);
+	bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_is_name_focused();
+	void editor_img_unfocus_name();
+} // namespace EditorUI
+
+// ---------------------------------------------------------------------------
+// EditorUI: Scene Tree & Inspector
+// ---------------------------------------------------------------------------
+
+namespace
+{
 static const char* const k_editor_preview_cam_name = "__voltaire_editor_preview_cam__";
 static const char* const k_editor_preview_light_name = "__voltaire_editor_preview_light__";
 static const char* const k_editor_preview_env_name = "__voltaire_editor_preview_env__";
@@ -1618,259 +3532,430 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 		return;
 	}
 }
+} // namespace
 
-bool _shape3d_local_aabb(const Ref<Shape3D>& p_shape, AABB& r_aabb)
-{
-	if (p_shape.is_null()) {
-		return false;
-	}
-	switch (p_shape->get_shape_type()) {
-	case Shape3D::SHAPE_BOX: {
-		Vector3 sz = p_shape->get_size();
-		r_aabb = AABB(-sz * 0.5f, sz);
-		return true;
-	}
-	case Shape3D::SHAPE_SPHERE: {
-		float r = MAX(0.05f, p_shape->get_radius());
-		r_aabb = AABB(Vector3(-r, -r, -r), Vector3(r * 2.0f, r * 2.0f, r * 2.0f));
-		return true;
-	}
-	case Shape3D::SHAPE_CAPSULE:
-	case Shape3D::SHAPE_CYLINDER: {
-		float r = MAX(0.05f, p_shape->get_radius());
-		float h = MAX(r * 2.0f, p_shape->get_height());
-		r_aabb = AABB(Vector3(-r, -h * 0.5f, -r), Vector3(r * 2.0f, h, r * 2.0f));
-		return true;
-	}
-	default:
-		break;
-	}
-	return false;
-}
-
-void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
-{
-	if (!p_node || _is_editor_preview_helper_node(p_node)) {
-		return;
-	}
-	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
-		if (mi->is_visible_in_tree() && mi->get_mesh().is_valid()) {
-			AABB world_box = mi->get_global_transform().xform(mi->get_mesh()->get_aabb());
-			if (!r_found) {
-				r_aabb = world_box;
-				r_found = true;
-			} else {
-				r_aabb.merge_with(world_box);
-			}
-		}
-	} else if (CollisionShape3D* cs = node_as_collision_shape_3d(p_node)) {
-		AABB local_box;
-		if (_shape3d_local_aabb(cs->get_shape(), local_box)) {
-			AABB world_box = cs->get_global_transform().xform(local_box);
-			if (!r_found) {
-				r_aabb = world_box;
-				r_found = true;
-			} else {
-				r_aabb.merge_with(world_box);
-			}
-		}
-	}
-	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		_gather_node3d_geometry_aabb(p_node->get_child(i, false), r_aabb, r_found);
-	}
-}
-
-bool _compute_node3d_world_aabb(Node* p_node, AABB& r_aabb)
-{
-	Node3D* n3 = node_as_node_3d(p_node);
-	if (!n3) {
-		return false;
-	}
-	bool found = false;
-	_gather_node3d_geometry_aabb(n3, r_aabb, found);
-	if (!found) {
-		Vector3 p = n3->get_global_position();
-		r_aabb = AABB(p - Vector3(0.45f, 0.45f, 0.45f), Vector3(0.9f, 0.9f, 0.9f));
-	}
-	return true;
-}
-
-bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r_rect)
+static bool _node_has_visible_cpp_children(Node* p_node)
 {
 	if (!p_node) {
 		return false;
 	}
-	if (Control* ctrl = node_as_control(p_node)) {
-		r_rect = ctrl->get_global_rect();
-		if (r_rect.size.x < 8.0f || r_rect.size.y < 8.0f) {
-			r_rect.size = Size2(MAX(24.0f, r_rect.size.x), MAX(24.0f, r_rect.size.y));
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		Node* ch = p_node->get_child(i, false);
+		if (!ch || _is_editor_preview_helper_node(ch)) {
+			continue;
 		}
-		return true;
-	}
-	Node2D* n2 = node_as_node_2d(p_node);
-	if (!n2) {
-		return false;
-	}
-	Point2 gp = n2->get_global_position();
-	if (Sprite2D* sp = node_as_sprite_2d(n2)) {
-		Size2 tsz(40.0f, 40.0f);
-		if (sp->get_texture().is_valid()) {
-			tsz = sp->get_texture()->get_size();
-		}
-		Vector2 sc = sp->get_global_scale().abs();
-		Size2 wsz(MAX(8.0f, tsz.x * sc.x), MAX(8.0f, tsz.y * sc.y));
-		Point2 tl = sp->is_centered() ? (gp - wsz * 0.5f) : gp;
-		tl += sp->get_offset() * sc;
-		r_rect = Rect2(tl, wsz);
-		return true;
-	}
-	Size2 csz = n2->get_custom_draw_size();
-	if (csz.x > 1.0f && csz.y > 1.0f) {
-		r_rect = Rect2(gp - csz * 0.5f, csz);
-		return true;
-	}
-	// Check direct Sprite2D or CollisionShape2D children (e.g. DefenderShip -> HeroShipSprite, StaticBody2D -> CollisionShape2D)
-	bool has_sub = false;
-	Rect2 merged;
-	for (int i = 0; i < n2->get_child_count(false); i++) {
-		Node* ch = n2->get_child(i, false);
-		if (CollisionShape2D* cs2 = node_as_collision_shape_2d(ch)) {
-			if (cs2->get_shape().is_valid()) {
-				Rect2 sr = cs2->get_shape()->get_rect();
-				sr.position += cs2->get_global_position();
-				merged = has_sub ? merged.merge(sr) : sr;
-				has_sub = true;
-			}
-		} else if (Sprite2D* sp2 = node_as_sprite_2d(ch)) {
-			Rect2 sr;
-			if (_compute_node2d_world_rect(sp2, p_canvas_sz, sr)) {
-				merged = has_sub ? merged.merge(sr) : sr;
-				has_sub = true;
-			}
-		}
-	}
-	if (has_sub) {
-		r_rect = merged;
-		return true;
-	}
-	// Full-canvas layer nodes (e.g. Backdrop, WorldLayer, HudLayer at origin)
-	String nm_low = String(n2->get_name()).to_lower();
-	if (gp.length_squared() < 1.0f &&
-		(nm_low.contains("backdrop") || nm_low.contains("layer") || nm_low.contains("hud"))) {
-		if (nm_low.contains("hud")) {
-			r_rect = Rect2(Point2(0.0f, 0.0f), Size2(p_canvas_sz.x, MIN(64.0f, p_canvas_sz.y)));
-		} else {
-			r_rect = Rect2(Point2(0.0f, 0.0f), p_canvas_sz);
-		}
-		return true;
-	}
-	r_rect = Rect2(gp - Vector2(22.0f, 22.0f), Size2(44.0f, 44.0f));
-	return true;
-}
-
-bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
-	const Rect2& p_dest_rect, const Rect2& p_clip_rect, Vector3 p_a, Vector3 p_b,
-	const Color& p_col, float p_width = 1.5f)
-{
-	if (!p_cam || p_cam_vp_size.x <= 0 || p_cam_vp_size.y <= 0) {
-		return false;
-	}
-	const Transform3D cam_xf = p_cam->get_camera_transform();
-	const float z_near = MAX(0.08f, (float)p_cam->get_near() * 1.15f);
-	Vector3 la = cam_xf.xform_inv(p_a);
-	Vector3 lb = cam_xf.xform_inv(p_b);
-	if (la.z > -z_near && lb.z > -z_near) {
-		return false;
-	}
-	if (la.z > -z_near) {
-		float t = (-z_near - la.z) / (lb.z - la.z);
-		la = la.lerp(lb, CLAMP(t, 0.0f, 1.0f));
-		p_a = cam_xf.xform(la);
-	} else if (lb.z > -z_near) {
-		float t = (-z_near - lb.z) / (la.z - lb.z);
-		lb = lb.lerp(la, CLAMP(t, 0.0f, 1.0f));
-		p_b = cam_xf.xform(lb);
-	}
-	Point2 ua = p_cam->unproject_position(p_a);
-	Point2 ub = p_cam->unproject_position(p_b);
-	const Vector2 scale(
-		p_dest_rect.size.x / (float)p_cam_vp_size.x,
-		p_dest_rect.size.y / (float)p_cam_vp_size.y);
-	Point2 sa = p_dest_rect.position + ua * scale;
-	Point2 sb = p_dest_rect.position + ub * scale;
-	UIDraw::draw_clipped_line(p_ci, p_clip_rect, sa, sb, p_col, p_width);
-	return true;
-}
-
-void _draw_cam3d_aabb(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
-	const Rect2& p_dest_rect, const Rect2& p_clip_rect, const AABB& p_box,
-	const Color& p_col, float p_width = 1.8f)
-{
-	const Vector3 p = p_box.position;
-	const Vector3 s = p_box.size;
-	const Vector3 c[8] = {
-		p,
-		p + Vector3(s.x, 0, 0),
-		p + Vector3(s.x, 0, s.z),
-		p + Vector3(0, 0, s.z),
-		p + Vector3(0, s.y, 0),
-		p + Vector3(s.x, s.y, 0),
-		p + Vector3(s.x, s.y, s.z),
-		p + Vector3(0, s.y, s.z),
-	};
-	const int edges[12][2] = {
-		{0, 1}, {1, 2}, {2, 3}, {3, 0},
-		{4, 5}, {5, 6}, {6, 7}, {7, 4},
-		{0, 4}, {1, 5}, {2, 6}, {3, 7},
-	};
-	for (int e = 0; e < 12; e++) {
-		_draw_cam3d_segment(p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect,
-			c[edges[e][0]], c[edges[e][1]], p_col, p_width);
-	}
-}
-
-bool _node_subtree_has_mesh3d(Node* p_node)
-{
-	if (!p_node || _is_editor_preview_helper_node(p_node)) {
-		return false;
-	}
-	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
-		if (mi->get_mesh().is_valid()) {
+		String nm = String(ch->get_name());
+		if (!nm.begins_with("@")) {
 			return true;
 		}
-	}
-	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		if (_node_subtree_has_mesh3d(p_node->get_child(i, false))) {
+		if (_node_has_visible_cpp_children(ch)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
-	const Size2i& p_cam_vp_size, const Rect2& p_dest_rect, const Rect2& p_clip_rect)
+static void _collect_cpp_tree_entries(Node* p_node, Node* p_root, int p_depth,
+	const HashSet<String>& p_expanded, LocalVector<EditorUI::CppNodeEntry>& r_out)
 {
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	if (PhysicsBody3D* pb = node_as_physics_body_3d(p_node)) {
-		if (!_node_subtree_has_mesh3d(pb)) {
-			AABB box;
-			if (_compute_node3d_world_aabb(pb, box)) {
-				Color col = (pb->get_body_mode() == PhysicsBody3D::MODE_STATIC)
-								? Color(0.28f, 0.80f, 0.62f, 0.85f)
-								: Color(0.74f, 0.54f, 0.98f, 0.90f);
-				_draw_cam3d_aabb(
-					p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect, box, col, 1.5f);
+	String raw_name = String(p_node->get_name());
+	const bool is_auto_unnamed = raw_name.begins_with("@");
+	if (is_auto_unnamed && p_depth > 0) {
+		// Fold auto-unnamed sub-parts (e.g. @CollisionShape3D@4) into their named parent
+		for (int i = 0; i < p_node->get_child_count(false); i++) {
+			_collect_cpp_tree_entries(p_node->get_child(i, false), p_root, p_depth, p_expanded, r_out);
+		}
+		return;
+	}
+
+	String type_lbl;
+	Color badge_col;
+	_describe_cpp_node(p_node, type_lbl, badge_col);
+	String disp_name = is_auto_unnamed ? type_lbl : raw_name;
+	const bool has_kids = _node_has_visible_cpp_children(p_node);
+	String rel_path = _cpp_node_rel_path(p_node, p_root);
+
+	r_out.push_back(
+		{p_node, disp_name, type_lbl, p_depth, badge_col, Rect2(), Rect2(), false, has_kids});
+
+	if (has_kids && p_expanded.has(rel_path)) {
+		for (int i = 0; i < p_node->get_child_count(false); i++) {
+			_collect_cpp_tree_entries(
+				p_node->get_child(i, false), p_root, p_depth + 1, p_expanded, r_out);
+		}
+	}
+}
+
+void EditorUI::rebuild_cpp_node_list()
+{
+	if (!data) {
+		return;
+	}
+	data->cpp_nodes.clear();
+	Window* root = SceneTree::get_root();
+	if (!root || !data->cpp_preview_active) {
+		return;
+	}
+	for (int i = 0; i < root->get_child_count(false); i++) {
+		_collect_cpp_tree_entries(
+			root->get_child(i, false), root, 0, data->expanded_cpp_paths, data->cpp_nodes);
+	}
+	int matched_idx = -1;
+	if (!data->selected_cpp_path.is_empty()) {
+		for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+			if (_cpp_node_rel_path(data->cpp_nodes[i].node, root) == data->selected_cpp_path) {
+				matched_idx = (int)i;
+				break;
+			}
+		}
+	}
+	if (matched_idx >= 0) {
+		data->selected_cpp_idx = matched_idx;
+	} else if (!data->cpp_nodes.is_empty()) {
+		data->selected_cpp_idx = CLAMP(data->selected_cpp_idx, 0, (int)data->cpp_nodes.size() - 1);
+		data->selected_cpp_path =
+			_cpp_node_rel_path(data->cpp_nodes[data->selected_cpp_idx].node, root);
+	} else {
+		data->selected_cpp_idx = 0;
+	}
+}
+
+static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
+	bool& r_has_3d, bool& r_has_2d, bool& r_has_light3d, bool& r_has_env3d,
+	Camera3D*& r_game_cam, HashSet<String>& r_default_expanded, bool p_seed_expanded)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (CanvasItem* ci = node_as_canvas_item(p_node)) {
+		ci->queue_redraw();
+		if (p_node != p_root) {
+			r_has_2d = true;
+		}
+	}
+	if (Camera3D* cam = node_as_camera_3d(p_node)) {
+		r_has_3d = true;
+		if (!r_game_cam || cam->is_current()) {
+			r_game_cam = cam;
+		}
+	}
+	if (node_as_light_3d(p_node)) {
+		r_has_3d = true;
+		r_has_light3d = true;
+	}
+	if (node_as_world_environment(p_node)) {
+		r_has_3d = true;
+		r_has_env3d = true;
+	}
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
+		if (mi->get_mesh().is_valid()) {
+			r_has_3d = true;
+		}
+	}
+	if (p_seed_expanded && p_node != p_root) {
+		// Expand container nodes by default; keep composite PhysicsBody2D/3D collapsed for a clean hierarchy
+		if (!node_as_physics_body_3d(p_node) && !node_as_physics_body_2d(p_node)) {
+			String rel = _cpp_node_rel_path(p_node, p_root);
+			if (!rel.is_empty()) {
+				r_default_expanded.insert(rel);
 			}
 		}
 	}
 	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		_draw_meshless_collision3d_gizmos(
-			p_ci, p_node->get_child(i, false), p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect);
+		_scan_cpp_scene_capabilities(p_node->get_child(i, false), p_root, r_has_3d, r_has_2d,
+			r_has_light3d, r_has_env3d, r_game_cam, r_default_expanded, p_seed_expanded);
 	}
 }
 
+bool EditorUI::_can_modify_selected_node()
+{
+	if (!data) {
+		return false;
+	}
+	if (data->cpp_preview_active) {
+		return data->selected_cpp_idx >= 0 &&
+			   data->selected_cpp_idx < (int)data->cpp_nodes.size() &&
+			   data->cpp_nodes[data->selected_cpp_idx].node != nullptr;
+	}
+	return data->selected_entity_idx >= 0 &&
+		   data->selected_entity_idx < (int)data->entities.size();
+}
+
+bool EditorUI::_can_delete_selected_node()
+{
+	if (!data || data->cpp_preview_active) {
+		return false;
+	}
+	// Keep index 0 (Root) so scene always has a root node
+	return data->selected_entity_idx > 0 &&
+		   data->selected_entity_idx < (int)data->entities.size();
+}
+
+bool EditorUI::_can_build_game()
+{
+	return _host_supports_cpp_builds() && data && !data->playing && data->build_pid == 0 &&
+		   !data->project_path.is_empty();
+}
+
+void EditorUI::add_log(const String& p_msg)
+{
+	if (!data) {
+		return;
+	}
+	data->logs.push_back(p_msg);
+	if (data->logs.size() > 64) {
+		data->logs.remove_at(0);
+	}
+	data->ui.needs_redraw = true;
+}
+
+void EditorUI::scan_project_files()
+{
+	if (!data || data->project_path.is_empty()) {
+		return;
+	}
+	editor_fs_scan(data->project_path, data->files, data->selected_file_idx, data->fs_scroll_idx);
+}
+
+static String _resolve_editor_scene_file(const String& p_project_path, const VoltaireProjectFile& p_proj)
+{
+	String cfg_scene = String::utf8(p_proj.config.main_scene).strip_edges();
+	if (cfg_scene.begins_with("res://")) {
+		cfg_scene = cfg_scene.substr(6);
+	}
+	if (!cfg_scene.is_empty() && cfg_scene.ends_with(".vscn")) {
+		String candidate = p_project_path.path_join(cfg_scene);
+		if (FileAccess::exists(candidate)) {
+			return candidate;
+		}
+	}
+	return p_project_path.path_join("main.vscn");
+}
+
+static Ref<Texture2D> _load_editor_entity_texture(const String& p_project_path, const String& p_tex_res)
+{
+	if (p_tex_res.is_empty()) {
+		return Ref<Texture2D>();
+	}
+	String rel = p_tex_res.begins_with("res://") ? p_tex_res.substr(6) : p_tex_res;
+	String full = p_project_path.path_join(rel);
+	if (!FileAccess::exists(full)) {
+		full = ProjectSettings::globalize_path(p_tex_res);
+	}
+	if (!FileAccess::exists(full)) {
+		return Ref<Texture2D>();
+	}
+	Ref<Image> img;
+	img.instantiate();
+	if (ImageLoader::load_image(full, img) != OK || img.is_null() || img->is_empty()) {
+		return Ref<Texture2D>();
+	}
+	return ImageTexture::create_from_image(img);
+}
+
+void EditorUI::load_scene()
+{
+	if (!data) {
+		return;
+	}
+	data->entities.clear();
+
+	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
+	if (FileAccess::exists(scene_path)) {
+		Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::READ);
+		if (fa.is_valid()) {
+			while (!fa->eof_reached()) {
+				String line = fa->get_line().strip_edges();
+				if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
+					continue;
+				}
+				Vector<String> parts = line.split("|");
+				if (parts.size() >= 9) {
+					SceneEntity ent = make_scene_entity();
+					ent.name = parts[0];
+					ent.type = parts[1];
+					ent.position = Vector2(parts[2].to_float(), parts[3].to_float());
+					ent.size =
+						Size2(MAX(8.0f, parts[4].to_float()), MAX(8.0f, parts[5].to_float()));
+					ent.color =
+						Color(parts[6].to_float(), parts[7].to_float(), parts[8].to_float(), 1.0f);
+					ent.sim_vel = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
+						95.0f + 20.0f * (data->entities.size() % 2));
+					if (parts.size() >= 10 && !parts[9].strip_edges().is_empty()) {
+						ent.texture_path = parts[9].strip_edges();
+						ent.texture = _load_editor_entity_texture(data->project_path, ent.texture_path);
+					}
+					if (parts.size() >= 11 && !parts[10].strip_edges().is_empty()) {
+						ent.script_path = parts[10].strip_edges();
+					}
+					data->entities.push_back(ent);
+				}
+			}
+		}
+	}
+
+	if (data->entities.is_empty()) {
+		SceneEntity root = make_scene_entity();
+		root.name = "MainScene";
+		root.type = "Node2D";
+		root.position = Vector2(0.0f, 0.0f);
+		root.size = Size2(48.0f, 48.0f);
+		root.color = Color(0.55f, 0.65f, 0.78f, 1.0f);
+		data->entities.push_back(root);
+
+		SceneEntity player = make_scene_entity();
+		player.name = "Player";
+		player.type = "Sprite2D";
+		player.position = Vector2(220.0f, 180.0f);
+		player.size = Size2(96.0f, 96.0f);
+		player.color = Color(0.0f, 0.75f, 0.95f, 1.0f);
+		player.sim_vel = Vector2(170.0f, 125.0f);
+		data->entities.push_back(player);
+
+		SceneEntity platform = make_scene_entity();
+		platform.name = "GroundPlatform";
+		platform.type = "StaticBody2D";
+		platform.position = Vector2(160.0f, 380.0f);
+		platform.size = Size2(360.0f, 44.0f);
+		platform.color = Color(0.22f, 0.78f, 0.55f, 1.0f);
+		platform.sim_vel = Vector2(-95.0f, 65.0f);
+		data->entities.push_back(platform);
+	}
+
+	data->selected_entity_idx = data->entities.size() > 1 ? 1 : 0;
+	data->next_entity_serial = (int)data->entities.size();
+	data->scene_dirty = false;
+	data->zoom_2d_auto = true;
+}
+
+void EditorUI::save_scene()
+{
+	if (!data || data->project_path.is_empty()) {
+		return;
+	}
+	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
+	Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		add_log("ERROR: Could not write scene to " + scene_path);
+		return;
+	}
+	fa->store_line("# Voltaire Scene v1");
+	for (uint32_t i = 0; i < data->entities.size(); i++) {
+		const SceneEntity& e = data->entities[i];
+		String base = vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f",
+			e.name.replace("|", "_"), e.type.replace("|", "_"),
+			e.position.x, e.position.y, e.size.x, e.size.y,
+			e.color.r, e.color.g, e.color.b);
+		if (!e.texture_path.is_empty() || !e.script_path.is_empty()) {
+			base += "|" + e.texture_path.replace("|", "_") + "|" + e.script_path.replace("|", "_");
+		}
+		fa->store_line(base);
+	}
+	fa->close();
+	data->scene_dirty = false;
+	scan_project_files();
+	add_log("Saved scene: res://" + scene_path.get_file() + " (" + itos(data->entities.size()) + " nodes)");
+}
+
+void EditorUI::open_text_file(const String& p_path)
+{
+	if (!data || p_path.is_empty() || !FileAccess::exists(p_path)) {
+		return;
+	}
+	String lower_name = p_path.get_file().to_lower();
+	if (lower_name.ends_with(".vltr")) {
+		_open_project_settings();
+		return;
+	}
+	if (lower_name.ends_with(".so") || lower_name.ends_with(".dll") ||
+		lower_name.ends_with(".dylib") || lower_name.ends_with(".o") ||
+		lower_name.ends_with(".a") || lower_name.ends_with(".spv") ||
+		lower_name.ends_with(".pck") || lower_name.ends_with(".png") ||
+		lower_name.ends_with(".jpg") || lower_name.ends_with(".jpeg") ||
+		lower_name.ends_with(".webp") || lower_name.ends_with(".bmp") ||
+		lower_name.ends_with(".tga") || lower_name.ends_with(".wav") ||
+		lower_name.ends_with(".ogg") || lower_name.ends_with(".mp3") ||
+		lower_name.ends_with(".ttf") || lower_name.ends_with(".otf")) {
+		add_log("Binary file (not editable as text): res://" + p_path.get_file());
+		return;
+	}
+
+	Error err = OK;
+	Vector<uint8_t> raw = FileAccess::get_file_as_bytes(p_path, &err);
+	if (err != OK) {
+		add_log("Could not open file: " + p_path.get_file());
+		return;
+	}
+	const uint8_t* ptr = raw.ptr();
+	const int n = raw.size();
+	for (int i = 0; i < n; i++) {
+		if (ptr[i] == 0) {
+			add_log("Binary file (not editable as text): res://" + p_path.get_file());
+			return;
+		}
+	}
+
+	const String prev_path = data->open_file_path;
+	const Vector<String> prev_lines = data->script_lines;
+	const bool prev_dirty = data->script_dirty;
+	const int prev_caret = data->caret_line;
+
+	data->script_lines.clear();
+	if (n > 0) {
+		String text = String::utf8((const char*)ptr, n);
+		Vector<String> lines = text.split("\n", true);
+		// Drop a trailing empty line after final '\n' to match line-based editor display.
+		int count = lines.size();
+		if (count > 1 && lines[count - 1].is_empty() && ptr[n - 1] == '\n') {
+			count--;
+		}
+		for (int i = 0; i < count; i++) {
+			data->script_lines.push_back(lines[i].trim_suffix("\r").replace("\t", "    "));
+		}
+	}
+	if (data->script_lines.is_empty()) {
+		data->script_lines.push_back("");
+	}
+	const bool same_path = (!prev_path.is_empty() && prev_path == p_path);
+	data->open_file_path = p_path;
+	data->open_file_name = (!data->project_path.is_empty() && p_path.begins_with(data->project_path + "/"))
+		? p_path.trim_prefix(data->project_path + "/")
+		: p_path.get_file();
+	data->caret_line = same_path ? CLAMP(prev_caret, 0, (int)data->script_lines.size() - 1) : 0;
+	data->script_scroll_line = 0;
+	data->script_dirty = false;
+	editor_script_reset_file(
+		p_path, prev_lines, prev_dirty, prev_caret, same_path, data->script_lines);
+	data->ui.needs_redraw = true;
+}
+
+void EditorUI::save_open_text_file()
+{
+	if (!data || data->open_file_path.is_empty()) {
+		return;
+	}
+	Ref<FileAccess> fa = FileAccess::open(data->open_file_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		add_log("ERROR: Failed to save " + data->open_file_name);
+		return;
+	}
+	for (int i = 0; i < data->script_lines.size(); i++) {
+		fa->store_line(data->script_lines[i]);
+	}
+	fa->close();
+	data->script_dirty = false;
+	add_log("Saved file: res://" + data->open_file_name);
+}
+
+// ---------------------------------------------------------------------------
+// EditorUI: C++ Source Writeback
+// ---------------------------------------------------------------------------
+
+namespace
+{
 bool _is_cpp_ident_char(char32_t p_ch)
 {
 	return (p_ch >= 'a' && p_ch <= 'z') || (p_ch >= 'A' && p_ch <= 'Z') ||
@@ -3320,476 +5405,264 @@ void EditorUI::sync_cpp_selected_node_color(
 	}
 }
 
-bool EditorUI::_can_modify_selected_node()
+// ---------------------------------------------------------------------------
+// EditorUI: 2D/3D Viewport & Gizmos
+// ---------------------------------------------------------------------------
+
+namespace
 {
-	if (!data) {
+bool _shape3d_local_aabb(const Ref<Shape3D>& p_shape, AABB& r_aabb)
+{
+	if (p_shape.is_null()) {
 		return false;
 	}
-	if (data->cpp_preview_active) {
-		return data->selected_cpp_idx >= 0 &&
-			   data->selected_cpp_idx < (int)data->cpp_nodes.size() &&
-			   data->cpp_nodes[data->selected_cpp_idx].node != nullptr;
+	switch (p_shape->get_shape_type()) {
+	case Shape3D::SHAPE_BOX: {
+		Vector3 sz = p_shape->get_size();
+		r_aabb = AABB(-sz * 0.5f, sz);
+		return true;
 	}
-	return data->selected_entity_idx >= 0 &&
-		   data->selected_entity_idx < (int)data->entities.size();
+	case Shape3D::SHAPE_SPHERE: {
+		float r = MAX(0.05f, p_shape->get_radius());
+		r_aabb = AABB(Vector3(-r, -r, -r), Vector3(r * 2.0f, r * 2.0f, r * 2.0f));
+		return true;
+	}
+	case Shape3D::SHAPE_CAPSULE:
+	case Shape3D::SHAPE_CYLINDER: {
+		float r = MAX(0.05f, p_shape->get_radius());
+		float h = MAX(r * 2.0f, p_shape->get_height());
+		r_aabb = AABB(Vector3(-r, -h * 0.5f, -r), Vector3(r * 2.0f, h, r * 2.0f));
+		return true;
+	}
+	default:
+		break;
+	}
+	return false;
 }
 
-bool EditorUI::_can_delete_selected_node()
+void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
 {
-	if (!data || data->cpp_preview_active) {
-		return false;
-	}
-	// Keep index 0 (Root) so scene always has a root node
-	return data->selected_entity_idx > 0 &&
-		   data->selected_entity_idx < (int)data->entities.size();
-}
-
-bool EditorUI::_can_build_game()
-{
-	return _host_supports_cpp_builds() && data && !data->playing && data->build_pid == 0 &&
-		   !data->project_path.is_empty();
-}
-
-void EditorUI::add_log(const String& p_msg)
-{
-	if (!data) {
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	data->logs.push_back(p_msg);
-	if (data->logs.size() > 64) {
-		data->logs.remove_at(0);
-	}
-	data->ui.needs_redraw = true;
-}
-
-void EditorUI::scan_project_files()
-{
-	if (!data || data->project_path.is_empty()) {
-		return;
-	}
-	editor_fs_scan(data->project_path, data->files, data->selected_file_idx, data->fs_scroll_idx);
-}
-
-static String _resolve_editor_scene_file(const String& p_project_path, const VoltaireProjectFile& p_proj)
-{
-	String cfg_scene = String::utf8(p_proj.config.main_scene).strip_edges();
-	if (cfg_scene.begins_with("res://")) {
-		cfg_scene = cfg_scene.substr(6);
-	}
-	if (!cfg_scene.is_empty() && cfg_scene.ends_with(".vscn")) {
-		String candidate = p_project_path.path_join(cfg_scene);
-		if (FileAccess::exists(candidate)) {
-			return candidate;
-		}
-	}
-	return p_project_path.path_join("main.vscn");
-}
-
-static Ref<Texture2D> _load_editor_entity_texture(const String& p_project_path, const String& p_tex_res)
-{
-	if (p_tex_res.is_empty()) {
-		return Ref<Texture2D>();
-	}
-	String rel = p_tex_res.begins_with("res://") ? p_tex_res.substr(6) : p_tex_res;
-	String full = p_project_path.path_join(rel);
-	if (!FileAccess::exists(full)) {
-		full = ProjectSettings::globalize_path(p_tex_res);
-	}
-	if (!FileAccess::exists(full)) {
-		return Ref<Texture2D>();
-	}
-	Ref<Image> img;
-	img.instantiate();
-	if (ImageLoader::load_image(full, img) != OK || img.is_null() || img->is_empty()) {
-		return Ref<Texture2D>();
-	}
-	return ImageTexture::create_from_image(img);
-}
-
-void EditorUI::load_scene()
-{
-	if (!data) {
-		return;
-	}
-	data->entities.clear();
-
-	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
-	if (FileAccess::exists(scene_path)) {
-		Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::READ);
-		if (fa.is_valid()) {
-			while (!fa->eof_reached()) {
-				String line = fa->get_line().strip_edges();
-				if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
-					continue;
-				}
-				Vector<String> parts = line.split("|");
-				if (parts.size() >= 9) {
-					SceneEntity ent = make_scene_entity();
-					ent.name = parts[0];
-					ent.type = parts[1];
-					ent.position = Vector2(parts[2].to_float(), parts[3].to_float());
-					ent.size =
-						Size2(MAX(8.0f, parts[4].to_float()), MAX(8.0f, parts[5].to_float()));
-					ent.color =
-						Color(parts[6].to_float(), parts[7].to_float(), parts[8].to_float(), 1.0f);
-					ent.sim_vel = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
-						95.0f + 20.0f * (data->entities.size() % 2));
-					if (parts.size() >= 10 && !parts[9].strip_edges().is_empty()) {
-						ent.texture_path = parts[9].strip_edges();
-						ent.texture = _load_editor_entity_texture(data->project_path, ent.texture_path);
-					}
-					if (parts.size() >= 11 && !parts[10].strip_edges().is_empty()) {
-						ent.script_path = parts[10].strip_edges();
-					}
-					data->entities.push_back(ent);
-				}
-			}
-		}
-	}
-
-	if (data->entities.is_empty()) {
-		SceneEntity root = make_scene_entity();
-		root.name = "MainScene";
-		root.type = "Node2D";
-		root.position = Vector2(0.0f, 0.0f);
-		root.size = Size2(48.0f, 48.0f);
-		root.color = Color(0.55f, 0.65f, 0.78f, 1.0f);
-		data->entities.push_back(root);
-
-		SceneEntity player = make_scene_entity();
-		player.name = "Player";
-		player.type = "Sprite2D";
-		player.position = Vector2(220.0f, 180.0f);
-		player.size = Size2(96.0f, 96.0f);
-		player.color = Color(0.0f, 0.75f, 0.95f, 1.0f);
-		player.sim_vel = Vector2(170.0f, 125.0f);
-		data->entities.push_back(player);
-
-		SceneEntity platform = make_scene_entity();
-		platform.name = "GroundPlatform";
-		platform.type = "StaticBody2D";
-		platform.position = Vector2(160.0f, 380.0f);
-		platform.size = Size2(360.0f, 44.0f);
-		platform.color = Color(0.22f, 0.78f, 0.55f, 1.0f);
-		platform.sim_vel = Vector2(-95.0f, 65.0f);
-		data->entities.push_back(platform);
-	}
-
-	data->selected_entity_idx = data->entities.size() > 1 ? 1 : 0;
-	data->next_entity_serial = (int)data->entities.size();
-	data->scene_dirty = false;
-	data->zoom_2d_auto = true;
-}
-
-void EditorUI::save_scene()
-{
-	if (!data || data->project_path.is_empty()) {
-		return;
-	}
-	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
-	Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::WRITE);
-	if (fa.is_null()) {
-		add_log("ERROR: Could not write scene to " + scene_path);
-		return;
-	}
-	fa->store_line("# Voltaire Scene v1");
-	for (uint32_t i = 0; i < data->entities.size(); i++) {
-		const SceneEntity& e = data->entities[i];
-		String base = vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f",
-			e.name.replace("|", "_"), e.type.replace("|", "_"),
-			e.position.x, e.position.y, e.size.x, e.size.y,
-			e.color.r, e.color.g, e.color.b);
-		if (!e.texture_path.is_empty() || !e.script_path.is_empty()) {
-			base += "|" + e.texture_path.replace("|", "_") + "|" + e.script_path.replace("|", "_");
-		}
-		fa->store_line(base);
-	}
-	fa->close();
-	data->scene_dirty = false;
-	scan_project_files();
-	add_log("Saved scene: res://" + scene_path.get_file() + " (" + itos(data->entities.size()) + " nodes)");
-}
-
-void EditorUI::open_text_file(const String& p_path)
-{
-	if (!data || p_path.is_empty() || !FileAccess::exists(p_path)) {
-		return;
-	}
-	String lower_name = p_path.get_file().to_lower();
-	if (lower_name.ends_with(".vltr")) {
-		_open_project_settings();
-		return;
-	}
-	if (lower_name.ends_with(".so") || lower_name.ends_with(".dll") ||
-		lower_name.ends_with(".dylib") || lower_name.ends_with(".o") ||
-		lower_name.ends_with(".a") || lower_name.ends_with(".spv") ||
-		lower_name.ends_with(".pck") || lower_name.ends_with(".png") ||
-		lower_name.ends_with(".jpg") || lower_name.ends_with(".jpeg") ||
-		lower_name.ends_with(".webp") || lower_name.ends_with(".bmp") ||
-		lower_name.ends_with(".tga") || lower_name.ends_with(".wav") ||
-		lower_name.ends_with(".ogg") || lower_name.ends_with(".mp3") ||
-		lower_name.ends_with(".ttf") || lower_name.ends_with(".otf")) {
-		add_log("Binary file (not editable as text): res://" + p_path.get_file());
-		return;
-	}
-
-	Error err = OK;
-	Vector<uint8_t> raw = FileAccess::get_file_as_bytes(p_path, &err);
-	if (err != OK) {
-		add_log("Could not open file: " + p_path.get_file());
-		return;
-	}
-	const uint8_t* ptr = raw.ptr();
-	const int n = raw.size();
-	for (int i = 0; i < n; i++) {
-		if (ptr[i] == 0) {
-			add_log("Binary file (not editable as text): res://" + p_path.get_file());
-			return;
-		}
-	}
-
-	const String prev_path = data->open_file_path;
-	const Vector<String> prev_lines = data->script_lines;
-	const bool prev_dirty = data->script_dirty;
-	const int prev_caret = data->caret_line;
-
-	data->script_lines.clear();
-	if (n > 0) {
-		String text = String::utf8((const char*)ptr, n);
-		Vector<String> lines = text.split("\n", true);
-		// Drop a trailing empty line after final '\n' to match line-based editor display.
-		int count = lines.size();
-		if (count > 1 && lines[count - 1].is_empty() && ptr[n - 1] == '\n') {
-			count--;
-		}
-		for (int i = 0; i < count; i++) {
-			data->script_lines.push_back(lines[i].trim_suffix("\r").replace("\t", "    "));
-		}
-	}
-	if (data->script_lines.is_empty()) {
-		data->script_lines.push_back("");
-	}
-	const bool same_path = (!prev_path.is_empty() && prev_path == p_path);
-	data->open_file_path = p_path;
-	data->open_file_name = (!data->project_path.is_empty() && p_path.begins_with(data->project_path + "/"))
-		? p_path.trim_prefix(data->project_path + "/")
-		: p_path.get_file();
-	data->caret_line = same_path ? CLAMP(prev_caret, 0, (int)data->script_lines.size() - 1) : 0;
-	data->script_scroll_line = 0;
-	data->script_dirty = false;
-	editor_script_reset_file(
-		p_path, prev_lines, prev_dirty, prev_caret, same_path, data->script_lines);
-	data->ui.needs_redraw = true;
-}
-
-void EditorUI::save_open_text_file()
-{
-	if (!data || data->open_file_path.is_empty()) {
-		return;
-	}
-	Ref<FileAccess> fa = FileAccess::open(data->open_file_path, FileAccess::WRITE);
-	if (fa.is_null()) {
-		add_log("ERROR: Failed to save " + data->open_file_name);
-		return;
-	}
-	for (int i = 0; i < data->script_lines.size(); i++) {
-		fa->store_line(data->script_lines[i]);
-	}
-	fa->close();
-	data->script_dirty = false;
-	add_log("Saved file: res://" + data->open_file_name);
-}
-
-void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
-	const String& p_project_name, bool p_start_playing)
-{
-	if (data) {
-		return;
-	}
-	data = memnew(Data);
-	data->project_path = p_project_path.simplify_path();
-	if (data->project_path.begins_with("res://")) {
-		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-		if (da.is_valid()) {
-			data->project_path = da->get_current_dir();
-		}
-	}
-	data->project_name =
-		p_project_name.is_empty() ? UIDraw::read_project_name(data->project_path) : p_project_name;
-	if (data->project_name.is_empty()) {
-		data->project_name = "Voltaire Project";
-	}
-	if (!data->project_path.is_empty()) {
-		ProjectSettings::setup(data->project_path, String(), false, false);
-	}
-	LuaScripting::set_log_callback(&EditorUI::add_log);
-	editor_fs_reset();
-	editor_img_reset();
-
-	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-		&EditorUI::handle_input_event);
-
-	data->inspector_name_field.placeholder = "Node";
-
-	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
-	// [4]=Scale, [5]=Project, [6]=+ Add Node, [7]=Save, [8]=Build, [9]=Play
-	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
-	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
-	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
-	ui_buttons_add(data->top_buttons, "Script", &EditorUI::_switch_view_script);
-	ui_buttons_add(data->top_buttons, DisplayScale::format_toolbar_label(), &EditorUI::_open_display_scale_modal);
-	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
-	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
-	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
-	ui_buttons_add(data->top_buttons, "Build", &EditorUI::_build_game, &EditorUI::_can_build_game);
-	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
-	ui_buttons_add(data->top_buttons, "Image", &EditorUI::_switch_view_image);
-
-	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
-	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++, [8]=+ PNG
-	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
-	ui_buttons_add(data->dock_buttons, "+ Lua", &EditorUI::_new_script_file);
-	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
-	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
-	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
-	ui_buttons_add(data->dock_buttons, "Focus", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->dock_buttons, "Cam: Free", &EditorUI::_toggle_preview_camera_mode);
-	ui_buttons_add(data->dock_buttons, "Reload", &EditorUI::_reload_cpp_preview);
-	ui_buttons_add(data->dock_buttons, "+ PNG", &EditorUI::_new_image_file);
-
-	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node,
-	// [10..11]=pos Z nudges, [12]=Focus Node, [13]=Find in C++
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_pos_x_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_pos_x_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_pos_y_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_pos_y_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_size_w_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_size_w_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_size_h_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_size_h_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"Duplicate", &EditorUI::_duplicate_selected_node, &EditorUI::_can_delete_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"Delete Node", &EditorUI::_delete_selected_node, &EditorUI::_can_delete_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"-0.5", &EditorUI::_nudge_pos_z_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"+0.5", &EditorUI::_nudge_pos_z_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"Focus Node", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"Find in C++", &EditorUI::_find_selected_in_cpp, &EditorUI::_can_modify_selected_node);
-		// Project Settings modal buttons:
-	// [0..1]=Width -/+, [2..3]=Height -/+, [4..5]=Physics Ticks -/+,
-	// [6]=VSync, [7]=Resizable, [8]=Borderless, [9]=Use 3D, [10]=Cancel, [11]=Save & Close
-	ui_buttons_add(data->ps_buttons, "-80", &EditorUI::_ps_width_dec);
-	ui_buttons_add(data->ps_buttons, "+80", &EditorUI::_ps_width_inc);
-	ui_buttons_add(data->ps_buttons, "-45", &EditorUI::_ps_height_dec);
-	ui_buttons_add(data->ps_buttons, "+45", &EditorUI::_ps_height_inc);
-	ui_buttons_add(data->ps_buttons, "-10", &EditorUI::_ps_ticks_dec);
-	ui_buttons_add(data->ps_buttons, "+10", &EditorUI::_ps_ticks_inc);
-	ui_buttons_add(data->ps_buttons, "VSync: ON", &EditorUI::_ps_toggle_vsync);
-	ui_buttons_add(data->ps_buttons, "Resizable: ON", &EditorUI::_ps_toggle_resizable);
-	ui_buttons_add(data->ps_buttons, "Borderless: OFF", &EditorUI::_ps_toggle_borderless);
-	ui_buttons_add(data->ps_buttons, "3D Mode: OFF", &EditorUI::_ps_toggle_use_3d);
-	ui_buttons_add(data->ps_buttons, "Cancel", &EditorUI::_close_project_settings);
-	ui_buttons_add(data->ps_buttons, "Save & Close", &EditorUI::_save_project_settings, nullptr, true);
-
-	data->ps_name_field.placeholder = "Project Name";
-	data->ps_main_scene_field.placeholder = "res://main.vscn";
-
-	vltr_project_init(&data->project_data, data->project_name.utf8().get_data(), "res://main.vscn");
-	String proj_path = data->project_path.path_join("project.vltr");
-	Ref<FileAccess> fa = FileAccess::open(proj_path, FileAccess::READ);
-	if (fa.is_valid() && fa->get_length() >= (int64_t)sizeof(VoltaireProjectFile)) {
-		VoltaireProjectFile loaded;
-		fa->get_buffer((uint8_t*)&loaded, sizeof(VoltaireProjectFile));
-		if (vltr_project_valid(&loaded)) {
-			data->project_data = loaded;
-			if (loaded.config.project_name[0] != '\0') {
-				data->project_name = String::utf8(loaded.config.project_name);
-			}
-			if ((loaded.header.flags & PROJECT_FLAG_USE_3D) != 0) {
-				data->view_mode = VIEW_3D;
-			}
-		}
-	}
-
-	// Inspector color swatches
-	data->swatches.push_back({Color(0.0f, 0.75f, 0.95f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.95f, 0.40f, 0.42f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.95f, 0.75f, 0.22f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.22f, 0.80f, 0.55f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2(), false});
-
-	// Runtime preview toolbar buttons: [0]=Reset Sim, [1]=Open in Editor, [2]=Stop
-	ui_buttons_add(data->runtime_buttons, "Reset Sim", &EditorUI::_reset_simulation);
-	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
-	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
-
-	bool generated_build_helper = _ensure_project_build_script(data->project_path, data->project_name);
-	bool generated_starter_cpp = false;
-	if (!FileAccess::exists(_resolve_editor_scene_file(data->project_path, data->project_data))) {
-		generated_starter_cpp = _ensure_project_starter_game_source(data->project_path, data->project_name);
-	}
-	load_scene();
-	scan_project_files();
-
-	// Preload the project's primary script or C++ module source so the Script tab shows real code immediately
-	for (uint32_t i = 0; i < data->files.size(); i++) {
-		if (!data->files[i].is_dir) {
-			String fn = data->files[i].name.to_lower();
-			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || _is_native_module_source_name(fn) || fn.ends_with(".gd")) {
-				open_text_file(data->files[i].path);
-				break;
-			}
-		}
-	}
-
-	add_log(vformat("Opened project '%s' (%s)", data->project_name, data->project_path));
-	if (generated_build_helper) {
-		add_log(String("Generated helper script: res://") + _primary_build_script_name());
-	}
-	if (generated_starter_cpp) {
-		add_log(vformat("Generated starter module: res://game.cc (compile with %s)",
-			_primary_build_script_name()));
-	}
-
-	if (DisplayServer::is_initialized()) {
-		DisplayServer::window_set_title(
-			data->project_name + (p_start_playing ? " (Running - ESC/F8 to Stop) - Voltaire" : " - Voltaire Editor"),
-			DisplayServerEnums::MAIN_WINDOW_ID);
-	}
-
-	_initialized = true;
-	if (p_start_playing) {
-		data->launched_directly_to_play = true;
-		start_play();
-	} else {
-		bool loaded_preview = refresh_cpp_preview(true);
-		if (_host_supports_cpp_builds() && _is_project_cpp_build_stale(data->project_path)) {
-			if (!loaded_preview) {
-				add_log("Compiling C++ game module for live editor viewport preview...");
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
+		if (mi->is_visible_in_tree() && mi->get_mesh().is_valid()) {
+			AABB world_box = mi->get_global_transform().xform(mi->get_mesh()->get_aabb());
+			if (!r_found) {
+				r_aabb = world_box;
+				r_found = true;
 			} else {
-				add_log(vformat("C++ source is newer than %s -- rebuilding preview...",
-					_primary_game_module_relpath()));
+				r_aabb.merge_with(world_box);
 			}
-			_build_game();
+		}
+	} else if (CollisionShape3D* cs = node_as_collision_shape_3d(p_node)) {
+		AABB local_box;
+		if (_shape3d_local_aabb(cs->get_shape(), local_box)) {
+			AABB world_box = cs->get_global_transform().xform(local_box);
+			if (!r_found) {
+				r_aabb = world_box;
+				r_found = true;
+			} else {
+				r_aabb.merge_with(world_box);
+			}
 		}
 	}
-	data->ui.needs_redraw = false;
-	if (!data->live_scenetree_active) {
-		process_and_draw();
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_gather_node3d_geometry_aabb(p_node->get_child(i, false), r_aabb, r_found);
 	}
 }
+
+bool _compute_node3d_world_aabb(Node* p_node, AABB& r_aabb)
+{
+	Node3D* n3 = node_as_node_3d(p_node);
+	if (!n3) {
+		return false;
+	}
+	bool found = false;
+	_gather_node3d_geometry_aabb(n3, r_aabb, found);
+	if (!found) {
+		Vector3 p = n3->get_global_position();
+		r_aabb = AABB(p - Vector3(0.45f, 0.45f, 0.45f), Vector3(0.9f, 0.9f, 0.9f));
+	}
+	return true;
+}
+
+bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r_rect)
+{
+	if (!p_node) {
+		return false;
+	}
+	if (Control* ctrl = node_as_control(p_node)) {
+		r_rect = ctrl->get_global_rect();
+		if (r_rect.size.x < 8.0f || r_rect.size.y < 8.0f) {
+			r_rect.size = Size2(MAX(24.0f, r_rect.size.x), MAX(24.0f, r_rect.size.y));
+		}
+		return true;
+	}
+	Node2D* n2 = node_as_node_2d(p_node);
+	if (!n2) {
+		return false;
+	}
+	Point2 gp = n2->get_global_position();
+	if (Sprite2D* sp = node_as_sprite_2d(n2)) {
+		Size2 tsz(40.0f, 40.0f);
+		if (sp->get_texture().is_valid()) {
+			tsz = sp->get_texture()->get_size();
+		}
+		Vector2 sc = sp->get_global_scale().abs();
+		Size2 wsz(MAX(8.0f, tsz.x * sc.x), MAX(8.0f, tsz.y * sc.y));
+		Point2 tl = sp->is_centered() ? (gp - wsz * 0.5f) : gp;
+		tl += sp->get_offset() * sc;
+		r_rect = Rect2(tl, wsz);
+		return true;
+	}
+	Size2 csz = n2->get_custom_draw_size();
+	if (csz.x > 1.0f && csz.y > 1.0f) {
+		r_rect = Rect2(gp - csz * 0.5f, csz);
+		return true;
+	}
+	// Check direct Sprite2D or CollisionShape2D children (e.g. DefenderShip -> HeroShipSprite, StaticBody2D -> CollisionShape2D)
+	bool has_sub = false;
+	Rect2 merged;
+	for (int i = 0; i < n2->get_child_count(false); i++) {
+		Node* ch = n2->get_child(i, false);
+		if (CollisionShape2D* cs2 = node_as_collision_shape_2d(ch)) {
+			if (cs2->get_shape().is_valid()) {
+				Rect2 sr = cs2->get_shape()->get_rect();
+				sr.position += cs2->get_global_position();
+				merged = has_sub ? merged.merge(sr) : sr;
+				has_sub = true;
+			}
+		} else if (Sprite2D* sp2 = node_as_sprite_2d(ch)) {
+			Rect2 sr;
+			if (_compute_node2d_world_rect(sp2, p_canvas_sz, sr)) {
+				merged = has_sub ? merged.merge(sr) : sr;
+				has_sub = true;
+			}
+		}
+	}
+	if (has_sub) {
+		r_rect = merged;
+		return true;
+	}
+	// Full-canvas layer nodes (e.g. Backdrop, WorldLayer, HudLayer at origin)
+	String nm_low = String(n2->get_name()).to_lower();
+	if (gp.length_squared() < 1.0f &&
+		(nm_low.contains("backdrop") || nm_low.contains("layer") || nm_low.contains("hud"))) {
+		if (nm_low.contains("hud")) {
+			r_rect = Rect2(Point2(0.0f, 0.0f), Size2(p_canvas_sz.x, MIN(64.0f, p_canvas_sz.y)));
+		} else {
+			r_rect = Rect2(Point2(0.0f, 0.0f), p_canvas_sz);
+		}
+		return true;
+	}
+	r_rect = Rect2(gp - Vector2(22.0f, 22.0f), Size2(44.0f, 44.0f));
+	return true;
+}
+
+bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect, const Rect2& p_clip_rect, Vector3 p_a, Vector3 p_b,
+	const Color& p_col, float p_width = 1.5f)
+{
+	if (!p_cam || p_cam_vp_size.x <= 0 || p_cam_vp_size.y <= 0) {
+		return false;
+	}
+	const Transform3D cam_xf = p_cam->get_camera_transform();
+	const float z_near = MAX(0.08f, (float)p_cam->get_near() * 1.15f);
+	Vector3 la = cam_xf.xform_inv(p_a);
+	Vector3 lb = cam_xf.xform_inv(p_b);
+	if (la.z > -z_near && lb.z > -z_near) {
+		return false;
+	}
+	if (la.z > -z_near) {
+		float t = (-z_near - la.z) / (lb.z - la.z);
+		la = la.lerp(lb, CLAMP(t, 0.0f, 1.0f));
+		p_a = cam_xf.xform(la);
+	} else if (lb.z > -z_near) {
+		float t = (-z_near - lb.z) / (la.z - lb.z);
+		lb = lb.lerp(la, CLAMP(t, 0.0f, 1.0f));
+		p_b = cam_xf.xform(lb);
+	}
+	Point2 ua = p_cam->unproject_position(p_a);
+	Point2 ub = p_cam->unproject_position(p_b);
+	const Vector2 scale(
+		p_dest_rect.size.x / (float)p_cam_vp_size.x,
+		p_dest_rect.size.y / (float)p_cam_vp_size.y);
+	Point2 sa = p_dest_rect.position + ua * scale;
+	Point2 sb = p_dest_rect.position + ub * scale;
+	UIDraw::draw_clipped_line(p_ci, p_clip_rect, sa, sb, p_col, p_width);
+	return true;
+}
+
+void _draw_cam3d_aabb(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect, const Rect2& p_clip_rect, const AABB& p_box,
+	const Color& p_col, float p_width = 1.8f)
+{
+	const Vector3 p = p_box.position;
+	const Vector3 s = p_box.size;
+	const Vector3 c[8] = {
+		p,
+		p + Vector3(s.x, 0, 0),
+		p + Vector3(s.x, 0, s.z),
+		p + Vector3(0, 0, s.z),
+		p + Vector3(0, s.y, 0),
+		p + Vector3(s.x, s.y, 0),
+		p + Vector3(s.x, s.y, s.z),
+		p + Vector3(0, s.y, s.z),
+	};
+	const int edges[12][2] = {
+		{0, 1}, {1, 2}, {2, 3}, {3, 0},
+		{4, 5}, {5, 6}, {6, 7}, {7, 4},
+		{0, 4}, {1, 5}, {2, 6}, {3, 7},
+	};
+	for (int e = 0; e < 12; e++) {
+		_draw_cam3d_segment(p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect,
+			c[edges[e][0]], c[edges[e][1]], p_col, p_width);
+	}
+}
+
+bool _node_subtree_has_mesh3d(Node* p_node)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return false;
+	}
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
+		if (mi->get_mesh().is_valid()) {
+			return true;
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		if (_node_subtree_has_mesh3d(p_node->get_child(i, false))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
+	const Size2i& p_cam_vp_size, const Rect2& p_dest_rect, const Rect2& p_clip_rect)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (PhysicsBody3D* pb = node_as_physics_body_3d(p_node)) {
+		if (!_node_subtree_has_mesh3d(pb)) {
+			AABB box;
+			if (_compute_node3d_world_aabb(pb, box)) {
+				Color col = (pb->get_body_mode() == PhysicsBody3D::MODE_STATIC)
+								? Color(0.28f, 0.80f, 0.62f, 0.85f)
+								: Color(0.74f, 0.54f, 0.98f, 0.90f);
+				_draw_cam3d_aabb(
+					p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect, box, col, 1.5f);
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_draw_meshless_collision3d_gizmos(
+			p_ci, p_node->get_child(i, false), p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect);
+	}
+}
+} // namespace
 
 void EditorUI::teardown_cpp_preview()
 {
@@ -3823,142 +5696,6 @@ void EditorUI::teardown_cpp_preview()
 		Renderer::viewport_attach_to_screen(
 			root->get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
 		Renderer::viewport_set_active(root->get_viewport_rid(), false);
-	}
-}
-
-static bool _node_has_visible_cpp_children(Node* p_node)
-{
-	if (!p_node) {
-		return false;
-	}
-	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		Node* ch = p_node->get_child(i, false);
-		if (!ch || _is_editor_preview_helper_node(ch)) {
-			continue;
-		}
-		String nm = String(ch->get_name());
-		if (!nm.begins_with("@")) {
-			return true;
-		}
-		if (_node_has_visible_cpp_children(ch)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-static void _collect_cpp_tree_entries(Node* p_node, Node* p_root, int p_depth,
-	const HashSet<String>& p_expanded, LocalVector<EditorUI::CppNodeEntry>& r_out)
-{
-	if (!p_node || _is_editor_preview_helper_node(p_node)) {
-		return;
-	}
-	String raw_name = String(p_node->get_name());
-	const bool is_auto_unnamed = raw_name.begins_with("@");
-	if (is_auto_unnamed && p_depth > 0) {
-		// Fold auto-unnamed sub-parts (e.g. @CollisionShape3D@4) into their named parent
-		for (int i = 0; i < p_node->get_child_count(false); i++) {
-			_collect_cpp_tree_entries(p_node->get_child(i, false), p_root, p_depth, p_expanded, r_out);
-		}
-		return;
-	}
-
-	String type_lbl;
-	Color badge_col;
-	_describe_cpp_node(p_node, type_lbl, badge_col);
-	String disp_name = is_auto_unnamed ? type_lbl : raw_name;
-	const bool has_kids = _node_has_visible_cpp_children(p_node);
-	String rel_path = _cpp_node_rel_path(p_node, p_root);
-
-	r_out.push_back(
-		{p_node, disp_name, type_lbl, p_depth, badge_col, Rect2(), Rect2(), false, has_kids});
-
-	if (has_kids && p_expanded.has(rel_path)) {
-		for (int i = 0; i < p_node->get_child_count(false); i++) {
-			_collect_cpp_tree_entries(
-				p_node->get_child(i, false), p_root, p_depth + 1, p_expanded, r_out);
-		}
-	}
-}
-
-void EditorUI::rebuild_cpp_node_list()
-{
-	if (!data) {
-		return;
-	}
-	data->cpp_nodes.clear();
-	Window* root = SceneTree::get_root();
-	if (!root || !data->cpp_preview_active) {
-		return;
-	}
-	for (int i = 0; i < root->get_child_count(false); i++) {
-		_collect_cpp_tree_entries(
-			root->get_child(i, false), root, 0, data->expanded_cpp_paths, data->cpp_nodes);
-	}
-	int matched_idx = -1;
-	if (!data->selected_cpp_path.is_empty()) {
-		for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
-			if (_cpp_node_rel_path(data->cpp_nodes[i].node, root) == data->selected_cpp_path) {
-				matched_idx = (int)i;
-				break;
-			}
-		}
-	}
-	if (matched_idx >= 0) {
-		data->selected_cpp_idx = matched_idx;
-	} else if (!data->cpp_nodes.is_empty()) {
-		data->selected_cpp_idx = CLAMP(data->selected_cpp_idx, 0, (int)data->cpp_nodes.size() - 1);
-		data->selected_cpp_path =
-			_cpp_node_rel_path(data->cpp_nodes[data->selected_cpp_idx].node, root);
-	} else {
-		data->selected_cpp_idx = 0;
-	}
-}
-
-static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
-	bool& r_has_3d, bool& r_has_2d, bool& r_has_light3d, bool& r_has_env3d,
-	Camera3D*& r_game_cam, HashSet<String>& r_default_expanded, bool p_seed_expanded)
-{
-	if (!p_node || _is_editor_preview_helper_node(p_node)) {
-		return;
-	}
-	if (CanvasItem* ci = node_as_canvas_item(p_node)) {
-		ci->queue_redraw();
-		if (p_node != p_root) {
-			r_has_2d = true;
-		}
-	}
-	if (Camera3D* cam = node_as_camera_3d(p_node)) {
-		r_has_3d = true;
-		if (!r_game_cam || cam->is_current()) {
-			r_game_cam = cam;
-		}
-	}
-	if (node_as_light_3d(p_node)) {
-		r_has_3d = true;
-		r_has_light3d = true;
-	}
-	if (node_as_world_environment(p_node)) {
-		r_has_3d = true;
-		r_has_env3d = true;
-	}
-	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
-		if (mi->get_mesh().is_valid()) {
-			r_has_3d = true;
-		}
-	}
-	if (p_seed_expanded && p_node != p_root) {
-		// Expand container nodes by default; keep composite PhysicsBody2D/3D collapsed for a clean hierarchy
-		if (!node_as_physics_body_3d(p_node) && !node_as_physics_body_2d(p_node)) {
-			String rel = _cpp_node_rel_path(p_node, p_root);
-			if (!rel.is_empty()) {
-				r_default_expanded.insert(rel);
-			}
-		}
-	}
-	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		_scan_cpp_scene_capabilities(p_node->get_child(i, false), p_root, r_has_3d, r_has_2d,
-			r_has_light3d, r_has_env3d, r_game_cam, r_default_expanded, p_seed_expanded);
 	}
 }
 
@@ -4431,6 +6168,201 @@ static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
 	if (best_idx >= 0) {
 		d->selected_cpp_idx = best_idx;
 		d->selected_cpp_path = _cpp_node_rel_path(d->cpp_nodes[best_idx].node, root);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// EditorUI: Editor Lifecycle, Workspace Rendering & Actions
+// ---------------------------------------------------------------------------
+
+void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
+	const String& p_project_name, bool p_start_playing)
+{
+	if (data) {
+		return;
+	}
+	data = memnew(Data);
+	data->project_path = p_project_path.simplify_path();
+	if (data->project_path.begins_with("res://")) {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		if (da.is_valid()) {
+			data->project_path = da->get_current_dir();
+		}
+	}
+	data->project_name =
+		p_project_name.is_empty() ? UIDraw::read_project_name(data->project_path) : p_project_name;
+	if (data->project_name.is_empty()) {
+		data->project_name = "Voltaire Project";
+	}
+	if (!data->project_path.is_empty()) {
+		ProjectSettings::setup(data->project_path, String(), false, false);
+	}
+	LuaScripting::set_log_callback(&EditorUI::add_log);
+	editor_fs_reset();
+	editor_img_reset();
+
+	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+		&EditorUI::handle_input_event);
+
+	data->inspector_name_field.placeholder = "Node";
+
+	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
+	// [4]=Scale, [5]=Project, [6]=+ Add Node, [7]=Save, [8]=Build, [9]=Play
+	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
+	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
+	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
+	ui_buttons_add(data->top_buttons, "Script", &EditorUI::_switch_view_script);
+	ui_buttons_add(data->top_buttons, DisplayScale::format_toolbar_label(), &EditorUI::_open_display_scale_modal);
+	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
+	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
+	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
+	ui_buttons_add(data->top_buttons, "Build", &EditorUI::_build_game, &EditorUI::_can_build_game);
+	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
+	ui_buttons_add(data->top_buttons, "Image", &EditorUI::_switch_view_image);
+
+	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
+	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++, [8]=+ PNG
+	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
+	ui_buttons_add(data->dock_buttons, "+ Lua", &EditorUI::_new_script_file);
+	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
+	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
+	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
+	ui_buttons_add(data->dock_buttons, "Focus", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->dock_buttons, "Cam: Free", &EditorUI::_toggle_preview_camera_mode);
+	ui_buttons_add(data->dock_buttons, "Reload", &EditorUI::_reload_cpp_preview);
+	ui_buttons_add(data->dock_buttons, "+ PNG", &EditorUI::_new_image_file);
+
+	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node,
+	// [10..11]=pos Z nudges, [12]=Focus Node, [13]=Find in C++
+	ui_buttons_add(data->inspector_buttons, 
+		"-10", &EditorUI::_nudge_pos_x_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"+10", &EditorUI::_nudge_pos_x_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"-10", &EditorUI::_nudge_pos_y_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"+10", &EditorUI::_nudge_pos_y_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"-10", &EditorUI::_nudge_size_w_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"+10", &EditorUI::_nudge_size_w_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"-10", &EditorUI::_nudge_size_h_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"+10", &EditorUI::_nudge_size_h_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"Duplicate", &EditorUI::_duplicate_selected_node, &EditorUI::_can_delete_selected_node);
+	ui_buttons_add(data->inspector_buttons, 
+		"Delete Node", &EditorUI::_delete_selected_node, &EditorUI::_can_delete_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"-0.5", &EditorUI::_nudge_pos_z_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"+0.5", &EditorUI::_nudge_pos_z_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"Focus Node", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"Find in C++", &EditorUI::_find_selected_in_cpp, &EditorUI::_can_modify_selected_node);
+		// Project Settings modal buttons:
+	// [0..1]=Width -/+, [2..3]=Height -/+, [4..5]=Physics Ticks -/+,
+	// [6]=VSync, [7]=Resizable, [8]=Borderless, [9]=Use 3D, [10]=Cancel, [11]=Save & Close
+	ui_buttons_add(data->ps_buttons, "-80", &EditorUI::_ps_width_dec);
+	ui_buttons_add(data->ps_buttons, "+80", &EditorUI::_ps_width_inc);
+	ui_buttons_add(data->ps_buttons, "-45", &EditorUI::_ps_height_dec);
+	ui_buttons_add(data->ps_buttons, "+45", &EditorUI::_ps_height_inc);
+	ui_buttons_add(data->ps_buttons, "-10", &EditorUI::_ps_ticks_dec);
+	ui_buttons_add(data->ps_buttons, "+10", &EditorUI::_ps_ticks_inc);
+	ui_buttons_add(data->ps_buttons, "VSync: ON", &EditorUI::_ps_toggle_vsync);
+	ui_buttons_add(data->ps_buttons, "Resizable: ON", &EditorUI::_ps_toggle_resizable);
+	ui_buttons_add(data->ps_buttons, "Borderless: OFF", &EditorUI::_ps_toggle_borderless);
+	ui_buttons_add(data->ps_buttons, "3D Mode: OFF", &EditorUI::_ps_toggle_use_3d);
+	ui_buttons_add(data->ps_buttons, "Cancel", &EditorUI::_close_project_settings);
+	ui_buttons_add(data->ps_buttons, "Save & Close", &EditorUI::_save_project_settings, nullptr, true);
+
+	data->ps_name_field.placeholder = "Project Name";
+	data->ps_main_scene_field.placeholder = "res://main.vscn";
+
+	vltr_project_init(&data->project_data, data->project_name.utf8().get_data(), "res://main.vscn");
+	String proj_path = data->project_path.path_join("project.vltr");
+	Ref<FileAccess> fa = FileAccess::open(proj_path, FileAccess::READ);
+	if (fa.is_valid() && fa->get_length() >= (int64_t)sizeof(VoltaireProjectFile)) {
+		VoltaireProjectFile loaded;
+		fa->get_buffer((uint8_t*)&loaded, sizeof(VoltaireProjectFile));
+		if (vltr_project_valid(&loaded)) {
+			data->project_data = loaded;
+			if (loaded.config.project_name[0] != '\0') {
+				data->project_name = String::utf8(loaded.config.project_name);
+			}
+			if ((loaded.header.flags & PROJECT_FLAG_USE_3D) != 0) {
+				data->view_mode = VIEW_3D;
+			}
+		}
+	}
+
+	// Inspector color swatches
+	data->swatches.push_back({Color(0.0f, 0.75f, 0.95f, 1.0f), Rect2(), false});
+	data->swatches.push_back({Color(0.95f, 0.40f, 0.42f, 1.0f), Rect2(), false});
+	data->swatches.push_back({Color(0.95f, 0.75f, 0.22f, 1.0f), Rect2(), false});
+	data->swatches.push_back({Color(0.22f, 0.80f, 0.55f, 1.0f), Rect2(), false});
+	data->swatches.push_back({Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2(), false});
+
+	// Runtime preview toolbar buttons: [0]=Reset Sim, [1]=Open in Editor, [2]=Stop
+	ui_buttons_add(data->runtime_buttons, "Reset Sim", &EditorUI::_reset_simulation);
+	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
+	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
+
+	bool generated_build_helper = _ensure_project_build_script(data->project_path, data->project_name);
+	bool generated_starter_cpp = false;
+	if (!FileAccess::exists(_resolve_editor_scene_file(data->project_path, data->project_data))) {
+		generated_starter_cpp = _ensure_project_starter_game_source(data->project_path, data->project_name);
+	}
+	load_scene();
+	scan_project_files();
+
+	// Preload the project's primary script or C++ module source so the Script tab shows real code immediately
+	for (uint32_t i = 0; i < data->files.size(); i++) {
+		if (!data->files[i].is_dir) {
+			String fn = data->files[i].name.to_lower();
+			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || _is_native_module_source_name(fn) || fn.ends_with(".gd")) {
+				open_text_file(data->files[i].path);
+				break;
+			}
+		}
+	}
+
+	add_log(vformat("Opened project '%s' (%s)", data->project_name, data->project_path));
+	if (generated_build_helper) {
+		add_log(String("Generated helper script: res://") + _primary_build_script_name());
+	}
+	if (generated_starter_cpp) {
+		add_log(vformat("Generated starter module: res://game.cc (compile with %s)",
+			_primary_build_script_name()));
+	}
+
+	if (DisplayServer::is_initialized()) {
+		DisplayServer::window_set_title(
+			data->project_name + (p_start_playing ? " (Running - ESC/F8 to Stop) - Voltaire" : " - Voltaire Editor"),
+			DisplayServerEnums::MAIN_WINDOW_ID);
+	}
+
+	_initialized = true;
+	if (p_start_playing) {
+		data->launched_directly_to_play = true;
+		start_play();
+	} else {
+		bool loaded_preview = refresh_cpp_preview(true);
+		if (_host_supports_cpp_builds() && _is_project_cpp_build_stale(data->project_path)) {
+			if (!loaded_preview) {
+				add_log("Compiling C++ game module for live editor viewport preview...");
+			} else {
+				add_log(vformat("C++ source is newer than %s -- rebuilding preview...",
+					_primary_game_module_relpath()));
+			}
+			_build_game();
+		}
+	}
+	data->ui.needs_redraw = false;
+	if (!data->live_scenetree_active) {
+		process_and_draw();
 	}
 }
 
@@ -7361,1928 +9293,6 @@ void EditorUI::_ps_toggle_use_3d()
 		data->ps_draft.header.flags ^= PROJECT_FLAG_USE_3D;
 		data->ui.needs_redraw = true;
 	}
-}
-
-#include "servers/display/display_server.hh"
-
-void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
-	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve)
-{
-	UIDraw::draw_bordered_rect(
-		p_ci, p_tf.rect, p_bg, p_focused ? p_accent : p_border, p_focused ? 2.0f : 1.0f);
-
-	const float max_w = p_tf.rect.size.x - 20.0f - p_right_reserve;
-	if (p_font.is_null() || max_w <= 12.0f) {
-		return;
-	}
-
-	const float text_x = p_tf.rect.position.x + 10.0f;
-	const float base_y = UIDraw::centered_baseline_y(p_font, p_tf.rect, p_font_size);
-
-	if (p_tf.text.is_empty()) {
-		if (!p_tf.placeholder.is_empty()) {
-			p_font->draw_string(p_ci, Point2(text_x, base_y), p_tf.placeholder,
-				HORIZONTAL_ALIGNMENT_LEFT, max_w, p_font_size, Color(0.58f, 0.64f, 0.72f, 1.0f));
-		}
-		if (p_focused) {
-			float caret_h = MAX(12.0f, p_tf.rect.size.y - 14.0f);
-			float caret_y = p_tf.rect.position.y + (p_tf.rect.size.y - caret_h) * 0.5f;
-			Renderer::canvas_item_add_rect(p_ci, Rect2(text_x, caret_y, 2.0f, caret_h), p_accent);
-		}
-		return;
-	}
-
-	int len = p_tf.text.length();
-	int cur = CLAMP(p_tf.caret, 0, len);
-	int anc = CLAMP(p_tf.anchor, 0, len);
-
-	auto prefix_w = [&](int idx) -> float {
-		if (idx <= 0) {
-			return 0.0f;
-		}
-		return p_font
-			->get_string_size(p_tf.text.substr(0, idx), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
-			.x;
-	};
-
-	float cur_px = prefix_w(cur);
-	float sx = p_tf.scroll_x;
-	if (cur_px - sx > max_w - 4.0f) {
-		sx = cur_px - max_w + 4.0f;
-	}
-	else if (cur_px - sx < 0.0f) {
-		sx = cur_px;
-	}
-	const_cast<UITextField&>(p_tf).scroll_x = MAX(0.0f, sx);
-
-	// Find visible character slice [vis_start, vis_end) that fits inside max_w
-	int vis_start = 0;
-	while (vis_start < len && prefix_w(vis_start + 1) <= sx) {
-		vis_start++;
-	}
-	float start_px = prefix_w(vis_start);
-	int vis_end = vis_start;
-	while (vis_end < len && (prefix_w(vis_end + 1) - start_px) <= max_w) {
-		vis_end++;
-	}
-
-	const float caret_h = MAX(12.0f, p_tf.rect.size.y - 12.0f);
-	const float caret_y = p_tf.rect.position.y + (p_tf.rect.size.y - caret_h) * 0.5f;
-
-	// Draw selection highlight rectangle
-	if (p_focused && cur != anc) {
-		int sel_a = CLAMP(MIN(cur, anc), vis_start, vis_end);
-		int sel_b = CLAMP(MAX(cur, anc), vis_start, vis_end);
-		if (sel_b > sel_a) {
-			float x0 = text_x + (prefix_w(sel_a) - start_px);
-			float x1 = text_x + (prefix_w(sel_b) - start_px);
-			Renderer::canvas_item_add_rect(p_ci, Rect2(x0, caret_y, x1 - x0, caret_h),
-				Color(p_accent.r, p_accent.g, p_accent.b, 0.32f));
-		}
-	}
-
-	// Draw visible p_tf.text slice
-	String vis_str = p_tf.text.substr(vis_start, vis_end - vis_start);
-	p_font->draw_string(p_ci, Point2(text_x, base_y), vis_str, HORIZONTAL_ALIGNMENT_LEFT, max_w,
-		p_font_size, Color(0.92f, 0.94f, 0.96f, 1.0f));
-
-	// Draw vertical caret bar
-	if (p_focused) {
-		float caret_x = text_x + CLAMP(cur_px - start_px, 0.0f, max_w);
-		Renderer::canvas_item_add_rect(p_ci, Rect2(caret_x, caret_y, 2.0f, caret_h), p_accent);
-	}
-}
-
-void ui_ctx_initialize(
-	UIContext& r_ui, RID p_viewport_rid, Size2i p_size, Size2i p_default_size, Input::EventDispatchFunc p_handler)
-{
-	r_ui.window_size = (p_size.x > 0 && p_size.y > 0) ? p_size : p_default_size;
-
-	if (p_viewport_rid.is_valid()) {
-		r_ui.viewport_rid = p_viewport_rid;
-		r_ui.owns_viewport = false;
-	}
-	else {
-		r_ui.viewport_rid = Renderer::viewport_create();
-		r_ui.owns_viewport = true;
-	}
-
-	r_ui.canvas_rid = Renderer::canvas_create();
-	Renderer::viewport_attach_canvas(r_ui.viewport_rid, r_ui.canvas_rid);
-	Renderer::viewport_set_size(r_ui.viewport_rid, r_ui.window_size.x, r_ui.window_size.y);
-	Renderer::viewport_set_active(r_ui.viewport_rid, true);
-	Renderer::viewport_set_update_mode(r_ui.viewport_rid, RSE::VIEWPORT_UPDATE_ALWAYS);
-	Renderer::viewport_attach_to_screen(r_ui.viewport_rid, Rect2(0, 0, r_ui.window_size.x, r_ui.window_size.y),
-		DisplayServerEnums::MAIN_WINDOW_ID);
-
-	r_ui.canvas_item_rid = Renderer::canvas_item_create();
-	Renderer::canvas_item_set_parent(r_ui.canvas_item_rid, r_ui.canvas_rid);
-	Renderer::canvas_item_set_visible(r_ui.canvas_item_rid, true);
-
-	if (ThemeDB::is_initialized()) {
-		r_ui.font = ThemeDB::get_fallback_font();
-	}
-
-	if (p_handler && Input::is_initialized() && Input::data) {
-		r_ui.prev_dispatch_fn = Input::data->event_dispatch_function;
-		Input::set_event_dispatch_function(p_handler);
-	}
-
-	r_ui.needs_redraw = true;
-}
-
-void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler)
-{
-	if (p_handler && Input::is_initialized() && Input::data &&
-		Input::data->event_dispatch_function == p_handler) {
-		Input::set_event_dispatch_function(r_ui.prev_dispatch_fn);
-	}
-	r_ui.prev_dispatch_fn = nullptr;
-
-	if (r_ui.canvas_item_rid.is_valid()) {
-		Renderer::free_rid(r_ui.canvas_item_rid);
-		r_ui.canvas_item_rid = RID();
-	}
-	if (r_ui.canvas_rid.is_valid()) {
-		Renderer::free_rid(r_ui.canvas_rid);
-		r_ui.canvas_rid = RID();
-	}
-	if (r_ui.owns_viewport && r_ui.viewport_rid.is_valid()) {
-		Renderer::free_rid(r_ui.viewport_rid);
-		r_ui.viewport_rid = RID();
-	}
-	r_ui.owns_viewport = false;
-}
-
-void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler)
-{
-	if (p_ui.prev_dispatch_fn && p_ui.prev_dispatch_fn != p_handler) {
-		p_ui.prev_dispatch_fn(p_event);
-	}
-}
-
-bool ui_ctx_sync_window_size(UIContext& r_ui)
-{
-	if (!DisplayServer::is_initialized()) {
-		return false;
-	}
-	Size2i ds_size = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
-	if (ds_size.x > 0 && ds_size.y > 0 && ds_size != r_ui.window_size) {
-		r_ui.window_size = ds_size;
-		Renderer::viewport_set_size(r_ui.viewport_rid, r_ui.window_size.x, r_ui.window_size.y);
-		Renderer::viewport_attach_to_screen(r_ui.viewport_rid, Rect2(0, 0, r_ui.window_size.x, r_ui.window_size.y),
-			DisplayServerEnums::MAIN_WINDOW_ID);
-		r_ui.needs_redraw = true;
-		return true;
-	}
-	return false;
-}
-
-RID ui_ctx_begin_draw(const UIContext& p_ui)
-{
-	if (!p_ui.canvas_item_rid.is_valid()) {
-		return RID();
-	}
-	const float us = DisplayScale::get_ui_scale();
-	DisplayScale::apply_font_oversampling(p_ui.font);
-	Renderer::canvas_item_clear(p_ui.canvas_item_rid);
-	Renderer::canvas_item_set_transform(
-		p_ui.canvas_item_rid, Transform2D(us, 0.0f, 0.0f, us, 0.0f, 0.0f));
-	return p_ui.canvas_item_rid;
-}
-
-Size2 ui_ctx_logical_size(const UIContext& p_ui)
-{
-	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
-	return Size2((float)p_ui.window_size.x / us, (float)p_ui.window_size.y / us);
-}
-
-InputEvent ui_ctx_scale_event(const InputEvent& p_event)
-{
-	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
-	if (Math::abs(us - 1.0f) < 0.001f) {
-		return p_event;
-	}
-	InputEvent ev = p_event;
-	if (ev.type == InputEventType::MOUSE_MOTION) {
-		ev.mouse_motion.position /= us;
-		ev.mouse_motion.relative /= us;
-	} else if (ev.type == InputEventType::MOUSE_BUTTON) {
-		ev.mouse_button.position /= us;
-	}
-	return ev;
-}
-
-void ui_buttons_clear_rects(UIButtonGroup& r_group)
-{
-	for (uint32_t i = 0; i < r_group.size(); i++) {
-		r_group[i].rect = Rect2();
-	}
-}
-
-void ui_buttons_add(UIButtonGroup& r_group, const String& p_label, void (*p_on_click)(),
-	bool (*p_is_enabled)(), bool p_primary, bool p_active_tab)
-{
-	r_group.push_back({p_label, Rect2(), p_on_click, p_is_enabled, false, false, p_primary, p_active_tab});
-}
-
-bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse)
-{
-	bool changed = false;
-	for (uint32_t i = 0; i < r_group.size(); i++) {
-		bool h = r_group[i].rect.has_point(p_mouse);
-		if (r_group[i].hovered != h) {
-			r_group[i].hovered = h;
-			changed = true;
-		}
-	}
-	return changed;
-}
-
-bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse)
-{
-	bool any = false;
-	for (uint32_t i = 0; i < r_group.size(); i++) {
-		UIButton& b = r_group[i];
-		b.hovered = b.rect.has_point(p_mouse);
-		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
-		b.pressed = b.hovered && enabled;
-		any |= b.pressed;
-	}
-	return any;
-}
-
-void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))()
-{
-	void (*to_invoke)() = nullptr;
-	for (uint32_t i = 0; i < r_group.size(); i++) {
-		UIButton& b = r_group[i];
-		const bool was_pressed = b.pressed;
-		b.pressed = false;
-		b.hovered = b.rect.has_point(p_mouse);
-		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
-		if (was_pressed && b.hovered && enabled && b.on_click) {
-			to_invoke = b.on_click;
-		}
-	}
-	return to_invoke;
-}
-
-void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h)
-{
-	r_scroll.max_scroll = MAX(0.0f, p_content_h - p_view_h);
-	r_scroll.offset = CLAMP(r_scroll.offset, 0.0f, r_scroll.max_scroll);
-}
-
-bool ui_scroll_handle_wheel(UIScrollView& r_scroll, MouseButton p_btn, float p_step)
-{
-	if (p_btn == MouseButton::WHEEL_UP) {
-		float next = MAX(0.0f, r_scroll.offset - p_step);
-		if (next != r_scroll.offset) {
-			r_scroll.offset = next;
-			return true;
-		}
-	}
-	else if (p_btn == MouseButton::WHEEL_DOWN) {
-		float next = MIN(r_scroll.max_scroll, r_scroll.offset + p_step);
-		if (next != r_scroll.offset) {
-			r_scroll.offset = next;
-			return true;
-		}
-	}
-	return false;
-}
-
-void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, float p_top_y,
-	float p_view_h, float p_content_h, const Color& p_accent)
-{
-	if (p_scroll.max_scroll <= 0.0f || p_view_h <= 12.0f || p_content_h <= 0.0f) {
-		return;
-	}
-	Renderer::canvas_item_add_rect(
-		p_ci, Rect2(p_track_x, p_top_y, 4.0f, p_view_h), Color(0.08f, 0.09f, 0.11f, 1.0f));
-	float thumb_h = MAX(20.0f, p_view_h * (p_view_h / p_content_h));
-	float thumb_y = p_top_y + (p_view_h - thumb_h) * (p_scroll.offset / p_scroll.max_scroll);
-	Renderer::canvas_item_add_rect(p_ci, Rect2(p_track_x, thumb_y, 4.0f, thumb_h), p_accent);
-}
-
-void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
-	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap)
-{
-	r_layout.show_sidebar = p_area.size.x >= p_min_width_for_sidebar;
-	const float gap = r_layout.show_sidebar ? p_gap : 0.0f;
-	const float side_w =
-		r_layout.show_sidebar ? MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio) : 0.0f;
-	const float prim_w = MAX(0.0f, p_area.size.x - side_w - gap);
-
-	r_layout.primary_rect = Rect2(p_area.position.x, p_area.position.y, prim_w, p_area.size.y);
-	r_layout.sidebar_rect = r_layout.show_sidebar
-		? Rect2(p_area.position.x + prim_w + gap, p_area.position.y, side_w, p_area.size.y)
-		: Rect2();
-}
-
-void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap)
-{
-	const float ds = DisplayScale::get_dock_scale();
-	r_layout.show_bottom = p_area.size.y >= 220.0f;
-	const float bot_gap = r_layout.show_bottom ? p_gap : 0.0f;
-	const float bot_h = r_layout.show_bottom
-		? MIN(Math::round(124.0f * ds), p_area.size.y * CLAMP(0.24f * ds, 0.16f, 0.42f))
-		: 0.0f;
-	const float main_h = MAX(0.0f, p_area.size.y - bot_h - bot_gap);
-
-	r_layout.show_left = p_area.size.x >= 580.0f;
-	r_layout.show_right = p_area.size.x >= 780.0f;
-
-	const float left_w = r_layout.show_left
-		? MIN(Math::round(230.0f * ds), p_area.size.x * CLAMP(0.23f * ds, 0.15f, 0.35f))
-		: 0.0f;
-	const float right_w = r_layout.show_right
-		? MIN(Math::round(250.0f * ds), p_area.size.x * CLAMP(0.25f * ds, 0.15f, 0.36f))
-		: 0.0f;
-	const float center_x = p_area.position.x + (r_layout.show_left ? left_w + p_gap : 0.0f);
-	const float center_w = MAX(0.0f, p_area.size.x - (r_layout.show_left ? left_w + p_gap : 0.0f) -
-										 (r_layout.show_right ? right_w + p_gap : 0.0f));
-
-	r_layout.left_rect = r_layout.show_left ? Rect2(p_area.position.x, p_area.position.y, left_w, main_h) : Rect2();
-	r_layout.center_rect = Rect2(center_x, p_area.position.y, center_w, main_h);
-	r_layout.right_rect = r_layout.show_right ? Rect2(center_x + center_w + p_gap, p_area.position.y, right_w, main_h)
-							: Rect2();
-	r_layout.bottom_rect = r_layout.show_bottom ? Rect2(p_area.position.x, p_area.position.y + main_h + bot_gap,
-									p_area.size.x, bot_h)
-							  : Rect2();
-}
-
-namespace UIDraw
-{
-float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size)
-{
-	if (p_font.is_valid()) {
-		float ascent = p_font->get_ascent(p_font_size);
-		float descent = p_font->get_descent(p_font_size);
-		if (ascent > 0.0f) {
-			return Math::round(p_rect.position.y + (p_rect.size.y + ascent - descent) * 0.5f);
-		}
-	}
-	return Math::round(p_rect.position.y + p_rect.size.y * 0.65f);
-}
-
-void draw_bordered_rect(
-	RID p_ci, const Rect2& p_rect, const Color& p_fill, const Color& p_border, float p_border_w)
-{
-	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
-		return;
-	}
-	Renderer::canvas_item_add_rect(p_ci, p_rect, p_fill);
-	const float bw = MIN(p_border_w, MIN(p_rect.size.x * 0.5f, p_rect.size.y * 0.5f));
-	if (bw > 0.0f) {
-		Renderer::canvas_item_add_rect(
-			p_ci, Rect2(p_rect.position.x, p_rect.position.y, p_rect.size.x, bw), p_border);
-		Renderer::canvas_item_add_rect(p_ci,
-			Rect2(p_rect.position.x, p_rect.position.y + p_rect.size.y - bw, p_rect.size.x, bw),
-			p_border);
-		Renderer::canvas_item_add_rect(
-			p_ci, Rect2(p_rect.position.x, p_rect.position.y, bw, p_rect.size.y), p_border);
-		Renderer::canvas_item_add_rect(p_ci,
-			Rect2(p_rect.position.x + p_rect.size.x - bw, p_rect.position.y, bw, p_rect.size.y),
-			p_border);
-	}
-}
-
-void draw_header_banner(
-	RID p_ci, const Rect2& p_rect, const Color& p_bg, const Color& p_accent, float p_strip_w)
-{
-	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
-		return;
-	}
-	Renderer::canvas_item_add_rect(p_ci, p_rect, p_bg);
-	Renderer::canvas_item_add_rect(p_ci,
-		Rect2(p_rect.position.x, p_rect.position.y, MIN(p_strip_w, p_rect.size.x), p_rect.size.y),
-		p_accent);
-}
-
-void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, const String& p_title,
-	const Color& p_dock_bg, const Color& p_hdr_bg, const Color& p_title_col, float p_hdr_h,
-	float p_right_reserve)
-{
-	if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) {
-		return;
-	}
-	Renderer::canvas_item_add_rect(p_ci, p_rect, p_dock_bg);
-	Rect2 hdr(p_rect.position.x, p_rect.position.y, p_rect.size.x, MIN(p_hdr_h, p_rect.size.y));
-	Renderer::canvas_item_add_rect(p_ci, hdr, p_hdr_bg);
-	if (p_font.is_valid()) {
-		float max_w = MAX(0.0f, p_rect.size.x - 10.0f - p_right_reserve);
-		if (max_w > 8.0f) {
-			const int hdr_fs = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
-			p_font->draw_string(p_ci,
-				Point2(p_rect.position.x + 10.0f, centered_baseline_y(p_font, hdr, hdr_fs)), p_title,
-				HORIZONTAL_ALIGNMENT_LEFT, max_w, hdr_fs, p_title_col);
-		}
-	}
-}
-
-void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size)
-{
-	if (p_btn.rect.size.x <= 2.0f || p_btn.rect.size.y <= 2.0f) {
-		return;
-	}
-	const bool enabled = (p_btn.is_enabled == nullptr) || p_btn.is_enabled();
-
-	Color bg(0.19f, 0.23f, 0.29f, 1.0f);
-	Color accent(0.0f, 0.75f, 0.95f, 1.0f);
-	Color text_col(0.92f, 0.94f, 0.96f, 1.0f);
-
-	if (!enabled) {
-		bg = Color(0.13f, 0.15f, 0.18f, 1.0f);
-		accent = Color(0.20f, 0.24f, 0.29f, 1.0f);
-		text_col = Color(0.45f, 0.49f, 0.55f, 1.0f);
-	}
-	else if (p_btn.primary) {
-		if (p_btn.pressed && p_btn.hovered) {
-			bg = Color(0.0f, 0.50f, 0.68f, 1.0f);
-		}
-		else if (p_btn.hovered) {
-			bg = Color(0.06f, 0.68f, 0.88f, 1.0f);
-		}
-		else {
-			bg = Color(0.02f, 0.58f, 0.78f, 1.0f);
-		}
-		accent = Color(0.45f, 0.92f, 1.0f, 1.0f);
-		text_col = Color(0.98f, 0.99f, 1.0f, 1.0f);
-	}
-	else if (p_btn.active_tab) {
-		bg = p_btn.hovered ? Color(0.24f, 0.34f, 0.44f, 1.0f) : Color(0.20f, 0.30f, 0.40f, 1.0f);
-		accent = Color(0.0f, 0.85f, 1.0f, 1.0f);
-	}
-	else {
-		if (p_btn.pressed && p_btn.hovered) {
-			bg = Color(0.15f, 0.20f, 0.27f, 1.0f);
-		}
-		else if (p_btn.hovered) {
-			bg = Color(0.27f, 0.34f, 0.44f, 1.0f);
-		}
-	}
-
-	const float strip_h = p_btn.active_tab ? 3.0f : 2.0f;
-	Renderer::canvas_item_add_rect(p_ci, p_btn.rect, bg);
-	Renderer::canvas_item_add_rect(p_ci,
-		Rect2(p_btn.rect.position.x, p_btn.rect.position.y + p_btn.rect.size.y - strip_h,
-			p_btn.rect.size.x, strip_h),
-		accent);
-
-	if (p_font.is_valid() && p_btn.rect.size.x > 14.0f) {
-		const float pad_x = 6.0f;
-		const float avail_w = p_btn.rect.size.x - pad_x * 2.0f;
-		const int scaled_fs = CLAMP(
-			(int)Math::round((float)p_font_size * DisplayScale::get_button_scale()), 9, 34);
-		const float base_y = centered_baseline_y(p_font, p_btn.rect, scaled_fs);
-		p_font->draw_string(p_ci, Point2(p_btn.rect.position.x + pad_x, base_y), p_btn.label,
-			HORIZONTAL_ALIGNMENT_CENTER, avail_w, scaled_fs, text_col);
-	}
-}
-
-bool clip_segment(const Rect2& p_bounds, Point2& r_a, Point2& r_b)
-{
-	const float xmin = p_bounds.position.x;
-	const float ymin = p_bounds.position.y;
-	const float xmax = p_bounds.position.x + p_bounds.size.x;
-	const float ymax = p_bounds.position.y + p_bounds.size.y;
-
-	auto outcode = [&](const Point2& p) -> int {
-		int code = 0;
-		if (p.x < xmin) {
-			code |= 1;
-		}
-		else if (p.x > xmax) {
-			code |= 2;
-		}
-		if (p.y < ymin) {
-			code |= 4;
-		}
-		else if (p.y > ymax) {
-			code |= 8;
-		}
-		return code;
-	};
-
-	int c0 = outcode(r_a);
-	int c1 = outcode(r_b);
-	for (int iter = 0; iter < 12; iter++) {
-		if (!(c0 | c1)) {
-			return true;
-		}
-		if (c0 & c1) {
-			return false;
-		}
-		int cout = c0 ? c0 : c1;
-		Point2 p;
-		if (cout & 8) {
-			p.x = r_a.x + (r_b.x - r_a.x) * (ymax - r_a.y) / (r_b.y - r_a.y);
-			p.y = ymax;
-		}
-		else if (cout & 4) {
-			p.x = r_a.x + (r_b.x - r_a.x) * (ymin - r_a.y) / (r_b.y - r_a.y);
-			p.y = ymin;
-		}
-		else if (cout & 2) {
-			p.y = r_a.y + (r_b.y - r_a.y) * (xmax - r_a.x) / (r_b.x - r_a.x);
-			p.x = xmax;
-		}
-		else {
-			p.y = r_a.y + (r_b.y - r_a.y) * (xmin - r_a.x) / (r_b.x - r_a.x);
-			p.x = xmin;
-		}
-		if (cout == c0) {
-			r_a = p;
-			c0 = outcode(r_a);
-		}
-		else {
-			r_b = p;
-			c1 = outcode(r_b);
-		}
-	}
-	return false;
-}
-
-void draw_clipped_line(
-	RID p_ci, const Rect2& p_clip, Point2 p_a, Point2 p_b, const Color& p_col, float p_width)
-{
-	if (clip_segment(p_clip, p_a, p_b)) {
-		Renderer::canvas_item_add_line(p_ci, p_a, p_b, p_col, p_width, true);
-	}
-}
-
-bool read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
-{
-	if (!r_out) {
-		return false;
-	}
-	String proj_file = p_dir.path_join("project.vltr");
-	Ref<FileAccess> fa = FileAccess::open(proj_file, FileAccess::READ);
-	if (fa.is_null() || fa->get_length() < (int64_t)sizeof(VoltaireProjectFile)) {
-		return false;
-	}
-	fa->get_buffer((uint8_t*)r_out, sizeof(VoltaireProjectFile));
-	return vltr_project_valid(r_out);
-}
-
-String read_project_name(const String& p_dir)
-{
-	VoltaireProjectFile proj;
-	if (read_voltaire_project(p_dir, &proj) && proj.config.project_name[0] != '\0') {
-		return String::utf8(proj.config.project_name);
-	}
-	String fallback = p_dir.get_file();
-	return fallback.is_empty() ? p_dir : fallback;
-}
-} // namespace UIDraw
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-String ProjectManager::_get_default_projects_dir()
-{
-	String home = OS::get_environment("HOME");
-	if (home.is_empty()) {
-		home = OS::get_environment("USERPROFILE");
-	}
-	if (home.is_empty()) {
-		home = OS::get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
-	}
-	if (!home.is_empty()) {
-		return home.simplify_path();
-	}
-	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-	if (da.is_valid()) {
-		return da->get_current_dir();
-	}
-	return ".";
-}
-
-void ProjectManager::_scan_dir_for_projects(
-	const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found)
-{
-	if (p_depth > p_max_depth) {
-		return;
-	}
-	Ref<DirAccess> da = DirAccess::open(p_dir);
-	if (da.is_null()) {
-		return;
-	}
-
-	String cur_dir = da->get_current_dir();
-	VoltaireProjectFile tmp;
-	if (_read_voltaire_project(cur_dir, &tmp)) {
-		r_found.push_back(cur_dir);
-		return;
-	}
-
-	da->list_dir_begin();
-	String item = da->get_next();
-	while (!item.is_empty()) {
-		if (item != "." && item != ".." && !item.begins_with(".")) {
-			if (da->current_is_dir()) {
-				_scan_dir_for_projects(cur_dir.path_join(item), p_depth + 1, p_max_depth, r_found);
-			}
-		}
-		item = da->get_next();
-	}
-	da->list_dir_end();
-}
-
-bool ProjectManager::_has_valid_selected_project()
-{
-	if (!data || data->selected_project_idx < 0 ||
-		data->selected_project_idx >= (int)data->projects.size()) {
-		return false;
-	}
-	return !data->projects[data->selected_project_idx].missing;
-}
-
-bool ProjectManager::_has_any_selected_project()
-{
-	return data && data->selected_project_idx >= 0 &&
-		   data->selected_project_idx < (int)data->projects.size();
-}
-
-bool ProjectManager::_can_build_selected_project()
-{
-	return _host_supports_cpp_builds() && _has_valid_selected_project() && data->build_pid == 0;
-}
-
-void ProjectManager::load_projects()
-{
-	if (!data) {
-		return;
-	}
-	data->projects.clear();
-
-	String data_dir = EditorPaths::get_data_dir();
-	if (data_dir.is_empty()) {
-		data_dir = OS::get_data_path();
-	}
-	if (data_dir.is_empty()) {
-		data_dir = _get_default_projects_dir().path_join(".local/share/voltaire");
-	}
-	data->config_path = data_dir.path_join("projects.cfg");
-
-	if (FileAccess::exists(data->config_path)) {
-		Ref<FileAccess> fa = FileAccess::open(data->config_path, FileAccess::READ);
-		if (fa.is_valid()) {
-			String current_section;
-			bool current_fav = false;
-			auto flush_section = [&]() {
-				if (!current_section.is_empty()) {
-					ProjectEntry entry;
-					entry.path = current_section.simplify_path();
-					entry.favorite = current_fav;
-					VoltaireProjectFile proj_data;
-					if (_read_voltaire_project(entry.path, &proj_data)) {
-						entry.missing = false;
-						entry.name = String::utf8(proj_data.config.project_name);
-					}
-					else {
-						entry.missing = true;
-						entry.name = entry.path.get_file();
-					}
-					data->projects.push_back(entry);
-				}
-			};
-
-			while (!fa->eof_reached()) {
-				String line = fa->get_line().strip_edges();
-				if (line.is_empty() || line.begins_with(";") || line.begins_with("#")) {
-					continue;
-				}
-				if (line.begins_with("[") && line.ends_with("]")) {
-					flush_section();
-					current_section = line.substr(1, line.length() - 2).strip_edges();
-					current_fav = false;
-				}
-				else if (line.begins_with("favorite=")) {
-					String val = line.substr(9).strip_edges().to_lower();
-					current_fav = (val == "true" || val == "1");
-				}
-			}
-			flush_section();
-		}
-	}
-
-	rebuild_filtered_list();
-	if (!data->filtered_indices.is_empty()) {
-		data->selected_project_idx = data->filtered_indices[0];
-		const ProjectEntry& sel0 = data->projects[data->selected_project_idx];
-		if (!sel0.missing) {
-			_ensure_project_build_script(sel0.path, sel0.name);
-		}
-		data->status_text = vformat("Loaded %d project(s).", data->projects.size());
-	}
-	else {
-		data->selected_project_idx = -1;
-		data->status_text =
-			"No projects registered yet. Click '+ New Project', 'Import', or 'Scan' to begin.";
-	}
-}
-
-void ProjectManager::save_projects()
-{
-	if (!data || data->config_path.is_empty()) {
-		return;
-	}
-	String base_dir = data->config_path.get_base_dir();
-	if (!DirAccess::dir_exists_absolute(base_dir)) {
-		DirAccess::make_dir_recursive_absolute(base_dir);
-	}
-	Ref<FileAccess> fa = FileAccess::open(data->config_path, FileAccess::WRITE);
-	if (fa.is_null()) {
-		return;
-	}
-	for (uint32_t i = 0; i < data->projects.size(); i++) {
-		const ProjectEntry& p = data->projects[i];
-		fa->store_line("[" + p.path + "]");
-		fa->store_line(String("favorite=") + (p.favorite ? "true" : "false"));
-		fa->store_line("");
-	}
-}
-
-void ProjectManager::rebuild_filtered_list()
-{
-	if (!data) {
-		return;
-	}
-	data->filtered_indices.clear();
-	String needle = data->search_field.text.strip_edges().to_lower();
-
-	// Pass 1: favorites first, Pass 2: non-favorites
-	for (int pass = 0; pass < 2; pass++) {
-		const bool want_fav = (pass == 0);
-		for (uint32_t i = 0; i < data->projects.size(); i++) {
-			const ProjectEntry& p = data->projects[i];
-			if (p.favorite != want_fav) {
-				continue;
-			}
-			if (!needle.is_empty()) {
-				if (!p.name.to_lower().contains(needle) && !p.path.to_lower().contains(needle)) {
-					continue;
-				}
-			}
-			data->filtered_indices.push_back((int)i);
-		}
-	}
-
-	// Update Favorite button label dynamically based on current selection
-	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-		if (data->sidebar_buttons[i].on_click == &ProjectManager::_toggle_favorite_selected) {
-			if (_has_any_selected_project() &&
-				data->projects[data->selected_project_idx].favorite) {
-				data->sidebar_buttons[i].label = "Unfavorite";
-			}
-			else {
-				data->sidebar_buttons[i].label = "Favorite";
-			}
-		}
-	}
-}
-
-void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
-{
-	if (data) {
-		return;
-	}
-	data = memnew(Data);
-
-	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-		&ProjectManager::handle_input_event);
-
-	data->search_field.placeholder = "Filter projects by name or path...";
-
-	// Top toolbar buttons
-	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
-	ui_buttons_add(data->buttons, "Import", &ProjectManager::_import_project);
-	ui_buttons_add(data->buttons, "Scan", &ProjectManager::_scan_projects);
-	ui_buttons_add(data->buttons, DisplayScale::format_toolbar_label(), &ProjectManager::_open_display_scale_modal);
-	ui_buttons_add(data->buttons, "Donate", &ProjectManager::_open_donate_page);
-
-	// Right-hand project action sidebar buttons
-	ui_buttons_add(data->sidebar_buttons, "Edit", &ProjectManager::_edit_selected_project,
-		&ProjectManager::_has_valid_selected_project, true);
-	ui_buttons_add(data->sidebar_buttons, "Run", &ProjectManager::_run_selected_project,
-		&ProjectManager::_has_valid_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Build", &ProjectManager::_build_selected_project,
-		&ProjectManager::_can_build_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Open Folder", &ProjectManager::_open_selected_folder,
-		&ProjectManager::_has_valid_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Favorite", &ProjectManager::_toggle_favorite_selected,
-		&ProjectManager::_has_any_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Remove", &ProjectManager::_remove_selected_project,
-		&ProjectManager::_has_any_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Quit", &ProjectManager::_quit_manager);
-
-	load_projects();
-
-	_initialized = true;
-	data->ui.needs_redraw = false;
-	process_and_draw();
-}
-
-void ProjectManager::handle_input_event(const InputEvent& p_raw_event)
-{
-	if (!data || p_raw_event.is_null()) {
-		return;
-	}
-	ui_ctx_forward_input(data->ui, p_raw_event, &ProjectManager::handle_input_event);
-
-	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
-	if (p_event.type == InputEventType::MOUSE_MOTION) {
-		data->ui.mouse_pos = p_event.mouse_motion.position;
-	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
-		data->ui.mouse_pos = p_event.mouse_button.position;
-	}
-
-	if (DisplayScale::is_modal_open()) {
-		bool scales_changed = false;
-		if (DisplayScale::handle_modal_input(
-				p_event, data->ui.mouse_pos, ui_ctx_logical_size(data->ui), scales_changed)) {
-			if (scales_changed) {
-				ui_ctx_sync_window_size(data->ui);
-				data->status_text = vformat("Display Scale: %d%% (saved per-device)",
-					(int)Math::round(DisplayScale::get_ui_scale() * 100.0f));
-			}
-			data->ui.needs_redraw = true;
-			return;
-		}
-	}
-
-	if (p_event.type == InputEventType::MOUSE_MOTION) {
-		data->ui.mouse_pos = p_event.mouse_motion.position;
-		bool changed = false;
-
-		if (data->modal_mode != MODAL_NONE) {
-			changed |= ui_buttons_update_hover(data->modal_buttons, data->ui.mouse_pos);
-			changed |= ui_tf_handle_mouse_motion(data->modal_primary_field, p_event, data->ui.font, 14);
-			changed |= ui_tf_handle_mouse_motion(data->modal_secondary_field, p_event, data->ui.font, 14);
-		}
-		else {
-			changed |= ui_tf_handle_mouse_motion(data->search_field, p_event, data->ui.font, 14);
-			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
-			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
-
-			bool clear_h = !data->search_field.text.is_empty() &&
-						   data->clear_search_rect.has_point(data->ui.mouse_pos);
-			if (data->clear_search_hovered != clear_h) {
-				data->clear_search_hovered = clear_h;
-				changed = true;
-			}
-
-			int new_hover_proj = -1;
-			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
-				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
-					int pidx = data->filtered_indices[i];
-					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
-						new_hover_proj = pidx;
-						break;
-					}
-				}
-			}
-			if (data->hovered_project_idx != new_hover_proj) {
-				if (data->hovered_project_idx >= 0 &&
-					data->hovered_project_idx < (int)data->projects.size()) {
-					data->projects[data->hovered_project_idx].hovered = false;
-				}
-				data->hovered_project_idx = new_hover_proj;
-				if (new_hover_proj >= 0) {
-					data->projects[new_hover_proj].hovered = true;
-				}
-				changed = true;
-			}
-		}
-
-		if (changed) {
-			data->ui.needs_redraw = true;
-		}
-		return;
-	}
-
-	if (p_event.type == InputEventType::MOUSE_BUTTON) {
-		const MouseButton btn = p_event.mouse_button.button_index;
-		const bool is_pressed = p_event.is_pressed();
-		data->ui.mouse_pos = p_event.mouse_button.position;
-
-		if (is_pressed && data->modal_mode == MODAL_NONE &&
-			data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
-			if (ui_scroll_handle_wheel(data->list_scroll, btn, 40.0f)) {
-				data->ui.needs_redraw = true;
-				return;
-			}
-		}
-
-		if (btn != MouseButton::LEFT) {
-			return;
-		}
-
-		if (data->modal_mode != MODAL_NONE) {
-			if (is_pressed) {
-				bool hit_button = ui_buttons_press(data->modal_buttons, data->ui.mouse_pos);
-				if (!hit_button) {
-					if (ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14)) {
-						data->active_field = FIELD_MODAL_PRIMARY;
-					}
-					else if (data->modal_mode == MODAL_NEW_PROJECT &&
-							   ui_tf_handle_mouse_button(data->modal_secondary_field, 
-								   p_event, data->ui.font, 14)) {
-						data->active_field = FIELD_MODAL_SECONDARY;
-					}
-					else if (!data->modal_panel_rect.has_point(data->ui.mouse_pos)) {
-						_cancel_modal();
-						return;
-					}
-				}
-				data->ui.needs_redraw = true;
-			}
-			else {
-				ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14);
-				ui_tf_handle_mouse_button(data->modal_secondary_field, p_event, data->ui.font, 14);
-				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
-				data->ui.needs_redraw = true;
-				if (to_invoke) {
-					to_invoke();
-				}
-			}
-			return;
-		}
-
-		// Normal (non-modal) left click press / release
-		if (is_pressed) {
-			bool hit_ui = false;
-			hit_ui |= ui_buttons_press(data->buttons, data->ui.mouse_pos);
-			hit_ui |= ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
-
-			if (!data->search_field.text.is_empty() &&
-				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
-				data->search_field.text = String();
-				rebuild_filtered_list();
-				data->active_field = FIELD_SEARCH;
-				data->ui.needs_redraw = true;
-				return;
-			}
-
-			if (ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14)) {
-				data->active_field = FIELD_SEARCH;
-				data->ui.needs_redraw = true;
-				return;
-			}
-
-			if (!hit_ui) {
-				data->active_field = FIELD_NONE;
-			}
-
-			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
-				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
-					int pidx = data->filtered_indices[i];
-					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
-						data->selected_project_idx = pidx;
-						rebuild_filtered_list();
-						const ProjectEntry& sel = data->projects[pidx];
-						bool gen_helper = false;
-						if (!sel.missing) {
-							gen_helper = _ensure_project_build_script(sel.path, sel.name);
-						}
-						data->status_text = sel.missing
-												? vformat("Selected missing project: %s", sel.path)
-												: (gen_helper
-													  ? vformat("Selected '%s' (%s) -- generated %s",
-															sel.name, sel.path, _primary_build_script_name())
-													  : vformat("Selected '%s' (%s)", sel.name, sel.path));
-						data->ui.needs_redraw = true;
-						if (p_event.mouse_button.double_click && !sel.missing) {
-							_edit_selected_project();
-						}
-						return;
-					}
-				}
-			}
-
-			data->ui.needs_redraw = true;
-		}
-		else {
-			ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14);
-			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
-			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
-			void (*to_invoke)() = c1 ? c1 : c0;
-			data->ui.needs_redraw = true;
-			if (to_invoke) {
-				to_invoke();
-			}
-		}
-		return;
-	}
-
-	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
-		const Key code = p_event.key.keycode;
-		String scale_msg;
-		if (DisplayScale::handle_shortcut_key(p_event, &scale_msg)) {
-			ui_ctx_sync_window_size(data->ui);
-			data->status_text = scale_msg;
-			data->ui.needs_redraw = true;
-			return;
-		}
-
-		if (code == Key::ESCAPE) {
-			if (data->modal_mode != MODAL_NONE) {
-				_cancel_modal();
-			}
-			else if (data->active_field == FIELD_SEARCH) {
-				if (!data->search_field.text.is_empty()) {
-					data->search_field.text = String();
-					rebuild_filtered_list();
-				}
-				else {
-					data->active_field = FIELD_NONE;
-				}
-				data->ui.needs_redraw = true;
-			}
-			return;
-		}
-
-		if (code == Key::TAB && data->modal_mode == MODAL_NEW_PROJECT) {
-			if (data->active_field == FIELD_MODAL_PRIMARY) {
-				data->active_field = FIELD_MODAL_SECONDARY;
-				ui_tf_select_all(data->modal_secondary_field);
-			}
-			else {
-				data->active_field = FIELD_MODAL_PRIMARY;
-				ui_tf_select_all(data->modal_primary_field);
-			}
-			data->ui.needs_redraw = true;
-			return;
-		}
-
-		if (code == Key::ENTER || code == Key::KP_ENTER) {
-			if (data->modal_mode != MODAL_NONE) {
-				_confirm_modal();
-			}
-			else if (data->active_field == FIELD_SEARCH) {
-				data->active_field = FIELD_NONE;
-				data->ui.needs_redraw = true;
-			}
-			else if (_has_valid_selected_project()) {
-				_edit_selected_project();
-			}
-			return;
-		}
-
-		UITextField* target_field = nullptr;
-		if (data->active_field == FIELD_SEARCH) {
-			target_field = &data->search_field;
-		}
-		else if (data->active_field == FIELD_MODAL_PRIMARY) {
-			target_field = &data->modal_primary_field;
-		}
-		else if (data->active_field == FIELD_MODAL_SECONDARY) {
-			target_field = &data->modal_secondary_field;
-		}
-
-		if (target_field) {
-			if (ui_tf_handle_key(*target_field, p_event)) {
-				if (data->active_field == FIELD_SEARCH) {
-					data->list_scroll.offset = 0.0f;
-					rebuild_filtered_list();
-				}
-				data->modal_error_text = String();
-				data->ui.needs_redraw = true;
-			}
-			return;
-		}
-
-		if (data->modal_mode == MODAL_NONE && !data->filtered_indices.is_empty() &&
-			(code == Key::UP || code == Key::DOWN)) {
-			int cur_pos = -1;
-			for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
-				if (data->filtered_indices[i] == data->selected_project_idx) {
-					cur_pos = (int)i;
-					break;
-				}
-			}
-			if (cur_pos < 0) {
-				cur_pos = 0;
-			}
-			else if (code == Key::UP && cur_pos > 0) {
-				cur_pos--;
-			}
-			else if (code == Key::DOWN && cur_pos + 1 < (int)data->filtered_indices.size()) {
-				cur_pos++;
-			}
-			data->selected_project_idx = data->filtered_indices[cur_pos];
-			rebuild_filtered_list();
-			if (data->selected_project_idx >= 0 &&
-				data->selected_project_idx < (int)data->projects.size()) {
-				const ProjectEntry& sel = data->projects[data->selected_project_idx];
-				if (!sel.missing) {
-					_ensure_project_build_script(sel.path, sel.name);
-				}
-			}
-			data->ui.needs_redraw = true;
-		}
-	}
-}
-
-void ProjectManager::poll()
-{
-	if (!data) {
-		return;
-	}
-
-	if (Input::is_initialized()) {
-		Input::flush_buffered_events();
-	}
-
-	if (!data->pending_open_path.is_empty()) {
-		Size2i win_size = data->ui.window_size;
-		String open_path = data->pending_open_path;
-		String open_name = data->pending_open_name;
-		bool open_play = data->pending_open_play;
-		finalize();
-		EditorUI::initialize(RID(), win_size, open_path, open_name, open_play);
-		return;
-	}
-
-	ui_ctx_sync_window_size(data->ui);
-
-	if (data->build_pid != 0) {
-		Vector<String> build_lines;
-		bool still_running = OS::is_process_running(data->build_pid);
-		_drain_build_log_lines(
-			data->build_log_path, data->build_log_offset, !still_running, build_lines);
-		if (!build_lines.is_empty()) {
-			data->status_text = "[" + data->build_project_name + "] " + build_lines[build_lines.size() - 1];
-			data->ui.needs_redraw = true;
-		}
-		if (!still_running) {
-			int exit_code = _read_build_exit_code(data->build_log_path);
-			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
-			data->build_pid = 0;
-			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-				if (data->sidebar_buttons[i].on_click == &ProjectManager::_build_selected_project) {
-					data->sidebar_buttons[i].label = "Build";
-					data->sidebar_buttons[i].active_tab = false;
-				}
-			}
-			if (exit_code == 0) {
-				data->status_text = vformat(
-					"Built '%s' (%s) in %.1fs.", data->build_project_name, _primary_game_module_relpath(), secs);
-			} else {
-				String tail = build_lines.is_empty() ? String() : (" -- " + build_lines[build_lines.size() - 1]);
-				data->status_text = vformat("Build failed for '%s' (exit code %d)%s",
-					data->build_project_name, exit_code, tail);
-			}
-			data->ui.needs_redraw = true;
-		}
-	}
-
-	if (data->ui.needs_redraw) {
-		data->ui.needs_redraw = false;
-		process_and_draw();
-	}
-}
-
-void ProjectManager::process_and_draw()
-{
-	if (!data) {
-		return;
-	}
-
-	RID ci = ui_ctx_begin_draw(data->ui);
-	if (!ci.is_valid()) {
-		return;
-	}
-
-	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
-	const float W = logical_sz.x;
-	const float H = logical_sz.y;
-	const float btn_sc = DisplayScale::get_button_scale();
-	const float dock_sc = DisplayScale::get_dock_scale();
-	const float pad = 24.0f;
-	const Ref<Font>& font = data->ui.font;
-
-	// Palette
-	const Color col_bg(0.09f, 0.10f, 0.12f, 1.0f);
-	const Color col_header(0.13f, 0.15f, 0.18f, 1.0f);
-	const Color col_accent(0.0f, 0.75f, 0.95f, 1.0f);
-	const Color col_search_bg(0.06f, 0.07f, 0.09f, 1.0f);
-	const Color col_workspace(0.12f, 0.14f, 0.17f, 1.0f);
-	const Color col_sidebar(0.11f, 0.13f, 0.16f, 1.0f);
-	const Color col_card(0.16f, 0.19f, 0.24f, 1.0f);
-	const Color col_card_hover(0.20f, 0.24f, 0.31f, 1.0f);
-	const Color col_card_selected(0.18f, 0.27f, 0.36f, 1.0f);
-	const Color col_text(0.92f, 0.94f, 0.96f, 1.0f);
-	const Color col_subtext(0.58f, 0.64f, 0.72f, 1.0f);
-	const Color col_warn(0.95f, 0.45f, 0.40f, 1.0f);
-	const Color col_border(0.18f, 0.21f, 0.26f, 1.0f);
-
-	// 1. Full-window background
-	Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), col_bg);
-
-	const float content_w = MAX(0.0f, W - pad * 2.0f);
-	if (content_w <= 0.0f || H <= 0.0f) {
-		return;
-	}
-
-	// 2. Top Header Bar
-	float y = 20.0f;
-	const float header_h = Math::round(48.0f * btn_sc);
-	Rect2 header_rect(pad, y, content_w, header_h);
-	UIDraw::draw_header_banner(ci, header_rect, col_header, col_accent, 4.0f);
-
-	if (data->buttons.size() >= 4) {
-		data->buttons[3].label = DisplayScale::format_toolbar_label();
-		data->buttons[3].active_tab = DisplayScale::is_modal_open();
-	}
-
-	// 3. Toolbar Buttons aligned to the right of the header bar
-	const uint32_t btn_count = data->buttons.size();
-	float btn_w = Math::round(118.0f * btn_sc);
-	const float btn_h = Math::round(34.0f * btn_sc);
-	const float btn_gap = 10.0f;
-	if (btn_count > 0) {
-		const float avail_btn_w = MAX(0.0f, content_w - 20.0f);
-		const float total_gaps = btn_gap * (btn_count - 1);
-		if (avail_btn_w < btn_count * btn_w + total_gaps) {
-			btn_w = MAX(0.0f, (avail_btn_w - total_gaps) / (float)btn_count);
-		}
-	}
-	float btn_x = (W - pad - 10.0f) - (btn_count * (btn_w + btn_gap)) + btn_gap;
-	const float btn_y = y + (header_h - btn_h) * 0.5f;
-
-	if (font.is_valid()) {
-		const float title_max_w = MAX(0.0f, btn_x - (pad + 28.0f));
-		if (title_max_w > 12.0f) {
-			const float title_base_y = UIDraw::centered_baseline_y(font, header_rect, 16);
-			font->draw_string(ci, Point2(pad + 18.0f, title_base_y), "VOLTAIRE // PROJECT MANAGER",
-				HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 16, col_text);
-		}
-	}
-
-	for (uint32_t i = 0; i < btn_count; i++) {
-		UIButton& btn = data->buttons[i];
-		btn.rect = Rect2(btn_x, btn_y, btn_w, btn_h);
-		UIDraw::draw_button(ci, font, btn, 14);
-		btn_x += btn_w + btn_gap;
-	}
-
-	y += header_h + 12.0f;
-
-	// 4. Horizontal Separator
-	Renderer::canvas_item_add_rect(
-		ci, Rect2(pad, y, content_w, 2.0f), Color(0.22f, 0.25f, 0.30f, 1.0f));
-	y += 14.0f;
-
-	// 5. Search Bar Box via composed UITextField
-	const float search_h = Math::round(38.0f * btn_sc);
-	data->search_field.rect = Rect2(pad, y, content_w, search_h);
-	const bool has_clear = !data->search_field.text.is_empty() && content_w > 64.0f;
-	const float clear_reserve = has_clear ? 36.0f : 0.0f;
-	ui_tf_draw(data->search_field, ci, font, data->active_field == FIELD_SEARCH, 14, col_search_bg,
-		col_accent, col_border, clear_reserve);
-
-	data->clear_search_rect = Rect2();
-	if (has_clear) {
-		const float clr_sz = 24.0f;
-		data->clear_search_rect =
-			Rect2(pad + content_w - clr_sz - 8.0f, y + (search_h - clr_sz) * 0.5f, clr_sz, clr_sz);
-		Renderer::canvas_item_add_rect(ci, data->clear_search_rect,
-			data->clear_search_hovered ? Color(0.30f, 0.36f, 0.45f, 1.0f)
-									   : Color(0.16f, 0.19f, 0.24f, 1.0f));
-		if (font.is_valid()) {
-			font->draw_string(ci,
-				Point2(data->clear_search_rect.position.x,
-					UIDraw::centered_baseline_y(font, data->clear_search_rect, 13)),
-				"X", HORIZONTAL_ALIGNMENT_CENTER, clr_sz, 13, col_text);
-		}
-	}
-	y += search_h + 14.0f;
-
-	// 6. Bottom Status Bar reservation & Main Workspace Split via composed UISplitLayout
-	const float status_h = 30.0f;
-	const float workspace_h = MAX(0.0f, H - y - pad - status_h - 10.0f);
-
-	for (uint32_t i = 0; i < data->projects.size(); i++) {
-		data->projects[i].card_rect = Rect2();
-	}
-
-	if (workspace_h > 0.0f) {
-		ui_split_compute_sidebar(data->layout,
-			Rect2(pad, y, content_w, workspace_h), 420.0f, Math::round(180.0f * btn_sc),
-			CLAMP(0.28f * btn_sc, 0.22f, 0.42f), 14.0f);
-		const Rect2 list_rect = data->layout.primary_rect;
-		const Rect2 sidebar_rect = data->layout.sidebar_rect;
-
-		data->list_scroll.bounds = list_rect;
-		Renderer::canvas_item_add_rect(ci, list_rect, col_workspace);
-
-		// Project cards inside list_scroll.bounds
-		const float list_pad = 12.0f;
-		const float card_h = Math::round(66.0f * dock_sc);
-		const float card_gap = 8.0f;
-		const float inner_h = MAX(0.0f, workspace_h - list_pad * 2.0f);
-		const float card_w = MAX(0.0f, list_rect.size.x - list_pad * 2.0f - 8.0f);
-		const uint32_t vis_count = data->filtered_indices.size();
-		const float total_list_h =
-			vis_count > 0 ? vis_count * card_h + (vis_count - 1) * card_gap : 0.0f;
-
-		ui_scroll_update_metrics(data->list_scroll, total_list_h, inner_h);
-
-		if (vis_count == 0) {
-			if (font.is_valid() && card_w > 24.0f && inner_h > 30.0f) {
-				String empty_msg =
-					data->projects.is_empty()
-						? "No projects yet. Use '+ New Project', 'Import', or 'Scan'."
-						: "No projects match the current filter.";
-				font->draw_string(ci, Point2(pad + list_pad, y + workspace_h * 0.5f), empty_msg,
-					HORIZONTAL_ALIGNMENT_CENTER, card_w, 15, col_subtext);
-			}
-		}
-		else if (card_w > 16.0f && inner_h > 16.0f) {
-			const float top_clip = y + list_pad;
-			const float bot_clip = y + workspace_h - list_pad;
-
-			for (uint32_t i = 0; i < vis_count; i++) {
-				int pidx = data->filtered_indices[i];
-				ProjectEntry& proj = data->projects[pidx];
-				float cy = top_clip + i * (card_h + card_gap) - data->list_scroll.offset;
-				if (cy + card_h <= top_clip || cy >= bot_clip) {
-					continue;
-				}
-				float draw_y = MAX(cy, top_clip);
-				float draw_end = MIN(cy + card_h, bot_clip);
-				float draw_h = draw_end - draw_y;
-				if (draw_h <= 4.0f) {
-					continue;
-				}
-
-				Rect2 crect(pad + list_pad, draw_y, card_w, draw_h);
-				proj.card_rect = crect;
-
-				const bool is_sel = (pidx == data->selected_project_idx);
-				Color cbg = is_sel ? col_card_selected : (proj.hovered ? col_card_hover : col_card);
-				Color strip_col =
-					proj.missing ? col_warn
-								 : (is_sel ? col_accent
-										   : (proj.favorite ? Color(0.95f, 0.78f, 0.20f, 1.0f)
-															: Color(0.26f, 0.31f, 0.38f, 1.0f)));
-				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
-
-				if (font.is_valid() && draw_h >= 40.0f && card_w > 32.0f) {
-					String title = proj.favorite ? (String::utf8("[★] ") + proj.name) : proj.name;
-					if (proj.missing) {
-						title += "  [Missing]";
-					}
-					const int ct_fs = CLAMP((int)Math::round(15.0f * dock_sc), 11, 28);
-					const int cp_fs = CLAMP((int)Math::round(12.0f * dock_sc), 9, 22);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.41f), title,
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, ct_fs,
-						proj.missing ? col_warn : col_text);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.77f), proj.path,
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, cp_fs, col_subtext);
-				}
-			}
-
-			ui_scroll_draw(data->list_scroll, 
-				ci, pad + list_rect.size.x - 8.0f, top_clip, inner_h, total_list_h, col_accent);
-		}
-
-		// Right Action Sidebar
-		if (data->layout.show_sidebar) {
-			const float sx = sidebar_rect.position.x;
-			const float sidebar_w = sidebar_rect.size.x;
-			Renderer::canvas_item_add_rect(ci, sidebar_rect, col_sidebar);
-
-			float sy = y + 12.0f;
-			if (font.is_valid() && sidebar_w > 24.0f) {
-				font->draw_string(ci, Point2(sx + 12.0f, sy + 14.0f), "ACTIONS",
-					HORIZONTAL_ALIGNMENT_LEFT, sidebar_w - 24.0f, 12, col_subtext);
-				sy += 24.0f;
-			}
-
-			const float sbtn_h = Math::round(34.0f * btn_sc);
-			const float sbtn_gap = 8.0f;
-			const float sbtn_w = MAX(0.0f, sidebar_w - 24.0f);
-			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-				UIButton& sbtn = data->sidebar_buttons[i];
-				if (i + 1 == data->sidebar_buttons.size()) {
-					float bottom_y = y + workspace_h - 12.0f - sbtn_h;
-					if (bottom_y > sy + 8.0f) {
-						sy = bottom_y;
-					}
-				}
-				if (sy + sbtn_h <= y + workspace_h - 6.0f) {
-					sbtn.rect = Rect2(sx + 12.0f, sy, sbtn_w, sbtn_h);
-					UIDraw::draw_button(ci, font, sbtn, 14);
-				}
-				else {
-					sbtn.rect = Rect2();
-				}
-				sy += sbtn_h + sbtn_gap;
-			}
-		}
-		else {
-			ui_buttons_clear_rects(data->sidebar_buttons);
-		}
-	}
-
-	// 8. Bottom Status Bar
-	const float status_y = H - pad - status_h;
-	if (status_y > y) {
-		Rect2 status_rect(pad, status_y, content_w, status_h);
-		UIDraw::draw_header_banner(ci, status_rect, col_header, col_accent, 3.0f);
-		if (font.is_valid() && content_w > 24.0f) {
-			String count_badge =
-				vformat("%d / %d projects", data->filtered_indices.size(), data->projects.size());
-			float badge_w = MIN(160.0f, content_w * 0.3f);
-			float msg_w = MAX(0.0f, content_w - badge_w - 32.0f);
-			float sbase_y = UIDraw::centered_baseline_y(font, status_rect, 13);
-			if (msg_w > 16.0f) {
-				font->draw_string(ci, Point2(pad + 14.0f, sbase_y), data->status_text,
-					HORIZONTAL_ALIGNMENT_LEFT, msg_w, 13, col_text);
-			}
-			font->draw_string(ci, Point2(pad + content_w - badge_w - 12.0f, sbase_y), count_badge,
-				HORIZONTAL_ALIGNMENT_RIGHT, badge_w, 13, col_subtext);
-		}
-	}
-
-	// 9. Inline Modal Dialog Overlay (New Project / Import / Scan)
-	if (data->modal_mode != MODAL_NONE) {
-		Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), Color(0.03f, 0.04f, 0.06f, 0.72f));
-
-		const float mw = MIN(540.0f, MAX(240.0f, content_w - 24.0f));
-		const float mh = (data->modal_mode == MODAL_NEW_PROJECT) ? 268.0f : 204.0f;
-		const float mx = (W - mw) * 0.5f;
-		const float my = MAX(20.0f, (H - mh) * 0.5f);
-		data->modal_panel_rect = Rect2(mx, my, mw, mh);
-
-		UIDraw::draw_bordered_rect(
-			ci, data->modal_panel_rect, Color(0.13f, 0.15f, 0.19f, 1.0f), col_accent, 2.0f);
-
-		String modal_title;
-		String label_1;
-		String label_2;
-		if (data->modal_mode == MODAL_NEW_PROJECT) {
-			modal_title = "CREATE NEW VOLTAIRE PROJECT";
-			label_1 = "Project Name:";
-			label_2 = "Parent Directory:";
-		}
-		else if (data->modal_mode == MODAL_IMPORT_PROJECT) {
-			modal_title = "IMPORT EXISTING PROJECT";
-			label_1 = "Project Folder or project.vltr Path:";
-		}
-		else {
-			modal_title = "SCAN DIRECTORY FOR PROJECTS";
-			label_1 = "Directory to Scan Recursively:";
-		}
-
-		float cy = my + 16.0f;
-		const float inner_w = MAX(0.0f, mw - 36.0f);
-		if (font.is_valid() && inner_w > 20.0f) {
-			font->draw_string(ci, Point2(mx + 18.0f, cy + 16.0f), modal_title,
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, col_text);
-		}
-		cy += 28.0f;
-		const Color modal_field_border(0.24f, 0.28f, 0.34f, 1.0f);
-		Renderer::canvas_item_add_rect(
-			ci, Rect2(mx + 18.0f, cy, inner_w, 1.0f), modal_field_border);
-		cy += 14.0f;
-
-		// Primary Field
-		if (font.is_valid() && inner_w > 20.0f) {
-			font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_1,
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
-		}
-		cy += 18.0f;
-		data->modal_primary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-		ui_tf_draw(data->modal_primary_field, ci, font, data->active_field == FIELD_MODAL_PRIMARY, 14,
-			col_search_bg, col_accent, modal_field_border);
-		cy += 44.0f;
-
-		// Secondary Field (New Project parent directory)
-		if (data->modal_mode == MODAL_NEW_PROJECT) {
-			if (font.is_valid() && inner_w > 20.0f) {
-				font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_2,
-					HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
-			}
-			cy += 18.0f;
-			data->modal_secondary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-			ui_tf_draw(data->modal_secondary_field, ci, font, data->active_field == FIELD_MODAL_SECONDARY,
-				14, col_search_bg, col_accent, modal_field_border);
-			cy += 42.0f;
-		}
-		else {
-			data->modal_secondary_field.rect = Rect2();
-		}
-
-		// Modal error or target preview hint
-		const float mbtn_w = 108.0f;
-		const float mbtn_h = 34.0f;
-		const float mbtn_gap = 8.0f;
-		const float total_mbtns_w = data->modal_buttons.size() * (mbtn_w + mbtn_gap) - mbtn_gap;
-
-		if (font.is_valid() && inner_w > 20.0f) {
-			float hint_max_w = MAX(20.0f, inner_w - total_mbtns_w - 14.0f);
-			if (!data->modal_error_text.is_empty()) {
-				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), data->modal_error_text,
-					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_warn);
-			}
-			else if (data->modal_mode == MODAL_NEW_PROJECT) {
-				String folder_slug = data->modal_primary_field.text.strip_edges();
-				String preview =
-					data->modal_secondary_field.text.strip_edges().path_join(folder_slug);
-				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), preview,
-					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_subtext);
-			}
-		}
-
-		// Modal Action Buttons (bottom-right)
-		float mbtn_x = mx + mw - 18.0f - total_mbtns_w;
-		float mbtn_y = my + mh - 16.0f - mbtn_h;
-		for (uint32_t i = 0; i < data->modal_buttons.size(); i++) {
-			data->modal_buttons[i].rect = Rect2(mbtn_x, mbtn_y, mbtn_w, mbtn_h);
-			UIDraw::draw_button(ci, font, data->modal_buttons[i], 13);
-			mbtn_x += mbtn_w + mbtn_gap;
-		}
-	}
-
-	DisplayScale::draw_modal(ci, font, Size2(W, H));
-}
-
-void ProjectManager::finalize()
-{
-	if (!data) {
-		return;
-	}
-	ui_ctx_teardown(data->ui, &ProjectManager::handle_input_event);
-	memdelete(data);
-	data = nullptr;
-	_initialized = false;
-}
-
-void ProjectManager::_new_project()
-{
-	if (!data) {
-		return;
-	}
-	data->modal_mode = MODAL_NEW_PROJECT;
-	data->modal_primary_field.text = "New Voltaire Project";
-	data->modal_secondary_field.text = _get_default_projects_dir();
-	data->modal_error_text = String();
-	data->active_field = FIELD_MODAL_PRIMARY;
-	data->modal_buttons.clear();
-	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
-	ui_buttons_add(data->modal_buttons, "Create", &ProjectManager::_confirm_modal);
-	ui_buttons_add(data->modal_buttons, 
-		"Create & Edit", &ProjectManager::_confirm_modal_and_edit, nullptr, true);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_import_project()
-{
-	if (!data) {
-		return;
-	}
-	data->modal_mode = MODAL_IMPORT_PROJECT;
-	data->modal_primary_field.text = _get_default_projects_dir();
-	data->modal_secondary_field.text = String();
-	data->modal_error_text = String();
-	data->active_field = FIELD_MODAL_PRIMARY;
-	data->modal_buttons.clear();
-	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
-	ui_buttons_add(data->modal_buttons, "Import", &ProjectManager::_confirm_modal, nullptr, true);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_scan_projects()
-{
-	if (!data) {
-		return;
-	}
-	data->modal_mode = MODAL_SCAN_PROJECTS;
-	data->modal_primary_field.text = _get_default_projects_dir();
-	data->modal_secondary_field.text = String();
-	data->modal_error_text = String();
-	data->active_field = FIELD_MODAL_PRIMARY;
-	data->modal_buttons.clear();
-	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
-	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_open_display_scale_modal()
-{
-	if (!data) {
-		return;
-	}
-	data->modal_mode = MODAL_NONE;
-	data->active_field = FIELD_NONE;
-	DisplayScale::set_modal_open(!DisplayScale::is_modal_open());
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_open_donate_page()
-{
-	Error err = OS::shell_open("https://ko-fi.com/bendyland");
-	if (data) {
-		data->status_text = (err == OK) ? "Opened support page in browser."
-										: "Support URL: https://ko-fi.com/bendyland";
-		data->ui.needs_redraw = true;
-	}
-}
-
-void ProjectManager::_edit_selected_project()
-{
-	if (!_has_valid_selected_project()) {
-		return;
-	}
-	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
-	data->pending_open_path = proj.path;
-	data->pending_open_name = proj.name;
-	data->pending_open_play = false;
-}
-
-void ProjectManager::_run_selected_project()
-{
-	if (!_has_valid_selected_project()) {
-		return;
-	}
-	if (data->build_pid != 0) {
-		data->status_text = vformat("Build in progress -- wait for %s to finish before running.", _primary_build_script_name());
-		data->ui.needs_redraw = true;
-		return;
-	}
-	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
-	data->pending_open_path = proj.path;
-	data->pending_open_name = proj.name;
-	data->pending_open_play = true;
-}
-
-void ProjectManager::_build_selected_project()
-{
-	if (!_can_build_selected_project()) {
-		return;
-	}
-	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	String err_msg;
-	ProcessID pid = 0;
-	String log_path;
-	if (!_start_project_build_process(
-			proj.path, proj.name, &pid, &log_path, &err_msg)) {
-		data->status_text = "Build error: " + err_msg;
-		data->ui.needs_redraw = true;
-		return;
-	}
-	data->build_pid = pid;
-	data->build_project_name = proj.name;
-	data->build_log_path = log_path;
-	data->build_log_offset = 0;
-	data->build_start_msec = OS::get_ticks_msec();
-	data->status_text = vformat("Building '%s' via %s ...", data->build_project_name, _primary_build_script_name());
-	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-		if (data->sidebar_buttons[i].on_click == &ProjectManager::_build_selected_project) {
-			data->sidebar_buttons[i].label = "Building...";
-			data->sidebar_buttons[i].active_tab = true;
-		}
-	}
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_open_selected_folder()
-{
-	if (!_has_valid_selected_project()) {
-		return;
-	}
-	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
-	Error err = OS::shell_show_in_file_manager(proj.path, true);
-	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path)
-									: vformat("Could not open folder: %s", proj.path);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_toggle_favorite_selected()
-{
-	if (!_has_any_selected_project()) {
-		return;
-	}
-	ProjectEntry& proj = data->projects[data->selected_project_idx];
-	proj.favorite = !proj.favorite;
-	String target_path = proj.path;
-	save_projects();
-	rebuild_filtered_list();
-	for (uint32_t i = 0; i < data->projects.size(); i++) {
-		if (data->projects[i].path == target_path) {
-			data->selected_project_idx = (int)i;
-			break;
-		}
-	}
-	data->status_text = proj.favorite ? vformat("Pinned '%s' to favorites.", proj.name)
-									  : vformat("Unpinned '%s' from favorites.", proj.name);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_remove_selected_project()
-{
-	if (!_has_any_selected_project()) {
-		return;
-	}
-	String removed_name = data->projects[data->selected_project_idx].name;
-	data->projects.remove_at(data->selected_project_idx);
-	save_projects();
-	rebuild_filtered_list();
-	if (!data->filtered_indices.is_empty()) {
-		data->selected_project_idx = data->filtered_indices[0];
-	}
-	else {
-		data->selected_project_idx = -1;
-	}
-	data->status_text = vformat("Removed '%s' from project list.", removed_name);
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_quit_manager()
-{
-	::s_quit_requested = true;
-}
-
-void ProjectManager::_cancel_modal()
-{
-	if (!data) {
-		return;
-	}
-	data->modal_mode = MODAL_NONE;
-	data->active_field = FIELD_NONE;
-	data->modal_error_text = String();
-	data->modal_buttons.clear();
-	data->ui.needs_redraw = true;
-}
-
-void ProjectManager::_confirm_modal_and_edit()
-{
-	if (!data) {
-		return;
-	}
-	_confirm_modal();
-	if (data && data->modal_mode == MODAL_NONE && _has_valid_selected_project()) {
-		_edit_selected_project();
-	}
-}
-
-void ProjectManager::_confirm_modal()
-{
-	if (!data) {
-		return;
-	}
-
-	auto register_project_dir = [&](const String& p_dir) -> int {
-		String clean = p_dir.simplify_path();
-		for (uint32_t i = 0; i < data->projects.size(); i++) {
-			if (data->projects[i].path == clean) {
-				VoltaireProjectFile proj_data;
-				if (_read_voltaire_project(clean, &proj_data)) {
-					data->projects[i].missing = false;
-					data->projects[i].name = String::utf8(proj_data.config.project_name);
-				}
-				else {
-					data->projects[i].missing = true;
-					data->projects[i].name = clean.get_file();
-				}
-				return (int)i;
-			}
-		}
-		ProjectEntry entry;
-		entry.path = clean;
-		VoltaireProjectFile proj_data;
-		if (_read_voltaire_project(entry.path, &proj_data)) {
-			entry.missing = false;
-			entry.name = String::utf8(proj_data.config.project_name);
-		}
-		else {
-			entry.missing = true;
-			entry.name = entry.path.get_file();
-		}
-		data->projects.push_back(entry);
-		return (int)data->projects.size() - 1;
-	};
-
-	if (data->modal_mode == MODAL_NEW_PROJECT) {
-		String proj_name = data->modal_primary_field.text.strip_edges();
-		String parent_dir = data->modal_secondary_field.text.strip_edges().simplify_path();
-		if (proj_name.is_empty()) {
-			data->modal_error_text = "Project name cannot be empty.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		if (parent_dir.is_empty()) {
-			data->modal_error_text = "Parent directory cannot be empty.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		String target_dir = parent_dir.path_join(proj_name);
-		String proj_file = target_dir.path_join("project.vltr");
-		if (FileAccess::exists(proj_file)) {
-			data->modal_error_text = "A project already exists at that path.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		Error dir_err = DirAccess::make_dir_recursive_absolute(target_dir);
-		if (dir_err != OK && !DirAccess::dir_exists_absolute(target_dir)) {
-			data->modal_error_text = "Failed to create project directory.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		Ref<FileAccess> fa = FileAccess::open(proj_file, FileAccess::WRITE);
-		if (fa.is_null()) {
-			data->modal_error_text = "Failed to write project.vltr.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-
-		VoltaireProjectFile new_proj;
-		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://main.vscn");
-		new_proj.header.flags |= PROJECT_FLAG_USE_3D;
-		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
-		fa->close();
-		_ensure_project_build_script(target_dir, proj_name);
-		_ensure_project_starter_game_source(target_dir, proj_name);
-
-		int idx = register_project_dir(target_dir);
-		save_projects();
-		rebuild_filtered_list();
-		data->selected_project_idx = idx;
-		rebuild_filtered_list();
-
-		data->status_text = vformat("Created project '%s' at %s", proj_name, target_dir);
-		_cancel_modal();
-		return;
-	}
-
-	if (data->modal_mode == MODAL_IMPORT_PROJECT) {
-		VoltaireProjectFile tmp;
-		String raw_path = data->modal_primary_field.text.strip_edges().simplify_path();
-		if (raw_path.is_empty() || !_read_voltaire_project(raw_path, &tmp)) {
-			data->modal_error_text = "Invalid or missing project.vltr in directory.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		int idx = register_project_dir(raw_path);
-		_ensure_project_build_script(raw_path, data->projects[idx].name);
-		save_projects();
-		rebuild_filtered_list();
-		data->selected_project_idx = idx;
-		rebuild_filtered_list();
-		data->status_text = vformat("Imported project '%s'.", data->projects[idx].name);
-		_cancel_modal();
-		return;
-	}
-
-	if (data->modal_mode == MODAL_SCAN_PROJECTS) {
-		String scan_dir = data->modal_primary_field.text.strip_edges().simplify_path();
-		if (scan_dir.is_empty() || !DirAccess::dir_exists_absolute(scan_dir)) {
-			data->modal_error_text = "Directory does not exist.";
-			data->ui.needs_redraw = true;
-			return;
-		}
-		LocalVector<String> found;
-		_scan_dir_for_projects(scan_dir, 0, 3, found);
-		int added = 0;
-		int last_idx = data->selected_project_idx;
-		for (uint32_t i = 0; i < found.size(); i++) {
-			uint32_t before = data->projects.size();
-			last_idx = register_project_dir(found[i]);
-			if (data->projects.size() > before) {
-				added++;
-			}
-		}
-		save_projects();
-		rebuild_filtered_list();
-		if (last_idx >= 0) {
-			data->selected_project_idx = last_idx;
-			rebuild_filtered_list();
-		}
-		data->status_text =
-			vformat("Scanned %s: %d project(s) found (%d new).", scan_dir, found.size(), added);
-		_cancel_modal();
-		return;
-	}
-}
-
-bool ProjectManager::_read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
-{
-	String file_path = p_dir.path_join("project.vltr");
-	Ref<FileAccess> fa = FileAccess::open(file_path, FileAccess::READ);
-	if (fa.is_null() || fa->get_length() < (int64_t)sizeof(VoltaireProjectFile)) {
-		return false;
-	}
-	fa->get_buffer((uint8_t*)r_out, sizeof(VoltaireProjectFile));
-	return vltr_project_valid(r_out);
 }
 
 #endif // TOOLS_ENABLED

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_rd_textures_meshes.cpp                                      */
+/*  rendering_rd_textures_meshes.cc                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,11 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+
+// ---------------------------------------------------------------------------
+// RendererRD::Samplers & MaterialStorage
+// ---------------------------------------------------------------------------
 
 using namespace RendererRD;
 
@@ -268,6 +273,53 @@ _FORCE_INLINE_ static void _fill_std140_ubo_empty(
 	}
 }
 
+template void Samplers::append_uniforms(
+	LocalVector<RD::Uniform>& p_uniforms, int p_first_index) const;
+
+template void Samplers::append_uniforms(Vector<RD::Uniform>& p_uniforms, int p_first_index) const;
+
+template <typename Collection>
+void Samplers::append_uniforms(Collection& p_uniforms, int p_first_index) const
+{
+	// Binding ids are aligned with samplers_inc.glsl.
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 0,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST][RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 1,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR][RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 2,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 3,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 4,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 5,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 6,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST][RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 7,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR][RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 8,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 9,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 10,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 11,
+		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]
+			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
+}
+
+bool Samplers::is_valid() const { return rids[1][1].is_valid(); }
+
+bool Samplers::is_null() const { return rids[1][1].is_null(); }
+
 void RendererRD::MaterialStorage::ShaderData::set_path_hint(const String& p_hint) { path = p_hint; }
 
 void RendererRD::MaterialStorage::ShaderData::set_default_texture_parameter(
@@ -388,6 +440,180 @@ bool RendererRD::MaterialStorage::ShaderData::blend_mode_uses_blend_alpha(BlendM
 	case BLEND_MODE_DISABLED:
 	default:
 		return false;
+	}
+}
+
+bool RendererRD::MaterialStorage::ShaderData::is_animated() const { return false; }
+
+bool RendererRD::MaterialStorage::ShaderData::casts_shadows() const { return false; }
+
+RenderingServerTypes::ShaderNativeSourceCode
+RendererRD::MaterialStorage::ShaderData::get_native_source_code() const
+{
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		return TextureStorage::tex_blit_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_SKY:
+		return RendererSceneRenderRD::data->sky.sky_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_FOG:
+		return Fog::volumetric_fog_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_PARTICLES:
+		return ParticlesStorage::particles_shader.version_get_native_source_code(version);
+	default:
+		return RenderingServerTypes::ShaderNativeSourceCode();
+	}
+}
+
+Pair<ShaderRD*, RID> RendererRD::MaterialStorage::ShaderData::get_native_shader_and_version() const
+{
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		return {&TextureStorage::tex_blit_shader, version};
+	case SHADER_TYPE_SKY:
+		return {&RendererSceneRenderRD::data->sky.sky_shader, version};
+	case SHADER_TYPE_FOG:
+		return {&Fog::volumetric_fog_shader, version};
+	case SHADER_TYPE_PARTICLES:
+		return {&ParticlesStorage::particles_shader, version};
+	default:
+		return {nullptr, RID()};
+	}
+}
+
+RendererRD::MaterialStorage::ShaderData::~ShaderData()
+{
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		if (version.is_valid()) {
+			TextureStorage::tex_blit_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_SKY:
+		ERR_FAIL_NULL(RendererSceneRenderRD::data);
+		for (int i = 0; i < 9; i++) {
+			pipelines[i].clear();
+		}
+		if (version.is_valid()) {
+			RendererSceneRenderRD::data->sky.sky_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_FOG:
+		pipeline.free();
+		if (version.is_valid()) {
+			Fog::volumetric_fog_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_PARTICLES:
+		pipeline.free();
+		if (version.is_valid()) {
+			ParticlesStorage::particles_shader.version_free(version);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
+{
+	if (shader_type == SHADER_TYPE_FOG) {
+		code = p_code;
+		valid = false;
+		ubo_size = 0;
+		uniforms.clear();
+		if (code.is_empty()) {
+			return;
+		}
+		ShaderCompiler::GeneratedCode gen_code;
+		ShaderCompiler::IdentifierActions actions;
+		std::get<0>(actions)["fog"] = ShaderCompiler::STAGE_COMPUTE;
+		uses_time = false;
+		std::get<3>(actions)["TIME"] = &uses_time;
+		std::get<7>(actions) = &uniforms;
+		Error err = Fog::volumetric_fog_compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
+		ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
+		if (version.is_null()) {
+			version = Fog::volumetric_fog_shader.version_create();
+		}
+		else {
+			pipeline.free();
+		}
+		Fog::volumetric_fog_shader.version_set_compute_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
+			std::get<5>(gen_code)[ShaderCompiler::STAGE_COMPUTE], std::get<0>(gen_code));
+		ERR_FAIL_COND(!Fog::volumetric_fog_shader.version_is_valid(version));
+		ubo_size = std::get<3>(gen_code);
+		ubo_offsets = std::get<2>(gen_code);
+		texture_uniforms = std::get<1>(gen_code);
+		valid = true;
+	}
+	else if (shader_type == SHADER_TYPE_SKY) {
+		code = p_code;
+		valid = false;
+		ubo_size = 0;
+		uniforms.clear();
+		for (int i = 0; i < 9; i++) {
+			pipelines[i].clear();
+		}
+		if (code.is_empty() || !RendererSceneRenderRD::data) {
+			return;
+		}
+		ShaderCompiler::GeneratedCode gen_code;
+		ShaderCompiler::IdentifierActions actions;
+		std::get<0>(actions)["sky"] = ShaderCompiler::STAGE_FRAGMENT;
+		uses_time = false;
+		uses_position = false;
+		uses_half_res = false;
+		uses_quarter_res = false;
+		uses_light = false;
+		std::get<2>(actions)["use_half_res"] = &uses_half_res;
+		std::get<2>(actions)["use_quarter_res"] = &uses_quarter_res;
+		std::get<3>(actions)["TIME"] = &uses_time;
+		std::get<3>(actions)["POSITION"] = &uses_position;
+		std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
+		std::get<7>(actions) = &uniforms;
+
+		SkyRD& sky = RendererSceneRenderRD::data->sky;
+		Error err = sky.sky_shader_compiler.compile(RSE::SHADER_SKY, code, &actions, path, gen_code);
+		ERR_FAIL_COND_MSG(err != OK, "Sky shader compilation failed.");
+		if (version.is_null()) {
+			version = sky.sky_shader.version_create();
+		}
+		sky.sky_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
+			String(), std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+		ERR_FAIL_COND(!sky.sky_shader.version_is_valid(version));
+
+		for (int i = 0; i < 9; i++) {
+			if (sky.sky_shader.is_variant_enabled(i)) {
+				RID shader_variant = sky.sky_shader.version_get_shader(version, i);
+				pipelines[i].setup(shader_variant, RDC::RENDER_PRIMITIVE_TRIANGLES,
+					RDC::PipelineRasterizationState(), RDC::PipelineMultisampleState(),
+					RDC::PipelineDepthStencilState(), RDC::PipelineColorBlendState::create_disabled(), 0);
+			}
+		}
+
+		ubo_size = std::get<3>(gen_code);
+		ubo_offsets = std::get<2>(gen_code);
+		texture_uniforms = std::get<1>(gen_code);
+		valid = true;
 	}
 }
 
@@ -554,77 +780,6 @@ void RendererRD::MaterialStorage::MaterialData::set_as_used()
 	}
 }
 
-bool RendererRD::MaterialStorage::ShaderData::is_animated() const { return false; }
-
-bool RendererRD::MaterialStorage::ShaderData::casts_shadows() const { return false; }
-
-RenderingServerTypes::ShaderNativeSourceCode
-RendererRD::MaterialStorage::ShaderData::get_native_source_code() const
-{
-	switch (shader_type) {
-	case SHADER_TYPE_TEXTURE_BLIT:
-		return TextureStorage::tex_blit_shader.version_get_native_source_code(version);
-	case SHADER_TYPE_SKY:
-		return RendererSceneRenderRD::data->sky.sky_shader.version_get_native_source_code(version);
-	case SHADER_TYPE_FOG:
-		return Fog::volumetric_fog_shader.version_get_native_source_code(version);
-	case SHADER_TYPE_PARTICLES:
-		return ParticlesStorage::particles_shader.version_get_native_source_code(version);
-	default:
-		return RenderingServerTypes::ShaderNativeSourceCode();
-	}
-}
-
-Pair<ShaderRD*, RID> RendererRD::MaterialStorage::ShaderData::get_native_shader_and_version() const
-{
-	switch (shader_type) {
-	case SHADER_TYPE_TEXTURE_BLIT:
-		return {&TextureStorage::tex_blit_shader, version};
-	case SHADER_TYPE_SKY:
-		return {&RendererSceneRenderRD::data->sky.sky_shader, version};
-	case SHADER_TYPE_FOG:
-		return {&Fog::volumetric_fog_shader, version};
-	case SHADER_TYPE_PARTICLES:
-		return {&ParticlesStorage::particles_shader, version};
-	default:
-		return {nullptr, RID()};
-	}
-}
-
-RendererRD::MaterialStorage::ShaderData::~ShaderData()
-{
-	switch (shader_type) {
-	case SHADER_TYPE_TEXTURE_BLIT:
-		if (version.is_valid()) {
-			TextureStorage::tex_blit_shader.version_free(version);
-		}
-		break;
-	case SHADER_TYPE_SKY:
-		ERR_FAIL_NULL(RendererSceneRenderRD::data);
-		for (int i = 0; i < 9; i++) {
-			pipelines[i].clear();
-		}
-		if (version.is_valid()) {
-			RendererSceneRenderRD::data->sky.sky_shader.version_free(version);
-		}
-		break;
-	case SHADER_TYPE_FOG:
-		pipeline.free();
-		if (version.is_valid()) {
-			Fog::volumetric_fog_shader.version_free(version);
-		}
-		break;
-	case SHADER_TYPE_PARTICLES:
-		pipeline.free();
-		if (version.is_valid()) {
-			ParticlesStorage::particles_shader.version_free(version);
-		}
-		break;
-	default:
-		break;
-	}
-}
-
 RendererRD::MaterialStorage::ShaderData* RendererRD::MaterialStorage::_create_tex_blit_shader_func()
 {
 	return memnew(MaterialStorage::ShaderData(SHADER_TYPE_TEXTURE_BLIT));
@@ -639,53 +794,6 @@ RendererRD::MaterialStorage::MaterialData* RendererRD::MaterialStorage::_create_
 	// update will happen later anyway so do nothing.
 	return material_data;
 }
-
-template void Samplers::append_uniforms(
-	LocalVector<RD::Uniform>& p_uniforms, int p_first_index) const;
-
-template void Samplers::append_uniforms(Vector<RD::Uniform>& p_uniforms, int p_first_index) const;
-
-template <typename Collection>
-void Samplers::append_uniforms(Collection& p_uniforms, int p_first_index) const
-{
-	// Binding ids are aligned with samplers_inc.glsl.
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 0,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST][RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 1,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR][RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 2,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 3,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 4,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 5,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 6,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST][RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 7,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR][RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 8,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 9,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 10,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-	p_uniforms.push_back(RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, p_first_index + 11,
-		rids[RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC]
-			[RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED]));
-}
-
-bool Samplers::is_valid() const { return rids[1][1].is_valid(); }
-
-bool Samplers::is_null() const { return rids[1][1].is_null(); }
 
 bool RendererRD::MaterialStorage::free(RID p_rid)
 {
@@ -1558,109 +1666,6 @@ void RendererRD::MaterialStorage::_update_queued_materials()
 	}
 }
 
-void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
-{
-	if (shader_type == SHADER_TYPE_FOG) {
-		code = p_code;
-		valid = false;
-		ubo_size = 0;
-		uniforms.clear();
-		if (code.is_empty()) {
-			return;
-		}
-		ShaderCompiler::GeneratedCode gen_code;
-		ShaderCompiler::IdentifierActions actions;
-		std::get<0>(actions)["fog"] = ShaderCompiler::STAGE_COMPUTE;
-		uses_time = false;
-		std::get<3>(actions)["TIME"] = &uses_time;
-		std::get<7>(actions) = &uniforms;
-		Error err = Fog::volumetric_fog_compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
-		ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
-		if (version.is_null()) {
-			version = Fog::volumetric_fog_shader.version_create();
-		}
-		else {
-			pipeline.free();
-		}
-		Fog::volumetric_fog_shader.version_set_compute_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-			std::get<5>(gen_code)[ShaderCompiler::STAGE_COMPUTE], std::get<0>(gen_code));
-		ERR_FAIL_COND(!Fog::volumetric_fog_shader.version_is_valid(version));
-		ubo_size = std::get<3>(gen_code);
-		ubo_offsets = std::get<2>(gen_code);
-		texture_uniforms = std::get<1>(gen_code);
-		valid = true;
-	}
-	else if (shader_type == SHADER_TYPE_SKY) {
-		code = p_code;
-		valid = false;
-		ubo_size = 0;
-		uniforms.clear();
-		for (int i = 0; i < 9; i++) {
-			pipelines[i].clear();
-		}
-		if (code.is_empty() || !RendererSceneRenderRD::data) {
-			return;
-		}
-		ShaderCompiler::GeneratedCode gen_code;
-		ShaderCompiler::IdentifierActions actions;
-		std::get<0>(actions)["sky"] = ShaderCompiler::STAGE_FRAGMENT;
-		uses_time = false;
-		uses_position = false;
-		uses_half_res = false;
-		uses_quarter_res = false;
-		uses_light = false;
-		std::get<2>(actions)["use_half_res"] = &uses_half_res;
-		std::get<2>(actions)["use_quarter_res"] = &uses_quarter_res;
-		std::get<3>(actions)["TIME"] = &uses_time;
-		std::get<3>(actions)["POSITION"] = &uses_position;
-		std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
-		std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
-		std::get<7>(actions) = &uniforms;
-
-		SkyRD& sky = RendererSceneRenderRD::data->sky;
-		Error err = sky.sky_shader_compiler.compile(RSE::SHADER_SKY, code, &actions, path, gen_code);
-		ERR_FAIL_COND_MSG(err != OK, "Sky shader compilation failed.");
-		if (version.is_null()) {
-			version = sky.sky_shader.version_create();
-		}
-		sky.sky_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-			String(), std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
-		ERR_FAIL_COND(!sky.sky_shader.version_is_valid(version));
-
-		for (int i = 0; i < 9; i++) {
-			if (sky.sky_shader.is_variant_enabled(i)) {
-				RID shader_variant = sky.sky_shader.version_get_shader(version, i);
-				pipelines[i].setup(shader_variant, RDC::RENDER_PRIMITIVE_TRIANGLES,
-					RDC::PipelineRasterizationState(), RDC::PipelineMultisampleState(),
-					RDC::PipelineDepthStencilState(), RDC::PipelineColorBlendState::create_disabled(), 0);
-			}
-		}
-
-		ubo_size = std::get<3>(gen_code);
-		ubo_offsets = std::get<2>(gen_code);
-		texture_uniforms = std::get<1>(gen_code);
-		valid = true;
-	}
-}
-
 void RendererRD::MaterialStorage::global_shader_parameters_load_settings(bool p_load_uniforms) {}
 
 void RendererRD::MaterialStorage::initialize()
@@ -1769,6 +1774,10 @@ void RendererRD::MaterialStorage::material_free(RID p_rid)
 	material_owner.free(p_rid);
 }
 
+// ---------------------------------------------------------------------------
+// RendererRD::TextureStorage
+// ---------------------------------------------------------------------------
+
 using namespace RendererRD;
 
 void RendererRD::TextureStorage::CanvasTexture::clear_cache()
@@ -1797,6 +1806,24 @@ void RendererRD::TextureStorage::Texture::cleanup()
 		RD::free_rid(rd_texture);
 	}
 	memdelete(canvas_texture);
+}
+
+RID RendererRD::TextureStorage::RenderTarget::get_framebuffer()
+{
+	// We can't resolve into our overridden buffer as it won't be marked as a resolve buffer.
+	// This is only applicable when OpenXR is used and 2D rendering is skipped.
+
+	if (msaa != RSE::VIEWPORT_MSAA_DISABLED && overridden_color.is_null()) {
+		// Render into our MSAA buffer and resolve into our color buffer.
+		return FramebufferCacheRD::get_cache_multiview(view_count, color_multisample, color);
+	}
+	else {
+		// Note that if we're using an overridden color buffer, we're likely cycling through a
+		// texture chain. this is where our framebuffer cache comes in clutch..
+
+		return FramebufferCacheRD::get_cache_multiview(
+			view_count, overridden_color.is_valid() ? overridden_color : color);
+	}
 }
 
 void RendererRD::TextureStorage::finalize()
@@ -4168,24 +4195,6 @@ void RendererRD::TextureStorage::update_decal_buffer(
 	}
 }
 
-RID RendererRD::TextureStorage::RenderTarget::get_framebuffer()
-{
-	// We can't resolve into our overridden buffer as it won't be marked as a resolve buffer.
-	// This is only applicable when OpenXR is used and 2D rendering is skipped.
-
-	if (msaa != RSE::VIEWPORT_MSAA_DISABLED && overridden_color.is_null()) {
-		// Render into our MSAA buffer and resolve into our color buffer.
-		return FramebufferCacheRD::get_cache_multiview(view_count, color_multisample, color);
-	}
-	else {
-		// Note that if we're using an overridden color buffer, we're likely cycling through a
-		// texture chain. this is where our framebuffer cache comes in clutch..
-
-		return FramebufferCacheRD::get_cache_multiview(
-			view_count, overridden_color.is_valid() ? overridden_color : color);
-	}
-}
-
 void RendererRD::TextureStorage::_clear_render_target(RenderTarget* rt)
 {
 	// clear overrides, we assume these are freed by the object that created them
@@ -5340,7 +5349,7 @@ uint32_t RendererRD::TextureStorage::decal_instance_get_forward_id(RID p_decal_i
 	return di->second.second.first;
 }
 
-// Plain C struct mapping an Image format to RenderingDevice data formats and channel swizzles.
+// Mapping from an Image format to RenderingDevice data formats and channel swizzles.
 struct LocalTextureToRDFormat
 {
 	RDC::DataFormat format = RDC::DATA_FORMAT_MAX;
@@ -6194,6 +6203,10 @@ void RendererRD::TextureStorage::texture_drawable_initialize(RID p_texture, int 
 }
 
 void RendererRD::TextureStorage::texture_set_format(RID p_texture, Image::Format p_format) {}
+
+// ---------------------------------------------------------------------------
+// RendererRD::MeshStorage
+// ---------------------------------------------------------------------------
 
 using namespace RendererRD;
 
@@ -7588,10 +7601,6 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances,
 	multimesh->indirect = p_use_indirect;
 	multimesh->command_buffer = RID();
 
-	// print_line("allocate, elements: " + itos(p_instances) + " 2D: " + itos(p_transform_format ==
-	// RSE::MULTIMESH_TRANSFORM_2D) + " colors " + itos(multimesh->uses_colors) + " data " +
-	// itos(multimesh->uses_custom_data) + " stride " + itos(multimesh->stride_cache) + " total size
-	// " + itos(multimesh->stride_cache * multimesh->instances));
 	multimesh->data_cache = Vector<float>();
 	multimesh->aabb = AABB();
 	multimesh->aabb_dirty = false;

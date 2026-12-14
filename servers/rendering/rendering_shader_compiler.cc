@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_shader_compiler.cpp                                         */
+/*  rendering_shader_compiler.cc                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -4084,6 +4084,10 @@ static String get_constant_text(SL::DataType p_type, const Vector<SL::Scalar>& p
 	}
 }
 
+// ---------------------------------------------------------------------------
+// ShaderCompiler
+// ---------------------------------------------------------------------------
+
 String ShaderCompiler::_get_sampler_name(
 	ShaderLanguage::TextureFilter p_filter, ShaderLanguage::TextureRepeat p_repeat)
 {
@@ -5699,9 +5703,11 @@ void ShaderCompiler::initialize(DefaultIdentifierActions p_actions)
 ShaderCompiler::ShaderCompiler() {}
 #undef SL
 
-const char32_t CURSOR = 0xFFFF;
+// ---------------------------------------------------------------------------
+// ShaderPreprocessor
+// ---------------------------------------------------------------------------
 
-// Tokenizer
+const char32_t CURSOR = 0xFFFF;
 
 void ShaderPreprocessor::Tokenizer::add_generated(const ShaderPreprocessor::Token& p_t)
 {
@@ -6994,6 +7000,10 @@ void ShaderPreprocessor::get_pragma_list(List<String>* r_pragmas)
 void ShaderPreprocessor::process_if(ShaderPreprocessor::Tokenizer* p_tokenizer) {}
 
 void ShaderPreprocessor::process_elif(ShaderPreprocessor::Tokenizer* p_tokenizer) {}
+
+// ---------------------------------------------------------------------------
+// ShaderTypes, ShaderWarning & ShaderIncludeDB
+// ---------------------------------------------------------------------------
 
 const HashMap<String, ShaderLanguage::FunctionInfo>& ShaderTypes::get_functions(
 	RSE::ShaderMode p_mode)

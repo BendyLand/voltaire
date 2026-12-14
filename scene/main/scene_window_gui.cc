@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_window_gui.cpp                                                */
+/*  scene_window_gui.cc                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,20 +55,18 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
-// Editor integration.
+// ---------------------------------------------------------------------------
+// Window
+// ---------------------------------------------------------------------------
 
 int Window::root_layout_direction = 0;
+Window* Window::focused_window = nullptr;
 
 void Window::set_root_layout_direction(int p_root_dir) { root_layout_direction = p_root_dir; }
-
-// Dynamic properties.
-
-Window* Window::focused_window = nullptr;
 
 void Window::set_title(const String& p_title) {}
 
@@ -795,7 +793,6 @@ void Window::_update_window_size()
 		}
 	}
 
-	// update the viewport
 	_update_viewport_size();
 }
 
@@ -1404,7 +1401,7 @@ String Window::get_theme_type_variation() const
 	return theme_type_variation;
 }
 
-/// Theme property lookup.
+// Theme property lookup.
 
 #ifdef TOOLS_ENABLED
 Ref<Texture2D> Window::get_editor_theme_icon(const String& p_name) const
@@ -1503,7 +1500,7 @@ bool Window::has_theme_constant_override(const String& p_name) const
 	return constant != nullptr;
 }
 
-/// Default theme properties.
+// Default theme properties.
 
 float Window::get_theme_default_base_scale() const
 {
@@ -1523,7 +1520,7 @@ int Window::get_theme_default_font_size() const
 	return theme_owner->get_theme_default_font_size();
 }
 
-/// Bulk actions.
+// Bulk actions.
 
 void Window::begin_bulk_theme_override()
 {
@@ -1540,14 +1537,11 @@ void Window::end_bulk_theme_override()
 	_notify_theme_override_changed();
 }
 
-//
-
 Rect2i Window::get_parent_rect() const
 {
 	ERR_READ_THREAD_GUARD_V(Rect2i());
 	ERR_FAIL_COND_V(!is_inside_tree(), Rect2i());
 	if (is_embedded()) {
-		// viewport
 		Node* n = get_parent();
 		ERR_FAIL_NULL_V(n, Rect2i());
 		Viewport* p = n->get_viewport();
@@ -1564,7 +1558,6 @@ Rect2i Window::get_parent_rect() const
 				DisplayServer::screen_get_size(i));
 			int d;
 			if (x >= s.position.x && x < s.size.x) {
-				// contained
 				closest_rect = s;
 				break;
 			}
@@ -1963,6 +1956,10 @@ void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPos
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// ThemeDB
+// ---------------------------------------------------------------------------
+
 void ThemeDB::initialize()
 {
 	if (!data) {
@@ -2274,6 +2271,10 @@ void ThemeDB::_sort_theme_items()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// ThemeContext
+// ---------------------------------------------------------------------------
+
 const Vector<Ref<Theme>> ThemeContext::get_themes() const { return themes; }
 
 Ref<Theme> ThemeContext::get_fallback_theme() const
@@ -2284,10 +2285,14 @@ Ref<Theme> ThemeContext::get_fallback_theme() const
 	return themes[themes.size() - 1];
 }
 
-// --- theme_owner.cpp ---
+void ThemeContext::set_themes(Vector<Ref<Theme>>&) {}
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ThemeOwner
+// ---------------------------------------------------------------------------
 
 Node* ThemeOwner::_get_next_owner_node(Node* p_from_node) const
 {
@@ -2352,9 +2357,6 @@ bool ThemeOwner::has_theme_item_in_types(
 
 float ThemeOwner::get_theme_default_base_scale()
 {
-	// First, look through each control or window node in the branch, until no valid parent can be
-	// found. Only nodes with a theme resource attached are considered. For each theme resource see
-	// if their assigned theme has the default value defined and valid.
 	Node* current_owner = owner_node;
 
 	while (current_owner) {
@@ -2367,7 +2369,6 @@ float ThemeOwner::get_theme_default_base_scale()
 		current_owner = _get_next_owner_node(current_owner);
 	}
 
-	// Second, check global themes from the appropriate context.
 	ThemeContext* global_context = _get_active_owner_context();
 	for (const Ref<Theme>& theme : global_context->get_themes()) {
 		if (theme.is_valid()) {
@@ -2377,15 +2378,11 @@ float ThemeOwner::get_theme_default_base_scale()
 		}
 	}
 
-	// Finally, if no match exists, return the universal default.
 	return ThemeDB::get_fallback_base_scale();
 }
 
 Ref<Font> ThemeOwner::get_theme_default_font()
 {
-	// First, look through each control or window node in the branch, until no valid parent can be
-	// found. Only nodes with a theme resource attached are considered. For each theme resource see
-	// if their assigned theme has the default value defined and valid.
 	Node* current_owner = owner_node;
 
 	while (current_owner) {
@@ -2398,7 +2395,6 @@ Ref<Font> ThemeOwner::get_theme_default_font()
 		current_owner = _get_next_owner_node(current_owner);
 	}
 
-	// Second, check global themes from the appropriate context.
 	ThemeContext* global_context = _get_active_owner_context();
 	for (const Ref<Theme>& theme : global_context->get_themes()) {
 		if (theme.is_valid()) {
@@ -2408,15 +2404,11 @@ Ref<Font> ThemeOwner::get_theme_default_font()
 		}
 	}
 
-	// Finally, if no match exists, return the universal default.
 	return ThemeDB::get_fallback_font();
 }
 
 int ThemeOwner::get_theme_default_font_size()
 {
-	// First, look through each control or window node in the branch, until no valid parent can be
-	// found. Only nodes with a theme resource attached are considered. For each theme resource see
-	// if their assigned theme has the default value defined and valid.
 	Node* current_owner = owner_node;
 
 	while (current_owner) {
@@ -2429,7 +2421,6 @@ int ThemeOwner::get_theme_default_font_size()
 		current_owner = _get_next_owner_node(current_owner);
 	}
 
-	// Second, check global themes from the appropriate context.
 	ThemeContext* global_context = _get_active_owner_context();
 	for (const Ref<Theme>& theme : global_context->get_themes()) {
 		if (theme.is_valid()) {
@@ -2439,7 +2430,6 @@ int ThemeOwner::get_theme_default_font_size()
 		}
 	}
 
-	// Finally, if no match exists, return the universal default.
 	return ThemeDB::get_fallback_font_size();
 }
 
@@ -2449,10 +2439,6 @@ void ThemeOwner::set_owner_context(ThemeContext*, bool) {}
 
 void ThemeOwner::propagate_theme_changed(Node*, Node*, bool, bool) {}
 
-void ThemeContext::set_themes(Vector<Ref<Theme>>&) {}
-
-// --- default_theme.cpp ---
-
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "main/splash.gen.h"
@@ -2461,6 +2447,10 @@ void ThemeContext::set_themes(Vector<Ref<Theme>>&) {}
 #ifdef BROTLI_ENABLED
 #include "main/splash.gen.h"
 #endif
+
+// ---------------------------------------------------------------------------
+// Default Theme
+// ---------------------------------------------------------------------------
 
 static const int default_font_size = 16;
 
@@ -2572,6 +2562,7 @@ void fill_default_theme(Ref<Theme>& r_theme, const Ref<Font>& p_font, const Ref<
 	Ref<StyleBox>& r_style, float p_scale)
 {
 }
+
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -2583,6 +2574,10 @@ void fill_default_theme(Ref<Theme>& r_theme, const Ref<Font>& p_font, const Ref<
 
 #ifdef TOOLS_ENABLED
 #endif
+
+// ---------------------------------------------------------------------------
+// DialogChrome & Dialog
+// ---------------------------------------------------------------------------
 
 void dlg_chrome_init_controls(DialogChrome& r_c, Window* p_owner)
 {
@@ -2761,7 +2756,9 @@ Dialog::Dialog(bool p_with_cancel) : chrome(make_dialog_chrome(p_with_cancel))
 	dlg_chrome_init_controls(chrome, this);
 }
 
-// --- file_dialog.cpp ---
+// ---------------------------------------------------------------------------
+// FileDialog
+// ---------------------------------------------------------------------------
 
 void FileDialog::popup_file_dialog()
 {
@@ -3242,7 +3239,7 @@ void FileDialog::_make_dir_confirm()
 		update_filters();
 		_push_history();
 	}
-	new_dir_name->set_text(""); // reset label
+	new_dir_name->set_text("");
 }
 
 void FileDialog::_change_dir(const String& p_new_dir)
@@ -3504,8 +3501,6 @@ void FileDialog::deselect_all() {}
 
 void FileDialog::_item_menu_id_pressed(int p_id) {}
 
-// --- file_dialog.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 void FileDialog::_add_filter_bind_compat_111439(const String& p_filter, const String& p_description)
@@ -3517,7 +3512,9 @@ void FileDialog::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-// --- popup.cpp ---
+// ---------------------------------------------------------------------------
+// PopupTracker & Popup
+// ---------------------------------------------------------------------------
 
 void PopupTracker::configure_window(Window* p_window)
 {
@@ -3898,7 +3895,9 @@ Popup::Popup(bool p_panel)
 
 Popup::~Popup() {}
 
-// --- popup_menu.cpp ---
+// ---------------------------------------------------------------------------
+// PopupMenu
+// ---------------------------------------------------------------------------
 
 HashMap<NativeMenu::SystemMenus, PopupMenu*> PopupMenu::system_menus;
 
@@ -4644,7 +4643,6 @@ bool PopupMenu::activate_item_by_event(const InputEvent& p_event, bool p_for_glo
 	return false;
 }
 
-// Hide on item selection determines whether or not the popup will close after item selection
 void PopupMenu::set_hide_on_item_selection(bool p_enabled) { hide_on_item_selection = p_enabled; }
 
 bool PopupMenu::is_hide_on_item_selection() const { return hide_on_item_selection; }
@@ -4781,7 +4779,6 @@ void PopupMenu::set_shrink_width(bool p_shrink) { shrink_width = p_shrink; }
 
 bool PopupMenu::get_shrink_width() const { return shrink_width; }
 
-
 void PopupMenu::set_item_icon(int p_idx, const Ref<Texture2D>& p_icon) {}
 
 PopupMenu::PopupMenu()
@@ -4840,8 +4837,6 @@ void PopupMenu::_parent_focused()
 String PopupMenu::_get_accessibility_name() const { return String(); }
 
 void PopupMenu::add_child_notify(Node* p_child) {}
-
-// --- popup_menu.compat.inc ---
 
 #ifndef DISABLE_DEPRECATED
 
@@ -4906,6 +4901,10 @@ void PopupMenu::_bind_compatibility_methods() {}
 #ifdef MACOS_ENABLED
 #endif
 
+// ---------------------------------------------------------------------------
+// ColorPicker & ColorPickerButton
+// ---------------------------------------------------------------------------
+
 static inline bool is_color_overbright(const Color& color)
 {
 	return (color.r > 1.0) || (color.g > 1.0) || (color.b > 1.0);
@@ -4931,7 +4930,6 @@ bool ColorPicker::is_editing_alpha() const { return edit_alpha; }
 bool ColorPicker::is_editing_intensity() const { return edit_intensity; }
 
 void ColorPicker::_slider_drag_started() { currently_dragging = true; }
-
 
 Slider* ColorPicker::get_slider(int p_idx)
 {
@@ -5351,7 +5349,9 @@ ColorPickerButton::ColorPickerButton(const String& p_text)
 	add_child(button, false, INTERNAL_MODE_FRONT);
 }
 
-// --- color_rect.cpp ---
+// ---------------------------------------------------------------------------
+// ColorRect
+// ---------------------------------------------------------------------------
 
 Color ColorRect::get_color() const { return color; }
 
@@ -5393,7 +5393,10 @@ void ColorRect::set_color(const Color& p_color)
 	color = p_color;
 	queue_redraw(); // Statically calls ColorRect::queue_redraw()
 }
-// --- texture_progress_bar.cpp ---
+
+// ---------------------------------------------------------------------------
+// TextureProgressBar
+// ---------------------------------------------------------------------------
 
 void TextureProgressBar::set_under_texture(const Ref<Texture2D>& p_texture)
 {
@@ -5912,7 +5915,9 @@ void TextureProgressBar::set_tint_under(Color const&) {}
 
 void TextureProgressBar::set_fill_mode(int) {}
 
-// --- slider.cpp ---
+// ---------------------------------------------------------------------------
+// Slider
+// ---------------------------------------------------------------------------
 
 Size2 Slider::get_minimum_size() const
 {
@@ -6150,7 +6155,9 @@ Slider::Slider(Orientation p_orientation)
 	set_focus_mode(FOCUS_ALL);
 }
 
-// --- spin_box.cpp ---
+// ---------------------------------------------------------------------------
+// SpinBox
+// ---------------------------------------------------------------------------
 
 Size2 SpinBox::get_minimum_size() const
 {
@@ -6342,7 +6349,9 @@ void SpinBox::set_editable(bool) {}
 
 void SpinBox::_update_buttons_state_for_current_value() {}
 
-// --- scroll_bar.cpp ---
+// ---------------------------------------------------------------------------
+// ScrollBar
+// ---------------------------------------------------------------------------
 
 bool ScrollBar::focus_by_default = false;
 
@@ -6531,6 +6540,10 @@ ScrollBar::~ScrollBar() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ScrollContainer
+// ---------------------------------------------------------------------------
 
 Size2 ScrollContainer::get_minimum_size() const { return _get_minimum_size(false); }
 
@@ -6747,11 +6760,24 @@ void ScrollContainer::_reposition_children() {}
 
 void ScrollContainer::ensure_control_visible(Control*) {}
 
-// --- split_container.cpp ---
+// ---------------------------------------------------------------------------
+// SplitContainerDragger & SplitContainer
+// ---------------------------------------------------------------------------
 
 String SplitContainerDragger::_get_accessibility_name() const { return RTR("Drag to resize"); }
 
 SplitContainerDragger::SplitContainerDragger() { set_focus_mode(FOCUS_ACCESSIBILITY); }
+
+void SplitContainerDragger::update_touch_dragger() {}
+
+void SplitContainerDragger::stop_dragging() {}
+
+void SplitContainerDragger::set_touch_dragger_enabled(bool) {}
+
+Control::CursorShape SplitContainerDragger::get_cursor_shape(const Vector2& p_pos) const
+{
+	return Control::CURSOR_ARROW;
+}
 
 Ref<Texture2D> SplitContainer::_get_grabber_icon() const
 {
@@ -7149,12 +7175,6 @@ void SplitContainer::_remove_valid_child(Control*) {}
 
 void SplitContainer::_remove_nested_descendent(SplitContainer*) {}
 
-void SplitContainerDragger::update_touch_dragger() {}
-
-void SplitContainerDragger::stop_dragging() {}
-
-void SplitContainerDragger::set_touch_dragger_enabled(bool) {}
-
 void SplitContainer::clamp_split_offset(int) {}
 
 void SplitContainer::_add_valid_child(Control*) {}
@@ -7162,13 +7182,6 @@ void SplitContainer::_add_valid_child(Control*) {}
 void SplitContainer::remove_child_notify(Node* p_child) {}
 
 void SplitContainer::move_child_notify(Node* p_child) {}
-
-Control::CursorShape SplitContainerDragger::get_cursor_shape(const Vector2& p_pos) const
-{
-	return Control::CURSOR_ARROW;
-}
-
-// --- split_container.compat.inc ---
 
 #ifndef DISABLE_DEPRECATED
 
@@ -7178,7 +7191,9 @@ void SplitContainer::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-// --- tab_bar.cpp ---
+// ---------------------------------------------------------------------------
+// TabBar
+// ---------------------------------------------------------------------------
 
 static inline Color _select_color(const Color& p_override_color, const Color& p_default_color)
 {
@@ -8023,8 +8038,9 @@ void TabBar::set_clip_tabs(bool) {}
 
 void TabBar::ensure_tab_visible(int) {}
 
-// --- tab_container.cpp ---
-
+// ---------------------------------------------------------------------------
+// TabContainer
+// ---------------------------------------------------------------------------
 
 int TabContainer::_get_tab_height() const
 {
@@ -8343,7 +8359,9 @@ void TabContainer::set_tab_icon(int, Ref<Texture2D> const&) {}
 
 void TabContainer::set_popup(Node*) {}
 
-// --- foldable_container.cpp ---
+// ---------------------------------------------------------------------------
+// FoldableContainer & FoldableGroup
+// ---------------------------------------------------------------------------
 
 Size2 FoldableContainer::get_inner_combined_maximum_size() const
 {
@@ -8629,6 +8647,18 @@ FoldableContainer::~FoldableContainer()
 	}
 }
 
+Size2 FoldableContainer::get_minimum_size() const { return Size2(); }
+
+Size2 FoldableContainer::get_desired_size() const { return Size2(); }
+
+void FoldableContainer::gui_input(const InputEvent& p_event) {}
+
+String FoldableContainer::get_tooltip(const Vector2& p_pos) const { return String(); }
+
+void FoldableContainer::set_folded(bool) {}
+
+void FoldableContainer::set_title(String const&) {}
+
 FoldableContainer* FoldableGroup::get_expanded_container() const
 {
 	for (FoldableContainer* container : containers) {
@@ -8661,19 +8691,9 @@ void FoldableGroup::get_containers(List<FoldableContainer*>* r_containers) const
 
 FoldableGroup::FoldableGroup() { set_local_to_scene(true); }
 
-Size2 FoldableContainer::get_minimum_size() const { return Size2(); }
-
-Size2 FoldableContainer::get_desired_size() const { return Size2(); }
-
-void FoldableContainer::gui_input(const InputEvent& p_event) {}
-
-String FoldableContainer::get_tooltip(const Vector2& p_pos) const { return String(); }
-
-void FoldableContainer::set_folded(bool) {}
-
-void FoldableContainer::set_title(String const&) {}
-
-// --- subviewport_container.cpp ---
+// ---------------------------------------------------------------------------
+// SubViewportContainer
+// ---------------------------------------------------------------------------
 
 bool SubViewportContainer::is_stretch_enabled() const { return stretch; }
 
@@ -8755,7 +8775,9 @@ Size2 SubViewportContainer::get_minimum_size() const { return Size2(); }
 
 PackedStringArray SubViewportContainer::get_configuration_warnings() const { return PackedStringArray(); }
 
-// --- panel.cpp ---
+// ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
 
 Size2 Panel::get_inner_combined_maximum_size() const
 {
@@ -8791,7 +8813,9 @@ Panel::Panel(bool p_fit_children) : fit_children(p_fit_children)
 	set_mouse_filter(MOUSE_FILTER_STOP);
 }
 
-// --- separator.cpp ---
+// ---------------------------------------------------------------------------
+// Separator
+// ---------------------------------------------------------------------------
 
 Size2 Separator::get_minimum_size() const
 {
@@ -8799,7 +8823,7 @@ Size2 Separator::get_minimum_size() const
 	if (orientation == VERTICAL) {
 		ms.x = tc_separation;
 	}
-	else { // HORIZONTAL
+	else {
 		ms.y = tc_separation;
 	}
 	return ms;

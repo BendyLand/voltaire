@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_device_canvas.cpp                                           */
+/*  rendering_device_canvas.cc                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,11 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+
+// ---------------------------------------------------------------------------
+// RenderingDeviceCommons, RDShaderFile & RenderingContextDriver
+// ---------------------------------------------------------------------------
 
 #include <thirdparty/spirv-reflect/spirv_reflect.h>
 
@@ -1285,15 +1290,9 @@ RenderingContextDriver::~RenderingContextDriver() {}
 RenderingContextDriver::SurfaceID RenderingContextDriver::surface_get_from_window(
 	DisplayServerEnums::WindowID p_window) const
 {
-	// for (const KeyValue<DisplayServerEnums::WindowID, SurfaceID>& E : window_surface_map) {
-	// 	printf("[MAP ENTRY] key=%d, surface=%llu\n", (int)E.key, (unsigned long long)E.value);
-	// }
-
 	HashMap<DisplayServerEnums::WindowID, SurfaceID>::ConstIterator it =
 		window_surface_map.find(p_window);
 	if (it != window_surface_map.end()) {
-		// printf("[MAP HIT] found surface=%llu for window=%d\n", (unsigned long long)it->value,
-		// 	(int)p_window);
 		return it->value;
 	}
 	else {
@@ -1529,12 +1528,22 @@ static inline uint32_t aligned_to(uint32_t p_size, uint32_t p_alignment)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// RenderingShaderContainer
+// ---------------------------------------------------------------------------
+
 template <class T>
 const T& RenderingShaderContainer::ReflectSymbol<T>::get_spv_reflect(RDC::ShaderStage p_stage) const
 {
 	const T* info = _spv_reflect[get_index_for_stage(p_stage)];
 	DEV_ASSERT(info != nullptr); // Caller is expected to specify valid shader stages
 	return *info;
+}
+
+template <typename T>
+void RenderingShaderContainer::ReflectSymbol<T>::set_spv_reflect(
+	RDC::ShaderStage p_stage, const T* p_spv)
+{
 }
 
 RenderingShaderContainer::ReflectShaderStage::ReflectShaderStage()
@@ -2246,12 +2255,6 @@ Error RenderingShaderContainer::reflect_spirv(
 					"Reflection of SPIR-V shader stage '" +
 						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed obtaining push constants.");
-#if 0
-				if (pconstants[0] == nullptr) {
-					Ref<FileAccess> f = FileAccess::open("res://popo.spv", FileAccess::WRITE);
-					f->store_buffer((const uint8_t *)&SpirV[0], SpirV.size() * sizeof(uint32_t));
-				}
-#endif
 
 				ERR_FAIL_COND_V_MSG(reflection.push_constant_size &&
 										reflection.push_constant_size != pconstants[0]->size,
@@ -2262,9 +2265,6 @@ Error RenderingShaderContainer::reflect_spirv(
 
 				reflection.push_constant_size = pconstants[0]->size;
 				reflection.push_constant_stages |= uniform_stage_flags;
-
-				// print_line("Stage: " + String(RDC::SHADER_STAGE_NAMES[stage]) + " push constant
-				// of size=" + itos(push_constant.push_constant_size));
 			}
 		}
 	}
@@ -2717,11 +2717,9 @@ Ref<RenderingShaderContainer> RenderingShaderContainerFormat::create_container()
 	return memnew(RenderingShaderContainer(debug_info_enabled));
 }
 
-template <typename T>
-void RenderingShaderContainer::ReflectSymbol<T>::set_spv_reflect(
-	RDC::ShaderStage p_stage, const T* p_spv)
-{
-}
+// ---------------------------------------------------------------------------
+// RenderingDeviceGraph
+// ---------------------------------------------------------------------------
 
 #define PRINT_RENDER_GRAPH 0
 #define FORCE_FULL_ACCESS_BITS 0
@@ -5670,6 +5668,219 @@ void RenderingDeviceGraph::initialize(RDD* p_driver,
 		driver->api_trait_get(RDD::API_TRAIT_BUFFERS_REQUIRE_TRANSITIONS);
 }
 
+// ---------------------------------------------------------------------------
+// RendererRD::CanvasShaderData
+// ---------------------------------------------------------------------------
+
+void RendererRD::CanvasShaderData::_clear_vertex_input_mask_cache()
+{
+	for (uint32_t i = 0; i < VERTEX_INPUT_MASKS_SIZE; i++) {
+		vertex_input_masks[i].store(0);
+	}
+}
+
+void RendererRD::CanvasShaderData::_create_pipeline(PipelineKey p_pipeline_key)
+{
+#if PRINT_PIPELINE_COMPILATION_KEYS
+	print_line("HASH:", p_pipeline_key.hash(), "VERSION:", version,
+		"VARIANT:", p_pipeline_key.variant, "FRAMEBUFFER:", p_pipeline_key.framebuffer_format_id,
+		"VERTEX:", p_pipeline_key.vertex_format_id, "PRIMITIVE:", p_pipeline_key.render_primitive,
+		"SPEC PACKED #0:", p_pipeline_key.shader_specialization,
+		"LCD:", p_pipeline_key.lcd_blend);
+#endif
+
+	RendererRD::MaterialStorage::ShaderData::BlendMode blend_mode_rd =
+		RendererRD::MaterialStorage::ShaderData::BlendMode(blend_mode);
+	RDC::PipelineColorBlendState blend_state;
+	RDC::PipelineColorBlendState::Attachment attachment;
+	uint32_t dynamic_state_flags = 0;
+	if (p_pipeline_key.lcd_blend) {
+		attachment.enable_blend = true;
+		attachment.alpha_blend_op = RDC::BLEND_OP_ADD;
+		attachment.color_blend_op = RDC::BLEND_OP_ADD;
+		attachment.src_color_blend_factor = RDC::BLEND_FACTOR_CONSTANT_COLOR;
+		attachment.dst_color_blend_factor = RDC::BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		attachment.src_alpha_blend_factor = RDC::BLEND_FACTOR_ONE;
+		attachment.dst_alpha_blend_factor = RDC::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		dynamic_state_flags = RDC::DYNAMIC_STATE_BLEND_CONSTANTS;
+	}
+	else {
+		attachment =
+			RendererRD::MaterialStorage::ShaderData::blend_mode_to_blend_attachment(blend_mode_rd);
+	}
+
+	blend_state.attachments.push_back(attachment);
+
+	RDC::PipelineMultisampleState multisample_state;
+	std::get<0>(multisample_state) =
+		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
+
+	// Convert the specialization from the key to pipeline specialization constants.
+	Vector<RDC::PipelineSpecializationConstant> specialization_constants;
+	RDC::PipelineSpecializationConstant sc;
+	sc.constant_id = 0;
+	sc.int_value = p_pipeline_key.shader_specialization;
+	sc.type = RDC::PIPELINE_SPECIALIZATION_CONSTANT_TYPE_INT;
+	specialization_constants.push_back(sc);
+
+	RID shader_rid = get_shader(p_pipeline_key.variant, p_pipeline_key.ubershader);
+	ERR_FAIL_COND(shader_rid.is_null());
+
+	RID pipeline = RD::render_pipeline_create(shader_rid, p_pipeline_key.framebuffer_format_id,
+		p_pipeline_key.vertex_format_id, p_pipeline_key.render_primitive,
+		RDC::PipelineRasterizationState(), multisample_state, RDC::PipelineDepthStencilState(),
+		blend_state, dynamic_state_flags, 0, specialization_constants);
+	ERR_FAIL_COND(pipeline.is_null());
+
+	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
+}
+
+bool RendererRD::CanvasShaderData::is_animated() const { return false; }
+
+bool RendererRD::CanvasShaderData::casts_shadows() const { return false; }
+
+RenderingServerTypes::ShaderNativeSourceCode
+RendererRD::CanvasShaderData::get_native_source_code() const
+{
+	MutexLock lock(shader_mutex);
+	return shader_canvas_shader.version_get_native_source_code(version);
+}
+
+Pair<ShaderRD*, RID> RendererRD::CanvasShaderData::get_native_shader_and_version() const
+{
+	return {&shader_canvas_shader, version};
+}
+
+uint64_t RendererRD::CanvasShaderData::get_vertex_input_mask(
+	ShaderVariant p_shader_variant, bool p_ubershader)
+{
+	// Vertex input masks require knowledge of the shader. Since querying the shader can be
+	// expensive due to high contention and the necessary mutex, we cache the result instead.
+	uint32_t input_mask_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
+	uint64_t input_mask = vertex_input_masks[input_mask_index].load(std::memory_order_relaxed);
+	if (input_mask == 0) {
+		RID shader_rid = get_shader(p_shader_variant, p_ubershader);
+		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
+
+		input_mask = RD::shader_get_vertex_input_attribute_mask(shader_rid);
+		vertex_input_masks[input_mask_index].store(input_mask, std::memory_order_relaxed);
+	}
+
+	return input_mask;
+}
+
+bool RendererRD::CanvasShaderData::is_valid() const
+{
+	if (version.is_valid()) {
+		MutexLock lock(shader_mutex);
+		return shader_canvas_shader.version_is_valid(version);
+	}
+	else {
+		return false;
+	}
+}
+
+RendererRD::CanvasShaderData::CanvasShaderData()
+{
+	pipeline_hash_map.set_creation_object_and_function(this, &CanvasShaderData::_create_pipeline);
+	pipeline_hash_map.set_compilations(&shader_pipeline_compilations[0], &shader_mutex);
+}
+
+RID RendererRD::CanvasShaderData::get_shader(
+	ShaderVariant p_shader_variant, bool p_ubershader) const
+{
+	if (version.is_valid()) {
+		uint32_t variant_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
+		MutexLock lock(shader_mutex);
+		return shader_canvas_shader.version_get_shader(version, variant_index);
+	}
+	else {
+		return RID();
+	}
+}
+
+RendererRD::CanvasShaderData::~CanvasShaderData()
+{
+	pipeline_hash_map.clear_pipelines();
+
+	if (version.is_valid()) {
+		MutexLock lock(shader_mutex);
+		shader_canvas_shader.version_free(version);
+	}
+}
+
+void RendererRD::CanvasShaderData::set_code(const String& p_code)
+{
+	code = p_code;
+	ubo_size = 0;
+	uniforms.clear();
+	uses_screen_texture = false;
+	uses_screen_texture_mipmaps = false;
+	uses_sdf = false;
+	uses_time = false;
+	_clear_vertex_input_mask_cache();
+
+	if (code.is_empty()) {
+		return;
+	}
+
+	ShaderCompiler::GeneratedCode gen_code;
+
+	blend_mode = BLEND_MODE_MIX;
+
+	ShaderCompiler::IdentifierActions actions;
+	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_premul_alpha"] =
+		Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
+	std::get<1>(actions)["blend_disabled"] =
+		Pair<int*, int>(&blend_mode, BLEND_MODE_DISABLED);
+
+	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
+	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
+	std::get<3>(actions)["TIME"] = &uses_time;
+
+	std::get<7>(actions) = &uniforms;
+
+	MutexLock lock(shader_mutex);
+
+	Error err = shader_compiler.compile(RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
+	if (err != OK) {
+		if (version.is_valid()) {
+			shader_canvas_shader.version_free(version);
+			version = RID();
+		}
+		ERR_FAIL_MSG("Shader compilation failed.");
+	}
+
+	uses_screen_texture_mipmaps = std::get<10>(gen_code);
+	uses_screen_texture = std::get<11>(gen_code);
+
+	pipeline_hash_map.clear_pipelines();
+
+	if (version.is_null()) {
+		version = shader_canvas_shader.version_create(false);
+	}
+
+	shader_canvas_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
+		std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+
+	ubo_size = std::get<3>(gen_code);
+	ubo_offsets = std::get<2>(gen_code);
+	texture_uniforms = std::get<1>(gen_code);
+}
+
+
+// ---------------------------------------------------------------------------
+// RendererCanvasRenderRD
+// ---------------------------------------------------------------------------
 
 void RendererCanvasRenderRD::_update_transform_2d_to_mat4(
 	const Transform2D& p_transform, float* p_mat4)
@@ -6370,7 +6581,6 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 		state_buffer.sdf_to_tex[2] = -sdf_tex_rect.position.x / sdf_tex_rect.size.width;
 		state_buffer.sdf_to_tex[3] = -sdf_tex_rect.position.y / sdf_tex_rect.size.height;
 
-		// print_line("w: " + itos(ssize.width) + " s: " + rtos(canvas_scale));
 		state_buffer.tex_to_sdf = 1.0 / ((canvas_scale.x + canvas_scale.y) * 0.5);
 		state_buffer.shadow_pixel_size = 1.0f / (float)(RendererRD::state.shadow_texture_size);
 
@@ -6860,120 +7070,6 @@ void RendererCanvasRenderRD::occluder_polygon_set_cull_mode(
 	OccluderPolygon* oc = occluder_polygon_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(oc);
 	std::get<0>(*oc) = p_mode;
-}
-
-void RendererRD::CanvasShaderData::_clear_vertex_input_mask_cache()
-{
-	for (uint32_t i = 0; i < VERTEX_INPUT_MASKS_SIZE; i++) {
-		vertex_input_masks[i].store(0);
-	}
-}
-
-void RendererRD::CanvasShaderData::_create_pipeline(PipelineKey p_pipeline_key)
-{
-#if PRINT_PIPELINE_COMPILATION_KEYS
-	print_line("HASH:", p_pipeline_key.hash(), "VERSION:", version,
-		"VARIANT:", p_pipeline_key.variant, "FRAMEBUFFER:", p_pipeline_key.framebuffer_format_id,
-		"VERTEX:", p_pipeline_key.vertex_format_id, "PRIMITIVE:", p_pipeline_key.render_primitive,
-		"SPEC PACKED #0:", p_pipeline_key.shader_specialization,
-		"LCD:", p_pipeline_key.lcd_blend);
-#endif
-
-	RendererRD::MaterialStorage::ShaderData::BlendMode blend_mode_rd =
-		RendererRD::MaterialStorage::ShaderData::BlendMode(blend_mode);
-	RDC::PipelineColorBlendState blend_state;
-	RDC::PipelineColorBlendState::Attachment attachment;
-	uint32_t dynamic_state_flags = 0;
-	if (p_pipeline_key.lcd_blend) {
-		attachment.enable_blend = true;
-		attachment.alpha_blend_op = RDC::BLEND_OP_ADD;
-		attachment.color_blend_op = RDC::BLEND_OP_ADD;
-		attachment.src_color_blend_factor = RDC::BLEND_FACTOR_CONSTANT_COLOR;
-		attachment.dst_color_blend_factor = RDC::BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-		attachment.src_alpha_blend_factor = RDC::BLEND_FACTOR_ONE;
-		attachment.dst_alpha_blend_factor = RDC::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-		dynamic_state_flags = RDC::DYNAMIC_STATE_BLEND_CONSTANTS;
-	}
-	else {
-		attachment =
-			RendererRD::MaterialStorage::ShaderData::blend_mode_to_blend_attachment(blend_mode_rd);
-	}
-
-	blend_state.attachments.push_back(attachment);
-
-	RDC::PipelineMultisampleState multisample_state;
-	std::get<0>(multisample_state) =
-		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
-
-	// Convert the specialization from the key to pipeline specialization constants.
-	Vector<RDC::PipelineSpecializationConstant> specialization_constants;
-	RDC::PipelineSpecializationConstant sc;
-	sc.constant_id = 0;
-	sc.int_value = p_pipeline_key.shader_specialization;
-	sc.type = RDC::PIPELINE_SPECIALIZATION_CONSTANT_TYPE_INT;
-	specialization_constants.push_back(sc);
-
-	RID shader_rid = get_shader(p_pipeline_key.variant, p_pipeline_key.ubershader);
-	ERR_FAIL_COND(shader_rid.is_null());
-
-	RID pipeline = RD::render_pipeline_create(shader_rid, p_pipeline_key.framebuffer_format_id,
-		p_pipeline_key.vertex_format_id, p_pipeline_key.render_primitive,
-		RDC::PipelineRasterizationState(), multisample_state, RDC::PipelineDepthStencilState(),
-		blend_state, dynamic_state_flags, 0, specialization_constants);
-	ERR_FAIL_COND(pipeline.is_null());
-
-	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
-}
-
-bool RendererRD::CanvasShaderData::is_animated() const { return false; }
-
-bool RendererRD::CanvasShaderData::casts_shadows() const { return false; }
-
-RenderingServerTypes::ShaderNativeSourceCode
-RendererRD::CanvasShaderData::get_native_source_code() const
-{
-	MutexLock lock(shader_mutex);
-	return shader_canvas_shader.version_get_native_source_code(version);
-}
-
-Pair<ShaderRD*, RID> RendererRD::CanvasShaderData::get_native_shader_and_version() const
-{
-	return {&shader_canvas_shader, version};
-}
-
-uint64_t RendererRD::CanvasShaderData::get_vertex_input_mask(
-	ShaderVariant p_shader_variant, bool p_ubershader)
-{
-	// Vertex input masks require knowledge of the shader. Since querying the shader can be
-	// expensive due to high contention and the necessary mutex, we cache the result instead.
-	uint32_t input_mask_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
-	uint64_t input_mask = vertex_input_masks[input_mask_index].load(std::memory_order_relaxed);
-	if (input_mask == 0) {
-		RID shader_rid = get_shader(p_shader_variant, p_ubershader);
-		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
-
-		input_mask = RD::shader_get_vertex_input_attribute_mask(shader_rid);
-		vertex_input_masks[input_mask_index].store(input_mask, std::memory_order_relaxed);
-	}
-
-	return input_mask;
-}
-
-bool RendererRD::CanvasShaderData::is_valid() const
-{
-	if (version.is_valid()) {
-		MutexLock lock(shader_mutex);
-		return shader_canvas_shader.version_is_valid(version);
-	}
-	else {
-		return false;
-	}
-}
-
-RendererRD::CanvasShaderData::CanvasShaderData()
-{
-	pipeline_hash_map.set_creation_object_and_function(this, &CanvasShaderData::_create_pipeline);
-	pipeline_hash_map.set_compilations(&shader_pipeline_compilations[0], &shader_mutex);
 }
 
 RendererRD::MaterialStorage::ShaderData* RendererCanvasRenderRD::_create_shader_func()
@@ -8924,29 +9020,6 @@ RID RendererCanvasRenderRD::_get_pipeline_specialization_or_ubershader(
 	return RID();
 }
 
-RID RendererRD::CanvasShaderData::get_shader(
-	ShaderVariant p_shader_variant, bool p_ubershader) const
-{
-	if (version.is_valid()) {
-		uint32_t variant_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
-		MutexLock lock(shader_mutex);
-		return shader_canvas_shader.version_get_shader(version, variant_index);
-	}
-	else {
-		return RID();
-	}
-}
-
-RendererRD::CanvasShaderData::~CanvasShaderData()
-{
-	pipeline_hash_map.clear_pipelines();
-
-	if (version.is_valid()) {
-		MutexLock lock(shader_mutex);
-		shader_canvas_shader.version_free(version);
-	}
-}
-
 void RendererCanvasRenderRD::light_update_shadow(RID p_light, int p_shadow_index,
 	const Transform2D& p_light_xform, int p_light_mask, float p_near, float p_far,
 	LightOccluderInstance* p_occluders, const Rect2& p_light_rect)
@@ -8963,72 +9036,3 @@ void RendererCanvasRenderRD::render_sdf(
 	RID p_render_target, LightOccluderInstance* p_occluders)
 {
 }
-
-void RendererRD::CanvasShaderData::set_code(const String& p_code)
-{
-	code = p_code;
-	ubo_size = 0;
-	uniforms.clear();
-	uses_screen_texture = false;
-	uses_screen_texture_mipmaps = false;
-	uses_sdf = false;
-	uses_time = false;
-	_clear_vertex_input_mask_cache();
-
-	if (code.is_empty()) {
-		return;
-	}
-
-	ShaderCompiler::GeneratedCode gen_code;
-
-	blend_mode = BLEND_MODE_MIX;
-
-	ShaderCompiler::IdentifierActions actions;
-	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
-
-	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
-	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
-	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
-	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
-	std::get<1>(actions)["blend_premul_alpha"] =
-		Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
-	std::get<1>(actions)["blend_disabled"] =
-		Pair<int*, int>(&blend_mode, BLEND_MODE_DISABLED);
-
-	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
-	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
-	std::get<3>(actions)["TIME"] = &uses_time;
-
-	std::get<7>(actions) = &uniforms;
-
-	MutexLock lock(shader_mutex);
-
-	Error err = shader_compiler.compile(RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
-	if (err != OK) {
-		if (version.is_valid()) {
-			shader_canvas_shader.version_free(version);
-			version = RID();
-		}
-		ERR_FAIL_MSG("Shader compilation failed.");
-	}
-
-	uses_screen_texture_mipmaps = std::get<10>(gen_code);
-	uses_screen_texture = std::get<11>(gen_code);
-
-	pipeline_hash_map.clear_pipelines();
-
-	if (version.is_null()) {
-		version = shader_canvas_shader.version_create(false);
-	}
-
-	shader_canvas_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
-		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
-
-	ubo_size = std::get<3>(gen_code);
-	ubo_offsets = std::get<2>(gen_code);
-	texture_uniforms = std::get<1>(gen_code);
-}
-

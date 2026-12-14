@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  memory.h                                                              */
+/*  memory.hh                                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -31,9 +31,15 @@
 
 #pragma once
 
+#include <atomic>
 #include <new> // IWYU pragma: keep // `new` operators.
 #include <type_traits>
+
 #include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// Memory & Allocators
+// ---------------------------------------------------------------------------
 
 namespace Memory
 {
@@ -163,7 +169,6 @@ template <typename T> _ALWAYS_INLINE_ memnew_result_t<T> _post_initialize(T* p_o
 _ALWAYS_INLINE_ bool predelete_handler(void*) { return true; }
 
 template <typename T> void memdelete(T* p_class)
-
 {
 	if (unlikely(p_class == nullptr)) {
 		return;
@@ -322,15 +327,9 @@ public:
 	_FORCE_INLINE_ void delete_allocation(T* p_allocation) { memdelete(p_allocation); }
 };
 
-// --- Folded from core/templates/safe_refcount.h ---
-#include "core/typedefs.hh"
-
-#ifdef DEV_ENABLED
-#include "core/typedefs.hh"
-#endif
-
-#include <atomic>
-#include <type_traits> // IWYU pragma: keep // Used in macro.
+// ---------------------------------------------------------------------------
+// Atomic Primitives & SafeRefCount
+// ---------------------------------------------------------------------------
 
 // Design goals for these classes:
 // - No automatic conversions or arithmetic operators,
@@ -511,4 +510,3 @@ public:
 
 	_ALWAYS_INLINE_ void init(uint32_t p_value = 1) { count.set(p_value); }
 };
-// --- End core/templates/safe_refcount.h ---

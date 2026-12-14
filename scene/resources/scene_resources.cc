@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_resources.cpp                                                   */
+/*  scene_resources.cc                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -48,26 +48,12 @@
 #include "scene/main/scene_tree.hh"
 
 #include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
-#ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // PHYSICS_3D_DISABLED
-
-#include "servers/display/display_server.hh"
-
-#ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // _3D_DISABLED
+// ---------------------------------------------------------------------------
+// SceneState
+// ---------------------------------------------------------------------------
 
 #define PACKED_SCENE_VERSION 3
-
-#ifdef TOOLS_ENABLED
-SceneState::InstantiationWarningNotify SceneState::instantiation_warn_notify = nullptr;
-#endif
-
-bool SceneState::can_instantiate() const { return nodes.size() > 0; }
 
 static Node* _find_node_by_id(Node* p_owner, Node* p_node, int32_t p_id)
 {
@@ -97,6 +83,12 @@ static int _nm_get_string(const String& p_string, HashMap<String, int>& name_map
 	name_map[p_string] = idx;
 	return idx;
 }
+
+#ifdef TOOLS_ENABLED
+SceneState::InstantiationWarningNotify SceneState::instantiation_warn_notify = nullptr;
+#endif
+
+bool SceneState::can_instantiate() const { return nodes.size() > 0; }
 
 void SceneState::set_path(const String& p_path) { path = p_path; }
 
@@ -189,7 +181,6 @@ bool SceneState::is_connection(
 				method_idx = i;
 			}
 		}
-
 
 	}
 
@@ -505,6 +496,20 @@ Vector<String> SceneState::_get_node_groups(int p_idx) const
 	return ret;
 }
 
+Ref<SceneState> SceneState::get_base_scene_state() const
+{
+	Ref<SceneState> ss = memnew(SceneState);
+	return ss;
+}
+
+Error SceneState::pack(Node*) {}
+
+void SceneState::clear() {}
+
+// ---------------------------------------------------------------------------
+// PackedScene
+// ---------------------------------------------------------------------------
+
 Error PackedScene::pack(Node*
 p_scene) { return state->pack(p_scene); }
 
@@ -530,17 +535,7 @@ void PackedScene::reset_state() { clear(); }
 
 PackedScene::PackedScene() { state.instantiate(); }
 
-Ref<SceneState> SceneState::get_base_scene_state() const
-{
-	Ref<SceneState> ss = memnew(SceneState);
-	return ss;
-}
-
 Node* PackedScene::instantiate(PackedScene::GenEditState) const {}
-
-Error SceneState::pack(Node*) {}
-
-void SceneState::clear() {}
 
 void PackedScene::reload_from_file() {}
 
@@ -548,9 +543,9 @@ void PackedScene::reload_from_file() {}
 #undef PACKED_SCENE_VERSION
 #endif
 
-// --- resource_format_text.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// ResourceLoaderText
+// ---------------------------------------------------------------------------
 
 void ResourceLoaderText::_printerr()
 {
@@ -594,8 +589,66 @@ int ResourceLoaderText::get_stage() const { return resource_current; }
 
 int ResourceLoaderText::get_stage_count() const
 {
-	return resources_total; //+ext_resources;
+	return resources_total;
 }
+
+Error ResourceLoaderText::set_uid(Ref<FileAccess> p_f, ResourceUID::ID p_uid)
+{
+	open(p_f, true);
+	ERR_FAIL_COND_V(error != OK, error);
+	ignore_resource_parsing = true;
+
+	Ref<FileAccess> fw = FileAccess::open(local_path + ".uidren", FileAccess::WRITE);
+	if (is_scene) {
+		fw->store_string("[gd_scene format=" + itos(format_version) + " uid=\"" +
+						 ResourceUID::id_to_text(p_uid) + "\"]");
+	} else {
+		String script_res_text;
+		if (!script_class.is_empty()) {
+			script_res_text = "script_class=\"" + script_class + "\" ";
+		}
+		fw->store_string("[gd_resource type=\"" + res_type + "\" " + script_res_text +
+						 "format=" + itos(format_version) + " uid=\"" +
+						 ResourceUID::id_to_text(p_uid) + "\"]");
+	}
+
+	uint8_t c = f->get_8();
+	while (!f->eof_reached()) {
+		fw->store_8(c);
+		c = f->get_8();
+	}
+
+	return (fw->get_error() == OK) ? OK : ERR_CANT_CREATE;
+}
+
+void ResourceLoaderText::open(Ref<FileAccess>, bool) {}
+
+Error ResourceLoaderText::rename_dependencies(Ref<FileAccess>, String const&,
+	HashMap<String, String, HashMapHasherDefault, HashMapComparatorDefault<String, void>,
+		DefaultTypedAllocator<HashMapElement<String, String>>> const&)
+{
+	return OK;
+}
+
+String ResourceLoaderText::recognize_script_class(Ref<FileAccess>) { return String(); }
+
+String ResourceLoaderText::recognize(Ref<FileAccess>) { return String(); }
+
+Error ResourceLoaderText::load() { return OK; }
+
+ResourceUID::ID ResourceLoaderText::get_uid(Ref<FileAccess>) { return ResourceUID::ID(); }
+
+void ResourceLoaderText::get_dependencies(Ref<FileAccess>, List<String, DefaultAllocator>*, bool) {}
+
+Error ResourceLoaderText::get_classes_used(
+	HashSet<String, HashMapHasherDefault, HashMapComparatorDefault<String, void>>*)
+{
+	return OK;
+}
+
+// ---------------------------------------------------------------------------
+// ResourceFormatLoader & ResourceFormatSaver (Text)
+// ---------------------------------------------------------------------------
 
 static Ref<Resource> _text_res_load(const String& p_path, const String& p_original_path,
 	Error* r_error, bool p_use_sub_threads, float* r_progress,
@@ -784,35 +837,6 @@ Ref<ResourceFormatLoader> ResourceFormatLoader::create_text_loader()
 	return rfl;
 }
 
-Error ResourceLoaderText::set_uid(Ref<FileAccess> p_f, ResourceUID::ID p_uid)
-{
-	open(p_f, true);
-	ERR_FAIL_COND_V(error != OK, error);
-	ignore_resource_parsing = true;
-
-	Ref<FileAccess> fw = FileAccess::open(local_path + ".uidren", FileAccess::WRITE);
-	if (is_scene) {
-		fw->store_string("[gd_scene format=" + itos(format_version) + " uid=\"" +
-						 ResourceUID::id_to_text(p_uid) + "\"]");
-	} else {
-		String script_res_text;
-		if (!script_class.is_empty()) {
-			script_res_text = "script_class=\"" + script_class + "\" ";
-		}
-		fw->store_string("[gd_resource type=\"" + res_type + "\" " + script_res_text +
-						 "format=" + itos(format_version) + " uid=\"" +
-						 ResourceUID::id_to_text(p_uid) + "\"]");
-	}
-
-	uint8_t c = f->get_8();
-	while (!f->eof_reached()) {
-		fw->store_8(c);
-		c = f->get_8();
-	}
-
-	return (fw->get_error() == OK) ? OK : ERR_CANT_CREATE;
-}
-
 static Error _text_res_save(
 	const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags)
 {
@@ -872,35 +896,9 @@ Ref<ResourceFormatSaver> ResourceFormatSaver::create_text_saver()
 		_text_res_save, _text_res_recognize, _text_res_save_get_exts, _text_res_set_uid)));
 }
 
-void ResourceLoaderText::open(Ref<FileAccess>, bool) {}
-
-Error ResourceLoaderText::rename_dependencies(Ref<FileAccess>, String const&,
-	HashMap<String, String, HashMapHasherDefault, HashMapComparatorDefault<String, void>,
-		DefaultTypedAllocator<HashMapElement<String, String>>> const&)
-{
-	return OK;
-}
-
-String ResourceLoaderText::recognize_script_class(Ref<FileAccess>) { return String(); }
-
-String ResourceLoaderText::recognize(Ref<FileAccess>) { return String(); }
-
-Error ResourceLoaderText::load() { return OK; }
-
-ResourceUID::ID ResourceLoaderText::get_uid(Ref<FileAccess>) { return ResourceUID::ID(); }
-
-void ResourceLoaderText::get_dependencies(Ref<FileAccess>, List<String, DefaultAllocator>*, bool) {}
-
-Error ResourceLoaderText::get_classes_used(
-	HashSet<String, HashMapHasherDefault, HashMapComparatorDefault<String, void>>*)
-{
-	return OK;
-}
-
-
-// --- audio_stream_wav.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AudioStreamPlayback (WAV)
+// ---------------------------------------------------------------------------
 
 const float TRIM_DB_LIMIT = -50;
 const int TRIM_FADE_OUT_FRAMES = 500;
@@ -1232,6 +1230,10 @@ int AudioStreamPlayback::_mix_wav_internal(AudioFrame* p_buffer, int p_frames)
 	return p_frames;
 }
 
+// ---------------------------------------------------------------------------
+// AudioStream (WAV)
+// ---------------------------------------------------------------------------
+
 void AudioStream::set_format(WAVFormat p_format)
 {
 	if (wav_data) {
@@ -1366,11 +1368,34 @@ Error AudioStream::save_to_wav(const String& p_path)
 	return OK;
 }
 
-// --- video_stream.cpp ---
+// ---------------------------------------------------------------------------
+// VideoStream
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+void VideoStream::set_file(const String& p_file)
+{
+	file = p_file;
+	emit_changed();
+}
 
-#include "core/version_generated.gen.h"
+String VideoStream::get_file() { return file; }
+
+VideoStream::VideoStream() {}
+
+VideoStream::~VideoStream() {}
+
+void VideoStream::set_audio_track(int p_track) { audio_track = p_track; }
+
+#ifndef MODULE_THEORA_ENABLED
+Ref<VideoStreamPlayback> VideoStream::instantiate_playback()
+{
+	ERR_FAIL_V_MSG(Ref<VideoStreamPlayback>(), "Theora module is disabled.");
+}
+#endif // MODULE_THEORA_ENABLED
+
+// ---------------------------------------------------------------------------
+// VideoStreamPlayback
+// ---------------------------------------------------------------------------
 
 void VideoStreamPlayback::set_mix_callback(AudioMixCallback p_callback, void* p_userdata)
 {
@@ -1392,30 +1417,11 @@ int VideoStreamPlayback::mix_audio(int num_frames, PackedFloat32Array buffer, in
 	return mix_callback(mix_udata, buffer.ptr() + offset, num_frames);
 }
 
-void VideoStream::set_file(const String& p_file)
-{
-	file = p_file;
-	emit_changed();
-}
-
-String VideoStream::get_file() { return file; }
-
-VideoStream::VideoStream() {}
-
-VideoStream::~VideoStream() {}
-
-void VideoStream::set_audio_track(int p_track) { audio_track = p_track; }
-
 #ifndef MODULE_THEORA_ENABLED
 
 VideoStreamPlayback::VideoStreamPlayback() {}
 
 VideoStreamPlayback::~VideoStreamPlayback() {}
-
-Ref<VideoStreamPlayback> VideoStream::instantiate_playback()
-{
-	ERR_FAIL_V_MSG(Ref<VideoStreamPlayback>(), "Theora module is disabled.");
-}
 
 void VideoStreamPlayback::stop() {}
 
@@ -1447,12 +1453,9 @@ int VideoStreamPlayback::get_mix_rate() const { return 0; }
 
 #endif // MODULE_THEORA_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// TileMapPattern
+// ---------------------------------------------------------------------------
 
 Vector<int> TileMapPattern::_get_tile_data() const
 {
@@ -1552,6 +1555,10 @@ void TileMapPattern::clear()
 	pattern.clear();
 	emit_changed();
 }
+
+// ---------------------------------------------------------------------------
+// TileSet
+// ---------------------------------------------------------------------------
 
 bool TileSet::TerrainsPattern::is_valid() const { return valid; }
 
@@ -4163,9 +4170,6 @@ Vector2i TileSet::transform_coords_layout(const Vector2i& p_coords,
 	return output;
 }
 
-const Vector2i TileSetSource::INVALID_ATLAS_COORDS = Vector2i(-1, -1);
-const int TileSetSource::INVALID_TILE_ALTERNATIVE = -1;
-
 void TileSet::reset_state() {}
 
 TileSet::TileSet()
@@ -4181,6 +4185,15 @@ TileSet::~TileSet()
 		remove_source(source_ids[0]);
 	}
 }
+
+void TileSet::remove_source(int p_source_id) {}
+
+// ---------------------------------------------------------------------------
+// TileSetSource
+// ---------------------------------------------------------------------------
+
+const Vector2i TileSetSource::INVALID_ATLAS_COORDS = Vector2i(-1, -1);
+const int TileSetSource::INVALID_TILE_ALTERNATIVE = -1;
 
 TileSetSource::TileSetSource(Kind p_kind) : kind(p_kind)
 {
@@ -5344,6 +5357,12 @@ int TileSetSource::get_next_scene_tile_id() const
 	return scenes_data ? scenes_data->next_scene_id : 1;
 }
 
+void TileSetSource::_queue_update_padded_texture() {}
+
+// ---------------------------------------------------------------------------
+// TileData
+// ---------------------------------------------------------------------------
+
 void TileData::set_tile_set(const TileSet* p_tile_set)
 {
 	tile_set = p_tile_set;
@@ -5772,8 +5791,6 @@ PackedVector2Array TileData::get_transformed_vertices(const PackedVector2Array& 
 	return new_points;
 }
 
-void TileSetSource::_queue_update_padded_texture() {}
-
 void TileData::notify_tile_data_properties_should_change() {}
 
 void TileData::remove_custom_data_layer(int) {}
@@ -5781,10 +5798,6 @@ void TileData::remove_custom_data_layer(int) {}
 void TileData::move_custom_data_layer(int p_from_index, int p_to_pos) {}
 
 void TileData::add_custom_data_layer(int p_index) {}
-
-void TileSet::remove_source(int p_source_id) {}
-
-// --- tile_set.compat.inc ---
 
 #ifndef DISABLE_DEPRECATED
 #ifndef NAVIGATION_2D_DISABLED
@@ -5803,9 +5816,9 @@ void TileData::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// SkeletonModification2D
+// ---------------------------------------------------------------------------
 
 SkeletonModification2D::SkeletonModification2D(Type p_type) {
 	stack = nullptr;
@@ -5877,7 +5890,7 @@ void SkeletonModification2D::_ensure_mode(Type p_expected) {
 	}
 }
 
-// --- Common base helpers ---
+// Common base helpers.
 
 Node2D *SkeletonModification2D::_resolve_node_2d(const NodePath &p_path) const {
 	if (!stack || !stack->skeleton || !stack->skeleton->is_inside_tree() || p_path.is_empty()) {
@@ -6029,7 +6042,7 @@ void SkeletonModification2D::editor_draw_angle_constraints(Bone2D *p_operation_b
 	stack->skeleton->draw_line(Vector2(0, 0), Vector2(Math::cos(arc_angle_max), Math::sin(arc_angle_max)) * radius, bone_ik_color, 1.5f);
 }
 
-// --- Non-virtual dispatch: setup, gizmos, execute ---
+// Non-virtual dispatch: setup, gizmos, execute.
 
 void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_stack) {
 	stack = p_stack;
@@ -6194,7 +6207,7 @@ void SkeletonModification2D::_execute(float p_delta) {
 	}
 }
 
-// --- Solver implementations ---
+// Solver implementations.
 
 void SkeletonModification2D::_execute_lookat(float p_delta) {
 	SkeletonModification2D *d = _get_lookat();
@@ -6494,7 +6507,7 @@ void SkeletonModification2D::_execute_stackholder(float p_delta) {
 	}
 }
 
-// --- Shared target node ---
+// Shared target node.
 
 void SkeletonModification2D::set_target_node(const NodePath &p_target_node) {
 	target_node = p_target_node;
@@ -6504,7 +6517,7 @@ NodePath SkeletonModification2D::get_target_node() const {
 	return target_node;
 }
 
-// --- LookAt accessors ---
+// LookAt accessors.
 
 void SkeletonModification2D::set_bone2d_node(const NodePath &p_target_node) {
 	_ensure_mode(MODIFICATION_LOOKAT);
@@ -6636,7 +6649,7 @@ bool SkeletonModification2D::get_constraint_in_localspace() const {
 	return d ? d->constraint_in_localspace : true;
 }
 
-// --- CCDIK accessors ---
+// CCDIK accessors.
 
 void SkeletonModification2D::set_tip_node(const NodePath &p_tip_node) {
 	_ensure_mode(MODIFICATION_CCDIK);
@@ -6832,7 +6845,7 @@ bool SkeletonModification2D::get_ccdik_joint_editor_draw_gizmo(int p_joint_idx) 
 	return std::get<9>(d->chain[p_joint_idx]);
 }
 
-// --- FABRIK accessors ---
+// FABRIK accessors.
 
 int SkeletonModification2D::get_fabrik_data_chain_length() const {
 	const SkeletonModification2D *d = _get_fabrik();
@@ -6942,7 +6955,7 @@ int SkeletonModification2D::get_chain_max_iterations() const {
 	return d ? d->chain_max_iterations : 10;
 }
 
-// --- Jiggle accessors ---
+// Jiggle accessors.
 
 void SkeletonModification2D::_update_jiggle_joint_data() {
 	SkeletonModification2D *d = _get_jiggle();
@@ -7220,7 +7233,7 @@ Vector2 SkeletonModification2D::get_jiggle_joint_gravity(int p_joint_idx) const 
 	return std::get<17>(d->chain[p_joint_idx]);
 }
 
-// --- TwoBoneIK accessors ---
+// TwoBoneIK accessors.
 
 void SkeletonModification2D::set_target_minimum_distance(float p_distance) {
 	ERR_FAIL_COND_MSG(p_distance < 0, "Target minimum distance cannot be less than zero!");
@@ -7348,7 +7361,7 @@ bool SkeletonModification2D::get_editor_draw_min_max() const {
 }
 #endif // TOOLS_ENABLED
 
-// --- PhysicalBones accessors ---
+// PhysicalBones accessors.
 
 int SkeletonModification2D::get_physical_bone_chain_length() const {
 	const SkeletonModification2D *d = _get_physicalbones();
@@ -7443,7 +7456,7 @@ void SkeletonModification2D::stop_simulation(const Vector<String> &p_bones) {
 	d->simulation_active = any_active;
 }
 
-// --- StackHolder accessors ---
+// StackHolder accessors.
 
 void SkeletonModification2D::set_held_modification_stack(Ref<SkeletonModificationStack2D> p_held_stack) {
 	_ensure_mode(MODIFICATION_STACKHOLDER);
@@ -7461,9 +7474,9 @@ Ref<SkeletonModificationStack2D> SkeletonModification2D::get_held_modification_s
 	return d ? d->held_modification_stack : Ref<SkeletonModificationStack2D>();
 }
 
-// --- skeleton_modification_stack_2d.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// SkeletonModificationStack2D
+// ---------------------------------------------------------------------------
 
 void SkeletonModificationStack2D::setup() {
 	if (is_setup) {
@@ -7624,6 +7637,10 @@ float SkeletonModificationStack2D::get_strength() const {
 
 SkeletonModificationStack2D::SkeletonModificationStack2D() {}
 
+// ---------------------------------------------------------------------------
+// Skeleton2D
+// ---------------------------------------------------------------------------
+
 void Skeleton2D::execute_modifications(real_t p_delta, int p_execution_mode) {
 	if (modification_stack.is_null()) {
 		return;
@@ -7634,10 +7651,9 @@ void Skeleton2D::execute_modifications(real_t p_delta, int p_execution_mode) {
 	modification_stack->execute(p_delta, p_execution_mode);
 }
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Texture2D
+// ---------------------------------------------------------------------------
 
 Size2 Texture2D::get_size() const { return Size2(get_width(), get_height()); }
 
@@ -7721,7 +7737,9 @@ int Texture2D::get_width() const { return is_placeholder ? int(placeholder_size.
 
 int Texture2D::get_height() const { return is_placeholder ? int(placeholder_size.height) : 0; }
 
-///////////////////////////////////////////////
+// ---------------------------------------------------------------------------
+// CanvasTexture
+// ---------------------------------------------------------------------------
 
 void CanvasTexture::set_diffuse_texture(const Ref<Texture2D>& p_diffuse)
 {

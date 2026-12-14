@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  media_image_modules.cpp                                               */
+/*  media_image_modules.cc                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,14 +55,13 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "core/version_generated.gen.h"
+// ---------------------------------------------------------------------------
+// Interactive Music (AudioStream::KIND_INTERACTIVE)
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_INTERACTIVE_MUSIC_ENABLED)
-#include "servers/display/display_server.hh"
-
-/*
- * Plain C data types for KIND_INTERACTIVE audio streams (replaces AudioStreamInteractive /
- * AudioStreamPlaybackInteractive classes and positional std::tuple types).
+/**
+ * Interactive audio stream and playback state (AudioStream::KIND_INTERACTIVE).
  */
 struct AudioStream::InteractiveData
 {
@@ -785,61 +784,6 @@ String AudioStream::_get_streams_hint() const
 }
 #endif
 
-///////////////////////////////////////
-// AudioStreamPlayback KIND_INTERACTIVE
-
-void AudioStreamPlayback::_init_interactive_state()
-{
-	if (!inter_state) {
-		inter_state = memnew(InteractiveState);
-	}
-}
-
-void AudioStreamPlayback::_free_interactive_state()
-{
-	if (inter_state) {
-		if (inter_state->stream.is_valid() && inter_state->stream->inter_data) {
-			inter_state->stream->inter_data->playbacks.erase(this);
-		}
-		memdelete(inter_state);
-		inter_state = nullptr;
-	}
-}
-
-void AudioStreamPlayback::_stop_interactive()
-{
-	if (!inter_state) {
-		return;
-	}
-	inter_state->active = false;
-
-	for (uint32_t i = 0; i < inter_state->clips_states.size(); i++) {
-		InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
-		if (cs.playback.is_valid()) {
-			cs.playback->stop();
-		}
-		cs.reset_fade();
-		cs.fade_volume = 0.0;
-		cs.reset_fade();
-		cs.active = false;
-		cs.auto_advance = -1;
-		cs.first_mix = true;
-	}
-	inter_state->clips_playback_current = -1;
-
-	for (uint32_t i = 0; i < inter_state->playlist_playback.size(); i++) {
-		if (inter_state->playlist_playback[i].is_valid()) {
-			inter_state->playlist_playback[i]->stop();
-		}
-	}
-
-	for (uint32_t i = 0; i < inter_state->sync_playback.size(); i++) {
-		if (inter_state->sync_playback[i].is_valid()) {
-			inter_state->sync_playback[i]->stop();
-		}
-	}
-}
-
 void AudioStreamPlayback::InteractiveState::update_order()
 {
 	if (stream.is_null() || !stream->inter_data) {
@@ -856,156 +800,6 @@ void AudioStreamPlayback::InteractiveState::update_order()
 			int swap_with = Math::rand() % uint32_t(count);
 			SWAP(playlist_play_order[i], playlist_play_order[swap_with]);
 		}
-	}
-}
-
-void AudioStreamPlayback::_update_interactive_playback_instances()
-{
-	if (!inter_state) {
-		return;
-	}
-	_stop_interactive();
-
-	if (inter_state->stream.is_null() || !inter_state->stream->inter_data) {
-		return;
-	}
-	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
-
-	int count = id.stream_count;
-	if (id.mode == AudioStream::MODE_PLAYLIST) {
-		inter_state->playlist_playback.resize(count);
-		for (int i = 0; i < count; i++) {
-			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
-				inter_state->playlist_playback[i] = id.audio_streams[i]->instantiate_playback();
-			} else {
-				inter_state->playlist_playback[i].unref();
-			}
-		}
-	} else if (id.mode == AudioStream::MODE_SYNCHRONIZED) {
-		inter_state->sync_playback.resize(count);
-		for (int i = 0; i < count; i++) {
-			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
-				inter_state->sync_playback[i] = id.audio_streams[i]->instantiate_playback();
-			} else {
-				inter_state->sync_playback[i].unref();
-			}
-		}
-	}
-}
-
-void AudioStreamPlayback::_start_interactive(double p_from_pos)
-{
-	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
-		return;
-	}
-	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
-
-	if (inter_state->active) {
-		_stop_interactive();
-	}
-
-	switch (id.mode) {
-	case AudioStream::MODE_CLIPS: {
-		while (inter_state->clips_states.size() < AudioStream::InteractiveData::MAX_CLIPS) {
-			inter_state->clips_states.push_back(InteractiveState::ClipPlaybackState());
-		}
-		if (inter_state->clips_version != id.version) {
-			for (int i = 0; i < AudioStream::InteractiveData::MAX_CLIPS; i++) {
-				Ref<AudioStream> src_stream;
-				if (i < id.clip_count && (uint32_t)i < id.clips.size()) {
-					src_stream = id.clips[i].stream;
-				}
-				InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
-				if (cs.stream != src_stream) {
-					cs.stream.unref();
-					cs.playback.unref();
-					cs.stream = src_stream;
-					if (src_stream.is_valid()) {
-						cs.playback = src_stream->instantiate_playback();
-					}
-				}
-			}
-			inter_state->clips_version = id.version;
-		}
-
-		int current = id.initial_clip;
-		if (current < 0 || current >= id.clip_count) {
-			return;
-		}
-		if (inter_state->clips_states[current].playback.is_null()) {
-			return;
-		}
-		inter_state->active = true;
-		inter_state->queue_clip(current, false);
-	} break;
-
-	case AudioStream::MODE_PLAYLIST: {
-		if ((int)inter_state->playlist_playback.size() != id.stream_count) {
-			_update_interactive_playback_instances();
-		}
-
-		p_from_pos = MAX(0.0, p_from_pos);
-
-		float pl_length = inter_state->stream->get_length();
-		if (p_from_pos >= pl_length) {
-			if (!id.loop || pl_length <= 0.0f) {
-				return;
-			}
-			p_from_pos = Math::fmod((float)p_from_pos, pl_length);
-		}
-
-		inter_state->update_order();
-		inter_state->playlist_play_index = -1;
-
-		double play_ofs = p_from_pos;
-		for (int i = 0; i < id.stream_count; i++) {
-			int idx = inter_state->playlist_play_order[i];
-			if ((uint32_t)idx < id.audio_streams.size() && id.audio_streams[idx].is_valid()) {
-				double bpm = id.audio_streams[idx]->get_bpm();
-				int beat_count = id.audio_streams[idx]->get_beat_count();
-				double length = (bpm > 0.0 && beat_count > 0)
-					? (beat_count * 60.0 / bpm)
-					: id.audio_streams[idx]->get_length();
-				if (play_ofs < length) {
-					inter_state->playlist_play_index = i;
-					inter_state->playlist_stream_todo = length - play_ofs;
-					break;
-				} else {
-					play_ofs -= length;
-				}
-			}
-		}
-
-		if (inter_state->playlist_play_index == -1) {
-			return;
-		}
-
-		int first_idx = inter_state->playlist_play_order[inter_state->playlist_play_index];
-		if ((uint32_t)first_idx >= inter_state->playlist_playback.size() ||
-			inter_state->playlist_playback[first_idx].is_null()) {
-			return;
-		}
-
-		inter_state->playlist_playback[first_idx]->start(play_ofs);
-		inter_state->playlist_fade_index = -1;
-		inter_state->playlist_loop_count = 0;
-		inter_state->playlist_offset = p_from_pos;
-		inter_state->active = true;
-	} break;
-
-	case AudioStream::MODE_SYNCHRONIZED: {
-		if ((int)inter_state->sync_playback.size() != id.stream_count) {
-			_update_interactive_playback_instances();
-		}
-
-		for (int i = 0; i < id.stream_count; i++) {
-			if ((uint32_t)i < inter_state->sync_playback.size() &&
-				inter_state->sync_playback[i].is_valid()) {
-				inter_state->sync_playback[i]->start(p_from_pos);
-				inter_state->active = true;
-			}
-		}
-	} break;
 	}
 }
 
@@ -1227,49 +1021,6 @@ void AudioStreamPlayback::InteractiveState::queue_clip(int p_to_clip_index, bool
 			to_state.fade_speed = fade_speed;
 		}
 		to_state.auto_advance = auto_advance_to;
-	}
-}
-
-void AudioStreamPlayback::_seek_interactive(double p_time)
-{
-	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
-		return;
-	}
-	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
-
-	switch (id.mode) {
-	case AudioStream::MODE_PLAYLIST:
-		_stop_interactive();
-		_start_interactive(p_time);
-		break;
-	case AudioStream::MODE_SYNCHRONIZED: {
-		int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
-		for (int i = 0; i < count; i++) {
-			if (inter_state->sync_playback[i].is_valid()) {
-				inter_state->sync_playback[i]->seek(p_time);
-			}
-		}
-	} break;
-	case AudioStream::MODE_CLIPS:
-	default:
-		break;
-	}
-}
-
-int AudioStreamPlayback::_mix_interactive(
-	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
-{
-	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
-		return 0;
-	}
-	switch (inter_state->stream->inter_data->mode) {
-	case AudioStream::MODE_PLAYLIST:
-		return inter_state->mix_playlist(p_buffer, p_rate_scale, p_frames);
-	case AudioStream::MODE_SYNCHRONIZED:
-		return inter_state->mix_sync(p_buffer, p_rate_scale, p_frames);
-	case AudioStream::MODE_CLIPS:
-	default:
-		return inter_state->mix_clips(p_buffer, p_rate_scale, p_frames);
 	}
 }
 
@@ -1553,6 +1304,251 @@ int AudioStreamPlayback::InteractiveState::mix_sync(
 	return p_frames;
 }
 
+void AudioStreamPlayback::_init_interactive_state()
+{
+	if (!inter_state) {
+		inter_state = memnew(InteractiveState);
+	}
+}
+
+void AudioStreamPlayback::_free_interactive_state()
+{
+	if (inter_state) {
+		if (inter_state->stream.is_valid() && inter_state->stream->inter_data) {
+			inter_state->stream->inter_data->playbacks.erase(this);
+		}
+		memdelete(inter_state);
+		inter_state = nullptr;
+	}
+}
+
+void AudioStreamPlayback::_stop_interactive()
+{
+	if (!inter_state) {
+		return;
+	}
+	inter_state->active = false;
+
+	for (uint32_t i = 0; i < inter_state->clips_states.size(); i++) {
+		InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
+		if (cs.playback.is_valid()) {
+			cs.playback->stop();
+		}
+		cs.reset_fade();
+		cs.fade_volume = 0.0;
+		cs.reset_fade();
+		cs.active = false;
+		cs.auto_advance = -1;
+		cs.first_mix = true;
+	}
+	inter_state->clips_playback_current = -1;
+
+	for (uint32_t i = 0; i < inter_state->playlist_playback.size(); i++) {
+		if (inter_state->playlist_playback[i].is_valid()) {
+			inter_state->playlist_playback[i]->stop();
+		}
+	}
+
+	for (uint32_t i = 0; i < inter_state->sync_playback.size(); i++) {
+		if (inter_state->sync_playback[i].is_valid()) {
+			inter_state->sync_playback[i]->stop();
+		}
+	}
+}
+
+void AudioStreamPlayback::_update_interactive_playback_instances()
+{
+	if (!inter_state) {
+		return;
+	}
+	_stop_interactive();
+
+	if (inter_state->stream.is_null() || !inter_state->stream->inter_data) {
+		return;
+	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
+
+	int count = id.stream_count;
+	if (id.mode == AudioStream::MODE_PLAYLIST) {
+		inter_state->playlist_playback.resize(count);
+		for (int i = 0; i < count; i++) {
+			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
+				inter_state->playlist_playback[i] = id.audio_streams[i]->instantiate_playback();
+			} else {
+				inter_state->playlist_playback[i].unref();
+			}
+		}
+	} else if (id.mode == AudioStream::MODE_SYNCHRONIZED) {
+		inter_state->sync_playback.resize(count);
+		for (int i = 0; i < count; i++) {
+			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
+				inter_state->sync_playback[i] = id.audio_streams[i]->instantiate_playback();
+			} else {
+				inter_state->sync_playback[i].unref();
+			}
+		}
+	}
+}
+
+void AudioStreamPlayback::_start_interactive(double p_from_pos)
+{
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
+		return;
+	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
+
+	if (inter_state->active) {
+		_stop_interactive();
+	}
+
+	switch (id.mode) {
+	case AudioStream::MODE_CLIPS: {
+		while (inter_state->clips_states.size() < AudioStream::InteractiveData::MAX_CLIPS) {
+			inter_state->clips_states.push_back(InteractiveState::ClipPlaybackState());
+		}
+		if (inter_state->clips_version != id.version) {
+			for (int i = 0; i < AudioStream::InteractiveData::MAX_CLIPS; i++) {
+				Ref<AudioStream> src_stream;
+				if (i < id.clip_count && (uint32_t)i < id.clips.size()) {
+					src_stream = id.clips[i].stream;
+				}
+				InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
+				if (cs.stream != src_stream) {
+					cs.stream.unref();
+					cs.playback.unref();
+					cs.stream = src_stream;
+					if (src_stream.is_valid()) {
+						cs.playback = src_stream->instantiate_playback();
+					}
+				}
+			}
+			inter_state->clips_version = id.version;
+		}
+
+		int current = id.initial_clip;
+		if (current < 0 || current >= id.clip_count) {
+			return;
+		}
+		if (inter_state->clips_states[current].playback.is_null()) {
+			return;
+		}
+		inter_state->active = true;
+		inter_state->queue_clip(current, false);
+	} break;
+
+	case AudioStream::MODE_PLAYLIST: {
+		if ((int)inter_state->playlist_playback.size() != id.stream_count) {
+			_update_interactive_playback_instances();
+		}
+
+		p_from_pos = MAX(0.0, p_from_pos);
+
+		float pl_length = inter_state->stream->get_length();
+		if (p_from_pos >= pl_length) {
+			if (!id.loop || pl_length <= 0.0f) {
+				return;
+			}
+			p_from_pos = Math::fmod((float)p_from_pos, pl_length);
+		}
+
+		inter_state->update_order();
+		inter_state->playlist_play_index = -1;
+
+		double play_ofs = p_from_pos;
+		for (int i = 0; i < id.stream_count; i++) {
+			int idx = inter_state->playlist_play_order[i];
+			if ((uint32_t)idx < id.audio_streams.size() && id.audio_streams[idx].is_valid()) {
+				double bpm = id.audio_streams[idx]->get_bpm();
+				int beat_count = id.audio_streams[idx]->get_beat_count();
+				double length = (bpm > 0.0 && beat_count > 0)
+					? (beat_count * 60.0 / bpm)
+					: id.audio_streams[idx]->get_length();
+				if (play_ofs < length) {
+					inter_state->playlist_play_index = i;
+					inter_state->playlist_stream_todo = length - play_ofs;
+					break;
+				} else {
+					play_ofs -= length;
+				}
+			}
+		}
+
+		if (inter_state->playlist_play_index == -1) {
+			return;
+		}
+
+		int first_idx = inter_state->playlist_play_order[inter_state->playlist_play_index];
+		if ((uint32_t)first_idx >= inter_state->playlist_playback.size() ||
+			inter_state->playlist_playback[first_idx].is_null()) {
+			return;
+		}
+
+		inter_state->playlist_playback[first_idx]->start(play_ofs);
+		inter_state->playlist_fade_index = -1;
+		inter_state->playlist_loop_count = 0;
+		inter_state->playlist_offset = p_from_pos;
+		inter_state->active = true;
+	} break;
+
+	case AudioStream::MODE_SYNCHRONIZED: {
+		if ((int)inter_state->sync_playback.size() != id.stream_count) {
+			_update_interactive_playback_instances();
+		}
+
+		for (int i = 0; i < id.stream_count; i++) {
+			if ((uint32_t)i < inter_state->sync_playback.size() &&
+				inter_state->sync_playback[i].is_valid()) {
+				inter_state->sync_playback[i]->start(p_from_pos);
+				inter_state->active = true;
+			}
+		}
+	} break;
+	}
+}
+
+void AudioStreamPlayback::_seek_interactive(double p_time)
+{
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
+		return;
+	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
+
+	switch (id.mode) {
+	case AudioStream::MODE_PLAYLIST:
+		_stop_interactive();
+		_start_interactive(p_time);
+		break;
+	case AudioStream::MODE_SYNCHRONIZED: {
+		int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
+		for (int i = 0; i < count; i++) {
+			if (inter_state->sync_playback[i].is_valid()) {
+				inter_state->sync_playback[i]->seek(p_time);
+			}
+		}
+	} break;
+	case AudioStream::MODE_CLIPS:
+	default:
+		break;
+	}
+}
+
+int AudioStreamPlayback::_mix_interactive(
+	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
+{
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
+		return 0;
+	}
+	switch (inter_state->stream->inter_data->mode) {
+	case AudioStream::MODE_PLAYLIST:
+		return inter_state->mix_playlist(p_buffer, p_rate_scale, p_frames);
+	case AudioStream::MODE_SYNCHRONIZED:
+		return inter_state->mix_sync(p_buffer, p_rate_scale, p_frames);
+	case AudioStream::MODE_CLIPS:
+	default:
+		return inter_state->mix_clips(p_buffer, p_rate_scale, p_frames);
+	}
+}
+
 void AudioStreamPlayback::_tag_interactive_streams()
 {
 	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
@@ -1713,6 +1709,10 @@ void initialize_interactive_music_module(ModuleInitializationLevel p_level) {}
 
 void uninitialize_interactive_music_module(ModuleInitializationLevel p_level) {}
 #endif // defined(MODULE_INTERACTIVE_MUSIC_ENABLED)
+
+// ---------------------------------------------------------------------------
+// Image Format Loaders & Texture Codecs
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_BMP_ENABLED)
 
@@ -2240,7 +2240,7 @@ enum DDSType {
 	DDST_ARRAY = 0x80,
 };
 
-// Plain C descriptor for DirectDraw Surface (DDS) pixel/block formats.
+// DirectDraw Surface (DDS) pixel/block format descriptor.
 struct DDSFormatInfo
 {
 	const char *name;
@@ -5316,7 +5316,6 @@ static Error _tinyexr_load_image(Ref<Image> p_image, Ref<FileAccess> f, uint32_t
 		exr_tiles = exr_image.tiles;
 	}
 
-	//print_line("reading format: " + Image::get_format_name(format));
 	{
 		uint8_t *wd = imgdata.ptrw();
 		uint16_t *iw16 = (uint16_t *)wd;
@@ -8156,7 +8155,7 @@ Ref<Image> NoiseTexture2D::get_image() const { return image; }
 
 void NoiseTexture2D::_queue_update() {}
 
-// Plain C-style data record for procedural 3D noise textures (Texture3D::KIND_NOISE).
+// Procedural 3D noise texture state (Texture3D::KIND_NOISE).
 struct Texture3D::NoiseData
 {
 	bool first_time = true;

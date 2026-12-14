@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  audio_media_servers.cpp                                               */
+/*  audio_media_servers.cc                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,9 +55,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// MovieWriter
+// ---------------------------------------------------------------------------
 
 MovieWriter* MovieWriter::writers[MovieWriter::MAX_WRITERS];
 uint32_t MovieWriter::writer_count = 0;
@@ -325,16 +325,9 @@ void MovieWriter::add_frame()
 
 void MovieWriter::end() { write_end(); }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-#ifdef TOOLS_ENABLED
-#define MARK_EDITED this->obj->set_edited(true);
-#else
-#define MARK_EDITED
-#endif
+// ---------------------------------------------------------------------------
+// AudioDriver & AudioDriverManager
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_ENABLED
 void AudioDriver::start_counting_ticks() { prof_ticks.set(OS::get_ticks_usec()); }
@@ -463,6 +456,117 @@ PackedStringArray AudioDriver::get_input_device_list()
 	return list;
 }
 
+Error AudioDriver::init() {
+	_dummy_active.clear();
+	_dummy_exit_thread.clear();
+	_dummy_samples_in = nullptr;
+
+	if (_dummy_mix_rate == -1) {
+		_dummy_mix_rate = _get_configured_mix_rate();
+	}
+
+	_dummy_channels = get_channels();
+	_dummy_samples_in = memnew_arr(int32_t, size_t(_dummy_buffer_frames) * _dummy_channels);
+
+	if (_dummy_use_threads) {
+		_dummy_thread.start(AudioDriver::_dummy_thread_func, this);
+	}
+
+	return OK;
+}
+
+void AudioDriver::_dummy_thread_func(void *p_udata) {
+	AudioDriver *ad = static_cast<AudioDriver *>(p_udata);
+
+	uint64_t usdelay = (ad->_dummy_buffer_frames / float(ad->_dummy_mix_rate)) * 1000000;
+
+	while (!ad->_dummy_exit_thread.is_set()) {
+		if (ad->_dummy_active.is_set()) {
+			ad->lock();
+			ad->start_counting_ticks();
+
+			ad->audio_server_process(ad->_dummy_buffer_frames, ad->_dummy_samples_in);
+
+			ad->stop_counting_ticks();
+			ad->unlock();
+		}
+
+		OS::delay_usec(usdelay);
+	}
+}
+
+void AudioDriver::start() {
+	_dummy_active.set();
+}
+
+int AudioDriver::get_mix_rate() const {
+	return _dummy_mix_rate;
+}
+
+AudioDriver::SpeakerMode AudioDriver::get_speaker_mode() const {
+	return SpeakerMode(_dummy_speaker_mode);
+}
+
+void AudioDriver::lock() {
+	_dummy_mutex.lock();
+}
+
+void AudioDriver::unlock() {
+	_dummy_mutex.unlock();
+}
+
+void AudioDriver::set_use_threads(bool p_use_threads) {
+	_dummy_use_threads = p_use_threads;
+}
+
+void AudioDriver::set_speaker_mode(SpeakerMode p_mode) {
+	_dummy_speaker_mode = p_mode;
+}
+
+void AudioDriver::set_mix_rate(int p_rate) {
+	_dummy_mix_rate = p_rate;
+}
+
+uint32_t AudioDriver::get_channels() const {
+	static const int channels_for_mode[4] = { 2, 4, 8, 16 };
+	return channels_for_mode[_dummy_speaker_mode];
+}
+
+void AudioDriver::mix_audio(int p_frames, int32_t *p_buffer) {
+	ERR_FAIL_COND(!_dummy_active.is_set()); // If not active, should not mix.
+	ERR_FAIL_COND(_dummy_use_threads == true); // If using threads, this will not work well.
+
+	uint32_t todo = p_frames;
+	while (todo) {
+		uint32_t to_mix = MIN(_dummy_buffer_frames, todo);
+		lock();
+		audio_server_process(to_mix, _dummy_samples_in);
+		unlock();
+
+		uint32_t total_samples = to_mix * _dummy_channels;
+
+		for (uint32_t i = 0; i < total_samples; i++) {
+			p_buffer[i] = _dummy_samples_in[i];
+		}
+
+		todo -= to_mix;
+		p_buffer += total_samples;
+	}
+}
+
+void AudioDriver::finish() {
+	if (_dummy_use_threads) {
+		_dummy_exit_thread.set();
+		if (_dummy_thread.is_started()) {
+			_dummy_thread.wait_to_finish();
+		}
+	}
+
+	if (_dummy_samples_in) {
+		memdelete_arr(_dummy_samples_in);
+	}
+}
+
 AudioDriver AudioDriverManager::dummy_driver;
 AudioDriver* AudioDriverManager::drivers[AudioDriverManager::MAX_DRIVERS] = {
 	&AudioDriverManager::dummy_driver,
@@ -491,6 +595,18 @@ void AudioDriverManager::set_active_driver(AudioDriver* p_driver)
 {
 	active_driver = p_driver ? p_driver : &dummy_driver;
 }
+
+void AudioDriverManager::initialize(int) {}
+
+// ---------------------------------------------------------------------------
+// AudioServer
+// ---------------------------------------------------------------------------
+
+#ifdef TOOLS_ENABLED
+#define MARK_EDITED this->obj->set_edited(true);
+#else
+#define MARK_EDITED
+#endif
 
 void AudioServer::_driver_process(int p_frames, int32_t* p_buffer)
 {
@@ -1848,7 +1964,6 @@ void AudioServer::set_bus_volume_db(int, float) {}
 
 void AudioServer::init() {}
 
-void AudioDriverManager::initialize(int) {}
 
 void AudioServer::update() {}
 
@@ -1863,120 +1978,9 @@ void AudioServer::get_argument_options(
 #undef MARK_EDITED
 #endif
 
-#include "servers/display/display_server.hh"
-
-Error AudioDriver::init() {
-	_dummy_active.clear();
-	_dummy_exit_thread.clear();
-	_dummy_samples_in = nullptr;
-
-	if (_dummy_mix_rate == -1) {
-		_dummy_mix_rate = _get_configured_mix_rate();
-	}
-
-	_dummy_channels = get_channels();
-	_dummy_samples_in = memnew_arr(int32_t, size_t(_dummy_buffer_frames) * _dummy_channels);
-
-	if (_dummy_use_threads) {
-		_dummy_thread.start(AudioDriver::_dummy_thread_func, this);
-	}
-
-	return OK;
-}
-
-void AudioDriver::_dummy_thread_func(void *p_udata) {
-	AudioDriver *ad = static_cast<AudioDriver *>(p_udata);
-
-	uint64_t usdelay = (ad->_dummy_buffer_frames / float(ad->_dummy_mix_rate)) * 1000000;
-
-	while (!ad->_dummy_exit_thread.is_set()) {
-		if (ad->_dummy_active.is_set()) {
-			ad->lock();
-			ad->start_counting_ticks();
-
-			ad->audio_server_process(ad->_dummy_buffer_frames, ad->_dummy_samples_in);
-
-			ad->stop_counting_ticks();
-			ad->unlock();
-		}
-
-		OS::delay_usec(usdelay);
-	}
-}
-
-void AudioDriver::start() {
-	_dummy_active.set();
-}
-
-int AudioDriver::get_mix_rate() const {
-	return _dummy_mix_rate;
-}
-
-AudioDriver::SpeakerMode AudioDriver::get_speaker_mode() const {
-	return SpeakerMode(_dummy_speaker_mode);
-}
-
-void AudioDriver::lock() {
-	_dummy_mutex.lock();
-}
-
-void AudioDriver::unlock() {
-	_dummy_mutex.unlock();
-}
-
-void AudioDriver::set_use_threads(bool p_use_threads) {
-	_dummy_use_threads = p_use_threads;
-}
-
-void AudioDriver::set_speaker_mode(SpeakerMode p_mode) {
-	_dummy_speaker_mode = p_mode;
-}
-
-void AudioDriver::set_mix_rate(int p_rate) {
-	_dummy_mix_rate = p_rate;
-}
-
-uint32_t AudioDriver::get_channels() const {
-	static const int channels_for_mode[4] = { 2, 4, 8, 16 };
-	return channels_for_mode[_dummy_speaker_mode];
-}
-
-void AudioDriver::mix_audio(int p_frames, int32_t *p_buffer) {
-	ERR_FAIL_COND(!_dummy_active.is_set()); // If not active, should not mix.
-	ERR_FAIL_COND(_dummy_use_threads == true); // If using threads, this will not work well.
-
-	uint32_t todo = p_frames;
-	while (todo) {
-		uint32_t to_mix = MIN(_dummy_buffer_frames, todo);
-		lock();
-		audio_server_process(to_mix, _dummy_samples_in);
-		unlock();
-
-		uint32_t total_samples = to_mix * _dummy_channels;
-
-		for (uint32_t i = 0; i < total_samples; i++) {
-			p_buffer[i] = _dummy_samples_in[i];
-		}
-
-		todo -= to_mix;
-		p_buffer += total_samples;
-	}
-}
-
-void AudioDriver::finish() {
-	if (_dummy_use_threads) {
-		_dummy_exit_thread.set();
-		if (_dummy_thread.is_started()) {
-			_dummy_thread.wait_to_finish();
-		}
-	}
-
-	if (_dummy_samples_in) {
-		memdelete_arr(_dummy_samples_in);
-	}
-}
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AudioFilterSW & AudioRBResampler
+// ---------------------------------------------------------------------------
 
 void AudioFilterSW::set_mode(Mode p_mode) {
 	mode = p_mode;
@@ -2207,8 +2211,6 @@ void AudioFilterSW::Processor::process(float *p_samples, int p_amount, int p_str
 	}
 }
 
-#include "servers/display/display_server.hh"
-
 int AudioRBResampler::get_channel_count() const {
 	if (!rb) {
 		return 0;
@@ -2435,9 +2437,9 @@ AudioRBResampler::~AudioRBResampler() {
 	}
 }
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Audio Effects, EQ & Reverb
+// ---------------------------------------------------------------------------
 
 class EQ {
 public:
@@ -2501,7 +2503,7 @@ private:
 	static const float comb_tunings[MAX_COMBS];
 	static const float allpass_tunings[MAX_ALLPASS];
 
-	// Plain C Freeverb comb filter delay-line and lowpass damping state.
+	// Freeverb comb filter delay-line and lowpass damping state.
 	struct Comb
 	{
 		int size = 0;
@@ -2600,7 +2602,7 @@ struct AudioEffectConfig
 		FFT_SIZE_MAX
 	};
 
-	// Plain C LFO-modulated delay voice parameters for the Chorus audio effect.
+	// LFO-modulated delay voice parameters for the Chorus audio effect.
 	struct ChorusVoice
 	{
 		float delay = 12.0f;
@@ -2738,7 +2740,7 @@ struct AudioEffectConfig
 };
 
 static constexpr long SMB_MAX_FRAME_LENGTH = 8192;
-// Plain C working buffers and rover index for the phase-vocoder pitch shifter.
+// Working buffers and rover index for the phase-vocoder pitch shifter.
 struct SMBPitchShift
 {
 	float in_fifo[SMB_MAX_FRAME_LENGTH] = {};
@@ -2900,95 +2902,57 @@ struct AudioEffectState
 	~AudioEffectState();
 };
 
-void AudioEffectInstance::process(const AudioFrame* p_src_frames, AudioFrame* p_dst_frames, int p_frame_count)
+void AudioEffectConfig::clear_buffer()
 {
-	if (state) {
-		state->process(p_src_frames, p_dst_frames, p_frame_count);
-	}
+	const int32_t to_read = buffer.data_left();
+	buffer.advance_read(to_read);
+	pushed_frames.set(0);
+	discarded_frames.set(0);
 }
 
-bool AudioEffectInstance::process_silence() const
+void AudioEffectConfig::ensure_thread_stopped()
 {
-	return state ? state->process_silence() : false;
-}
-
-Ref<AudioEffectInstance> AudioEffectInstance::create(AudioEffectState* p_state)
-{
-	Ref<AudioEffectInstance> ins;
-	ins.instantiate();
-	ins->state = p_state;
-	return ins;
-}
-
-AudioEffectInstance::~AudioEffectInstance()
-{
-	if (state) {
-		memdelete(state);
-		state = nullptr;
-	}
-}
-
-AudioEffectState::AudioEffectState(AudioEffect::Type p_type) : effect_type(p_type)
-{
-	if (p_type == AudioEffect::EFFECT_FILTER) {
-		for (int i = 0; i < 2; i++) {
-			for (int j = 0; j < 4; j++) {
-				filter_process[i][j].set_filter(&filter);
-			}
+	if (current_instance.is_valid()) {
+		if (AudioEffectState* state = current_instance->state; state && state->effect_type == AudioEffect::EFFECT_RECORD) {
+			state->finish();
 		}
-	} else if (p_type == AudioEffect::EFFECT_PITCH_SHIFT) {
-		shift_l = memnew(SMBPitchShift);
-		shift_r = memnew(SMBPitchShift);
-	} else if (p_type == AudioEffect::EFFECT_REVERB) {
-		reverb = memnew_arr(Reverb, 2);
-		tmp_src.resize(Reverb::INPUT_BUFFER_MAX_SIZE);
-		tmp_dst.resize(Reverb::INPUT_BUFFER_MAX_SIZE);
-		reverb[0].set_mix_rate(AudioServer::get_mix_rate());
-		reverb[0].set_extra_spread_base(0);
-		reverb[1].set_mix_rate(AudioServer::get_mix_rate());
-		reverb[1].set_extra_spread_base(0.000521f);
 	}
 }
 
-AudioEffectState::~AudioEffectState()
+void AudioEffectConfig::set_eq_preset(EQ::Preset p_preset)
 {
-	if (effect_type == AudioEffect::EFFECT_RECORD) {
-		finish();
+	eq.set_preset_band_mode(p_preset);
+	eq_gain.clear();
+	eq_gain.resize(eq.get_band_count());
+	for (int i = 0; i < eq_gain.size(); i++) {
+		eq_gain.write[i] = 0.0f;
 	}
-	if (shift_l) {
-		memdelete(shift_l);
-	}
-	if (shift_r) {
-		memdelete(shift_r);
-	}
-	if (reverb) {
-		memdelete_arr(reverb);
-	}
-	if (delay_ringbuff) {
-		memdelete_arr(delay_ringbuff);
+	prop_band_map.clear();
+	band_names.clear();
+	for (int i = 0; i < eq.get_band_count(); i++) {
+		String band_name = "band_db/" +itos(eq.get_band_frequency(i)) + "_hz";
+		prop_band_map[band_name] = i;
+		band_names.push_back(band_name);
 	}
 }
 
-void AudioEffectState::process(const AudioFrame* p_src_frames, AudioFrame* p_dst_frames, int p_frame_count)
+AudioEffectConfig::AudioEffectConfig(AudioEffect::Type p_type)
 {
-	switch (effect_type) {
-	case AudioEffect::EFFECT_AMPLIFY: _process_amplify(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_CAPTURE: _process_capture(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_CHORUS: _process_chorus(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_COMPRESSOR: _process_compressor(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_DELAY: _process_delay(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_DISTORTION: _process_distortion(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_EQ: _process_eq(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_FILTER: _process_filter_main(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_HARD_LIMITER: _process_hard_limiter(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_LIMITER: _process_limiter(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_PANNER: _process_panner(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_PHASER: _process_phaser(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_PITCH_SHIFT: _process_pitch_shift(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_RECORD: _process_record(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_REVERB: _process_reverb(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_SPECTRUM_ANALYZER: _process_spectrum_analyzer(p_src_frames, p_dst_frames, p_frame_count); break;
-	case AudioEffect::EFFECT_STEREO_ENHANCE: _process_stereo_enhance(p_src_frames, p_dst_frames, p_frame_count); break;
+	if (p_type == AudioEffect::EFFECT_CHORUS) {
+		voice[0].delay = 15.0f;
+		voice[1].delay = 20.0f;
+		voice[0].rate = 0.8f;
+		voice[1].rate = 1.2f;
+		voice[0].depth = 2.0f;
+		voice[1].depth = 3.0f;
+		voice[0].cutoff = 8000.0f;
+		voice[1].cutoff = 8000.0f;
+		voice[0].pan = -0.5f;
+		voice[1].pan = 0.5f;
+	}
+	else if (p_type == AudioEffect::EFFECT_EQ) {
+		eq.set_mix_rate(AudioServer::get_mix_rate());
+		set_eq_preset(EQ::PRESET_6_BANDS);
 	}
 }
 
@@ -3201,1453 +3165,97 @@ Ref<AudioEffectInstance> AudioEffect::instantiate()
 	return AudioEffectInstance::create(state);
 }
 
-#include "servers/display/display_server.hh"
-
-constexpr uint64_t POLYPHONIC_ID_MASK = 0xFFFFFFFF;
-constexpr uint64_t POLYPHONIC_INDEX_SHIFT = 32;
-
-PackedVector2Array AudioStreamPlayback::_mix_audio_bind(float p_rate_scale, int p_frames)
+void AudioEffectInstance::process(const AudioFrame* p_src_frames, AudioFrame* p_dst_frames, int p_frame_count)
 {
-	Vector<AudioFrame> frames = mix_audio(p_rate_scale, p_frames);
-
-	PackedVector2Array res;
-	res.resize(frames.size());
-
-	Vector2* res_ptrw = res.ptrw();
-	for (int i = 0; i < frames.size(); i++) {
-		res_ptrw[i] = Vector2(frames[i].left, frames[i].right);
-	}
-
-	return res;
-}
-
-Vector<AudioFrame> AudioStreamPlayback::mix_audio(float p_rate_scale, int p_frames)
-{
-	Vector<AudioFrame> res;
-	res.resize(p_frames);
-
-	int frames = mix(res.ptrw(), p_rate_scale, p_frames);
-	res.resize(frames);
-
-	return res;
-}
-
-void AudioStreamPlayback::start_playback(double p_from_pos) { start(p_from_pos); }
-
-void AudioStreamPlayback::stop_playback() { stop(); }
-
-void AudioStreamPlayback::seek_playback(double p_time) { seek(p_time); }
-
-void AudioStreamPlayback::set_sample_playback(const Ref<AudioSamplePlayback>& p_playback)
-{
-	sample_playback = p_playback;
-	if (sample_playback.is_valid()) {
-		sample_playback->stream_playback = Ref<AudioStreamPlayback>(this);
+	if (state) {
+		state->process(p_src_frames, p_dst_frames, p_frame_count);
 	}
 }
 
-AudioStreamPlayback::AudioStreamPlayback(Kind p_kind) : kind(p_kind)
+bool AudioEffectInstance::process_silence() const
 {
-	switch (kind) {
-	case KIND_GENERATOR:
-		gen_state = memnew(GeneratorState);
-		break;
-	case KIND_POLYPHONIC:
-		poly_state = memnew(PolyphonicState);
-		break;
-	case KIND_WAV:
-		wav_state = memnew(WAVState);
-		break;
-	case KIND_COMPRESSED:
-		_init_compressed_state();
-		break;
-	case KIND_INTERACTIVE:
-		_init_interactive_state();
-		break;
-	case KIND_EMPTY:
-	default:
-		break;
+	return state ? state->process_silence() : false;
+}
+
+Ref<AudioEffectInstance> AudioEffectInstance::create(AudioEffectState* p_state)
+{
+	Ref<AudioEffectInstance> ins;
+	ins.instantiate();
+	ins->state = p_state;
+	return ins;
+}
+
+AudioEffectInstance::~AudioEffectInstance()
+{
+	if (state) {
+		memdelete(state);
+		state = nullptr;
 	}
 }
 
-AudioStreamPlayback::~AudioStreamPlayback()
+AudioEffectState::AudioEffectState(AudioEffect::Type p_type) : effect_type(p_type)
 {
-	if (sample_playback.is_valid() && likely(AudioServer::is_initialized())) {
-		AudioServer::stop_sample_playback(sample_playback);
-	}
-	if (gen_state) {
-		if (gen_state->generator.is_valid() && gen_state->generator->gen_data) {
-			gen_state->generator->gen_data->playbacks.erase(this);
-		}
-		stop();
-		memdelete(gen_state);
-		gen_state = nullptr;
-	}
-	if (poly_state) {
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER &&
-			poly_state->parent_stream.is_valid() && poly_state->parent_stream->poly_data) {
-			poly_state->parent_stream->poly_data->playbacks.erase(this);
-		}
-		memdelete(poly_state);
-		poly_state = nullptr;
-	}
-	if (wav_state) {
-		memdelete(wav_state);
-		wav_state = nullptr;
-	}
-	if (comp_state) {
-		_free_compressed_state();
-	}
-	if (inter_state) {
-		_free_interactive_state();
-	}
-}
-
-void AudioStreamPlayback::begin_resample()
-{
-	internal_buffer[0] = AudioFrame(0.0, 0.0);
-	internal_buffer[1] = AudioFrame(0.0, 0.0);
-	internal_buffer[2] = AudioFrame(0.0, 0.0);
-	internal_buffer[3] = AudioFrame(0.0, 0.0);
-	_mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
-	mix_offset = 0;
-}
-
-int AudioStreamPlayback::_mix_resampled(AudioFrame* p_buffer, float p_rate_scale, int p_frames)
-{
-	float srate = get_stream_sampling_rate();
-	if (srate <= 0.0f) {
-		return 0;
-	}
-	float target_rate = AudioServer::get_mix_rate();
-	float playback_speed_scale = AudioServer::get_playback_speed_scale();
-
-	uint64_t mix_increment = uint64_t(
-		((srate * p_rate_scale * playback_speed_scale) / double(target_rate)) *
-		double(FP_LEN));
-
-	int mixed_frames_total = -1;
-
-	int i;
-	for (i = 0; i < p_frames; i++) {
-		uint32_t idx = CUBIC_INTERP_HISTORY + uint32_t(mix_offset >> FP_BITS);
-		float mu = (mix_offset & FP_MASK) / float(FP_LEN);
-		AudioFrame y0 = internal_buffer[idx - 3];
-		AudioFrame y1 = internal_buffer[idx - 2];
-		AudioFrame y2 = internal_buffer[idx - 1];
-		AudioFrame y3 = internal_buffer[idx - 0];
-
-		if (idx >= internal_buffer_end && mixed_frames_total == -1) {
-			mixed_frames_total = i;
-		}
-
-		float mu2 = mu * mu;
-		float h11 = mu2 * (mu - 1);
-		float z = mu2 - h11;
-		float h01 = z - h11;
-		float h10 = mu - z;
-
-		p_buffer[i] = y1 + (y2 - y1) * h01 + ((y2 - y0) * h10 + (y3 - y1) * h11) * 0.5;
-
-		mix_offset += mix_increment;
-
-		while ((mix_offset >> FP_BITS) >= INTERNAL_BUFFER_LEN) {
-			internal_buffer[0] = internal_buffer[INTERNAL_BUFFER_LEN + 0];
-			internal_buffer[1] = internal_buffer[INTERNAL_BUFFER_LEN + 1];
-			internal_buffer[2] = internal_buffer[INTERNAL_BUFFER_LEN + 2];
-			internal_buffer[3] = internal_buffer[INTERNAL_BUFFER_LEN + 3];
-			int mixed_frames = _mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
-			if (mixed_frames != INTERNAL_BUFFER_LEN) {
-				internal_buffer_end = mixed_frames;
-			} else {
-				internal_buffer_end = (unsigned int)-1;
-			}
-			mix_offset -= (INTERNAL_BUFFER_LEN << FP_BITS);
-		}
-	}
-	if (mixed_frames_total == -1 && i == p_frames) {
-		mixed_frames_total = p_frames;
-	}
-	return mixed_frames_total;
-}
-
-int AudioStreamPlayback::_mix_internal(AudioFrame* p_buffer, int p_frames)
-{
-	switch (kind) {
-	case KIND_GENERATOR: {
-		if (!gen_state || !gen_state->active || gen_state->generator.is_null() ||
-			!gen_state->generator->gen_data) {
-			return 0;
-		}
-		if (gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
-			return 0;
-		}
-		int read_amount = MIN(p_frames, gen_state->buffer.data_left());
-		gen_state->buffer.read(p_buffer, read_amount);
-		if (read_amount < p_frames) {
-			for (int i = read_amount; i < p_frames; i++) {
-				p_buffer[i] = AudioFrame(0, 0);
-			}
-			gen_state->skips++;
-		}
-		gen_state->mixed += p_frames / gen_state->generator->_get_target_rate();
-		return p_frames;
-	}
-	case KIND_WAV:
-		return _mix_wav_internal(p_buffer, p_frames);
-	case KIND_COMPRESSED:
-		return _mix_compressed_internal(p_buffer, p_frames);
-	default:
-		return 0;
-	}
-}
-
-float AudioStreamPlayback::get_stream_sampling_rate() const
-{
-	switch (kind) {
-	case KIND_GENERATOR: {
-		if (!gen_state || gen_state->generator.is_null() || !gen_state->generator->gen_data) {
-			return 44100.0f;
-		}
-		if (gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
-			return AudioDriverManager::get_active_driver()->get_input_mix_rate();
-		}
-		return gen_state->generator->_get_target_rate();
-	}
-	case KIND_WAV:
-		return (wav_state && wav_state->base.is_valid() && wav_state->base->wav_data)
-			? (float)wav_state->base->wav_data->mix_rate
-			: 0.0f;
-	case KIND_COMPRESSED:
-		return _get_compressed_sampling_rate();
-	default:
-		return 0.0f;
-	}
-}
-
-int AudioStreamPlayback::mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames)
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-	case KIND_WAV:
-	case KIND_COMPRESSED:
-		return _mix_resampled(p_buffer, p_rate_scale, p_frames);
-	case KIND_INTERACTIVE:
-		return _mix_interactive(p_buffer, p_rate_scale, p_frames);
-	case KIND_POLYPHONIC: {
-		if (!poly_state) {
-			return 0;
-		}
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
-			if (poly_state->randomizer_playing.is_valid()) {
-				int mixed_samples = poly_state->randomizer_playing->mix(
-					p_buffer, p_rate_scale * poly_state->pitch_scale, p_frames);
-				for (int samp = 0; samp < mixed_samples; samp++) {
-					p_buffer[samp] *= poly_state->volume_scale;
-				}
-				return mixed_samples;
-			}
-			for (int i = 0; i < p_frames; i++) {
-				p_buffer[i] = AudioFrame(0, 0);
-			}
-			return p_frames;
-		}
-
-		if (!poly_state->active) {
-			return 0;
-		}
-
-		for (int i = 0; i < p_frames; i++) {
-			p_buffer[i] = AudioFrame(0, 0);
-		}
-
-		for (PolyphonicVoice& s : poly_state->streams) {
-			if (!s.active.is_set()) {
-				continue;
-			}
-
-			if (s.stream_playback->get_is_sample()) {
-				if (s.finish_request.is_set()) {
-					s.active.clear();
-					AudioServer::stop_sample_playback(s.stream_playback->get_sample_playback());
-				}
-				continue;
-			}
-
-			float volume_db = s.volume_db;
-			float next_volume = Math::db_to_linear(volume_db);
-			s.prev_volume_db = volume_db;
-
-			if (s.finish_request.is_set()) {
-				if (s.pending_play.is_set()) {
-					s.active.clear();
-					continue;
-				}
-				next_volume = 0;
-			}
-
-			if (s.pending_play.is_set()) {
-				s.stream_playback->start(s.play_offset);
-				s.pending_play.clear();
-			}
-			float prev_volume = Math::db_to_linear(s.prev_volume_db);
-			float volume_inc = (next_volume - prev_volume) / float(p_frames);
-
-			int todo = p_frames;
-			int offset = 0;
-			float volume = prev_volume;
-			bool stream_done = false;
-
-			while (todo) {
-				int to_mix = MIN(todo, int(INTERNAL_BUFFER_LEN));
-				int mixed = s.stream_playback->mix(
-					poly_state->mix_buffer, p_rate_scale * s.pitch_scale, to_mix);
-
-				for (int i = 0; i < to_mix; i++) {
-					p_buffer[offset + i] += poly_state->mix_buffer[i] * volume;
-					volume += volume_inc;
-				}
-
-				if (mixed < to_mix) {
-					s.active.clear();
-					stream_done = true;
-					break;
-				}
-
-				todo -= to_mix;
-				offset += to_mix;
-			}
-
-			if (!stream_done && s.finish_request.is_set()) {
-				s.active.clear();
+	if (p_type == AudioEffect::EFFECT_FILTER) {
+		for (int i = 0; i < 2; i++) {
+			for (int j = 0; j < 4; j++) {
+				filter_process[i][j].set_filter(&filter);
 			}
 		}
-
-		return p_frames;
-	}
-	case KIND_EMPTY:
-	default:
-		return _mix_resampled(p_buffer, p_rate_scale, p_frames);
-	}
-}
-
-void AudioStreamPlayback::start(double p_from_pos)
-{
-	switch (kind) {
-	case KIND_GENERATOR: {
-		if (!gen_state) {
-			return;
-		}
-		if (gen_state->generator.is_valid() && gen_state->generator->gen_data &&
-			gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
-			if (gen_state->active) {
-				return;
-			}
-			gen_state->input_ofs = 0;
-			if (AudioServer::set_input_device_active(true) == OK) {
-				gen_state->active = true;
-				gen_state->using_microphone = true;
-				begin_resample();
-			}
-			return;
-		}
-		if (gen_state->mixed == 0.0f) {
-			begin_resample();
-		}
-		gen_state->skips = 0;
-		gen_state->active = true;
-		gen_state->mixed = 0.0f;
-	} break;
-	case KIND_POLYPHONIC: {
-		if (!poly_state) {
-			return;
-		}
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
-			poly_state->randomizer_playing = poly_state->randomizer_playback;
-			if (poly_state->parent_stream.is_valid() && poly_state->parent_stream->poly_data) {
-				const AudioStream::PolyphonicData& pd = *poly_state->parent_stream->poly_data;
-				float range_from = Math::log(1.0f / pd.random_pitch_scale);
-				float range_to = Math::log(pd.random_pitch_scale);
-				poly_state->pitch_scale = Math::exp(range_from + Math::randf() * (range_to - range_from));
-
-				float vol_from = -pd.random_volume_offset_db;
-				float vol_to = pd.random_volume_offset_db;
-				float volume_offset_db = vol_from + Math::randf() * (vol_to - vol_from);
-				poly_state->volume_scale = Math::db_to_linear(volume_offset_db);
-			} else {
-				poly_state->pitch_scale = 1.0f;
-				poly_state->volume_scale = 1.0f;
-			}
-			if (poly_state->randomizer_playing.is_valid()) {
-				poly_state->randomizer_playing->start(p_from_pos);
-			}
-			return;
-		}
-		if (poly_state->active) {
-			stop();
-		}
-		poly_state->active = true;
-	} break;
-	case KIND_WAV:
-		_start_wav(p_from_pos);
-		break;
-	case KIND_COMPRESSED:
-		_start_compressed(p_from_pos);
-		break;
-	case KIND_INTERACTIVE:
-		_start_interactive(p_from_pos);
-		break;
-	case KIND_EMPTY:
-	default:
-		break;
-	}
-}
-
-void AudioStreamPlayback::stop()
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		if (gen_state && gen_state->active) {
-			if (gen_state->using_microphone) {
-				AudioServer::set_input_device_active(false);
-				gen_state->using_microphone = false;
-			}
-			gen_state->active = false;
-		}
-		break;
-	case KIND_POLYPHONIC: {
-		if (!poly_state) {
-			return;
-		}
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
-			if (poly_state->randomizer_playing.is_valid()) {
-				poly_state->randomizer_playing->stop();
-			}
-			return;
-		}
-		if (!poly_state->active) {
-			return;
-		}
-		bool locked = false;
-		for (PolyphonicVoice& s : poly_state->streams) {
-			if (s.active.is_set() && !locked) {
-				locked = true;
-				AudioServer::lock();
-			}
-			s.active.clear();
-			s.finish_request.clear();
-			s.stream_playback.unref();
-			s.stream.unref();
-		}
-		if (locked) {
-			AudioServer::unlock();
-		}
-		poly_state->active = false;
-	} break;
-	case KIND_WAV:
-		if (wav_state) {
-			wav_state->active = false;
-		}
-		break;
-	case KIND_COMPRESSED:
-		_stop_compressed();
-		break;
-	case KIND_INTERACTIVE:
-		_stop_interactive();
-		break;
-	case KIND_EMPTY:
-	default:
-		break;
-	}
-}
-
-bool AudioStreamPlayback::is_playing() const
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		return gen_state && gen_state->active;
-	case KIND_POLYPHONIC:
-		if (!poly_state) {
-			return false;
-		}
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
-			return poly_state->randomizer_playing.is_valid() &&
-				   poly_state->randomizer_playing->is_playing();
-		}
-		return poly_state->active;
-	case KIND_WAV:
-		return wav_state && wav_state->active;
-	case KIND_COMPRESSED:
-		return _is_compressed_playing();
-	case KIND_INTERACTIVE:
-		return _is_interactive_playing();
-	case KIND_EMPTY:
-	default:
-		return false;
-	}
-}
-
-int AudioStreamPlayback::get_loop_count() const
-{
-	switch (kind) {
-	case KIND_POLYPHONIC:
-		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
-			poly_state->randomizer_playing.is_valid()) {
-			return poly_state->randomizer_playing->get_loop_count();
-		}
-		return 0;
-	case KIND_COMPRESSED:
-		return _get_compressed_loop_count();
-	case KIND_INTERACTIVE:
-		return _get_interactive_loop_count();
-	default:
-		return 0;
-	}
-}
-
-double AudioStreamPlayback::get_playback_position() const
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		if (!gen_state) {
-			return 0.0;
-		}
-		if (gen_state->generator.is_valid() && gen_state->generator->gen_data &&
-			gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
-			return 0.0;
-		}
-		return gen_state->mixed;
-	case KIND_POLYPHONIC:
-		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
-			poly_state->randomizer_playing.is_valid()) {
-			return poly_state->randomizer_playing->get_playback_position();
-		}
-		return 0.0;
-	case KIND_WAV:
-		return (wav_state && wav_state->base.is_valid() && wav_state->base->wav_data &&
-				wav_state->base->wav_data->mix_rate > 0)
-			? double(wav_state->offset) / wav_state->base->wav_data->mix_rate
-			: 0.0;
-	case KIND_COMPRESSED:
-		return _get_compressed_playback_position();
-	case KIND_INTERACTIVE:
-		return _get_interactive_playback_position();
-	default:
-		return 0.0;
-	}
-}
-
-void AudioStreamPlayback::seek(double p_time)
-{
-	switch (kind) {
-	case KIND_POLYPHONIC:
-		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
-			poly_state->randomizer_playing.is_valid()) {
-			poly_state->randomizer_playing->seek(p_time);
-		}
-		break;
-	case KIND_WAV:
-		_seek_wav(p_time);
-		break;
-	case KIND_COMPRESSED:
-		_seek_compressed(p_time);
-		break;
-	case KIND_INTERACTIVE:
-		_seek_interactive(p_time);
-		break;
-	default:
-		break;
-	}
-}
-
-void AudioStreamPlayback::tag_used_streams()
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		if (gen_state && gen_state->generator.is_valid()) {
-			gen_state->generator->tag_used(0);
-		}
-		break;
-	case KIND_POLYPHONIC:
-		if (!poly_state) {
-			return;
-		}
-		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
-			Ref<AudioStreamPlayback> p = poly_state->randomizer_playing;
-			if (p.is_valid()) {
-				p->tag_used_streams();
-			}
-			if (poly_state->parent_stream.is_valid()) {
-				poly_state->parent_stream->tag_used(0);
-			}
-			return;
-		}
-		for (PolyphonicVoice& s : poly_state->streams) {
-			if (s.active.is_set()) {
-				s.stream_playback->tag_used_streams();
-			}
-		}
-		break;
-	case KIND_WAV:
-		if (wav_state && wav_state->base.is_valid()) {
-			wav_state->base->tag_used(get_playback_position());
-		}
-		break;
-	case KIND_COMPRESSED:
-		_tag_compressed_streams();
-		break;
-	case KIND_INTERACTIVE:
-		_tag_interactive_streams();
-		break;
-	default:
-		break;
-	}
-}
-
-// AudioStream core & cross-kind dispatch
-
-AudioStream::AudioStream(Kind p_kind) : kind(p_kind)
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		gen_data = memnew(GeneratorData);
-		break;
-	case KIND_POLYPHONIC:
-		poly_data = memnew(PolyphonicData);
-		break;
-	case KIND_WAV:
-		wav_data = memnew(WAVData);
-		break;
-	case KIND_MP3:
-	case KIND_OGG_VORBIS:
-		_init_compressed_data();
-		break;
-	case KIND_INTERACTIVE:
-		_init_interactive_data();
-		break;
-	case KIND_EMPTY:
-	default:
-		break;
-	}
-}
-
-AudioStream::~AudioStream()
-{
-	if (gen_data) {
-		memdelete(gen_data);
-		gen_data = nullptr;
-	}
-	if (poly_data) {
-		memdelete(poly_data);
-		poly_data = nullptr;
-	}
-	if (wav_data) {
-		memdelete(wav_data);
-		wav_data = nullptr;
-	}
-	if (comp_data) {
-		_free_compressed_data();
-	}
-	if (inter_data) {
-		_free_interactive_data();
-	}
-}
-
-void AudioStream::tag_used(float p_offset)
-{
-	if (tagged_frame != AudioServer::get_mixed_frames()) {
-		offset_count = 0;
-		tagged_frame = AudioServer::get_mixed_frames();
-	}
-	if (offset_count < MAX_TAGGED_OFFSETS) {
-		tagged_offsets[offset_count++] = p_offset;
-	}
-}
-
-uint64_t AudioStream::get_tagged_frame() const { return tagged_frame; }
-
-uint32_t AudioStream::get_tagged_frame_count() const { return offset_count; }
-
-float AudioStream::get_tagged_frame_offset(int p_index) const
-{
-	ERR_FAIL_INDEX_V(p_index, MAX_TAGGED_OFFSETS, 0);
-	return tagged_offsets[p_index];
-}
-
-String AudioStream::get_stream_name() const { return ""; }
-
-bool AudioStream::can_be_sampled() const
-{
-	return kind == KIND_WAV || kind == KIND_MP3 || kind == KIND_OGG_VORBIS;
-}
-
-bool AudioStream::is_meta_stream() const
-{
-	return kind == KIND_POLYPHONIC || kind == KIND_INTERACTIVE;
-}
-
-Ref<AudioSample> AudioStream::generate_sample() const
-{
-	if (kind == KIND_OGG_VORBIS) {
-		return Ref<AudioSample>();
-	}
-	Ref<AudioSample> sample = memnew(AudioSample);
-	if (kind == KIND_MP3) {
-		sample->loop_mode = has_loop()
-			? AudioSample::LoopMode::LOOP_FORWARD
-			: AudioSample::LoopMode::LOOP_DISABLED;
-		sample->loop_begin = (int)get_loop_offset();
-		sample->loop_end = 0;
-	}
-	return sample;
-}
-
-double AudioStream::get_bpm() const
-{
-	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
-		return _get_compressed_bpm();
-	}
-	if (kind == KIND_INTERACTIVE) {
-		return _get_interactive_bpm();
-	}
-	return 0.0;
-}
-
-bool AudioStream::has_loop() const
-{
-	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
-		return _has_compressed_loop();
-	}
-	if (kind == KIND_INTERACTIVE) {
-		return _has_interactive_loop();
-	}
-	return false;
-}
-
-int AudioStream::get_bar_beats() const
-{
-	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
-		return _get_compressed_bar_beats();
-	}
-	if (kind == KIND_INTERACTIVE) {
-		return _get_interactive_bar_beats();
-	}
-	return 4;
-}
-
-int AudioStream::get_beat_count() const
-{
-	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
-		return _get_compressed_beat_count();
-	}
-	if (kind == KIND_INTERACTIVE) {
-		return _get_interactive_beat_count();
-	}
-	return 0;
-}
-
-double AudioStream::get_length() const
-{
-	switch (kind) {
-	case KIND_POLYPHONIC:
-		if (poly_data && poly_data->mode == MODE_RANDOMIZER && poly_data->last_playback.is_valid()) {
-			return poly_data->last_playback->get_length();
-		}
-		return 0.0;
-	case KIND_WAV: {
-		if (!wav_data || wav_data->mix_rate == 0) {
-			return 0.0;
-		}
-		uint64_t len = wav_data->data.size();
-		switch (wav_data->format) {
-		case FORMAT_8_BITS:
-			len /= 1;
-			break;
-		case FORMAT_16_BITS:
-			len /= 2;
-			break;
-		case FORMAT_IMA_ADPCM:
-			len *= 2;
-			break;
-		case FORMAT_QOA: {
-			qoa_desc desc = {};
-			qoa_decode_header(wav_data->data.ptr(), len, &desc);
-			len = desc.samples * desc.channels;
-		} break;
-		}
-		if (wav_data->stereo) {
-			len /= 2;
-		}
-		return double(len) / wav_data->mix_rate;
-	}
-	case KIND_MP3:
-	case KIND_OGG_VORBIS:
-		return _get_compressed_length();
-	case KIND_INTERACTIVE:
-		return _get_interactive_length();
-	case KIND_GENERATOR:
-	case KIND_EMPTY:
-	default:
-		return 0.0;
-	}
-}
-
-bool AudioStream::is_monophonic() const
-{
-	switch (kind) {
-	case KIND_GENERATOR:
-		return true;
-	case KIND_POLYPHONIC:
-		if (poly_data && poly_data->mode == MODE_RANDOMIZER) {
-			for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
-				if (entry.first.is_valid() && entry.first->is_monophonic()) {
-					return true;
-				}
-			}
-			return false;
-		}
-		return true;
-	default:
-		return false;
-	}
-}
-
-Ref<AudioStreamPlayback> AudioStream::instantiate_playback()
-{
-	switch (kind) {
-	case KIND_GENERATOR: {
-		ERR_FAIL_COND_V(!gen_data, Ref<AudioStreamPlayback>());
-		Ref<AudioStreamPlayback> playback;
-		playback.instantiate(AudioStreamPlayback::KIND_GENERATOR);
-		playback->gen_state->generator = Ref<AudioStream>(this);
-		gen_data->playbacks.insert(playback.ptr());
-		if (gen_data->source_mode == SOURCE_BUFFER) {
-			uint32_t target_buffer_size = _get_target_rate() * gen_data->buffer_len;
-			playback->gen_state->buffer.resize(Math::nearest_shift(target_buffer_size));
-			playback->gen_state->buffer.clear();
-		}
-		return playback;
-	}
-	case KIND_POLYPHONIC: {
-		ERR_FAIL_COND_V(!poly_data, Ref<AudioStreamPlayback>());
-		if (poly_data->mode == MODE_RANDOMIZER) {
-			switch (poly_data->playback_mode) {
-			case PLAYBACK_RANDOM:
-				return _instance_playback_random();
-			case PLAYBACK_RANDOM_NO_REPEATS:
-				return _instance_playback_no_repeats();
-			case PLAYBACK_SEQUENTIAL:
-				return _instance_playback_sequential();
-			default:
-				ERR_FAIL_V_MSG(nullptr, "Unhandled playback mode.");
-			}
-		}
-		Ref<AudioStreamPlayback> playback;
-		playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
-		playback->poly_state->mode = MODE_POLYPHONIC;
-		playback->poly_state->parent_stream = Ref<AudioStream>(this);
-		playback->poly_state->streams.resize(poly_data->polyphony);
-		return playback;
-	}
-	case KIND_WAV: {
-		ERR_FAIL_COND_V(!wav_data, Ref<AudioStreamPlayback>());
-		Ref<AudioStreamPlayback> sample;
-		sample.instantiate(AudioStreamPlayback::KIND_WAV);
-		sample->wav_state->base = Ref<AudioStream>(this);
-		if (wav_data->format == FORMAT_QOA) {
-			uint32_t ffp = qoa_decode_header(
-				wav_data->data.ptr(), wav_data->data.size(), &sample->wav_state->qoa_desc_val);
-			ERR_FAIL_COND_V(ffp != 8, Ref<AudioStreamPlayback>());
-			sample->wav_state->qoa_frame_len = qoa_max_frame_size(&sample->wav_state->qoa_desc_val);
-			uint32_t samples_len =
-				MIN(sample->wav_state->qoa_desc_val.samples + 1, (uint32_t)QOA_FRAME_LEN);
-			uint32_t dec_len = sample->wav_state->qoa_desc_val.channels * samples_len;
-			sample->wav_state->qoa_dec.resize(dec_len);
-		}
-		return sample;
-	}
-	case KIND_MP3:
-	case KIND_OGG_VORBIS:
-		return _instantiate_compressed_playback();
-	case KIND_INTERACTIVE:
-		return _instantiate_interactive_playback();
-	case KIND_EMPTY:
-	default:
-		return Ref<AudioStreamPlayback>();
-	}
-}
-
-void AudioStream::set_mix_rate(float p_mix_rate)
-{
-	if (kind == KIND_GENERATOR && gen_data) {
-		gen_data->mix_rate = p_mix_rate;
-	} else if (kind == KIND_WAV && wav_data) {
-		ERR_FAIL_COND(p_mix_rate <= 0.0f);
-		wav_data->mix_rate = (uint32_t)p_mix_rate;
-	}
-}
-
-float AudioStream::get_mix_rate() const
-{
-	if (kind == KIND_GENERATOR && gen_data) {
-		return gen_data->mix_rate;
-	}
-	if (kind == KIND_WAV && wav_data) {
-		return (float)wav_data->mix_rate;
-	}
-	return 44100.0f;
-}
-
-void AudioStream::set_data(const Vector<uint8_t>& p_data)
-{
-	if (kind == KIND_WAV && wav_data) {
-		AudioServer::lock();
-		wav_data->data = p_data;
-		AudioServer::unlock();
-	} else if (kind == KIND_MP3) {
-		_set_mp3_data(p_data);
-	}
-}
-
-Vector<uint8_t> AudioStream::get_data() const
-{
-	if (kind == KIND_WAV && wav_data) {
-		return Vector<uint8_t>(wav_data->data);
-	}
-	if (kind == KIND_MP3) {
-		return _get_mp3_data();
-	}
-	return Vector<uint8_t>();
-}
-
-void AudioStream::set_loop(bool p_enable)
-{
-	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
-		_set_compressed_loop(p_enable);
-	} else if (kind == KIND_INTERACTIVE) {
-		_set_interactive_loop(p_enable);
-	}
-}
-
-///////////////////////////////////////
-// KIND_GENERATOR
-
-void AudioStream::set_source_mode(SourceMode p_mode)
-{
-	ERR_FAIL_COND(!gen_data);
-	ERR_FAIL_UNSIGNED_INDEX(p_mode, 2);
-	if (gen_data->source_mode == p_mode) {
-		return;
-	}
-	AudioServer::lock();
-	gen_data->source_mode = p_mode;
-	for (AudioStreamPlayback* pb : gen_data->playbacks) {
-		pb->stop();
-		if (gen_data->source_mode == SOURCE_BUFFER && pb->gen_state &&
-			pb->gen_state->buffer.size() == 0) {
-			uint32_t target_buffer_size = _get_target_rate() * gen_data->buffer_len;
-			pb->gen_state->buffer.resize(Math::nearest_shift(target_buffer_size));
-			pb->gen_state->buffer.clear();
-		}
-	}
-	AudioServer::unlock();
-}
-
-AudioStream::SourceMode AudioStream::get_source_mode() const
-{
-	return gen_data ? gen_data->source_mode : SOURCE_BUFFER;
-}
-
-void AudioStream::set_mix_rate_mode(GeneratorMixRate p_mix_rate_mode)
-{
-	ERR_FAIL_COND(!gen_data);
-	ERR_FAIL_INDEX(p_mix_rate_mode, MIX_RATE_MAX);
-	gen_data->mix_rate_mode = p_mix_rate_mode;
-}
-
-AudioStream::GeneratorMixRate AudioStream::get_mix_rate_mode() const
-{
-	return gen_data ? gen_data->mix_rate_mode : MIX_RATE_CUSTOM;
-}
-
-void AudioStream::set_buffer_length(float p_seconds)
-{
-	if (gen_data) {
-		gen_data->buffer_len = p_seconds;
-	}
-}
-
-float AudioStream::get_buffer_length() const
-{
-	return gen_data ? gen_data->buffer_len : 0.5f;
-}
-
-float AudioStream::_get_target_rate() const
-{
-	if (!gen_data) {
-		return 44100.0f;
-	}
-	switch (gen_data->mix_rate_mode) {
-	case MIX_RATE_OUTPUT:
-		return AudioServer::get_mix_rate();
-	case MIX_RATE_INPUT:
-		return AudioServer::get_input_mix_rate();
-	default:
-		return gen_data->mix_rate;
-	}
-}
-
-bool AudioStreamPlayback::push_frame(const Vector2& p_frame)
-{
-	if (!gen_state || gen_state->buffer.space_left() < 1) {
-		return false;
-	}
-	AudioFrame f(p_frame);
-	gen_state->buffer.write(&f, 1);
-	return true;
-}
-
-bool AudioStreamPlayback::can_push_buffer(int p_frames) const
-{
-	return gen_state && gen_state->buffer.space_left() >= p_frames;
-}
-
-bool AudioStreamPlayback::push_buffer(const PackedVector2Array& p_frames)
-{
-	if (!gen_state) {
-		return false;
-	}
-	int to_write = p_frames.size();
-	if (gen_state->buffer.space_left() < to_write) {
-		return false;
-	}
-
-	const Vector2* r = p_frames.ptr();
-	if constexpr (sizeof(real_t) == 4) {
-		gen_state->buffer.write((const AudioFrame*)r, to_write);
-	} else {
-		AudioFrame buf[2048];
-		int ofs = 0;
-		while (to_write) {
-			int w = MIN(to_write, 2048);
-			for (int i = 0; i < w; i++) {
-				buf[i] = AudioFrame(r[i + ofs]);
-			}
-			gen_state->buffer.write(buf, w);
-			ofs += w;
-			to_write -= w;
-		}
-	}
-	return true;
-}
-
-int AudioStreamPlayback::get_frames_available() const
-{
-	return gen_state ? gen_state->buffer.space_left() : 0;
-}
-
-int AudioStreamPlayback::get_skips() const
-{
-	return gen_state ? gen_state->skips : 0;
-}
-
-void AudioStreamPlayback::clear_buffer()
-{
-	ERR_FAIL_COND(!gen_state || gen_state->active);
-	gen_state->buffer.clear();
-	gen_state->mixed = 0.0f;
-}
-
-///////////////////////////////////////
-// KIND_POLYPHONIC
-
-void AudioStream::set_polyphonic_mode(PolyphonicMode p_mode)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_UNSIGNED_INDEX(p_mode, 2);
-	poly_data->mode = p_mode;
-}
-
-AudioStream::PolyphonicMode AudioStream::get_polyphonic_mode() const
-{
-	return poly_data ? poly_data->mode : MODE_POLYPHONIC;
-}
-
-void AudioStream::set_polyphony(int p_voices)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_COND(p_voices < 0 || p_voices > 128);
-	poly_data->polyphony = p_voices;
-}
-
-int AudioStream::get_polyphony() const
-{
-	return poly_data ? poly_data->polyphony : 32;
-}
-
-void AudioStream::add_stream(int p_index, Ref<AudioStream> p_stream, float p_weight)
-{
-	ERR_FAIL_COND(!poly_data);
-	if (p_index < 0) {
-		p_index = poly_data->audio_stream_pool.size();
-	}
-	ERR_FAIL_COND(p_index > poly_data->audio_stream_pool.size());
-	poly_data->audio_stream_pool.insert(p_index, PolyphonicData::PoolEntry(p_stream, p_weight));
-}
-
-void AudioStream::move_stream(int p_index_from, int p_index_to)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_INDEX(p_index_from, poly_data->audio_stream_pool.size());
-	if (p_index_to < 0) {
-		p_index_to = poly_data->audio_stream_pool.size() - 1;
-	}
-	ERR_FAIL_INDEX(p_index_to, poly_data->audio_stream_pool.size());
-	PolyphonicData::PoolEntry entry = poly_data->audio_stream_pool[p_index_from];
-	poly_data->audio_stream_pool.remove_at(p_index_from);
-	poly_data->audio_stream_pool.insert(p_index_to, entry);
-}
-
-void AudioStream::remove_stream(int p_index)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
-	poly_data->audio_stream_pool.remove_at(p_index);
-}
-
-void AudioStream::set_stream(int p_index, Ref<AudioStream> p_stream)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
-	poly_data->audio_stream_pool.write[p_index].first = p_stream;
-}
-
-Ref<AudioStream> AudioStream::get_stream(int p_index) const
-{
-	ERR_FAIL_COND_V(!poly_data, nullptr);
-	ERR_FAIL_INDEX_V(p_index, poly_data->audio_stream_pool.size(), nullptr);
-	return poly_data->audio_stream_pool[p_index].first;
-}
-
-void AudioStream::set_stream_probability_weight(int p_index, float p_weight)
-{
-	ERR_FAIL_COND(!poly_data);
-	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
-	poly_data->audio_stream_pool.write[p_index].second = p_weight;
-}
-
-float AudioStream::get_stream_probability_weight(int p_index) const
-{
-	ERR_FAIL_COND_V(!poly_data, 0.0f);
-	ERR_FAIL_INDEX_V(p_index, poly_data->audio_stream_pool.size(), 0.0f);
-	return poly_data->audio_stream_pool[p_index].second;
-}
-
-void AudioStream::set_streams_count(int p_count)
-{
-	ERR_FAIL_COND(!poly_data);
-	int prev = poly_data->audio_stream_pool.size();
-	poly_data->audio_stream_pool.resize(p_count);
-	for (int i = prev; i < p_count; i++) {
-		poly_data->audio_stream_pool.write[i].second = 1.0f;
-	}
-}
-
-int AudioStream::get_streams_count() const
-{
-	return poly_data ? poly_data->audio_stream_pool.size() : 0;
-}
-
-void AudioStream::set_random_pitch(float p_pitch)
-{
-	if (poly_data) {
-		poly_data->random_pitch_scale = MAX(1.0f, p_pitch);
-	}
-}
-
-float AudioStream::get_random_pitch() const
-{
-	return poly_data ? poly_data->random_pitch_scale : 1.0f;
-}
-
-void AudioStream::set_random_pitch_semitones(float p_semitones)
-{
-	if (poly_data) {
-		poly_data->random_pitch_scale = powf(2.0f, p_semitones * 0.08333333f);
-	}
-}
-
-float AudioStream::get_random_pitch_semitones() const
-{
-	return poly_data ? (12.0f * log2f(MAX(1.0f, poly_data->random_pitch_scale))) : 0.0f;
-}
-
-void AudioStream::set_random_volume_offset_db(float p_volume_offset_db)
-{
-	if (poly_data) {
-		poly_data->random_volume_offset_db = MAX(0.0f, p_volume_offset_db);
-	}
-}
-
-float AudioStream::get_random_volume_offset_db() const
-{
-	return poly_data ? poly_data->random_volume_offset_db : 0.0f;
-}
-
-void AudioStream::set_playback_mode(RandomizerPlaybackMode p_playback_mode)
-{
-	if (poly_data) {
-		poly_data->playback_mode = p_playback_mode;
-	}
-}
-
-AudioStream::RandomizerPlaybackMode AudioStream::get_playback_mode() const
-{
-	return poly_data ? poly_data->playback_mode : PLAYBACK_RANDOM_NO_REPEATS;
-}
-
-Ref<AudioStreamPlayback> AudioStream::_instance_playback_random()
-{
-	Ref<AudioStreamPlayback> playback;
-	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
-	playback->poly_state->mode = MODE_RANDOMIZER;
-	playback->poly_state->parent_stream = Ref<AudioStream>(this);
-	poly_data->playbacks.insert(playback.ptr());
-
-	double total_weight = 0.0;
-	Vector<PolyphonicData::PoolEntry> local_pool;
-	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
-		if (entry.first.is_valid() && entry.second > 0) {
-			local_pool.push_back(entry);
-			total_weight += entry.second;
-		}
-	}
-	if (local_pool.is_empty()) {
-		return playback;
-	}
-	double chosen_cumulative_weight = Math::random(0.0, total_weight);
-	double cumulative_weight = 0.0;
-	for (PolyphonicData::PoolEntry& entry : local_pool) {
-		cumulative_weight += entry.second;
-		if (cumulative_weight > chosen_cumulative_weight) {
-			playback->poly_state->randomizer_playback = entry.first->instantiate_playback();
-			poly_data->last_playback = entry.first;
-			break;
-		}
-	}
-	if (playback->poly_state->randomizer_playback.is_null()) {
-		poly_data->last_playback = local_pool[local_pool.size() - 1].first;
-		playback->poly_state->randomizer_playback =
-			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
-	}
-	return playback;
-}
-
-Ref<AudioStreamPlayback> AudioStream::_instance_playback_no_repeats()
-{
-	double total_weight = 0.0;
-	Vector<PolyphonicData::PoolEntry> local_pool;
-	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
-		if (entry.first == poly_data->last_playback) {
-			continue;
-		}
-		if (entry.first.is_valid() && entry.second > 0) {
-			local_pool.push_back(entry);
-			total_weight += entry.second;
-		}
-	}
-	if (local_pool.is_empty()) {
-		return _instance_playback_random();
-	}
-
-	Ref<AudioStreamPlayback> playback;
-	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
-	playback->poly_state->mode = MODE_RANDOMIZER;
-	playback->poly_state->parent_stream = Ref<AudioStream>(this);
-	poly_data->playbacks.insert(playback.ptr());
-
-	double chosen_cumulative_weight = Math::random(0.0, total_weight);
-	double cumulative_weight = 0.0;
-	for (PolyphonicData::PoolEntry& entry : local_pool) {
-		cumulative_weight += entry.second;
-		if (cumulative_weight > chosen_cumulative_weight) {
-			poly_data->last_playback = entry.first;
-			playback->poly_state->randomizer_playback = entry.first->instantiate_playback();
-			break;
-		}
-	}
-	if (playback->poly_state->randomizer_playback.is_null()) {
-		poly_data->last_playback = local_pool[local_pool.size() - 1].first;
-		playback->poly_state->randomizer_playback =
-			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
-	}
-	return playback;
-}
-
-Ref<AudioStreamPlayback> AudioStream::_instance_playback_sequential()
-{
-	Ref<AudioStreamPlayback> playback;
-	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
-	playback->poly_state->mode = MODE_RANDOMIZER;
-	playback->poly_state->parent_stream = Ref<AudioStream>(this);
-	poly_data->playbacks.insert(playback.ptr());
-
-	Vector<Ref<AudioStream>> local_pool;
-	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
-		if (entry.first.is_null()) {
-			continue;
-		}
-		if (local_pool.has(entry.first)) {
-			WARN_PRINT("Duplicate stream in sequential playback pool");
-			continue;
-		}
-		local_pool.push_back(entry.first);
-	}
-	if (local_pool.is_empty()) {
-		return playback;
-	}
-	bool found_last_stream = false;
-	for (Ref<AudioStream>& entry : local_pool) {
-		if (found_last_stream) {
-			poly_data->last_playback = entry;
-			playback->poly_state->randomizer_playback = entry->instantiate_playback();
-			break;
-		}
-		if (entry == poly_data->last_playback) {
-			found_last_stream = true;
-		}
-	}
-	if (playback->poly_state->randomizer_playback.is_null()) {
-		poly_data->last_playback = local_pool[0];
-		playback->poly_state->randomizer_playback = local_pool.write[0]->instantiate_playback();
-	}
-	return playback;
-}
-
-AudioStreamPlayback::PolyphonicID AudioStreamPlayback::play_stream(
-	const Ref<AudioStream>& p_stream, float p_from_offset, float p_volume_db, float p_pitch_scale,
-	AudioServer::PlaybackType p_playback_type, const String& p_bus)
-{
-	ERR_FAIL_COND_V(!poly_state || p_stream.is_null(), INVALID_ID);
-
-	AudioServer::PlaybackType pb_type =
-		p_playback_type == AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT
-			? AudioServer::get_default_playback_type()
-			: p_playback_type;
-
-	for (uint32_t i = 0; i < poly_state->streams.size(); i++) {
-		PolyphonicVoice& slot = poly_state->streams[i];
-		if (slot.active.is_set() && slot.stream_playback->get_is_sample()) {
-			Ref<AudioSamplePlayback> active_sample_playback =
-				slot.stream_playback->get_sample_playback();
-			if (active_sample_playback.is_null() ||
-				!AudioServer::is_sample_playback_active(active_sample_playback)) {
-				slot.active.clear();
-			}
-		}
-
-		if (!slot.active.is_set()) {
-			slot.stream = p_stream;
-			slot.stream_playback = slot.stream->instantiate_playback();
-			slot.play_offset = p_from_offset;
-			slot.volume_db = p_volume_db;
-			slot.prev_volume_db = p_volume_db;
-			slot.pitch_scale = p_pitch_scale;
-			slot.id = poly_state->id_counter++;
-			slot.finish_request.clear();
-			slot.pending_play.set();
-			slot.active.set();
-
-			if (pb_type == AudioServer::PlaybackType::PLAYBACK_TYPE_SAMPLE &&
-				p_stream->can_be_sampled()) {
-				slot.stream_playback->set_is_sample(true);
-				if (!AudioServer::is_stream_registered_as_sample(p_stream)) {
-					AudioServer::register_stream_as_sample(p_stream);
-				}
-				float linear_volume = Math::db_to_linear(p_volume_db);
-				Ref<AudioSamplePlayback> sp;
-				sp.instantiate();
-				sp->stream = slot.stream;
-				sp->offset = p_from_offset;
-				sp->volume_vector.resize(4);
-				sp->volume_vector.write[0] = AudioFrame(linear_volume, linear_volume);
-				sp->volume_vector.write[1] = AudioFrame(linear_volume, 1.0f);
-				sp->volume_vector.write[2] = AudioFrame(linear_volume, linear_volume);
-				sp->volume_vector.write[3] = AudioFrame(linear_volume, linear_volume);
-				sp->bus = p_bus;
-
-				if (slot.stream_playback->get_sample_playback().is_valid()) {
-					AudioServer::stop_playback_stream(slot.stream_playback);
-				}
-
-				slot.stream_playback->set_sample_playback(sp);
-				AudioServer::start_sample_playback(sp);
-			}
-
-			return (PolyphonicID(i) << POLYPHONIC_INDEX_SHIFT) | PolyphonicID(slot.id);
-		}
+	} else if (p_type == AudioEffect::EFFECT_PITCH_SHIFT) {
+		shift_l = memnew(SMBPitchShift);
+		shift_r = memnew(SMBPitchShift);
+	} else if (p_type == AudioEffect::EFFECT_REVERB) {
+		reverb = memnew_arr(Reverb, 2);
+		tmp_src.resize(Reverb::INPUT_BUFFER_MAX_SIZE);
+		tmp_dst.resize(Reverb::INPUT_BUFFER_MAX_SIZE);
+		reverb[0].set_mix_rate(AudioServer::get_mix_rate());
+		reverb[0].set_extra_spread_base(0);
+		reverb[1].set_mix_rate(AudioServer::get_mix_rate());
+		reverb[1].set_extra_spread_base(0.000521f);
 	}
-
-	return INVALID_ID;
 }
 
-AudioStreamPlayback::PolyphonicVoice* AudioStreamPlayback::_find_polyphonic_stream(int64_t p_id)
+AudioEffectState::~AudioEffectState()
 {
-	if (!poly_state) {
-		return nullptr;
+	if (effect_type == AudioEffect::EFFECT_RECORD) {
+		finish();
 	}
-	uint32_t index = static_cast<uint64_t>(p_id) >> POLYPHONIC_INDEX_SHIFT;
-	if (index >= poly_state->streams.size() || !poly_state->streams[index].active.is_set()) {
-		return nullptr;
+	if (shift_l) {
+		memdelete(shift_l);
 	}
-	int64_t id = static_cast<uint64_t>(p_id) & POLYPHONIC_ID_MASK;
-	return (poly_state->streams[index].id == id) ? &poly_state->streams[index] : nullptr;
-}
-
-const AudioStreamPlayback::PolyphonicVoice* AudioStreamPlayback::_find_polyphonic_stream(
-	int64_t p_id) const
-{
-	if (!poly_state) {
-		return nullptr;
+	if (shift_r) {
+		memdelete(shift_r);
 	}
-	uint32_t index = static_cast<uint64_t>(p_id) >> POLYPHONIC_INDEX_SHIFT;
-	if (index >= poly_state->streams.size() || !poly_state->streams[index].active.is_set()) {
-		return nullptr;
-	}
-	int64_t id = static_cast<uint64_t>(p_id) & POLYPHONIC_ID_MASK;
-	return (poly_state->streams[index].id == id) ? &poly_state->streams[index] : nullptr;
-}
-
-void AudioStreamPlayback::set_stream_volume(PolyphonicID p_stream_id, float p_volume_db)
-{
-	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
-		s->volume_db = p_volume_db;
+	if (reverb) {
+		memdelete_arr(reverb);
 	}
-}
-
-void AudioStreamPlayback::set_stream_pitch_scale(PolyphonicID p_stream_id, float p_pitch_scale)
-{
-	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
-		s->pitch_scale = p_pitch_scale;
+	if (delay_ringbuff) {
+		memdelete_arr(delay_ringbuff);
 	}
 }
 
-bool AudioStreamPlayback::is_stream_playing(PolyphonicID p_stream_id) const
+void AudioEffectState::process(const AudioFrame* p_src_frames, AudioFrame* p_dst_frames, int p_frame_count)
 {
-	return _find_polyphonic_stream(p_stream_id) != nullptr;
-}
-
-void AudioStreamPlayback::stop_stream(PolyphonicID p_stream_id)
-{
-	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
-		s->finish_request.set();
+	switch (effect_type) {
+	case AudioEffect::EFFECT_AMPLIFY: _process_amplify(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_CAPTURE: _process_capture(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_CHORUS: _process_chorus(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_COMPRESSOR: _process_compressor(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_DELAY: _process_delay(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_DISTORTION: _process_distortion(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_EQ: _process_eq(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_FILTER: _process_filter_main(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_HARD_LIMITER: _process_hard_limiter(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_LIMITER: _process_limiter(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_PANNER: _process_panner(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_PHASER: _process_phaser(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_PITCH_SHIFT: _process_pitch_shift(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_RECORD: _process_record(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_REVERB: _process_reverb(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_SPECTRUM_ANALYZER: _process_spectrum_analyzer(p_src_frames, p_dst_frames, p_frame_count); break;
+	case AudioEffect::EFFECT_STEREO_ENHANCE: _process_stereo_enhance(p_src_frames, p_dst_frames, p_frame_count); break;
 	}
 }
-
-#include "servers/display/display_server.hh"
-
-#include <cmath>
-#include <cstring>
 
 // 1. Amplify
 
@@ -5792,61 +4400,6 @@ void AudioEffectState::_process_stereo_enhance(
 	}
 }
 
-
-void AudioEffectConfig::clear_buffer()
-{
-	const int32_t to_read = buffer.data_left();
-	buffer.advance_read(to_read);
-	pushed_frames.set(0);
-	discarded_frames.set(0);
-}
-
-void AudioEffectConfig::ensure_thread_stopped()
-{
-	if (current_instance.is_valid()) {
-		if (AudioEffectState* state = current_instance->state; state && state->effect_type == AudioEffect::EFFECT_RECORD) {
-			state->finish();
-		}
-	}
-}
-
-void AudioEffectConfig::set_eq_preset(EQ::Preset p_preset)
-{
-	eq.set_preset_band_mode(p_preset);
-	eq_gain.clear();
-	eq_gain.resize(eq.get_band_count());
-	for (int i = 0; i < eq_gain.size(); i++) {
-		eq_gain.write[i] = 0.0f;
-	}
-	prop_band_map.clear();
-	band_names.clear();
-	for (int i = 0; i < eq.get_band_count(); i++) {
-		String band_name = "band_db/" +itos(eq.get_band_frequency(i)) + "_hz";
-		prop_band_map[band_name] = i;
-		band_names.push_back(band_name);
-	}
-}
-
-AudioEffectConfig::AudioEffectConfig(AudioEffect::Type p_type)
-{
-	if (p_type == AudioEffect::EFFECT_CHORUS) {
-		voice[0].delay = 15.0f;
-		voice[1].delay = 20.0f;
-		voice[0].rate = 0.8f;
-		voice[1].rate = 1.2f;
-		voice[0].depth = 2.0f;
-		voice[1].depth = 3.0f;
-		voice[0].cutoff = 8000.0f;
-		voice[1].cutoff = 8000.0f;
-		voice[0].pan = -0.5f;
-		voice[1].pan = 0.5f;
-	}
-	else if (p_type == AudioEffect::EFFECT_EQ) {
-		eq.set_mix_rate(AudioServer::get_mix_rate());
-		set_eq_preset(EQ::PRESET_6_BANDS);
-	}
-}
-
 #define POW2(v) ((v) * (v))
 
 /* Helper */
@@ -5905,8 +4458,6 @@ void EQ::recalculate_band_coefficients() {
 
 		double c2c = 0.25 * side_gain2 * POW2(Math::cos(th)) - 0.5 * side_gain2 * Math::cos(th_l) * Math::cos(th) + 0.25 * side_gain2 - 0.25 * POW2(Math::sin(th_l));
 
-		//printf("band %i, precoefs = %f,%f,%f\n",i,c2a,c2b,c2c);
-
 		// Default initializing to silence compiler warning about potential uninitialized use.
 		// Both variables are properly set in _solve_quadratic before use, or we continue if roots == 0.
 		double r1 = 0, r2 = 0; //roots
@@ -5917,7 +4468,6 @@ void EQ::recalculate_band_coefficients() {
 		band.write[i][1] = 2.0 * ((0.5 - r1) / 2.0);
 		band.write[i][2] = 2.0 * r1;
 		band.write[i][3] = 2.0 * (0.5 + r1) * Math::cos(th);
-		//printf("band %i, coefs = %f,%f,%f\n",i,(float)bands[i].c1,(float)bands[i].c2,(float)bands[i].c3);
 	}
 }
 
@@ -6330,6 +4880,1454 @@ Reverb::~Reverb() {
 #undef PROCESS_ALLPASS
 #endif
 
+// ---------------------------------------------------------------------------
+// AudioStream
+// ---------------------------------------------------------------------------
+
+constexpr uint64_t POLYPHONIC_ID_MASK = 0xFFFFFFFF;
+constexpr uint64_t POLYPHONIC_INDEX_SHIFT = 32;
+
+AudioStream::AudioStream(Kind p_kind) : kind(p_kind)
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		gen_data = memnew(GeneratorData);
+		break;
+	case KIND_POLYPHONIC:
+		poly_data = memnew(PolyphonicData);
+		break;
+	case KIND_WAV:
+		wav_data = memnew(WAVData);
+		break;
+	case KIND_MP3:
+	case KIND_OGG_VORBIS:
+		_init_compressed_data();
+		break;
+	case KIND_INTERACTIVE:
+		_init_interactive_data();
+		break;
+	case KIND_EMPTY:
+	default:
+		break;
+	}
+}
+
+AudioStream::~AudioStream()
+{
+	if (gen_data) {
+		memdelete(gen_data);
+		gen_data = nullptr;
+	}
+	if (poly_data) {
+		memdelete(poly_data);
+		poly_data = nullptr;
+	}
+	if (wav_data) {
+		memdelete(wav_data);
+		wav_data = nullptr;
+	}
+	if (comp_data) {
+		_free_compressed_data();
+	}
+	if (inter_data) {
+		_free_interactive_data();
+	}
+}
+
+void AudioStream::tag_used(float p_offset)
+{
+	if (tagged_frame != AudioServer::get_mixed_frames()) {
+		offset_count = 0;
+		tagged_frame = AudioServer::get_mixed_frames();
+	}
+	if (offset_count < MAX_TAGGED_OFFSETS) {
+		tagged_offsets[offset_count++] = p_offset;
+	}
+}
+
+uint64_t AudioStream::get_tagged_frame() const { return tagged_frame; }
+
+uint32_t AudioStream::get_tagged_frame_count() const { return offset_count; }
+
+float AudioStream::get_tagged_frame_offset(int p_index) const
+{
+	ERR_FAIL_INDEX_V(p_index, MAX_TAGGED_OFFSETS, 0);
+	return tagged_offsets[p_index];
+}
+
+String AudioStream::get_stream_name() const { return ""; }
+
+bool AudioStream::can_be_sampled() const
+{
+	return kind == KIND_WAV || kind == KIND_MP3 || kind == KIND_OGG_VORBIS;
+}
+
+bool AudioStream::is_meta_stream() const
+{
+	return kind == KIND_POLYPHONIC || kind == KIND_INTERACTIVE;
+}
+
+Ref<AudioSample> AudioStream::generate_sample() const
+{
+	if (kind == KIND_OGG_VORBIS) {
+		return Ref<AudioSample>();
+	}
+	Ref<AudioSample> sample = memnew(AudioSample);
+	if (kind == KIND_MP3) {
+		sample->loop_mode = has_loop()
+			? AudioSample::LoopMode::LOOP_FORWARD
+			: AudioSample::LoopMode::LOOP_DISABLED;
+		sample->loop_begin = (int)get_loop_offset();
+		sample->loop_end = 0;
+	}
+	return sample;
+}
+
+double AudioStream::get_bpm() const
+{
+	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
+		return _get_compressed_bpm();
+	}
+	if (kind == KIND_INTERACTIVE) {
+		return _get_interactive_bpm();
+	}
+	return 0.0;
+}
+
+bool AudioStream::has_loop() const
+{
+	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
+		return _has_compressed_loop();
+	}
+	if (kind == KIND_INTERACTIVE) {
+		return _has_interactive_loop();
+	}
+	return false;
+}
+
+int AudioStream::get_bar_beats() const
+{
+	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
+		return _get_compressed_bar_beats();
+	}
+	if (kind == KIND_INTERACTIVE) {
+		return _get_interactive_bar_beats();
+	}
+	return 4;
+}
+
+int AudioStream::get_beat_count() const
+{
+	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
+		return _get_compressed_beat_count();
+	}
+	if (kind == KIND_INTERACTIVE) {
+		return _get_interactive_beat_count();
+	}
+	return 0;
+}
+
+double AudioStream::get_length() const
+{
+	switch (kind) {
+	case KIND_POLYPHONIC:
+		if (poly_data && poly_data->mode == MODE_RANDOMIZER && poly_data->last_playback.is_valid()) {
+			return poly_data->last_playback->get_length();
+		}
+		return 0.0;
+	case KIND_WAV: {
+		if (!wav_data || wav_data->mix_rate == 0) {
+			return 0.0;
+		}
+		uint64_t len = wav_data->data.size();
+		switch (wav_data->format) {
+		case FORMAT_8_BITS:
+			len /= 1;
+			break;
+		case FORMAT_16_BITS:
+			len /= 2;
+			break;
+		case FORMAT_IMA_ADPCM:
+			len *= 2;
+			break;
+		case FORMAT_QOA: {
+			qoa_desc desc = {};
+			qoa_decode_header(wav_data->data.ptr(), len, &desc);
+			len = desc.samples * desc.channels;
+		} break;
+		}
+		if (wav_data->stereo) {
+			len /= 2;
+		}
+		return double(len) / wav_data->mix_rate;
+	}
+	case KIND_MP3:
+	case KIND_OGG_VORBIS:
+		return _get_compressed_length();
+	case KIND_INTERACTIVE:
+		return _get_interactive_length();
+	case KIND_GENERATOR:
+	case KIND_EMPTY:
+	default:
+		return 0.0;
+	}
+}
+
+bool AudioStream::is_monophonic() const
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		return true;
+	case KIND_POLYPHONIC:
+		if (poly_data && poly_data->mode == MODE_RANDOMIZER) {
+			for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
+				if (entry.first.is_valid() && entry.first->is_monophonic()) {
+					return true;
+				}
+			}
+			return false;
+		}
+		return true;
+	default:
+		return false;
+	}
+}
+
+Ref<AudioStreamPlayback> AudioStream::instantiate_playback()
+{
+	switch (kind) {
+	case KIND_GENERATOR: {
+		ERR_FAIL_COND_V(!gen_data, Ref<AudioStreamPlayback>());
+		Ref<AudioStreamPlayback> playback;
+		playback.instantiate(AudioStreamPlayback::KIND_GENERATOR);
+		playback->gen_state->generator = Ref<AudioStream>(this);
+		gen_data->playbacks.insert(playback.ptr());
+		if (gen_data->source_mode == SOURCE_BUFFER) {
+			uint32_t target_buffer_size = _get_target_rate() * gen_data->buffer_len;
+			playback->gen_state->buffer.resize(Math::nearest_shift(target_buffer_size));
+			playback->gen_state->buffer.clear();
+		}
+		return playback;
+	}
+	case KIND_POLYPHONIC: {
+		ERR_FAIL_COND_V(!poly_data, Ref<AudioStreamPlayback>());
+		if (poly_data->mode == MODE_RANDOMIZER) {
+			switch (poly_data->playback_mode) {
+			case PLAYBACK_RANDOM:
+				return _instance_playback_random();
+			case PLAYBACK_RANDOM_NO_REPEATS:
+				return _instance_playback_no_repeats();
+			case PLAYBACK_SEQUENTIAL:
+				return _instance_playback_sequential();
+			default:
+				ERR_FAIL_V_MSG(nullptr, "Unhandled playback mode.");
+			}
+		}
+		Ref<AudioStreamPlayback> playback;
+		playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
+		playback->poly_state->mode = MODE_POLYPHONIC;
+		playback->poly_state->parent_stream = Ref<AudioStream>(this);
+		playback->poly_state->streams.resize(poly_data->polyphony);
+		return playback;
+	}
+	case KIND_WAV: {
+		ERR_FAIL_COND_V(!wav_data, Ref<AudioStreamPlayback>());
+		Ref<AudioStreamPlayback> sample;
+		sample.instantiate(AudioStreamPlayback::KIND_WAV);
+		sample->wav_state->base = Ref<AudioStream>(this);
+		if (wav_data->format == FORMAT_QOA) {
+			uint32_t ffp = qoa_decode_header(
+				wav_data->data.ptr(), wav_data->data.size(), &sample->wav_state->qoa_desc_val);
+			ERR_FAIL_COND_V(ffp != 8, Ref<AudioStreamPlayback>());
+			sample->wav_state->qoa_frame_len = qoa_max_frame_size(&sample->wav_state->qoa_desc_val);
+			uint32_t samples_len =
+				MIN(sample->wav_state->qoa_desc_val.samples + 1, (uint32_t)QOA_FRAME_LEN);
+			uint32_t dec_len = sample->wav_state->qoa_desc_val.channels * samples_len;
+			sample->wav_state->qoa_dec.resize(dec_len);
+		}
+		return sample;
+	}
+	case KIND_MP3:
+	case KIND_OGG_VORBIS:
+		return _instantiate_compressed_playback();
+	case KIND_INTERACTIVE:
+		return _instantiate_interactive_playback();
+	case KIND_EMPTY:
+	default:
+		return Ref<AudioStreamPlayback>();
+	}
+}
+
+void AudioStream::set_mix_rate(float p_mix_rate)
+{
+	if (kind == KIND_GENERATOR && gen_data) {
+		gen_data->mix_rate = p_mix_rate;
+	} else if (kind == KIND_WAV && wav_data) {
+		ERR_FAIL_COND(p_mix_rate <= 0.0f);
+		wav_data->mix_rate = (uint32_t)p_mix_rate;
+	}
+}
+
+float AudioStream::get_mix_rate() const
+{
+	if (kind == KIND_GENERATOR && gen_data) {
+		return gen_data->mix_rate;
+	}
+	if (kind == KIND_WAV && wav_data) {
+		return (float)wav_data->mix_rate;
+	}
+	return 44100.0f;
+}
+
+void AudioStream::set_data(const Vector<uint8_t>& p_data)
+{
+	if (kind == KIND_WAV && wav_data) {
+		AudioServer::lock();
+		wav_data->data = p_data;
+		AudioServer::unlock();
+	} else if (kind == KIND_MP3) {
+		_set_mp3_data(p_data);
+	}
+}
+
+Vector<uint8_t> AudioStream::get_data() const
+{
+	if (kind == KIND_WAV && wav_data) {
+		return Vector<uint8_t>(wav_data->data);
+	}
+	if (kind == KIND_MP3) {
+		return _get_mp3_data();
+	}
+	return Vector<uint8_t>();
+}
+
+void AudioStream::set_loop(bool p_enable)
+{
+	if (kind == KIND_MP3 || kind == KIND_OGG_VORBIS) {
+		_set_compressed_loop(p_enable);
+	} else if (kind == KIND_INTERACTIVE) {
+		_set_interactive_loop(p_enable);
+	}
+}
+
+///////////////////////////////////////
+// KIND_GENERATOR
+
+void AudioStream::set_source_mode(SourceMode p_mode)
+{
+	ERR_FAIL_COND(!gen_data);
+	ERR_FAIL_UNSIGNED_INDEX(p_mode, 2);
+	if (gen_data->source_mode == p_mode) {
+		return;
+	}
+	AudioServer::lock();
+	gen_data->source_mode = p_mode;
+	for (AudioStreamPlayback* pb : gen_data->playbacks) {
+		pb->stop();
+		if (gen_data->source_mode == SOURCE_BUFFER && pb->gen_state &&
+			pb->gen_state->buffer.size() == 0) {
+			uint32_t target_buffer_size = _get_target_rate() * gen_data->buffer_len;
+			pb->gen_state->buffer.resize(Math::nearest_shift(target_buffer_size));
+			pb->gen_state->buffer.clear();
+		}
+	}
+	AudioServer::unlock();
+}
+
+AudioStream::SourceMode AudioStream::get_source_mode() const
+{
+	return gen_data ? gen_data->source_mode : SOURCE_BUFFER;
+}
+
+void AudioStream::set_mix_rate_mode(GeneratorMixRate p_mix_rate_mode)
+{
+	ERR_FAIL_COND(!gen_data);
+	ERR_FAIL_INDEX(p_mix_rate_mode, MIX_RATE_MAX);
+	gen_data->mix_rate_mode = p_mix_rate_mode;
+}
+
+AudioStream::GeneratorMixRate AudioStream::get_mix_rate_mode() const
+{
+	return gen_data ? gen_data->mix_rate_mode : MIX_RATE_CUSTOM;
+}
+
+void AudioStream::set_buffer_length(float p_seconds)
+{
+	if (gen_data) {
+		gen_data->buffer_len = p_seconds;
+	}
+}
+
+float AudioStream::get_buffer_length() const
+{
+	return gen_data ? gen_data->buffer_len : 0.5f;
+}
+
+float AudioStream::_get_target_rate() const
+{
+	if (!gen_data) {
+		return 44100.0f;
+	}
+	switch (gen_data->mix_rate_mode) {
+	case MIX_RATE_OUTPUT:
+		return AudioServer::get_mix_rate();
+	case MIX_RATE_INPUT:
+		return AudioServer::get_input_mix_rate();
+	default:
+		return gen_data->mix_rate;
+	}
+}
+
+void AudioStream::set_polyphonic_mode(PolyphonicMode p_mode)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_UNSIGNED_INDEX(p_mode, 2);
+	poly_data->mode = p_mode;
+}
+
+AudioStream::PolyphonicMode AudioStream::get_polyphonic_mode() const
+{
+	return poly_data ? poly_data->mode : MODE_POLYPHONIC;
+}
+
+void AudioStream::set_polyphony(int p_voices)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_COND(p_voices < 0 || p_voices > 128);
+	poly_data->polyphony = p_voices;
+}
+
+int AudioStream::get_polyphony() const
+{
+	return poly_data ? poly_data->polyphony : 32;
+}
+
+void AudioStream::add_stream(int p_index, Ref<AudioStream> p_stream, float p_weight)
+{
+	ERR_FAIL_COND(!poly_data);
+	if (p_index < 0) {
+		p_index = poly_data->audio_stream_pool.size();
+	}
+	ERR_FAIL_COND(p_index > poly_data->audio_stream_pool.size());
+	poly_data->audio_stream_pool.insert(p_index, PolyphonicData::PoolEntry(p_stream, p_weight));
+}
+
+void AudioStream::move_stream(int p_index_from, int p_index_to)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_INDEX(p_index_from, poly_data->audio_stream_pool.size());
+	if (p_index_to < 0) {
+		p_index_to = poly_data->audio_stream_pool.size() - 1;
+	}
+	ERR_FAIL_INDEX(p_index_to, poly_data->audio_stream_pool.size());
+	PolyphonicData::PoolEntry entry = poly_data->audio_stream_pool[p_index_from];
+	poly_data->audio_stream_pool.remove_at(p_index_from);
+	poly_data->audio_stream_pool.insert(p_index_to, entry);
+}
+
+void AudioStream::remove_stream(int p_index)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
+	poly_data->audio_stream_pool.remove_at(p_index);
+}
+
+void AudioStream::set_stream(int p_index, Ref<AudioStream> p_stream)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
+	poly_data->audio_stream_pool.write[p_index].first = p_stream;
+}
+
+Ref<AudioStream> AudioStream::get_stream(int p_index) const
+{
+	ERR_FAIL_COND_V(!poly_data, nullptr);
+	ERR_FAIL_INDEX_V(p_index, poly_data->audio_stream_pool.size(), nullptr);
+	return poly_data->audio_stream_pool[p_index].first;
+}
+
+void AudioStream::set_stream_probability_weight(int p_index, float p_weight)
+{
+	ERR_FAIL_COND(!poly_data);
+	ERR_FAIL_INDEX(p_index, poly_data->audio_stream_pool.size());
+	poly_data->audio_stream_pool.write[p_index].second = p_weight;
+}
+
+float AudioStream::get_stream_probability_weight(int p_index) const
+{
+	ERR_FAIL_COND_V(!poly_data, 0.0f);
+	ERR_FAIL_INDEX_V(p_index, poly_data->audio_stream_pool.size(), 0.0f);
+	return poly_data->audio_stream_pool[p_index].second;
+}
+
+void AudioStream::set_streams_count(int p_count)
+{
+	ERR_FAIL_COND(!poly_data);
+	int prev = poly_data->audio_stream_pool.size();
+	poly_data->audio_stream_pool.resize(p_count);
+	for (int i = prev; i < p_count; i++) {
+		poly_data->audio_stream_pool.write[i].second = 1.0f;
+	}
+}
+
+int AudioStream::get_streams_count() const
+{
+	return poly_data ? poly_data->audio_stream_pool.size() : 0;
+}
+
+void AudioStream::set_random_pitch(float p_pitch)
+{
+	if (poly_data) {
+		poly_data->random_pitch_scale = MAX(1.0f, p_pitch);
+	}
+}
+
+float AudioStream::get_random_pitch() const
+{
+	return poly_data ? poly_data->random_pitch_scale : 1.0f;
+}
+
+void AudioStream::set_random_pitch_semitones(float p_semitones)
+{
+	if (poly_data) {
+		poly_data->random_pitch_scale = powf(2.0f, p_semitones * 0.08333333f);
+	}
+}
+
+float AudioStream::get_random_pitch_semitones() const
+{
+	return poly_data ? (12.0f * log2f(MAX(1.0f, poly_data->random_pitch_scale))) : 0.0f;
+}
+
+void AudioStream::set_random_volume_offset_db(float p_volume_offset_db)
+{
+	if (poly_data) {
+		poly_data->random_volume_offset_db = MAX(0.0f, p_volume_offset_db);
+	}
+}
+
+float AudioStream::get_random_volume_offset_db() const
+{
+	return poly_data ? poly_data->random_volume_offset_db : 0.0f;
+}
+
+void AudioStream::set_playback_mode(RandomizerPlaybackMode p_playback_mode)
+{
+	if (poly_data) {
+		poly_data->playback_mode = p_playback_mode;
+	}
+}
+
+AudioStream::RandomizerPlaybackMode AudioStream::get_playback_mode() const
+{
+	return poly_data ? poly_data->playback_mode : PLAYBACK_RANDOM_NO_REPEATS;
+}
+
+Ref<AudioStreamPlayback> AudioStream::_instance_playback_random()
+{
+	Ref<AudioStreamPlayback> playback;
+	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
+	playback->poly_state->mode = MODE_RANDOMIZER;
+	playback->poly_state->parent_stream = Ref<AudioStream>(this);
+	poly_data->playbacks.insert(playback.ptr());
+
+	double total_weight = 0.0;
+	Vector<PolyphonicData::PoolEntry> local_pool;
+	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
+		if (entry.first.is_valid() && entry.second > 0) {
+			local_pool.push_back(entry);
+			total_weight += entry.second;
+		}
+	}
+	if (local_pool.is_empty()) {
+		return playback;
+	}
+	double chosen_cumulative_weight = Math::random(0.0, total_weight);
+	double cumulative_weight = 0.0;
+	for (PolyphonicData::PoolEntry& entry : local_pool) {
+		cumulative_weight += entry.second;
+		if (cumulative_weight > chosen_cumulative_weight) {
+			playback->poly_state->randomizer_playback = entry.first->instantiate_playback();
+			poly_data->last_playback = entry.first;
+			break;
+		}
+	}
+	if (playback->poly_state->randomizer_playback.is_null()) {
+		poly_data->last_playback = local_pool[local_pool.size() - 1].first;
+		playback->poly_state->randomizer_playback =
+			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
+	}
+	return playback;
+}
+
+Ref<AudioStreamPlayback> AudioStream::_instance_playback_no_repeats()
+{
+	double total_weight = 0.0;
+	Vector<PolyphonicData::PoolEntry> local_pool;
+	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
+		if (entry.first == poly_data->last_playback) {
+			continue;
+		}
+		if (entry.first.is_valid() && entry.second > 0) {
+			local_pool.push_back(entry);
+			total_weight += entry.second;
+		}
+	}
+	if (local_pool.is_empty()) {
+		return _instance_playback_random();
+	}
+
+	Ref<AudioStreamPlayback> playback;
+	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
+	playback->poly_state->mode = MODE_RANDOMIZER;
+	playback->poly_state->parent_stream = Ref<AudioStream>(this);
+	poly_data->playbacks.insert(playback.ptr());
+
+	double chosen_cumulative_weight = Math::random(0.0, total_weight);
+	double cumulative_weight = 0.0;
+	for (PolyphonicData::PoolEntry& entry : local_pool) {
+		cumulative_weight += entry.second;
+		if (cumulative_weight > chosen_cumulative_weight) {
+			poly_data->last_playback = entry.first;
+			playback->poly_state->randomizer_playback = entry.first->instantiate_playback();
+			break;
+		}
+	}
+	if (playback->poly_state->randomizer_playback.is_null()) {
+		poly_data->last_playback = local_pool[local_pool.size() - 1].first;
+		playback->poly_state->randomizer_playback =
+			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
+	}
+	return playback;
+}
+
+Ref<AudioStreamPlayback> AudioStream::_instance_playback_sequential()
+{
+	Ref<AudioStreamPlayback> playback;
+	playback.instantiate(AudioStreamPlayback::KIND_POLYPHONIC);
+	playback->poly_state->mode = MODE_RANDOMIZER;
+	playback->poly_state->parent_stream = Ref<AudioStream>(this);
+	poly_data->playbacks.insert(playback.ptr());
+
+	Vector<Ref<AudioStream>> local_pool;
+	for (const PolyphonicData::PoolEntry& entry : poly_data->audio_stream_pool) {
+		if (entry.first.is_null()) {
+			continue;
+		}
+		if (local_pool.has(entry.first)) {
+			WARN_PRINT("Duplicate stream in sequential playback pool");
+			continue;
+		}
+		local_pool.push_back(entry.first);
+	}
+	if (local_pool.is_empty()) {
+		return playback;
+	}
+	bool found_last_stream = false;
+	for (Ref<AudioStream>& entry : local_pool) {
+		if (found_last_stream) {
+			poly_data->last_playback = entry;
+			playback->poly_state->randomizer_playback = entry->instantiate_playback();
+			break;
+		}
+		if (entry == poly_data->last_playback) {
+			found_last_stream = true;
+		}
+	}
+	if (playback->poly_state->randomizer_playback.is_null()) {
+		poly_data->last_playback = local_pool[0];
+		playback->poly_state->randomizer_playback = local_pool.write[0]->instantiate_playback();
+	}
+	return playback;
+}
+
+// ---------------------------------------------------------------------------
+// AudioStreamPlayback
+// ---------------------------------------------------------------------------
+
+PackedVector2Array AudioStreamPlayback::_mix_audio_bind(float p_rate_scale, int p_frames)
+{
+	Vector<AudioFrame> frames = mix_audio(p_rate_scale, p_frames);
+
+	PackedVector2Array res;
+	res.resize(frames.size());
+
+	Vector2* res_ptrw = res.ptrw();
+	for (int i = 0; i < frames.size(); i++) {
+		res_ptrw[i] = Vector2(frames[i].left, frames[i].right);
+	}
+
+	return res;
+}
+
+Vector<AudioFrame> AudioStreamPlayback::mix_audio(float p_rate_scale, int p_frames)
+{
+	Vector<AudioFrame> res;
+	res.resize(p_frames);
+
+	int frames = mix(res.ptrw(), p_rate_scale, p_frames);
+	res.resize(frames);
+
+	return res;
+}
+
+void AudioStreamPlayback::start_playback(double p_from_pos) { start(p_from_pos); }
+
+void AudioStreamPlayback::stop_playback() { stop(); }
+
+void AudioStreamPlayback::seek_playback(double p_time) { seek(p_time); }
+
+void AudioStreamPlayback::set_sample_playback(const Ref<AudioSamplePlayback>& p_playback)
+{
+	sample_playback = p_playback;
+	if (sample_playback.is_valid()) {
+		sample_playback->stream_playback = Ref<AudioStreamPlayback>(this);
+	}
+}
+
+AudioStreamPlayback::AudioStreamPlayback(Kind p_kind) : kind(p_kind)
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		gen_state = memnew(GeneratorState);
+		break;
+	case KIND_POLYPHONIC:
+		poly_state = memnew(PolyphonicState);
+		break;
+	case KIND_WAV:
+		wav_state = memnew(WAVState);
+		break;
+	case KIND_COMPRESSED:
+		_init_compressed_state();
+		break;
+	case KIND_INTERACTIVE:
+		_init_interactive_state();
+		break;
+	case KIND_EMPTY:
+	default:
+		break;
+	}
+}
+
+AudioStreamPlayback::~AudioStreamPlayback()
+{
+	if (sample_playback.is_valid() && likely(AudioServer::is_initialized())) {
+		AudioServer::stop_sample_playback(sample_playback);
+	}
+	if (gen_state) {
+		if (gen_state->generator.is_valid() && gen_state->generator->gen_data) {
+			gen_state->generator->gen_data->playbacks.erase(this);
+		}
+		stop();
+		memdelete(gen_state);
+		gen_state = nullptr;
+	}
+	if (poly_state) {
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER &&
+			poly_state->parent_stream.is_valid() && poly_state->parent_stream->poly_data) {
+			poly_state->parent_stream->poly_data->playbacks.erase(this);
+		}
+		memdelete(poly_state);
+		poly_state = nullptr;
+	}
+	if (wav_state) {
+		memdelete(wav_state);
+		wav_state = nullptr;
+	}
+	if (comp_state) {
+		_free_compressed_state();
+	}
+	if (inter_state) {
+		_free_interactive_state();
+	}
+}
+
+void AudioStreamPlayback::begin_resample()
+{
+	internal_buffer[0] = AudioFrame(0.0, 0.0);
+	internal_buffer[1] = AudioFrame(0.0, 0.0);
+	internal_buffer[2] = AudioFrame(0.0, 0.0);
+	internal_buffer[3] = AudioFrame(0.0, 0.0);
+	_mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
+	mix_offset = 0;
+}
+
+int AudioStreamPlayback::_mix_resampled(AudioFrame* p_buffer, float p_rate_scale, int p_frames)
+{
+	float srate = get_stream_sampling_rate();
+	if (srate <= 0.0f) {
+		return 0;
+	}
+	float target_rate = AudioServer::get_mix_rate();
+	float playback_speed_scale = AudioServer::get_playback_speed_scale();
+
+	uint64_t mix_increment = uint64_t(
+		((srate * p_rate_scale * playback_speed_scale) / double(target_rate)) *
+		double(FP_LEN));
+
+	int mixed_frames_total = -1;
+
+	int i;
+	for (i = 0; i < p_frames; i++) {
+		uint32_t idx = CUBIC_INTERP_HISTORY + uint32_t(mix_offset >> FP_BITS);
+		float mu = (mix_offset & FP_MASK) / float(FP_LEN);
+		AudioFrame y0 = internal_buffer[idx - 3];
+		AudioFrame y1 = internal_buffer[idx - 2];
+		AudioFrame y2 = internal_buffer[idx - 1];
+		AudioFrame y3 = internal_buffer[idx - 0];
+
+		if (idx >= internal_buffer_end && mixed_frames_total == -1) {
+			mixed_frames_total = i;
+		}
+
+		float mu2 = mu * mu;
+		float h11 = mu2 * (mu - 1);
+		float z = mu2 - h11;
+		float h01 = z - h11;
+		float h10 = mu - z;
+
+		p_buffer[i] = y1 + (y2 - y1) * h01 + ((y2 - y0) * h10 + (y3 - y1) * h11) * 0.5;
+
+		mix_offset += mix_increment;
+
+		while ((mix_offset >> FP_BITS) >= INTERNAL_BUFFER_LEN) {
+			internal_buffer[0] = internal_buffer[INTERNAL_BUFFER_LEN + 0];
+			internal_buffer[1] = internal_buffer[INTERNAL_BUFFER_LEN + 1];
+			internal_buffer[2] = internal_buffer[INTERNAL_BUFFER_LEN + 2];
+			internal_buffer[3] = internal_buffer[INTERNAL_BUFFER_LEN + 3];
+			int mixed_frames = _mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
+			if (mixed_frames != INTERNAL_BUFFER_LEN) {
+				internal_buffer_end = mixed_frames;
+			} else {
+				internal_buffer_end = (unsigned int)-1;
+			}
+			mix_offset -= (INTERNAL_BUFFER_LEN << FP_BITS);
+		}
+	}
+	if (mixed_frames_total == -1 && i == p_frames) {
+		mixed_frames_total = p_frames;
+	}
+	return mixed_frames_total;
+}
+
+int AudioStreamPlayback::_mix_internal(AudioFrame* p_buffer, int p_frames)
+{
+	switch (kind) {
+	case KIND_GENERATOR: {
+		if (!gen_state || !gen_state->active || gen_state->generator.is_null() ||
+			!gen_state->generator->gen_data) {
+			return 0;
+		}
+		if (gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
+			return 0;
+		}
+		int read_amount = MIN(p_frames, gen_state->buffer.data_left());
+		gen_state->buffer.read(p_buffer, read_amount);
+		if (read_amount < p_frames) {
+			for (int i = read_amount; i < p_frames; i++) {
+				p_buffer[i] = AudioFrame(0, 0);
+			}
+			gen_state->skips++;
+		}
+		gen_state->mixed += p_frames / gen_state->generator->_get_target_rate();
+		return p_frames;
+	}
+	case KIND_WAV:
+		return _mix_wav_internal(p_buffer, p_frames);
+	case KIND_COMPRESSED:
+		return _mix_compressed_internal(p_buffer, p_frames);
+	default:
+		return 0;
+	}
+}
+
+float AudioStreamPlayback::get_stream_sampling_rate() const
+{
+	switch (kind) {
+	case KIND_GENERATOR: {
+		if (!gen_state || gen_state->generator.is_null() || !gen_state->generator->gen_data) {
+			return 44100.0f;
+		}
+		if (gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
+			return AudioDriverManager::get_active_driver()->get_input_mix_rate();
+		}
+		return gen_state->generator->_get_target_rate();
+	}
+	case KIND_WAV:
+		return (wav_state && wav_state->base.is_valid() && wav_state->base->wav_data)
+			? (float)wav_state->base->wav_data->mix_rate
+			: 0.0f;
+	case KIND_COMPRESSED:
+		return _get_compressed_sampling_rate();
+	default:
+		return 0.0f;
+	}
+}
+
+int AudioStreamPlayback::mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames)
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+	case KIND_WAV:
+	case KIND_COMPRESSED:
+		return _mix_resampled(p_buffer, p_rate_scale, p_frames);
+	case KIND_INTERACTIVE:
+		return _mix_interactive(p_buffer, p_rate_scale, p_frames);
+	case KIND_POLYPHONIC: {
+		if (!poly_state) {
+			return 0;
+		}
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
+			if (poly_state->randomizer_playing.is_valid()) {
+				int mixed_samples = poly_state->randomizer_playing->mix(
+					p_buffer, p_rate_scale * poly_state->pitch_scale, p_frames);
+				for (int samp = 0; samp < mixed_samples; samp++) {
+					p_buffer[samp] *= poly_state->volume_scale;
+				}
+				return mixed_samples;
+			}
+			for (int i = 0; i < p_frames; i++) {
+				p_buffer[i] = AudioFrame(0, 0);
+			}
+			return p_frames;
+		}
+
+		if (!poly_state->active) {
+			return 0;
+		}
+
+		for (int i = 0; i < p_frames; i++) {
+			p_buffer[i] = AudioFrame(0, 0);
+		}
+
+		for (PolyphonicVoice& s : poly_state->streams) {
+			if (!s.active.is_set()) {
+				continue;
+			}
+
+			if (s.stream_playback->get_is_sample()) {
+				if (s.finish_request.is_set()) {
+					s.active.clear();
+					AudioServer::stop_sample_playback(s.stream_playback->get_sample_playback());
+				}
+				continue;
+			}
+
+			float volume_db = s.volume_db;
+			float next_volume = Math::db_to_linear(volume_db);
+			s.prev_volume_db = volume_db;
+
+			if (s.finish_request.is_set()) {
+				if (s.pending_play.is_set()) {
+					s.active.clear();
+					continue;
+				}
+				next_volume = 0;
+			}
+
+			if (s.pending_play.is_set()) {
+				s.stream_playback->start(s.play_offset);
+				s.pending_play.clear();
+			}
+			float prev_volume = Math::db_to_linear(s.prev_volume_db);
+			float volume_inc = (next_volume - prev_volume) / float(p_frames);
+
+			int todo = p_frames;
+			int offset = 0;
+			float volume = prev_volume;
+			bool stream_done = false;
+
+			while (todo) {
+				int to_mix = MIN(todo, int(INTERNAL_BUFFER_LEN));
+				int mixed = s.stream_playback->mix(
+					poly_state->mix_buffer, p_rate_scale * s.pitch_scale, to_mix);
+
+				for (int i = 0; i < to_mix; i++) {
+					p_buffer[offset + i] += poly_state->mix_buffer[i] * volume;
+					volume += volume_inc;
+				}
+
+				if (mixed < to_mix) {
+					s.active.clear();
+					stream_done = true;
+					break;
+				}
+
+				todo -= to_mix;
+				offset += to_mix;
+			}
+
+			if (!stream_done && s.finish_request.is_set()) {
+				s.active.clear();
+			}
+		}
+
+		return p_frames;
+	}
+	case KIND_EMPTY:
+	default:
+		return _mix_resampled(p_buffer, p_rate_scale, p_frames);
+	}
+}
+
+void AudioStreamPlayback::start(double p_from_pos)
+{
+	switch (kind) {
+	case KIND_GENERATOR: {
+		if (!gen_state) {
+			return;
+		}
+		if (gen_state->generator.is_valid() && gen_state->generator->gen_data &&
+			gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
+			if (gen_state->active) {
+				return;
+			}
+			gen_state->input_ofs = 0;
+			if (AudioServer::set_input_device_active(true) == OK) {
+				gen_state->active = true;
+				gen_state->using_microphone = true;
+				begin_resample();
+			}
+			return;
+		}
+		if (gen_state->mixed == 0.0f) {
+			begin_resample();
+		}
+		gen_state->skips = 0;
+		gen_state->active = true;
+		gen_state->mixed = 0.0f;
+	} break;
+	case KIND_POLYPHONIC: {
+		if (!poly_state) {
+			return;
+		}
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
+			poly_state->randomizer_playing = poly_state->randomizer_playback;
+			if (poly_state->parent_stream.is_valid() && poly_state->parent_stream->poly_data) {
+				const AudioStream::PolyphonicData& pd = *poly_state->parent_stream->poly_data;
+				float range_from = Math::log(1.0f / pd.random_pitch_scale);
+				float range_to = Math::log(pd.random_pitch_scale);
+				poly_state->pitch_scale = Math::exp(range_from + Math::randf() * (range_to - range_from));
+
+				float vol_from = -pd.random_volume_offset_db;
+				float vol_to = pd.random_volume_offset_db;
+				float volume_offset_db = vol_from + Math::randf() * (vol_to - vol_from);
+				poly_state->volume_scale = Math::db_to_linear(volume_offset_db);
+			} else {
+				poly_state->pitch_scale = 1.0f;
+				poly_state->volume_scale = 1.0f;
+			}
+			if (poly_state->randomizer_playing.is_valid()) {
+				poly_state->randomizer_playing->start(p_from_pos);
+			}
+			return;
+		}
+		if (poly_state->active) {
+			stop();
+		}
+		poly_state->active = true;
+	} break;
+	case KIND_WAV:
+		_start_wav(p_from_pos);
+		break;
+	case KIND_COMPRESSED:
+		_start_compressed(p_from_pos);
+		break;
+	case KIND_INTERACTIVE:
+		_start_interactive(p_from_pos);
+		break;
+	case KIND_EMPTY:
+	default:
+		break;
+	}
+}
+
+void AudioStreamPlayback::stop()
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		if (gen_state && gen_state->active) {
+			if (gen_state->using_microphone) {
+				AudioServer::set_input_device_active(false);
+				gen_state->using_microphone = false;
+			}
+			gen_state->active = false;
+		}
+		break;
+	case KIND_POLYPHONIC: {
+		if (!poly_state) {
+			return;
+		}
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
+			if (poly_state->randomizer_playing.is_valid()) {
+				poly_state->randomizer_playing->stop();
+			}
+			return;
+		}
+		if (!poly_state->active) {
+			return;
+		}
+		bool locked = false;
+		for (PolyphonicVoice& s : poly_state->streams) {
+			if (s.active.is_set() && !locked) {
+				locked = true;
+				AudioServer::lock();
+			}
+			s.active.clear();
+			s.finish_request.clear();
+			s.stream_playback.unref();
+			s.stream.unref();
+		}
+		if (locked) {
+			AudioServer::unlock();
+		}
+		poly_state->active = false;
+	} break;
+	case KIND_WAV:
+		if (wav_state) {
+			wav_state->active = false;
+		}
+		break;
+	case KIND_COMPRESSED:
+		_stop_compressed();
+		break;
+	case KIND_INTERACTIVE:
+		_stop_interactive();
+		break;
+	case KIND_EMPTY:
+	default:
+		break;
+	}
+}
+
+bool AudioStreamPlayback::is_playing() const
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		return gen_state && gen_state->active;
+	case KIND_POLYPHONIC:
+		if (!poly_state) {
+			return false;
+		}
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
+			return poly_state->randomizer_playing.is_valid() &&
+				   poly_state->randomizer_playing->is_playing();
+		}
+		return poly_state->active;
+	case KIND_WAV:
+		return wav_state && wav_state->active;
+	case KIND_COMPRESSED:
+		return _is_compressed_playing();
+	case KIND_INTERACTIVE:
+		return _is_interactive_playing();
+	case KIND_EMPTY:
+	default:
+		return false;
+	}
+}
+
+int AudioStreamPlayback::get_loop_count() const
+{
+	switch (kind) {
+	case KIND_POLYPHONIC:
+		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
+			poly_state->randomizer_playing.is_valid()) {
+			return poly_state->randomizer_playing->get_loop_count();
+		}
+		return 0;
+	case KIND_COMPRESSED:
+		return _get_compressed_loop_count();
+	case KIND_INTERACTIVE:
+		return _get_interactive_loop_count();
+	default:
+		return 0;
+	}
+}
+
+double AudioStreamPlayback::get_playback_position() const
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		if (!gen_state) {
+			return 0.0;
+		}
+		if (gen_state->generator.is_valid() && gen_state->generator->gen_data &&
+			gen_state->generator->gen_data->source_mode == AudioStream::SOURCE_MICROPHONE) {
+			return 0.0;
+		}
+		return gen_state->mixed;
+	case KIND_POLYPHONIC:
+		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
+			poly_state->randomizer_playing.is_valid()) {
+			return poly_state->randomizer_playing->get_playback_position();
+		}
+		return 0.0;
+	case KIND_WAV:
+		return (wav_state && wav_state->base.is_valid() && wav_state->base->wav_data &&
+				wav_state->base->wav_data->mix_rate > 0)
+			? double(wav_state->offset) / wav_state->base->wav_data->mix_rate
+			: 0.0;
+	case KIND_COMPRESSED:
+		return _get_compressed_playback_position();
+	case KIND_INTERACTIVE:
+		return _get_interactive_playback_position();
+	default:
+		return 0.0;
+	}
+}
+
+void AudioStreamPlayback::seek(double p_time)
+{
+	switch (kind) {
+	case KIND_POLYPHONIC:
+		if (poly_state && poly_state->mode == AudioStream::MODE_RANDOMIZER &&
+			poly_state->randomizer_playing.is_valid()) {
+			poly_state->randomizer_playing->seek(p_time);
+		}
+		break;
+	case KIND_WAV:
+		_seek_wav(p_time);
+		break;
+	case KIND_COMPRESSED:
+		_seek_compressed(p_time);
+		break;
+	case KIND_INTERACTIVE:
+		_seek_interactive(p_time);
+		break;
+	default:
+		break;
+	}
+}
+
+void AudioStreamPlayback::tag_used_streams()
+{
+	switch (kind) {
+	case KIND_GENERATOR:
+		if (gen_state && gen_state->generator.is_valid()) {
+			gen_state->generator->tag_used(0);
+		}
+		break;
+	case KIND_POLYPHONIC:
+		if (!poly_state) {
+			return;
+		}
+		if (poly_state->mode == AudioStream::MODE_RANDOMIZER) {
+			Ref<AudioStreamPlayback> p = poly_state->randomizer_playing;
+			if (p.is_valid()) {
+				p->tag_used_streams();
+			}
+			if (poly_state->parent_stream.is_valid()) {
+				poly_state->parent_stream->tag_used(0);
+			}
+			return;
+		}
+		for (PolyphonicVoice& s : poly_state->streams) {
+			if (s.active.is_set()) {
+				s.stream_playback->tag_used_streams();
+			}
+		}
+		break;
+	case KIND_WAV:
+		if (wav_state && wav_state->base.is_valid()) {
+			wav_state->base->tag_used(get_playback_position());
+		}
+		break;
+	case KIND_COMPRESSED:
+		_tag_compressed_streams();
+		break;
+	case KIND_INTERACTIVE:
+		_tag_interactive_streams();
+		break;
+	default:
+		break;
+	}
+}
+
+bool AudioStreamPlayback::push_frame(const Vector2& p_frame)
+{
+	if (!gen_state || gen_state->buffer.space_left() < 1) {
+		return false;
+	}
+	AudioFrame f(p_frame);
+	gen_state->buffer.write(&f, 1);
+	return true;
+}
+
+bool AudioStreamPlayback::can_push_buffer(int p_frames) const
+{
+	return gen_state && gen_state->buffer.space_left() >= p_frames;
+}
+
+bool AudioStreamPlayback::push_buffer(const PackedVector2Array& p_frames)
+{
+	if (!gen_state) {
+		return false;
+	}
+	int to_write = p_frames.size();
+	if (gen_state->buffer.space_left() < to_write) {
+		return false;
+	}
+
+	const Vector2* r = p_frames.ptr();
+	if constexpr (sizeof(real_t) == 4) {
+		gen_state->buffer.write((const AudioFrame*)r, to_write);
+	} else {
+		AudioFrame buf[2048];
+		int ofs = 0;
+		while (to_write) {
+			int w = MIN(to_write, 2048);
+			for (int i = 0; i < w; i++) {
+				buf[i] = AudioFrame(r[i + ofs]);
+			}
+			gen_state->buffer.write(buf, w);
+			ofs += w;
+			to_write -= w;
+		}
+	}
+	return true;
+}
+
+int AudioStreamPlayback::get_frames_available() const
+{
+	return gen_state ? gen_state->buffer.space_left() : 0;
+}
+
+int AudioStreamPlayback::get_skips() const
+{
+	return gen_state ? gen_state->skips : 0;
+}
+
+void AudioStreamPlayback::clear_buffer()
+{
+	ERR_FAIL_COND(!gen_state || gen_state->active);
+	gen_state->buffer.clear();
+	gen_state->mixed = 0.0f;
+}
+
+AudioStreamPlayback::PolyphonicID AudioStreamPlayback::play_stream(
+	const Ref<AudioStream>& p_stream, float p_from_offset, float p_volume_db, float p_pitch_scale,
+	AudioServer::PlaybackType p_playback_type, const String& p_bus)
+{
+	ERR_FAIL_COND_V(!poly_state || p_stream.is_null(), INVALID_ID);
+
+	AudioServer::PlaybackType pb_type =
+		p_playback_type == AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT
+			? AudioServer::get_default_playback_type()
+			: p_playback_type;
+
+	for (uint32_t i = 0; i < poly_state->streams.size(); i++) {
+		PolyphonicVoice& slot = poly_state->streams[i];
+		if (slot.active.is_set() && slot.stream_playback->get_is_sample()) {
+			Ref<AudioSamplePlayback> active_sample_playback =
+				slot.stream_playback->get_sample_playback();
+			if (active_sample_playback.is_null() ||
+				!AudioServer::is_sample_playback_active(active_sample_playback)) {
+				slot.active.clear();
+			}
+		}
+
+		if (!slot.active.is_set()) {
+			slot.stream = p_stream;
+			slot.stream_playback = slot.stream->instantiate_playback();
+			slot.play_offset = p_from_offset;
+			slot.volume_db = p_volume_db;
+			slot.prev_volume_db = p_volume_db;
+			slot.pitch_scale = p_pitch_scale;
+			slot.id = poly_state->id_counter++;
+			slot.finish_request.clear();
+			slot.pending_play.set();
+			slot.active.set();
+
+			if (pb_type == AudioServer::PlaybackType::PLAYBACK_TYPE_SAMPLE &&
+				p_stream->can_be_sampled()) {
+				slot.stream_playback->set_is_sample(true);
+				if (!AudioServer::is_stream_registered_as_sample(p_stream)) {
+					AudioServer::register_stream_as_sample(p_stream);
+				}
+				float linear_volume = Math::db_to_linear(p_volume_db);
+				Ref<AudioSamplePlayback> sp;
+				sp.instantiate();
+				sp->stream = slot.stream;
+				sp->offset = p_from_offset;
+				sp->volume_vector.resize(4);
+				sp->volume_vector.write[0] = AudioFrame(linear_volume, linear_volume);
+				sp->volume_vector.write[1] = AudioFrame(linear_volume, 1.0f);
+				sp->volume_vector.write[2] = AudioFrame(linear_volume, linear_volume);
+				sp->volume_vector.write[3] = AudioFrame(linear_volume, linear_volume);
+				sp->bus = p_bus;
+
+				if (slot.stream_playback->get_sample_playback().is_valid()) {
+					AudioServer::stop_playback_stream(slot.stream_playback);
+				}
+
+				slot.stream_playback->set_sample_playback(sp);
+				AudioServer::start_sample_playback(sp);
+			}
+
+			return (PolyphonicID(i) << POLYPHONIC_INDEX_SHIFT) | PolyphonicID(slot.id);
+		}
+	}
+
+	return INVALID_ID;
+}
+
+AudioStreamPlayback::PolyphonicVoice* AudioStreamPlayback::_find_polyphonic_stream(int64_t p_id)
+{
+	if (!poly_state) {
+		return nullptr;
+	}
+	uint32_t index = static_cast<uint64_t>(p_id) >> POLYPHONIC_INDEX_SHIFT;
+	if (index >= poly_state->streams.size() || !poly_state->streams[index].active.is_set()) {
+		return nullptr;
+	}
+	int64_t id = static_cast<uint64_t>(p_id) & POLYPHONIC_ID_MASK;
+	return (poly_state->streams[index].id == id) ? &poly_state->streams[index] : nullptr;
+}
+
+const AudioStreamPlayback::PolyphonicVoice* AudioStreamPlayback::_find_polyphonic_stream(
+	int64_t p_id) const
+{
+	if (!poly_state) {
+		return nullptr;
+	}
+	uint32_t index = static_cast<uint64_t>(p_id) >> POLYPHONIC_INDEX_SHIFT;
+	if (index >= poly_state->streams.size() || !poly_state->streams[index].active.is_set()) {
+		return nullptr;
+	}
+	int64_t id = static_cast<uint64_t>(p_id) & POLYPHONIC_ID_MASK;
+	return (poly_state->streams[index].id == id) ? &poly_state->streams[index] : nullptr;
+}
+
+void AudioStreamPlayback::set_stream_volume(PolyphonicID p_stream_id, float p_volume_db)
+{
+	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
+		s->volume_db = p_volume_db;
+	}
+}
+
+void AudioStreamPlayback::set_stream_pitch_scale(PolyphonicID p_stream_id, float p_pitch_scale)
+{
+	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
+		s->pitch_scale = p_pitch_scale;
+	}
+}
+
+bool AudioStreamPlayback::is_stream_playing(PolyphonicID p_stream_id) const
+{
+	return _find_polyphonic_stream(p_stream_id) != nullptr;
+}
+
+void AudioStreamPlayback::stop_stream(PolyphonicID p_stream_id)
+{
+	if (PolyphonicVoice* s = _find_polyphonic_stream(p_stream_id)) {
+		s->finish_request.set();
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Compressed Audio Modules (MP3, Ogg, Vorbis)
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_MP3_ENABLED)
 #define DR_MP3_FLOAT_OUTPUT
 #define DR_MP3_IMPLEMENTATION
@@ -6646,9 +6644,8 @@ void uninitialize_ogg_module(ModuleInitializationLevel p_level)
 #include "servers/display/display_server.hh"
 #include <vorbis/codec.h>
 
-/*
- * Plain C data structs for compressed MP3 & Ogg Vorbis streams and playbacks
- * (replaces AudioStreamMP3, AudioStreamOggVorbis, and AudioStreamPlaybackCompressed classes).
+/**
+ * Compressed MP3 and Ogg Vorbis stream and playback state.
  */
 struct AudioStream::CompressedData
 {
@@ -7013,6 +7010,87 @@ Ref<AudioStreamPlayback> AudioStream::_instantiate_compressed_playback()
 	return nullptr;
 }
 
+int AudioStreamPlayback::CompressedState::mix_frames_vorbis(AudioFrame* p_buffer, int p_frames)
+{
+	ERR_FAIL_COND_V(!ready, p_frames);
+	if (!have_samples_left) {
+		ogg_packet* packet = nullptr;
+		int err;
+
+		if (!vorbis_data_playback->next_ogg_packet(&packet)) {
+			have_packets_left = false;
+			WARN_PRINT("ran out of packets in stream");
+			return -1;
+		}
+
+		err = vorbis_synthesis(&block, packet);
+		ERR_FAIL_COND_V_MSG(err != 0, p_frames, "Error during vorbis synthesis " + itos(err));
+
+		err = vorbis_synthesis_blockin(&dsp_state, &block);
+		ERR_FAIL_COND_V_MSG(
+			err != 0, p_frames, "Error during vorbis block processing " + itos(err));
+
+		have_packets_left = !packet->e_o_s;
+	}
+
+	float** pcm;
+	int frames = vorbis_synthesis_pcmout(&dsp_state, &pcm);
+	if (frames > p_frames) {
+		frames = p_frames;
+		have_samples_left = true;
+	} else {
+		have_samples_left = false;
+	}
+
+	if (info.channels > 1) {
+		for (int frame = 0; frame < frames; frame++) {
+			p_buffer[frame].left = pcm[0][frame];
+			p_buffer[frame].right = pcm[1][frame];
+		}
+	} else {
+		for (int frame = 0; frame < frames; frame++) {
+			p_buffer[frame].left = pcm[0][frame];
+			p_buffer[frame].right = pcm[0][frame];
+		}
+	}
+	vorbis_synthesis_read(&dsp_state, frames);
+	return frames;
+}
+
+bool AudioStreamPlayback::CompressedState::alloc_vorbis()
+{
+	vorbis_info_init(&info);
+	info_is_allocated = true;
+	vorbis_comment_init(&comment);
+	comment_is_allocated = true;
+
+	ERR_FAIL_COND_V(vorbis_data.is_null(), false);
+	vorbis_data_playback = vorbis_data->instantiate_playback();
+
+	ogg_packet* packet;
+	int err;
+
+	for (int i = 0; i < 3; i++) {
+		if (!vorbis_data_playback->next_ogg_packet(&packet)) {
+			WARN_PRINT("Not enough packets to parse header");
+			return false;
+		}
+		err = vorbis_synthesis_headerin(&info, &comment, packet);
+		ERR_FAIL_COND_V_MSG(err != 0, false, "Error parsing header");
+	}
+
+	err = vorbis_synthesis_init(&dsp_state, &info);
+	ERR_FAIL_COND_V_MSG(err != 0, false, "Error initializing dsp state");
+	dsp_state_is_allocated = true;
+
+	err = vorbis_block_init(&dsp_state, &block);
+	ERR_FAIL_COND_V_MSG(err != 0, false, "Error initializing block");
+	block_is_allocated = true;
+
+	ready = true;
+	return true;
+}
+
 void AudioStreamPlayback::_init_compressed_state()
 {
 	if (!comp_state) {
@@ -7102,87 +7180,6 @@ void AudioStreamPlayback::_tag_compressed_streams()
 	if (comp_state && comp_state->stream.is_valid()) {
 		comp_state->stream->tag_used(get_playback_position());
 	}
-}
-
-int AudioStreamPlayback::CompressedState::mix_frames_vorbis(AudioFrame* p_buffer, int p_frames)
-{
-	ERR_FAIL_COND_V(!ready, p_frames);
-	if (!have_samples_left) {
-		ogg_packet* packet = nullptr;
-		int err;
-
-		if (!vorbis_data_playback->next_ogg_packet(&packet)) {
-			have_packets_left = false;
-			WARN_PRINT("ran out of packets in stream");
-			return -1;
-		}
-
-		err = vorbis_synthesis(&block, packet);
-		ERR_FAIL_COND_V_MSG(err != 0, p_frames, "Error during vorbis synthesis " + itos(err));
-
-		err = vorbis_synthesis_blockin(&dsp_state, &block);
-		ERR_FAIL_COND_V_MSG(
-			err != 0, p_frames, "Error during vorbis block processing " + itos(err));
-
-		have_packets_left = !packet->e_o_s;
-	}
-
-	float** pcm;
-	int frames = vorbis_synthesis_pcmout(&dsp_state, &pcm);
-	if (frames > p_frames) {
-		frames = p_frames;
-		have_samples_left = true;
-	} else {
-		have_samples_left = false;
-	}
-
-	if (info.channels > 1) {
-		for (int frame = 0; frame < frames; frame++) {
-			p_buffer[frame].left = pcm[0][frame];
-			p_buffer[frame].right = pcm[1][frame];
-		}
-	} else {
-		for (int frame = 0; frame < frames; frame++) {
-			p_buffer[frame].left = pcm[0][frame];
-			p_buffer[frame].right = pcm[0][frame];
-		}
-	}
-	vorbis_synthesis_read(&dsp_state, frames);
-	return frames;
-}
-
-bool AudioStreamPlayback::CompressedState::alloc_vorbis()
-{
-	vorbis_info_init(&info);
-	info_is_allocated = true;
-	vorbis_comment_init(&comment);
-	comment_is_allocated = true;
-
-	ERR_FAIL_COND_V(vorbis_data.is_null(), false);
-	vorbis_data_playback = vorbis_data->instantiate_playback();
-
-	ogg_packet* packet;
-	int err;
-
-	for (int i = 0; i < 3; i++) {
-		if (!vorbis_data_playback->next_ogg_packet(&packet)) {
-			WARN_PRINT("Not enough packets to parse header");
-			return false;
-		}
-		err = vorbis_synthesis_headerin(&info, &comment, packet);
-		ERR_FAIL_COND_V_MSG(err != 0, false, "Error parsing header");
-	}
-
-	err = vorbis_synthesis_init(&dsp_state, &info);
-	ERR_FAIL_COND_V_MSG(err != 0, false, "Error initializing dsp state");
-	dsp_state_is_allocated = true;
-
-	err = vorbis_block_init(&dsp_state, &block);
-	ERR_FAIL_COND_V_MSG(err != 0, false, "Error initializing block");
-	block_is_allocated = true;
-
-	ready = true;
-	return true;
 }
 
 int AudioStreamPlayback::_mix_compressed_internal(AudioFrame* p_buffer, int p_frames)
@@ -7426,6 +7423,10 @@ void initialize_vorbis_module(ModuleInitializationLevel p_level)
 
 void uninitialize_vorbis_module(ModuleInitializationLevel p_level) {}
 #endif // defined(MODULE_VORBIS_ENABLED)
+
+// ---------------------------------------------------------------------------
+// Theora Video & OGV MovieWriter
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_THEORA_ENABLED)
 

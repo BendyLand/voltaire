@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  os_android.cpp                                                        */
+/*  os_android.cc                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1058,7 +1058,10 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 #endif
 
 
-// --- Merged from platform/android/file_access_android.cpp ---
+// ---------------------------------------------------------------------------
+// FileAccessAndroid (APK Asset Manager)
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -1219,7 +1222,10 @@ void FileAccessAndroid::terminate() {
 }
 
 
-// --- Merged from platform/android/file_access_filesystem_jandroid.cpp ---
+// ---------------------------------------------------------------------------
+// FileAccessFilesystemJAndroid
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -1585,7 +1591,10 @@ FileAccessFilesystemJAndroid::~FileAccessFilesystemJAndroid() {
 }
 
 
-// --- Merged from platform/android/audio_driver_opensl.cpp ---
+// ---------------------------------------------------------------------------
+// AudioDriverOpenSL
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -1920,7 +1929,10 @@ AudioDriverOpenSL::AudioDriverOpenSL() {
 }
 
 
-// --- Merged from platform/android/dir_access_jandroid.cpp ---
+// ---------------------------------------------------------------------------
+// DirAccessJAndroid
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -2255,7 +2267,10 @@ void DirAccessJAndroid::dir_close(int p_id) {
 }
 
 
-// --- Merged from platform/android/tts_android.cpp ---
+// ---------------------------------------------------------------------------
+// TTS_Android
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -2531,7 +2546,10 @@ void TTS_Android::stop() {
 }
 
 
-// --- Merged from platform/android/thread_jandroid.cpp ---
+// ---------------------------------------------------------------------------
+// Threading & NetSocket (Android JNI)
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #include "core/os/mutex.hh"
@@ -2587,7 +2605,6 @@ JNIEnv *get_jni_env() {
 }
 
 
-// --- Merged from platform/android/net_socket_android.cpp ---
 #include "servers/display/display_server.hh"
 
 
@@ -2630,34 +2647,9 @@ static void _net_socket_android_terminate() {
 	env->DeleteGlobalRef(_android_net_utils);
 }
 
-// === Merged from platform/android/java_class_wrapper.cpp ===
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// JavaClassWrapper
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 
@@ -4563,8 +4555,10 @@ void JavaClassWrapper::initialize() {
 }
 
 
-// --- Merged from platform/android/java_godot_lib_jni.cpp ---
-// --- Inlined from platform/android/java_godot_lib_jni.h ---
+// ---------------------------------------------------------------------------
+// GodotLib JNI Entry Points
+// ---------------------------------------------------------------------------
+
 #include <android/log.h>
 #include <jni.h>
 
@@ -4615,8 +4609,6 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_isProjectManagerH
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_hasFeature(JNIEnv *env, jclass clazz, jstring p_feature);
 JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureModeChanged(JNIEnv *env, jclass clazz, jboolean p_is_in_picture_in_picture_mode);
 }
-
-// --- End platform/android/java_godot_lib_jni.h ---
 
 #include "servers/display/display_server.hh"
 
@@ -5302,7 +5294,10 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureMod
 }
 
 
-// --- Merged from platform/android/java_godot_wrapper.cpp ---
+// ---------------------------------------------------------------------------
+// GodotJavaWrapper, ViewWrapper & IOWrapper
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -6032,7 +6027,10 @@ void GodotJavaWrapper::set_auto_enter_pip_mode_on_background(bool p_auto_enter_o
 }
 
 
-// --- Merged from platform/android/java_godot_view_wrapper.cpp ---
+// ---------------------------------------------------------------------------
+// GodotJavaViewWrapper
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -6122,7 +6120,10 @@ GodotJavaViewWrapper::~GodotJavaViewWrapper() {
 }
 
 
-// --- Merged from platform/android/java_godot_io_wrapper.cpp ---
+// ---------------------------------------------------------------------------
+// GodotIOJavaWrapper
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -6408,7 +6409,10 @@ void GodotIOJavaWrapper::set_vk_height(int p_height) {
 }
 
 
-// --- Merged from platform/android/jni_utils.cpp ---
+// ---------------------------------------------------------------------------
+// JNI Conversion Utilities
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -6979,7 +6983,10 @@ jclass jni_find_class(JNIEnv *p_env, const char *p_class_name) {
 }
 
 
-// --- Merged from platform/android/plugin/godot_plugin_jni.cpp ---
+// ---------------------------------------------------------------------------
+// GodotPlugin & Callable JNI Bridges
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -7090,8 +7097,6 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_plugin_GodotPlugin_nativeEmitS
 }
 
 
-// --- Merged from platform/android/variant/callable_jni.cpp ---
-// --- Inlined from platform/android/variant/callable_jni.h ---
 #include <jni.h>
 
 extern "C" {
@@ -7100,8 +7105,6 @@ JNIEXPORT jobject JNICALL Java_org_godotengine_godot_variant_Callable_nativeCall
 JNIEXPORT void JNICALL Java_org_godotengine_godot_variant_Callable_nativeCallObjectDeferred(JNIEnv *p_env, jclass p_clazz, jlong p_object_id, jstring p_method_name, jobjectArray p_parameters);
 JNIEXPORT void JNICALL Java_org_godotengine_godot_variant_Callable_releaseNativePointer(JNIEnv *p_env, jclass clazz, jlong p_native_pointer);
 }
-
-// --- End platform/android/variant/callable_jni.h ---
 
 #include "servers/display/display_server.hh"
 
@@ -7199,34 +7202,9 @@ Java_org_godotengine_godot_variant_Callable_releaseNativePointer(JNIEnv *p_env, 
 }
 }
 
-// === Merged from platform/android/display_server_android.cpp ===
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// DisplayServerAndroid
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 
@@ -8239,7 +8217,10 @@ void DisplayServerAndroid::pip_mode_set_auto_enter_on_background(bool p_auto_ent
 }
 
 
-// --- Merged from platform/android/android_input_handler.cpp ---
+// ---------------------------------------------------------------------------
+// Android Input Handler & Key Mapping
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -8674,7 +8655,6 @@ uint32_t AndroidInputHandler::_android_button_mask_to_godot_button_mask(int andr
 }
 
 
-// --- Merged from platform/android/android_keys_utils.cpp ---
 #include "servers/display/display_server.hh"
 
 Key godot_code_from_android_code(unsigned int p_code) {
@@ -8696,7 +8676,10 @@ KeyLocation godot_location_from_android_code(unsigned int p_code) {
 }
 
 
-// --- Merged from platform/android/rendering_context_driver_vulkan_android.cpp ---
+// ---------------------------------------------------------------------------
+// RenderingContextDriverVulkanAndroid & DialogUtils JNI
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #ifdef VULKAN_ENABLED
@@ -8725,16 +8708,12 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 #endif // VULKAN_ENABLED
 
 
-// --- Merged from platform/android/dialog_utils_jni.cpp ---
-// --- Inlined from platform/android/dialog_utils_jni.h ---
 #include <jni.h>
 
 extern "C" {
 JNIEXPORT void JNICALL Java_org_godotengine_godot_utils_DialogUtils_dialogCallback(JNIEnv *env, jclass clazz, jint p_button_index);
 JNIEXPORT void JNICALL Java_org_godotengine_godot_utils_DialogUtils_inputDialogCallback(JNIEnv *env, jclass clazz, jstring p_text);
 }
-
-// --- End platform/android/dialog_utils_jni.h ---
 
 #include "servers/display/display_server.hh"
 

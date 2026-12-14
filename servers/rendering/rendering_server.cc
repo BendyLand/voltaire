@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_server.cpp                                                  */
+/*  rendering_server.cc                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,10 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+// ---------------------------------------------------------------------------
+// Renderer
+// ---------------------------------------------------------------------------
 
 RID Renderer::get_test_texture()
 {
@@ -2971,12 +2975,9 @@ void Renderer::draw(bool p_swap_buffers, double frame_step)
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-#ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
-#endif // XR_DISABLED
+// ---------------------------------------------------------------------------
+// RendererViewport
+// ---------------------------------------------------------------------------
 
 static Transform2D _canvas_get_transform(RendererViewport::Viewport* p_viewport,
 	RendererCanvasCull::Canvas* p_canvas, RendererViewport::Viewport::CanvasData* p_canvas_data,
@@ -4790,22 +4791,9 @@ void RendererViewport::draw_viewports(bool p_swap_buffers)
 	}
 }
 
-#include "servers/display/display_server.hh"
-
-#if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
-#endif
-
-#if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
-#endif
-
-#include "servers/display/display_server.hh"
-
-#ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
-#endif // XR_DISABLED
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// RendererSceneRender
+// ---------------------------------------------------------------------------
 
 void RendererSceneRender::CameraData::set_camera(const Transform3D p_transform,
 	const Projection p_projection, bool p_is_orthogonal, bool p_vaspect,
@@ -6006,6 +5994,10 @@ void RendererSceneRender::update()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// RendererCompositor & Canvas / Geometry / Storage Helpers
+// ---------------------------------------------------------------------------
+
 Error RendererCompositor::create()
 {
 	String driver_name = "";
@@ -6048,57 +6040,6 @@ bool RendererCompositor::is_xr_enabled()
 #else
 	return false;
 #endif
-}
-
-void RendererCompositorRD::bind_utilities()
-{
-	RendererUtilities::visibility_notifier_allocate =
-		&RendererRD::Utilities::visibility_notifier_allocate;
-	RendererUtilities::visibility_notifier_initialize =
-		&RendererRD::Utilities::visibility_notifier_initialize;
-	RendererUtilities::visibility_notifier_free = &RendererRD::Utilities::visibility_notifier_free;
-	RendererUtilities::visibility_notifier_set_aabb =
-		&RendererRD::Utilities::visibility_notifier_set_aabb;
-	RendererUtilities::visibility_notifier_get_aabb =
-		&RendererRD::Utilities::visibility_notifier_get_aabb;
-	RendererUtilities::visibility_notifier_call = &RendererRD::Utilities::visibility_notifier_call;
-
-	RendererUtilities::free = &RendererRD::Utilities::free;
-	RendererUtilities::get_base_type = &RendererRD::Utilities::get_base_type;
-	RendererUtilities::base_update_dependency = &RendererRD::Utilities::base_update_dependency;
-
-	RendererUtilities::capture_timestamps_begin = &RendererRD::Utilities::capture_timestamps_begin;
-	RendererUtilities::capture_timestamp = &RendererRD::Utilities::capture_timestamp;
-	RendererUtilities::get_captured_timestamps_count =
-		&RendererRD::Utilities::get_captured_timestamps_count;
-	RendererUtilities::get_captured_timestamps_frame =
-		&RendererRD::Utilities::get_captured_timestamps_frame;
-	RendererUtilities::get_captured_timestamp_gpu_time =
-		&RendererRD::Utilities::get_captured_timestamp_gpu_time;
-	RendererUtilities::get_captured_timestamp_cpu_time =
-		&RendererRD::Utilities::get_captured_timestamp_cpu_time;
-	RendererUtilities::get_captured_timestamp_name =
-		&RendererRD::Utilities::get_captured_timestamp_name;
-
-	RendererUtilities::update_dirty_resources = &RendererRD::Utilities::update_dirty_resources;
-	RendererUtilities::set_debug_generate_wireframes =
-		&RendererRD::Utilities::set_debug_generate_wireframes;
-	RendererUtilities::has_os_feature = &RendererRD::Utilities::has_os_feature;
-	RendererUtilities::update_memory_info = &RendererRD::Utilities::update_memory_info;
-
-	RendererUtilities::get_rendering_info = &RendererRD::Utilities::get_rendering_info;
-	RendererUtilities::get_video_adapter_name = &RendererRD::Utilities::get_video_adapter_name;
-	RendererUtilities::get_video_adapter_vendor = &RendererRD::Utilities::get_video_adapter_vendor;
-	RendererUtilities::get_video_adapter_type = &RendererRD::Utilities::get_video_adapter_type;
-	RendererUtilities::get_video_adapter_api_version =
-		&RendererRD::Utilities::get_video_adapter_api_version;
-
-	RendererUtilities::get_maximum_viewport_size =
-		&RendererRD::Utilities::get_maximum_viewport_size;
-	RendererUtilities::get_maximum_shader_varyings =
-		&RendererRD::Utilities::get_maximum_shader_varyings;
-	RendererUtilities::get_maximum_uniform_buffer_size =
-		&RendererRD::Utilities::get_maximum_uniform_buffer_size;
 }
 
 const Rect2& RCR::Item::get_rect() const
@@ -6723,7 +6664,9 @@ bool RendererCompositorStorage::compositor_effect_get_flag(
 
 void RendererCompositorStorage::compositor_effect_free(RID p_effect) {}
 
-// Storage
+// ---------------------------------------------------------------------------
+// RendererEnvironmentStorage
+// ---------------------------------------------------------------------------
 
 void RendererEnvironmentStorage::initialize()
 {
@@ -7641,6 +7584,10 @@ RID RendererEnvironmentStorage::environment_get_color_correction(RID p_env) {
 	return env->color_correction;
 }
 
+// ---------------------------------------------------------------------------
+// RendererMeshStorage & Dependency
+// ---------------------------------------------------------------------------
+
 void RendererMeshStorage::multimesh_allocate_data(RID p_multimesh, int p_instances,
 	RSE::MultimeshTransformFormat p_transform_format, bool p_use_colors, bool p_use_custom_data,
 	bool p_use_indirect)
@@ -8193,6 +8140,61 @@ Dependency::~Dependency() {
 		}
 	}
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// RendererCompositorRD
+// ---------------------------------------------------------------------------
+
+void RendererCompositorRD::bind_utilities()
+{
+	RendererUtilities::visibility_notifier_allocate =
+		&RendererRD::Utilities::visibility_notifier_allocate;
+	RendererUtilities::visibility_notifier_initialize =
+		&RendererRD::Utilities::visibility_notifier_initialize;
+	RendererUtilities::visibility_notifier_free = &RendererRD::Utilities::visibility_notifier_free;
+	RendererUtilities::visibility_notifier_set_aabb =
+		&RendererRD::Utilities::visibility_notifier_set_aabb;
+	RendererUtilities::visibility_notifier_get_aabb =
+		&RendererRD::Utilities::visibility_notifier_get_aabb;
+	RendererUtilities::visibility_notifier_call = &RendererRD::Utilities::visibility_notifier_call;
+
+	RendererUtilities::free = &RendererRD::Utilities::free;
+	RendererUtilities::get_base_type = &RendererRD::Utilities::get_base_type;
+	RendererUtilities::base_update_dependency = &RendererRD::Utilities::base_update_dependency;
+
+	RendererUtilities::capture_timestamps_begin = &RendererRD::Utilities::capture_timestamps_begin;
+	RendererUtilities::capture_timestamp = &RendererRD::Utilities::capture_timestamp;
+	RendererUtilities::get_captured_timestamps_count =
+		&RendererRD::Utilities::get_captured_timestamps_count;
+	RendererUtilities::get_captured_timestamps_frame =
+		&RendererRD::Utilities::get_captured_timestamps_frame;
+	RendererUtilities::get_captured_timestamp_gpu_time =
+		&RendererRD::Utilities::get_captured_timestamp_gpu_time;
+	RendererUtilities::get_captured_timestamp_cpu_time =
+		&RendererRD::Utilities::get_captured_timestamp_cpu_time;
+	RendererUtilities::get_captured_timestamp_name =
+		&RendererRD::Utilities::get_captured_timestamp_name;
+
+	RendererUtilities::update_dirty_resources = &RendererRD::Utilities::update_dirty_resources;
+	RendererUtilities::set_debug_generate_wireframes =
+		&RendererRD::Utilities::set_debug_generate_wireframes;
+	RendererUtilities::has_os_feature = &RendererRD::Utilities::has_os_feature;
+	RendererUtilities::update_memory_info = &RendererRD::Utilities::update_memory_info;
+
+	RendererUtilities::get_rendering_info = &RendererRD::Utilities::get_rendering_info;
+	RendererUtilities::get_video_adapter_name = &RendererRD::Utilities::get_video_adapter_name;
+	RendererUtilities::get_video_adapter_vendor = &RendererRD::Utilities::get_video_adapter_vendor;
+	RendererUtilities::get_video_adapter_type = &RendererRD::Utilities::get_video_adapter_type;
+	RendererUtilities::get_video_adapter_api_version =
+		&RendererRD::Utilities::get_video_adapter_api_version;
+
+	RendererUtilities::get_maximum_viewport_size =
+		&RendererRD::Utilities::get_maximum_viewport_size;
+	RendererUtilities::get_maximum_shader_varyings =
+		&RendererRD::Utilities::get_maximum_shader_varyings;
+	RendererUtilities::get_maximum_uniform_buffer_size =
+		&RendererRD::Utilities::get_maximum_uniform_buffer_size;
 }
 
 void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::WindowID p_screen,
@@ -8768,7 +8770,30 @@ RendererCompositorRD::BlitPipelines RendererCompositorRD::_get_blit_pipelines_fo
 	return pipelines;
 }
 
-// Merged from servers/rendering/dummy/rasterizer_dummy.cpp
+// ---------------------------------------------------------------------------
+// RasterizerSceneDummy & RasterizerDummy
+// ---------------------------------------------------------------------------
+
+bool RasterizerSceneDummy::free(RID p_rid)
+{
+	if (is_environment(p_rid)) {
+		environment_free(p_rid);
+		return true;
+	}
+	else if (is_compositor(p_rid)) {
+		compositor_free(p_rid);
+		return true;
+	}
+	else if (is_compositor_effect(p_rid)) {
+		compositor_effect_free(p_rid);
+		return true;
+	}
+	else if (RendererCameraAttributes::owns_camera_attributes(p_rid)) {
+		RendererCameraAttributes::camera_attributes_free(p_rid);
+		return true;
+	}
+	return false;
+}
 
 void RasterizerDummy::_ensure_data()
 {
@@ -8969,27 +8994,6 @@ void RasterizerDummy::base_update_dependency(RID p_base, DependencyTracker* p_in
 		DummyMesh* mesh = get_mesh(p_base);
 		p_instance->update_dependency(&mesh->second.second);
 	}
-}
-
-bool RasterizerSceneDummy::free(RID p_rid)
-{
-	if (is_environment(p_rid)) {
-		environment_free(p_rid);
-		return true;
-	}
-	else if (is_compositor(p_rid)) {
-		compositor_free(p_rid);
-		return true;
-	}
-	else if (is_compositor_effect(p_rid)) {
-		compositor_effect_free(p_rid);
-		return true;
-	}
-	else if (RendererCameraAttributes::owns_camera_attributes(p_rid)) {
-		RendererCameraAttributes::camera_attributes_free(p_rid);
-		return true;
-	}
-	return false;
 }
 
 void RasterizerDummy::initialize()

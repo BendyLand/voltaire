@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_2d_3d.h                                                   */
+/*  scene_nodes_2d_3d.hh                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -3938,7 +3938,7 @@ namespace NavMeshGenerator2D
 
 #endif // CLIPPER2_ENABLED
 
-// Plain non-virtual composed component for 2D collision state (shared by PhysicsBody2D and Area2D).
+// Composed 2D collision state shared by PhysicsBody2D and Area2D.
 // Supports both inline ShapeSlots directly on the body/area and child CollisionShape2D/CollisionPolygon2D owners.
 template <typename XformT, typename ShapeT>
 using CollisionShapeSlotT = Pair<Pair<XformT, Ref<ShapeT>>, Pair<bool, uint32_t>>;
@@ -4755,9 +4755,9 @@ public:
 
 #include "core/io/ip.hh"
 
-///////////////////////////////////////
+// ---------------------------------------------------------------------------
 // SkeletonModificationStack2D
-///////////////////////////////////////
+// ---------------------------------------------------------------------------
 
 class Skeleton2D;
 class SkeletonModification2D;
@@ -6543,7 +6543,7 @@ public:
 	static const Vector2i INVALID_ATLAS_COORDS; // Vector2i(-1, -1);
 	static const int INVALID_TILE_ALTERNATIVE;	// -1;
 
-	// Plain C-style data record for an atlas tile's size, animation frames, and alternative TileData entries.
+	// Atlas tile size, animation frames, and alternative TileData entries.
 	struct TileAlternativesData
 	{
 		Vector2i size_in_atlas = Vector2i(1, 1);
@@ -6558,7 +6558,7 @@ public:
 		int next_alternative_id = 1;
 	};
 
-	// Plain C-style data record for texture-atlas tile sources (KIND_ATLAS).
+	// Texture-atlas tile source state (KIND_ATLAS).
 	struct AtlasData
 	{
 		Ref<Texture2D> texture;
@@ -6573,7 +6573,7 @@ public:
 		bool padded_texture_needs_update = false;
 	};
 
-	// Plain C-style data record for PackedScene collection tile sources (KIND_SCENES_COLLECTION).
+	// PackedScene collection tile source state (KIND_SCENES_COLLECTION).
 	struct ScenesCollectionData
 	{
 		struct SceneData

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  physics_navigation_servers.cpp                                        */
+/*  physics_navigation_servers.cc                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1569,6 +1569,10 @@ bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D& p_body,
 
 #endif // !MODULE_JOLT_PHYSICS_ENABLED
 
+// ---------------------------------------------------------------------------
+// JoltPhysicsServer3D Joints & JoltJoint3D
+// ---------------------------------------------------------------------------
+
 #ifndef PHYSICS_3D_DISABLED
 #if defined(MODULE_JOLT_PHYSICS_ENABLED)
 #include <Jolt/Jolt.h>
@@ -2561,7 +2565,9 @@ double estimate_physics_step() {
 
 } // namespace
 
-// --- Common JoltJoint3D methods ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Common Methods
+// ---------------------------------------------------------------------------
 
 void JoltJoint3D::_wake_up_bodies() {
 	if (body_a != nullptr) {
@@ -3005,7 +3011,9 @@ float JoltJoint3D::get_applied_torque() const {
 	}
 }
 
-// --- Pin Joint ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Pin Joint
+// ---------------------------------------------------------------------------
 
 JPH::Constraint *JoltJoint3D::_build_pin(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) {
 	JPH::PointConstraintSettings constraint_settings;
@@ -3101,7 +3109,9 @@ void JoltJoint3D::_rebuild_pin() {
 	_update_joint();
 }
 
-// --- Hinge Joint ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Hinge Joint
+// ---------------------------------------------------------------------------
 
 JPH::Constraint *JoltJoint3D::_build_hinge(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const {
 	JPH::HingeConstraintSettings constraint_settings;
@@ -3396,7 +3406,9 @@ void JoltJoint3D::_rebuild_hinge() {
 	_update_hinge_motor_limit();
 }
 
-// --- Slider Joint ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Slider Joint
+// ---------------------------------------------------------------------------
 
 JPH::Constraint *JoltJoint3D::_build_slider(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const {
 	JPH::SliderConstraintSettings constraint_settings;
@@ -3796,7 +3808,9 @@ void JoltJoint3D::_rebuild_slider() {
 	_update_slider_motor_limit();
 }
 
-// --- Cone Twist Joint ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Cone Twist Joint
+// ---------------------------------------------------------------------------
 
 JPH::Constraint *JoltJoint3D::_build_swing_twist(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_swing_limit_span, float p_twist_limit_span) const {
 	JPH::SwingTwistConstraintSettings constraint_settings;
@@ -4088,7 +4102,9 @@ void JoltJoint3D::_rebuild_cone_twist() {
 	_update_twist_motor_limit();
 }
 
-// --- Generic 6DOF Joint ---
+// ---------------------------------------------------------------------------
+// JoltJoint3D Generic 6DOF Joint
+// ---------------------------------------------------------------------------
 
 JPH::Constraint *JoltJoint3D::_build_6dof(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) const {
 	JPH::SixDOFConstraintSettings constraint_settings;
@@ -4737,6 +4753,10 @@ void JoltJoint3D::_rebuild_6dof() {
 #endif // defined(MODULE_JOLT_PHYSICS_ENABLED)
 #endif // PHYSICS_3D_DISABLED
 
+// ---------------------------------------------------------------------------
+// NavigationServer3D & NavMeshGenerator3D
+// ---------------------------------------------------------------------------
+
 #ifndef NAVIGATION_3D_DISABLED
 namespace NavMeshGenerator3D
 {
@@ -4883,599 +4903,6 @@ void initialize_navigation_3d_module(ModuleInitializationLevel p_level)
 	}
 }
 #endif // NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
-
-#if !defined(NAVIGATION_2D_DISABLED)
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh" // IWYU pragma: keep. Needed to bind `Node *` arg.
-
-////////////////////////////////////////////////////////////////////////////
-// NavigationPathQueryParameters2D
-
-void NavigationPathQueryParameters2D::set_pathfinding_algorithm(
-	const NavigationPathQueryParameters2D::PathfindingAlgorithm p_pathfinding_algorithm)
-{
-	pathfinding_algorithm = p_pathfinding_algorithm;
-}
-
-NavigationPathQueryParameters2D::PathfindingAlgorithm
-NavigationPathQueryParameters2D::get_pathfinding_algorithm() const
-{
-	return pathfinding_algorithm;
-}
-
-void NavigationPathQueryParameters2D::set_path_postprocessing(
-	const NavigationPathQueryParameters2D::PathPostProcessing p_path_postprocessing)
-{
-	path_postprocessing = p_path_postprocessing;
-}
-
-NavigationPathQueryParameters2D::PathPostProcessing
-NavigationPathQueryParameters2D::get_path_postprocessing() const
-{
-	return path_postprocessing;
-}
-
-void NavigationPathQueryParameters2D::set_map(RID p_map) { map = p_map; }
-
-RID NavigationPathQueryParameters2D::get_map() const { return map; }
-
-void NavigationPathQueryParameters2D::set_start_position(Vector2 p_start_position)
-{
-	start_position = p_start_position;
-}
-
-Vector2 NavigationPathQueryParameters2D::get_start_position() const { return start_position; }
-
-void NavigationPathQueryParameters2D::set_target_position(Vector2 p_target_position)
-{
-	target_position = p_target_position;
-}
-
-Vector2 NavigationPathQueryParameters2D::get_target_position() const { return target_position; }
-
-void NavigationPathQueryParameters2D::set_navigation_layers(uint32_t p_navigation_layers)
-{
-	navigation_layers = p_navigation_layers;
-}
-
-uint32_t NavigationPathQueryParameters2D::get_navigation_layers() const
-{
-	return navigation_layers;
-}
-
-void NavigationPathQueryParameters2D::set_metadata_flags(uint32_t p_flags)
-{
-	metadata_flags = (int64_t)p_flags;
-}
-
-uint32_t NavigationPathQueryParameters2D::get_metadata_flags() const
-{
-	return (int64_t)metadata_flags;
-}
-
-void NavigationPathQueryParameters2D::set_simplify_path(bool p_enabled)
-{
-	simplify_path = p_enabled;
-}
-
-bool NavigationPathQueryParameters2D::get_simplify_path() const { return simplify_path; }
-
-void NavigationPathQueryParameters2D::set_simplify_epsilon(real_t p_epsilon)
-{
-	simplify_epsilon = MAX(0.0, p_epsilon);
-}
-
-real_t NavigationPathQueryParameters2D::get_simplify_epsilon() const { return simplify_epsilon; }
-
-void NavigationPathQueryParameters2D::set_path_return_max_length(float p_length)
-{
-	path_return_max_length = MAX(0.0, p_length);
-}
-
-float NavigationPathQueryParameters2D::get_path_return_max_length() const
-{
-	return path_return_max_length;
-}
-
-void NavigationPathQueryParameters2D::set_path_return_max_radius(float p_radius)
-{
-	path_return_max_radius = MAX(0.0, p_radius);
-}
-
-float NavigationPathQueryParameters2D::get_path_return_max_radius() const
-{
-	return path_return_max_radius;
-}
-
-void NavigationPathQueryParameters2D::set_path_search_max_polygons(int p_max_polygons)
-{
-	path_search_max_polygons = p_max_polygons;
-}
-
-int NavigationPathQueryParameters2D::get_path_search_max_polygons() const
-{
-	return path_search_max_polygons;
-}
-
-void NavigationPathQueryParameters2D::set_path_search_max_distance(float p_distance)
-{
-	path_search_max_distance = MAX(0.0, p_distance);
-}
-
-float NavigationPathQueryParameters2D::get_path_search_max_distance() const
-{
-	return path_search_max_distance;
-}
-
-////////////////////////////////////////////////////////////////////////////
-// NavigationPathQueryResult2D
-
-void NavigationPathQueryResult2D::set_path(const Vector<Vector2>& p_path) { path = p_path; }
-
-const Vector<Vector2>& NavigationPathQueryResult2D::get_path() const { return path; }
-
-void NavigationPathQueryResult2D::set_path_types(const Vector<int32_t>& p_path_types)
-{
-	path_types = p_path_types;
-}
-
-const Vector<int32_t>& NavigationPathQueryResult2D::get_path_types() const { return path_types; }
-
-void NavigationPathQueryResult2D::set_path_owner_ids(const Vector<int64_t>& p_path_owner_ids)
-{
-	path_owner_ids = p_path_owner_ids;
-}
-
-const Vector<int64_t>& NavigationPathQueryResult2D::get_path_owner_ids() const
-{
-	return path_owner_ids;
-}
-
-void NavigationPathQueryResult2D::set_path_length(float p_length) { path_length = p_length; }
-
-float NavigationPathQueryResult2D::get_path_length() const { return path_length; }
-
-void NavigationPathQueryResult2D::reset() {}
-
-////////////////////////////////////////////////////////////////////////////
-// NavigationServer2D
-
-bool NavigationServer2D::get_debug_enabled() { return debug_enabled; }
-
-#ifdef DEBUG_ENABLED
-
-bool NavigationServer2D::get_debug_navigation_enabled() { return debug_navigation_enabled; }
-
-bool NavigationServer2D::get_debug_avoidance_enabled() { return debug_avoidance_enabled; }
-
-void NavigationServer2D::set_debug_navigation_link_connection_color(const Color& p_color)
-{
-	debug_navigation_link_connection_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_link_connection_color()
-{
-	return debug_navigation_link_connection_color;
-}
-
-void NavigationServer2D::set_debug_navigation_link_connection_disabled_color(const Color& p_color)
-{
-	debug_navigation_link_connection_disabled_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_link_connection_disabled_color()
-{
-	return debug_navigation_link_connection_disabled_color;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_edge_lines(const bool p_value)
-{
-	debug_navigation_enable_edge_lines = p_value;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_edge_lines()
-{
-	return debug_navigation_enable_edge_lines;
-}
-
-void NavigationServer2D::set_debug_navigation_agent_path_color(const Color& p_color)
-{
-	debug_navigation_agent_path_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_agent_path_color()
-{
-	return debug_navigation_agent_path_color;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_agent_paths(const bool p_value)
-{
-	debug_navigation_enable_agent_paths = p_value;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_agent_paths()
-{
-	return debug_navigation_enable_agent_paths;
-}
-
-void NavigationServer2D::set_debug_navigation_agent_path_point_size(real_t p_point_size)
-{
-	debug_navigation_agent_path_point_size = p_point_size;
-}
-
-real_t NavigationServer2D::get_debug_navigation_agent_path_point_size()
-{
-	return debug_navigation_agent_path_point_size;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_enable_agents_radius(const bool p_value)
-{
-	debug_navigation_avoidance_enable_agents_radius = p_value;
-}
-
-bool NavigationServer2D::get_debug_navigation_avoidance_enable_agents_radius()
-{
-	return debug_navigation_avoidance_enable_agents_radius;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_radius(const bool p_value)
-{
-	debug_navigation_avoidance_enable_obstacles_radius = p_value;
-}
-
-bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_radius()
-{
-	return debug_navigation_avoidance_enable_obstacles_radius;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_agents_radius_color(const Color& p_color)
-{
-	debug_navigation_avoidance_agents_radius_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_agents_radius_color()
-{
-	return debug_navigation_avoidance_agents_radius_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_obstacles_radius_color(const Color& p_color)
-{
-	debug_navigation_avoidance_obstacles_radius_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_obstacles_radius_color()
-{
-	return debug_navigation_avoidance_obstacles_radius_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_face_color(
-	const Color& p_color)
-{
-	debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_face_color()
-{
-	return debug_navigation_avoidance_static_obstacle_pushin_face_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_face_color(
-	const Color& p_color)
-{
-	debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_face_color()
-{
-	return debug_navigation_avoidance_static_obstacle_pushout_face_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_edge_color(
-	const Color& p_color)
-{
-	debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_color()
-{
-	return debug_navigation_avoidance_static_obstacle_pushin_edge_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_edge_color(
-	const Color& p_color)
-{
-	debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_color()
-{
-	return debug_navigation_avoidance_static_obstacle_pushout_edge_color;
-}
-
-void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_static(const bool p_value)
-{
-	debug_navigation_avoidance_enable_obstacles_static = p_value;
-}
-
-bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_static()
-{
-	return debug_navigation_avoidance_enable_obstacles_static;
-}
-
-void NavigationServer2D::set_debug_navigation_geometry_face_color(const Color& p_color)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_geometry_face_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_geometry_face_color()
-{
-	if (!_initialized) {
-		return Color(0.0, 1.0, 1.0, 0.4);
-	}
-	return debug_navigation_geometry_face_color;
-}
-
-void NavigationServer2D::set_debug_navigation_geometry_edge_color(const Color& p_color)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_geometry_edge_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_geometry_edge_color()
-{
-	if (!_initialized) {
-		return Color(0.0, 1.0, 1.0, 0.8);
-	}
-	return debug_navigation_geometry_edge_color;
-}
-
-void NavigationServer2D::set_debug_navigation_geometry_face_disabled_color(const Color& p_color)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_geometry_face_disabled_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_geometry_face_disabled_color()
-{
-	if (!_initialized) {
-		return Color(1.0, 0.0, 0.0, 0.4);
-	}
-	return debug_navigation_geometry_face_disabled_color;
-}
-
-void NavigationServer2D::set_debug_navigation_geometry_edge_disabled_color(const Color& p_color)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_geometry_edge_disabled_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_geometry_edge_disabled_color()
-{
-	if (!_initialized) {
-		return Color(1.0, 0.0, 0.0, 0.8);
-	}
-	return debug_navigation_geometry_edge_disabled_color;
-}
-
-void NavigationServer2D::set_debug_navigation_edge_connection_color(const Color& p_color)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_edge_connection_color = p_color;
-}
-
-Color NavigationServer2D::get_debug_navigation_edge_connection_color()
-{
-	if (!_initialized) {
-		return Color(1.0, 0.0, 1.0, 0.4);
-	}
-	return debug_navigation_edge_connection_color;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_edge_connections(bool p_enable)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_enable_edge_connections = p_enable;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_edge_connections()
-{
-	if (!_initialized) {
-		return false;
-	}
-	return debug_navigation_enable_edge_connections;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_geometry_face_random_color(bool p_enable)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_enable_geometry_face_random_color = p_enable;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_geometry_face_random_color()
-{
-	if (!_initialized) {
-		return false;
-	}
-	return debug_navigation_enable_geometry_face_random_color;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_agent_radius(bool p_enable)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_enable_agent_radius = p_enable;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_agent_radius()
-{
-	if (!_initialized) {
-		return false;
-	}
-	return debug_navigation_enable_agent_radius;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_obstacles(bool p_enable)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_enable_obstacles = p_enable;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_obstacles()
-{
-	if (!_initialized) {
-		return false;
-	}
-	return debug_navigation_enable_obstacles;
-}
-
-void NavigationServer2D::set_debug_navigation_enable_link_connections(bool p_enable)
-{
-	if (!_initialized) {
-		return;
-	}
-	debug_navigation_enable_link_connections = p_enable;
-}
-
-bool NavigationServer2D::get_debug_navigation_enable_link_connections()
-{
-	if (!_initialized) {
-		return false;
-	}
-	return debug_navigation_enable_link_connections;
-}
-#endif // DEBUG_ENABLED
-
-
-void NavigationServer2D::initialize()
-{
-	_initialized = true;
-}
-
-void NavigationServer2D::finalize()
-{
-	_initialized = false;
-}
-
-void NavigationServer2D::process(double p_delta_time) {}
-
-void NavigationServer2D::free_rid(RID p_rid) {}
-
-int NavigationServer2D::get_process_info(ProcessInfo p_info) { return 0; }
-
-RID NavigationServer2D::map_create() { return RID(); }
-
-void NavigationServer2D::map_set_active(RID p_map, bool p_active) {}
-
-void NavigationServer2D::map_set_cell_size(RID p_map, real_t p_cell_size) {}
-
-real_t NavigationServer2D::map_get_link_connection_radius(RID p_map) { return 0.0; }
-
-bool NavigationServer2D::map_get_use_edge_connections(RID p_map) { return false; }
-
-real_t NavigationServer2D::map_get_edge_connection_margin(RID p_map) { return 0.0; }
-
-void NavigationServer2D::region_set_map(RID p_region, RID p_map) {}
-
-void NavigationServer2D::region_set_transform(RID p_region, Transform2D p_transform) {}
-
-void NavigationServer2D::region_set_use_edge_connections(RID p_region, bool p_enabled) {}
-
-void NavigationServer2D::region_set_navigation_layers(RID p_region, uint32_t p_navigation_layers) {}
-
-void NavigationServer2D::region_set_enter_cost(RID p_region, real_t p_enter_cost) {}
-
-void NavigationServer2D::region_set_travel_cost(RID p_region, real_t p_travel_cost) {}
-
-int NavigationServer2D::region_get_connections_count(RID p_region) { return 0; }
-
-Vector2 NavigationServer2D::region_get_connection_pathway_start(RID p_region, int p_connection_id)
-{
-	return Vector2();
-}
-
-Vector2 NavigationServer2D::region_get_connection_pathway_end(RID p_region, int p_connection_id)
-{
-	return Vector2();
-}
-
-RID NavigationServer2D::link_create() { return RID(); }
-
-void NavigationServer2D::link_set_map(RID p_link, RID p_map) {}
-
-void NavigationServer2D::link_set_enabled(RID p_link, bool p_enabled) {}
-
-void NavigationServer2D::link_set_bidirectional(RID p_link, bool p_bidirectional) {}
-
-void NavigationServer2D::link_set_navigation_layers(RID p_link, uint32_t p_navigation_layers) {}
-
-void NavigationServer2D::link_set_enter_cost(RID p_link, real_t p_enter_cost) {}
-
-void NavigationServer2D::link_set_travel_cost(RID p_link, real_t p_travel_cost) {}
-
-RID NavigationServer2D::obstacle_create() { return RID(); }
-
-void NavigationServer2D::obstacle_set_map(RID p_obstacle, RID p_map) {}
-
-void NavigationServer2D::obstacle_set_radius(RID p_obstacle, real_t p_radius) {}
-
-void NavigationServer2D::obstacle_set_velocity(RID p_obstacle, Vector2 p_velocity) {}
-
-void NavigationServer2D::obstacle_set_vertices(RID p_obstacle, const Vector<Vector2>& p_vertices) {}
-
-void NavigationServer2D::obstacle_set_avoidance_layers(RID p_obstacle, uint32_t p_layers) {}
-
-void NavigationServer2D::obstacle_set_avoidance_enabled(RID p_obstacle, bool p_enabled) {}
-
-void NavigationServer2D::obstacle_set_paused(RID p_obstacle, bool p_paused) {}
-
-void NavigationServer2D::agent_set_map(RID p_agent, RID p_map) {}
-
-void NavigationServer2D::agent_set_position(RID p_agent, Vector2 p_position) {}
-
-void NavigationServer2D::agent_set_velocity(RID p_agent, Vector2 p_velocity) {}
-
-void NavigationServer2D::agent_set_velocity_forced(RID p_agent, Vector2 p_velocity) {}
-
-void NavigationServer2D::agent_set_radius(RID p_agent, real_t p_radius) {}
-
-void NavigationServer2D::agent_set_neighbor_distance(RID p_agent, real_t p_distance) {}
-
-void NavigationServer2D::agent_set_max_neighbors(RID p_agent, int p_count) {}
-
-void NavigationServer2D::agent_set_time_horizon_agents(RID p_agent, real_t p_time_horizon) {}
-
-void NavigationServer2D::agent_set_time_horizon_obstacles(RID p_agent, real_t p_time_horizon) {}
-
-void NavigationServer2D::agent_set_max_speed(RID p_agent, real_t p_max_speed) {}
-
-void NavigationServer2D::agent_set_avoidance_layers(RID p_agent, uint32_t p_layers) {}
-
-void NavigationServer2D::agent_set_avoidance_mask(RID p_agent, uint32_t p_mask) {}
-
-void NavigationServer2D::agent_set_avoidance_priority(RID p_agent, real_t p_priority) {}
-
-void NavigationServer2D::agent_set_paused(RID p_agent, bool p_paused) {}
-#endif // !defined(NAVIGATION_2D_DISABLED)
 
 #if !defined(NAVIGATION_3D_DISABLED)
 #include "servers/display/display_server.hh"
@@ -6237,6 +5664,603 @@ void NavigationServer3D::agent_set_avoidance_priority(RID p_agent, real_t p_prio
 
 void NavigationServer3D::agent_set_paused(RID p_agent, bool p_paused) {}
 #endif // !defined(NAVIGATION_3D_DISABLED)
+
+// ---------------------------------------------------------------------------
+// NavigationServer2D & NavMeshGenerator2D
+// ---------------------------------------------------------------------------
+
+#if !defined(NAVIGATION_2D_DISABLED)
+#include "servers/display/display_server.hh"
+
+#include "servers/display/display_server.hh" // IWYU pragma: keep. Needed to bind `Node *` arg.
+
+////////////////////////////////////////////////////////////////////////////
+// NavigationPathQueryParameters2D
+
+void NavigationPathQueryParameters2D::set_pathfinding_algorithm(
+	const NavigationPathQueryParameters2D::PathfindingAlgorithm p_pathfinding_algorithm)
+{
+	pathfinding_algorithm = p_pathfinding_algorithm;
+}
+
+NavigationPathQueryParameters2D::PathfindingAlgorithm
+NavigationPathQueryParameters2D::get_pathfinding_algorithm() const
+{
+	return pathfinding_algorithm;
+}
+
+void NavigationPathQueryParameters2D::set_path_postprocessing(
+	const NavigationPathQueryParameters2D::PathPostProcessing p_path_postprocessing)
+{
+	path_postprocessing = p_path_postprocessing;
+}
+
+NavigationPathQueryParameters2D::PathPostProcessing
+NavigationPathQueryParameters2D::get_path_postprocessing() const
+{
+	return path_postprocessing;
+}
+
+void NavigationPathQueryParameters2D::set_map(RID p_map) { map = p_map; }
+
+RID NavigationPathQueryParameters2D::get_map() const { return map; }
+
+void NavigationPathQueryParameters2D::set_start_position(Vector2 p_start_position)
+{
+	start_position = p_start_position;
+}
+
+Vector2 NavigationPathQueryParameters2D::get_start_position() const { return start_position; }
+
+void NavigationPathQueryParameters2D::set_target_position(Vector2 p_target_position)
+{
+	target_position = p_target_position;
+}
+
+Vector2 NavigationPathQueryParameters2D::get_target_position() const { return target_position; }
+
+void NavigationPathQueryParameters2D::set_navigation_layers(uint32_t p_navigation_layers)
+{
+	navigation_layers = p_navigation_layers;
+}
+
+uint32_t NavigationPathQueryParameters2D::get_navigation_layers() const
+{
+	return navigation_layers;
+}
+
+void NavigationPathQueryParameters2D::set_metadata_flags(uint32_t p_flags)
+{
+	metadata_flags = (int64_t)p_flags;
+}
+
+uint32_t NavigationPathQueryParameters2D::get_metadata_flags() const
+{
+	return (int64_t)metadata_flags;
+}
+
+void NavigationPathQueryParameters2D::set_simplify_path(bool p_enabled)
+{
+	simplify_path = p_enabled;
+}
+
+bool NavigationPathQueryParameters2D::get_simplify_path() const { return simplify_path; }
+
+void NavigationPathQueryParameters2D::set_simplify_epsilon(real_t p_epsilon)
+{
+	simplify_epsilon = MAX(0.0, p_epsilon);
+}
+
+real_t NavigationPathQueryParameters2D::get_simplify_epsilon() const { return simplify_epsilon; }
+
+void NavigationPathQueryParameters2D::set_path_return_max_length(float p_length)
+{
+	path_return_max_length = MAX(0.0, p_length);
+}
+
+float NavigationPathQueryParameters2D::get_path_return_max_length() const
+{
+	return path_return_max_length;
+}
+
+void NavigationPathQueryParameters2D::set_path_return_max_radius(float p_radius)
+{
+	path_return_max_radius = MAX(0.0, p_radius);
+}
+
+float NavigationPathQueryParameters2D::get_path_return_max_radius() const
+{
+	return path_return_max_radius;
+}
+
+void NavigationPathQueryParameters2D::set_path_search_max_polygons(int p_max_polygons)
+{
+	path_search_max_polygons = p_max_polygons;
+}
+
+int NavigationPathQueryParameters2D::get_path_search_max_polygons() const
+{
+	return path_search_max_polygons;
+}
+
+void NavigationPathQueryParameters2D::set_path_search_max_distance(float p_distance)
+{
+	path_search_max_distance = MAX(0.0, p_distance);
+}
+
+float NavigationPathQueryParameters2D::get_path_search_max_distance() const
+{
+	return path_search_max_distance;
+}
+
+////////////////////////////////////////////////////////////////////////////
+// NavigationPathQueryResult2D
+
+void NavigationPathQueryResult2D::set_path(const Vector<Vector2>& p_path) { path = p_path; }
+
+const Vector<Vector2>& NavigationPathQueryResult2D::get_path() const { return path; }
+
+void NavigationPathQueryResult2D::set_path_types(const Vector<int32_t>& p_path_types)
+{
+	path_types = p_path_types;
+}
+
+const Vector<int32_t>& NavigationPathQueryResult2D::get_path_types() const { return path_types; }
+
+void NavigationPathQueryResult2D::set_path_owner_ids(const Vector<int64_t>& p_path_owner_ids)
+{
+	path_owner_ids = p_path_owner_ids;
+}
+
+const Vector<int64_t>& NavigationPathQueryResult2D::get_path_owner_ids() const
+{
+	return path_owner_ids;
+}
+
+void NavigationPathQueryResult2D::set_path_length(float p_length) { path_length = p_length; }
+
+float NavigationPathQueryResult2D::get_path_length() const { return path_length; }
+
+void NavigationPathQueryResult2D::reset() {}
+
+////////////////////////////////////////////////////////////////////////////
+// NavigationServer2D
+
+bool NavigationServer2D::get_debug_enabled() { return debug_enabled; }
+
+#ifdef DEBUG_ENABLED
+
+bool NavigationServer2D::get_debug_navigation_enabled() { return debug_navigation_enabled; }
+
+bool NavigationServer2D::get_debug_avoidance_enabled() { return debug_avoidance_enabled; }
+
+void NavigationServer2D::set_debug_navigation_link_connection_color(const Color& p_color)
+{
+	debug_navigation_link_connection_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_link_connection_color()
+{
+	return debug_navigation_link_connection_color;
+}
+
+void NavigationServer2D::set_debug_navigation_link_connection_disabled_color(const Color& p_color)
+{
+	debug_navigation_link_connection_disabled_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_link_connection_disabled_color()
+{
+	return debug_navigation_link_connection_disabled_color;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_edge_lines(const bool p_value)
+{
+	debug_navigation_enable_edge_lines = p_value;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_edge_lines()
+{
+	return debug_navigation_enable_edge_lines;
+}
+
+void NavigationServer2D::set_debug_navigation_agent_path_color(const Color& p_color)
+{
+	debug_navigation_agent_path_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_agent_path_color()
+{
+	return debug_navigation_agent_path_color;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_agent_paths(const bool p_value)
+{
+	debug_navigation_enable_agent_paths = p_value;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_agent_paths()
+{
+	return debug_navigation_enable_agent_paths;
+}
+
+void NavigationServer2D::set_debug_navigation_agent_path_point_size(real_t p_point_size)
+{
+	debug_navigation_agent_path_point_size = p_point_size;
+}
+
+real_t NavigationServer2D::get_debug_navigation_agent_path_point_size()
+{
+	return debug_navigation_agent_path_point_size;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_enable_agents_radius(const bool p_value)
+{
+	debug_navigation_avoidance_enable_agents_radius = p_value;
+}
+
+bool NavigationServer2D::get_debug_navigation_avoidance_enable_agents_radius()
+{
+	return debug_navigation_avoidance_enable_agents_radius;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_radius(const bool p_value)
+{
+	debug_navigation_avoidance_enable_obstacles_radius = p_value;
+}
+
+bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_radius()
+{
+	return debug_navigation_avoidance_enable_obstacles_radius;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_agents_radius_color(const Color& p_color)
+{
+	debug_navigation_avoidance_agents_radius_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_agents_radius_color()
+{
+	return debug_navigation_avoidance_agents_radius_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_obstacles_radius_color(const Color& p_color)
+{
+	debug_navigation_avoidance_obstacles_radius_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_obstacles_radius_color()
+{
+	return debug_navigation_avoidance_obstacles_radius_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_face_color(
+	const Color& p_color)
+{
+	debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_face_color()
+{
+	return debug_navigation_avoidance_static_obstacle_pushin_face_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_face_color(
+	const Color& p_color)
+{
+	debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_face_color()
+{
+	return debug_navigation_avoidance_static_obstacle_pushout_face_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_edge_color(
+	const Color& p_color)
+{
+	debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_color()
+{
+	return debug_navigation_avoidance_static_obstacle_pushin_edge_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_edge_color(
+	const Color& p_color)
+{
+	debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_color()
+{
+	return debug_navigation_avoidance_static_obstacle_pushout_edge_color;
+}
+
+void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_static(const bool p_value)
+{
+	debug_navigation_avoidance_enable_obstacles_static = p_value;
+}
+
+bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_static()
+{
+	return debug_navigation_avoidance_enable_obstacles_static;
+}
+
+void NavigationServer2D::set_debug_navigation_geometry_face_color(const Color& p_color)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_geometry_face_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_geometry_face_color()
+{
+	if (!_initialized) {
+		return Color(0.0, 1.0, 1.0, 0.4);
+	}
+	return debug_navigation_geometry_face_color;
+}
+
+void NavigationServer2D::set_debug_navigation_geometry_edge_color(const Color& p_color)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_geometry_edge_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_geometry_edge_color()
+{
+	if (!_initialized) {
+		return Color(0.0, 1.0, 1.0, 0.8);
+	}
+	return debug_navigation_geometry_edge_color;
+}
+
+void NavigationServer2D::set_debug_navigation_geometry_face_disabled_color(const Color& p_color)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_geometry_face_disabled_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_geometry_face_disabled_color()
+{
+	if (!_initialized) {
+		return Color(1.0, 0.0, 0.0, 0.4);
+	}
+	return debug_navigation_geometry_face_disabled_color;
+}
+
+void NavigationServer2D::set_debug_navigation_geometry_edge_disabled_color(const Color& p_color)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_geometry_edge_disabled_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_geometry_edge_disabled_color()
+{
+	if (!_initialized) {
+		return Color(1.0, 0.0, 0.0, 0.8);
+	}
+	return debug_navigation_geometry_edge_disabled_color;
+}
+
+void NavigationServer2D::set_debug_navigation_edge_connection_color(const Color& p_color)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_edge_connection_color = p_color;
+}
+
+Color NavigationServer2D::get_debug_navigation_edge_connection_color()
+{
+	if (!_initialized) {
+		return Color(1.0, 0.0, 1.0, 0.4);
+	}
+	return debug_navigation_edge_connection_color;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_edge_connections(bool p_enable)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_enable_edge_connections = p_enable;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_edge_connections()
+{
+	if (!_initialized) {
+		return false;
+	}
+	return debug_navigation_enable_edge_connections;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_geometry_face_random_color(bool p_enable)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_enable_geometry_face_random_color = p_enable;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_geometry_face_random_color()
+{
+	if (!_initialized) {
+		return false;
+	}
+	return debug_navigation_enable_geometry_face_random_color;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_agent_radius(bool p_enable)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_enable_agent_radius = p_enable;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_agent_radius()
+{
+	if (!_initialized) {
+		return false;
+	}
+	return debug_navigation_enable_agent_radius;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_obstacles(bool p_enable)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_enable_obstacles = p_enable;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_obstacles()
+{
+	if (!_initialized) {
+		return false;
+	}
+	return debug_navigation_enable_obstacles;
+}
+
+void NavigationServer2D::set_debug_navigation_enable_link_connections(bool p_enable)
+{
+	if (!_initialized) {
+		return;
+	}
+	debug_navigation_enable_link_connections = p_enable;
+}
+
+bool NavigationServer2D::get_debug_navigation_enable_link_connections()
+{
+	if (!_initialized) {
+		return false;
+	}
+	return debug_navigation_enable_link_connections;
+}
+#endif // DEBUG_ENABLED
+
+
+void NavigationServer2D::initialize()
+{
+	_initialized = true;
+}
+
+void NavigationServer2D::finalize()
+{
+	_initialized = false;
+}
+
+void NavigationServer2D::process(double p_delta_time) {}
+
+void NavigationServer2D::free_rid(RID p_rid) {}
+
+int NavigationServer2D::get_process_info(ProcessInfo p_info) { return 0; }
+
+RID NavigationServer2D::map_create() { return RID(); }
+
+void NavigationServer2D::map_set_active(RID p_map, bool p_active) {}
+
+void NavigationServer2D::map_set_cell_size(RID p_map, real_t p_cell_size) {}
+
+real_t NavigationServer2D::map_get_link_connection_radius(RID p_map) { return 0.0; }
+
+bool NavigationServer2D::map_get_use_edge_connections(RID p_map) { return false; }
+
+real_t NavigationServer2D::map_get_edge_connection_margin(RID p_map) { return 0.0; }
+
+void NavigationServer2D::region_set_map(RID p_region, RID p_map) {}
+
+void NavigationServer2D::region_set_transform(RID p_region, Transform2D p_transform) {}
+
+void NavigationServer2D::region_set_use_edge_connections(RID p_region, bool p_enabled) {}
+
+void NavigationServer2D::region_set_navigation_layers(RID p_region, uint32_t p_navigation_layers) {}
+
+void NavigationServer2D::region_set_enter_cost(RID p_region, real_t p_enter_cost) {}
+
+void NavigationServer2D::region_set_travel_cost(RID p_region, real_t p_travel_cost) {}
+
+int NavigationServer2D::region_get_connections_count(RID p_region) { return 0; }
+
+Vector2 NavigationServer2D::region_get_connection_pathway_start(RID p_region, int p_connection_id)
+{
+	return Vector2();
+}
+
+Vector2 NavigationServer2D::region_get_connection_pathway_end(RID p_region, int p_connection_id)
+{
+	return Vector2();
+}
+
+RID NavigationServer2D::link_create() { return RID(); }
+
+void NavigationServer2D::link_set_map(RID p_link, RID p_map) {}
+
+void NavigationServer2D::link_set_enabled(RID p_link, bool p_enabled) {}
+
+void NavigationServer2D::link_set_bidirectional(RID p_link, bool p_bidirectional) {}
+
+void NavigationServer2D::link_set_navigation_layers(RID p_link, uint32_t p_navigation_layers) {}
+
+void NavigationServer2D::link_set_enter_cost(RID p_link, real_t p_enter_cost) {}
+
+void NavigationServer2D::link_set_travel_cost(RID p_link, real_t p_travel_cost) {}
+
+RID NavigationServer2D::obstacle_create() { return RID(); }
+
+void NavigationServer2D::obstacle_set_map(RID p_obstacle, RID p_map) {}
+
+void NavigationServer2D::obstacle_set_radius(RID p_obstacle, real_t p_radius) {}
+
+void NavigationServer2D::obstacle_set_velocity(RID p_obstacle, Vector2 p_velocity) {}
+
+void NavigationServer2D::obstacle_set_vertices(RID p_obstacle, const Vector<Vector2>& p_vertices) {}
+
+void NavigationServer2D::obstacle_set_avoidance_layers(RID p_obstacle, uint32_t p_layers) {}
+
+void NavigationServer2D::obstacle_set_avoidance_enabled(RID p_obstacle, bool p_enabled) {}
+
+void NavigationServer2D::obstacle_set_paused(RID p_obstacle, bool p_paused) {}
+
+void NavigationServer2D::agent_set_map(RID p_agent, RID p_map) {}
+
+void NavigationServer2D::agent_set_position(RID p_agent, Vector2 p_position) {}
+
+void NavigationServer2D::agent_set_velocity(RID p_agent, Vector2 p_velocity) {}
+
+void NavigationServer2D::agent_set_velocity_forced(RID p_agent, Vector2 p_velocity) {}
+
+void NavigationServer2D::agent_set_radius(RID p_agent, real_t p_radius) {}
+
+void NavigationServer2D::agent_set_neighbor_distance(RID p_agent, real_t p_distance) {}
+
+void NavigationServer2D::agent_set_max_neighbors(RID p_agent, int p_count) {}
+
+void NavigationServer2D::agent_set_time_horizon_agents(RID p_agent, real_t p_time_horizon) {}
+
+void NavigationServer2D::agent_set_time_horizon_obstacles(RID p_agent, real_t p_time_horizon) {}
+
+void NavigationServer2D::agent_set_max_speed(RID p_agent, real_t p_max_speed) {}
+
+void NavigationServer2D::agent_set_avoidance_layers(RID p_agent, uint32_t p_layers) {}
+
+void NavigationServer2D::agent_set_avoidance_mask(RID p_agent, uint32_t p_mask) {}
+
+void NavigationServer2D::agent_set_avoidance_priority(RID p_agent, real_t p_priority) {}
+
+void NavigationServer2D::agent_set_paused(RID p_agent, bool p_paused) {}
+#endif // !defined(NAVIGATION_2D_DISABLED)
+
 #ifndef NAVIGATION_2D_DISABLED
 
 #include "servers/display/display_server.hh"
@@ -6594,6 +6618,10 @@ void uninitialize_navigation_2d_module(ModuleInitializationLevel p_level)
 #endif
 }
 #endif // NAVIGATION_2D_DISABLED
+
+// ---------------------------------------------------------------------------
+// 3D Scene Modules (GLTF, FBX, CSG, GridMap, MeshOptimizer)
+// ---------------------------------------------------------------------------
 
 #ifndef _3D_DISABLED
 #include "core/version_generated.gen.h"

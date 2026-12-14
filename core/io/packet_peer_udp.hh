@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  packet_peer_udp.h                                                     */
+/*  packet_peer_udp.hh                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -77,12 +77,9 @@ public:
 	~UDPServer();
 };
 
-
-
-// --- End core/io/udp_server.h ---
-
-// --- Folded from core/os/time.h ---
-#include "core/io/ip.hh"
+// ---------------------------------------------------------------------------
+// Time
+// ---------------------------------------------------------------------------
 
 class Time final
 {
@@ -108,4 +105,3 @@ public:
 	Time& operator=(const Time&) = delete;
 	~Time() = delete;
 };
-// --- End core/os/time.h ---

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  mutex.h                                                               */
+/*  mutex.hh                                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -115,8 +115,10 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::recursive_mutex>>
 extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 #endif // THREADS_ENABLED
 
-// --- Folded from core/os/spin_lock.h ---
-// --- Folded from core/os/thread.h ---
+// ---------------------------------------------------------------------------
+// Thread
+// ---------------------------------------------------------------------------
+
 #include "platform/linuxbsd/platform_config.h" // IWYU pragma: keep. Can override the implementation.
 
 // Define PLATFORM_THREAD_OVERRIDE in your platform's `platform_config.h`
@@ -125,12 +127,10 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 
 #ifdef PLATFORM_THREAD_OVERRIDE
 #include "core/os/memory.hh"
-#include "core/typedefs.hh"
 #include <pthread.h>
 #include <new>
 #elif defined(THREADS_ENABLED)
 #include "core/os/memory.hh"
-#include "core/typedefs.hh"
 #include <new>
 #ifdef MINGW_ENABLED
 #define MINGW_STDTHREAD_REDUNDANCY_WARNING
@@ -140,8 +140,6 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 #include <thread>
 #define THREADING_NAMESPACE std
 #endif
-#else
-#include "core/typedefs.hh"
 #endif
 
 class String;
@@ -278,8 +276,9 @@ public:
 	void wait_to_finish() {}
 #endif
 };
-// --- End core/os/thread.h ---
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// SpinLock
+// ---------------------------------------------------------------------------
 
 #ifdef THREADS_ENABLED
 #ifdef _MSC_VER
@@ -358,8 +357,9 @@ public:
 	}
 };
 
-// --- Folded from core/os/rw_lock.h ---
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// RWLock
+// ---------------------------------------------------------------------------
 
 #ifdef MINGW_ENABLED
 #define MINGW_STDTHREAD_REDUNDANCY_WARNING
@@ -431,8 +431,9 @@ public:
 using RWLockRead = RWLockGuard<false>;
 using RWLockWrite = RWLockGuard<true>;
 
-// --- Folded from core/os/semaphore.h ---
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// Semaphore
+// ---------------------------------------------------------------------------
 
 #ifdef THREADS_ENABLED
 #ifdef MINGW_ENABLED

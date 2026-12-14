@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_forward_rd.h                                                */
+/*  rendering_forward_rd.hh                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -5182,7 +5182,9 @@ public:
 
 #if defined(GLES3_ENABLED)
 #ifdef GLES3_ENABLED
-// --- Unified from platform/*/platform_gl.h ---
+// ---------------------------------------------------------------------------
+// Platform OpenGL / GLES3 Headers & ShaderGLES3
+// ---------------------------------------------------------------------------
 #if defined(ANDROID_ENABLED)
 #ifndef GLES_API_ENABLED
 #define GLES_API_ENABLED
@@ -5470,7 +5472,9 @@ public:
 
 #include "core/string/ustring.hh"
 
-// --- Unified from platform/*/platform_egl.h ---
+// ---------------------------------------------------------------------------
+// Platform EGL Headers & EGLManager
+// ---------------------------------------------------------------------------
 #if defined(ANDROID_ENABLED)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

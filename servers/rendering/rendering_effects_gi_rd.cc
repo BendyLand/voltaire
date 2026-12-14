@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_effects_gi_rd.cpp                                           */
+/*  rendering_effects_gi_rd.cc                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,11 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+
+// ---------------------------------------------------------------------------
+// FramebufferCacheRD, PipelineCacheRD & UniformSetCacheRD
+// ---------------------------------------------------------------------------
 
 void FramebufferCacheRD::_invalidate(Cache* p_cache)
 {
@@ -239,6 +244,10 @@ void UniformSetCacheRD::finalize()
 	data = nullptr;
 }
 
+// ---------------------------------------------------------------------------
+// RendererRD::SkyRD
+// ---------------------------------------------------------------------------
+
 using namespace RendererRD;
 
 #define RB_SCOPE_SKY SNAME("sky_buffers")
@@ -263,63 +272,6 @@ static _FORCE_INLINE_ void store_transform_3x3(const Basis& p_basis, float* p_ar
 	p_array[11] = 0;
 }
 
-void SkyRD::_render_sky(RD::DrawListID p_list, float p_time, RID p_fb, PipelineCacheRD* p_pipeline,
-	RID p_uniform_set, RID p_texture_set, const Projection& p_projection,
-	const Basis& p_orientation, const Vector3& p_position, float p_luminance_multiplier,
-	float p_brightness_multiplier, float p_border_size)
-{
-	SkyPushConstant sky_push_constant;
-
-	memset(&sky_push_constant, 0, sizeof(SkyPushConstant));
-
-	// We only need key components of our projection matrix
-	sky_push_constant.projection[0] = p_projection.columns[2][0];
-	sky_push_constant.projection[1] = p_projection.columns[0][0];
-	sky_push_constant.projection[2] = p_projection.columns[2][1];
-	sky_push_constant.projection[3] = p_projection.columns[1][1];
-
-	sky_push_constant.position[0] = p_position.x;
-	sky_push_constant.position[1] = p_position.y;
-	sky_push_constant.position[2] = p_position.z;
-	sky_push_constant.time = p_time;
-	sky_push_constant.border_size[0] = p_border_size;
-	sky_push_constant.border_size[1] = 1.0f - p_border_size * 2.0;
-	sky_push_constant.luminance_multiplier = p_luminance_multiplier;
-	sky_push_constant.brightness_multiplier = p_brightness_multiplier;
-	store_transform_3x3(p_orientation, sky_push_constant.orientation);
-
-	RenderingDevice::FramebufferFormatID fb_format = RD::framebuffer_get_format(p_fb);
-
-	RD::DrawListID draw_list = p_list;
-
-	RD::draw_list_bind_render_pipeline(
-		draw_list, p_pipeline->get_render_pipeline(
-					   RDC::INVALID_ID, fb_format, false, RD::draw_list_get_current_pass()));
-
-	// Update uniform sets.
-	{
-		RD::draw_list_bind_uniform_set(draw_list, sky_scene_state_uniform_set, SKY_SET_UNIFORMS);
-		if (p_uniform_set.is_valid() &&
-			RD::uniform_set_is_valid(p_uniform_set)) { // Material may not have a uniform set.
-			RD::draw_list_bind_uniform_set(draw_list, p_uniform_set, SKY_SET_MATERIAL);
-		}
-		RD::draw_list_bind_uniform_set(draw_list, p_texture_set, SKY_SET_TEXTURES);
-		// Fog uniform set can be invalidated before drawing, so validate at draw time
-		if (sky_scene_state_fog_uniform_set.is_valid() &&
-			RD::uniform_set_is_valid(sky_scene_state_fog_uniform_set)) {
-			RD::draw_list_bind_uniform_set(draw_list, sky_scene_state_fog_uniform_set, SKY_SET_FOG);
-		}
-		else {
-			RD::draw_list_bind_uniform_set(
-				draw_list, sky_scene_state_default_fog_uniform_set, SKY_SET_FOG);
-		}
-	}
-
-	RD::draw_list_set_push_constant(draw_list, &sky_push_constant, sizeof(SkyPushConstant));
-
-	RD::draw_list_draw(draw_list, false, 1u, 3u);
-}
-
 void SkyRD::ReflectionData::clear_reflection_data()
 {
 	layers.clear();
@@ -330,6 +282,19 @@ void SkyRD::ReflectionData::clear_reflection_data()
 	downsampled_radiance_octmap = RID();
 	coefficient_buffer = RID();
 }
+
+void RendererRD::SkyRD::ReflectionData::update_reflection_data(int p_size, int p_mipmaps,
+	bool p_use_float, RID p_radiance_texture, int p_roughness_layers, bool p_use_fast_filter,
+	int p_sample_count, RenderingDeviceCommons::DataFormat p_format, float p_intensity)
+{
+}
+
+void RendererRD::SkyRD::ReflectionData::create_reflection_importance_sample(
+	bool p_use_float, int p_sample_count, unsigned int p_layers)
+{
+}
+
+void RendererRD::SkyRD::ReflectionData::create_reflection_fast_filter(bool p_use_float) {}
 
 void SkyRD::Sky::free_radiance()
 {
@@ -532,6 +497,63 @@ Ref<Image> SkyRD::Sky::bake_panorama(float p_energy, int p_roughness_layers, con
 	}
 
 	return Ref<Image>();
+}
+
+void SkyRD::_render_sky(RD::DrawListID p_list, float p_time, RID p_fb, PipelineCacheRD* p_pipeline,
+	RID p_uniform_set, RID p_texture_set, const Projection& p_projection,
+	const Basis& p_orientation, const Vector3& p_position, float p_luminance_multiplier,
+	float p_brightness_multiplier, float p_border_size)
+{
+	SkyPushConstant sky_push_constant;
+
+	memset(&sky_push_constant, 0, sizeof(SkyPushConstant));
+
+	// We only need key components of our projection matrix
+	sky_push_constant.projection[0] = p_projection.columns[2][0];
+	sky_push_constant.projection[1] = p_projection.columns[0][0];
+	sky_push_constant.projection[2] = p_projection.columns[2][1];
+	sky_push_constant.projection[3] = p_projection.columns[1][1];
+
+	sky_push_constant.position[0] = p_position.x;
+	sky_push_constant.position[1] = p_position.y;
+	sky_push_constant.position[2] = p_position.z;
+	sky_push_constant.time = p_time;
+	sky_push_constant.border_size[0] = p_border_size;
+	sky_push_constant.border_size[1] = 1.0f - p_border_size * 2.0;
+	sky_push_constant.luminance_multiplier = p_luminance_multiplier;
+	sky_push_constant.brightness_multiplier = p_brightness_multiplier;
+	store_transform_3x3(p_orientation, sky_push_constant.orientation);
+
+	RenderingDevice::FramebufferFormatID fb_format = RD::framebuffer_get_format(p_fb);
+
+	RD::DrawListID draw_list = p_list;
+
+	RD::draw_list_bind_render_pipeline(
+		draw_list, p_pipeline->get_render_pipeline(
+					   RDC::INVALID_ID, fb_format, false, RD::draw_list_get_current_pass()));
+
+	// Update uniform sets.
+	{
+		RD::draw_list_bind_uniform_set(draw_list, sky_scene_state_uniform_set, SKY_SET_UNIFORMS);
+		if (p_uniform_set.is_valid() &&
+			RD::uniform_set_is_valid(p_uniform_set)) { // Material may not have a uniform set.
+			RD::draw_list_bind_uniform_set(draw_list, p_uniform_set, SKY_SET_MATERIAL);
+		}
+		RD::draw_list_bind_uniform_set(draw_list, p_texture_set, SKY_SET_TEXTURES);
+		// Fog uniform set can be invalidated before drawing, so validate at draw time
+		if (sky_scene_state_fog_uniform_set.is_valid() &&
+			RD::uniform_set_is_valid(sky_scene_state_fog_uniform_set)) {
+			RD::draw_list_bind_uniform_set(draw_list, sky_scene_state_fog_uniform_set, SKY_SET_FOG);
+		}
+		else {
+			RD::draw_list_bind_uniform_set(
+				draw_list, sky_scene_state_default_fog_uniform_set, SKY_SET_FOG);
+		}
+	}
+
+	RD::draw_list_set_push_constant(draw_list, &sky_push_constant, sizeof(SkyPushConstant));
+
+	RD::draw_list_draw(draw_list, false, 1u, 3u);
 }
 
 RendererRD::MaterialStorage::ShaderData* SkyRD::_create_sky_shader_func()
@@ -1316,19 +1338,6 @@ float SkyRD::sky_get_uv_border_size(RID p_sky)
 	return sky->uv_border_size;
 }
 
-void RendererRD::SkyRD::ReflectionData::update_reflection_data(int p_size, int p_mipmaps,
-	bool p_use_float, RID p_radiance_texture, int p_roughness_layers, bool p_use_fast_filter,
-	int p_sample_count, RenderingDeviceCommons::DataFormat p_format, float p_intensity)
-{
-}
-
-void RendererRD::SkyRD::ReflectionData::create_reflection_importance_sample(
-	bool p_use_float, int p_sample_count, unsigned int p_layers)
-{
-}
-
-void RendererRD::SkyRD::ReflectionData::create_reflection_fast_filter(bool p_use_float) {}
-
 void RendererRD::SkyRD::update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_sky,
 	double p_time, float p_step, float p_luminance_multiplier)
 {
@@ -1457,391 +1466,13 @@ void sky() {
 #undef RB_HALF_TEXTURE
 #undef RB_QUARTER_TEXTURE
 
+// ---------------------------------------------------------------------------
+// RendererRD::GI
+// ---------------------------------------------------------------------------
+
 using namespace RendererRD;
 
 const Vector3i GI::SDFGI::Cascade::DIRTY_ALL = Vector3i(0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF);
-
-RID GI::voxel_gi_allocate() { return voxel_gi_owner.allocate_rid(); }
-
-void GI::voxel_gi_free(RID p_voxel_gi)
-{
-	voxel_gi_allocate_data(p_voxel_gi, Transform3D(), AABB(), Vector3i(), Vector<uint8_t>(),
-		Vector<uint8_t>(), Vector<uint8_t>(), Vector<int>()); // deallocate
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	voxel_gi->dependency.deleted_notify(p_voxel_gi);
-	voxel_gi_owner.free(p_voxel_gi);
-}
-
-void GI::voxel_gi_initialize(RID p_voxel_gi)
-{
-	voxel_gi_owner.initialize_rid(p_voxel_gi, VoxelGI());
-}
-
-void GI::voxel_gi_allocate_data(RID p_voxel_gi, const Transform3D& p_to_cell_xform,
-	const AABB& p_aabb, const Vector3i& p_octree_size, const Vector<uint8_t>& p_octree_cells,
-	const Vector<uint8_t>& p_data_cells, const Vector<uint8_t>& p_distance_field,
-	const Vector<int>& p_level_counts)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	if (voxel_gi->octree_buffer.is_valid()) {
-		RD::free_rid(voxel_gi->octree_buffer);
-		RD::free_rid(voxel_gi->data_buffer);
-		if (voxel_gi->sdf_texture.is_valid()) {
-			RD::free_rid(voxel_gi->sdf_texture);
-		}
-
-		voxel_gi->sdf_texture = RID();
-		voxel_gi->octree_buffer = RID();
-		voxel_gi->data_buffer = RID();
-		voxel_gi->octree_buffer_size = 0;
-		voxel_gi->data_buffer_size = 0;
-		voxel_gi->cell_count = 0;
-	}
-
-	voxel_gi->to_cell_xform = p_to_cell_xform;
-	voxel_gi->bounds = p_aabb;
-	voxel_gi->octree_size = p_octree_size;
-	voxel_gi->level_counts = p_level_counts;
-
-	if (p_octree_cells.size()) {
-		ERR_FAIL_COND(p_octree_cells.size() % 32 != 0); // cells size must be a multiple of 32
-
-		uint32_t cell_count = p_octree_cells.size() / 32;
-
-		ERR_FAIL_COND(p_data_cells.size() != (int)cell_count * 16); // see that data size matches
-
-		voxel_gi->cell_count = cell_count;
-		voxel_gi->octree_buffer = RD::storage_buffer_create(p_octree_cells.size(), p_octree_cells);
-		voxel_gi->octree_buffer_size = p_octree_cells.size();
-		voxel_gi->data_buffer = RD::storage_buffer_create(p_data_cells.size(), p_data_cells);
-		voxel_gi->data_buffer_size = p_data_cells.size();
-
-		if (p_distance_field.size()) {
-			RDC::TextureFormat tf;
-			tf.format = RDC::DATA_FORMAT_R8_UNORM;
-			tf.width = voxel_gi->octree_size.x;
-			tf.height = voxel_gi->octree_size.y;
-			tf.depth = voxel_gi->octree_size.z;
-			tf.texture_type = RDC::TEXTURE_TYPE_3D;
-			tf.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_CAN_UPDATE_BIT |
-							RDC::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
-			Vector<Vector<uint8_t>> s;
-			s.push_back(p_distance_field);
-			voxel_gi->sdf_texture = RD::texture_create(tf, RDD::TextureView(), s);
-			RD::set_resource_name(voxel_gi->sdf_texture, "VoxelGI SDF Texture");
-		}
-#if 0
-			{
-				RD::TextureFormat tf;
-				tf.format = RD::DATA_FORMAT_R8_UNORM;
-				tf.width = voxel_gi->octree_size.x;
-				tf.height = voxel_gi->octree_size.y;
-				tf.depth = voxel_gi->octree_size.z;
-				tf.type = RD::TEXTURE_TYPE_3D;
-				tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
-				tf.shareable_formats.push_back(RD::DATA_FORMAT_R8_UNORM);
-				tf.shareable_formats.push_back(RD::DATA_FORMAT_R8_UINT);
-				voxel_gi->sdf_texture = RD::texture_create(tf, RD::TextureView());
-				RD::set_resource_name(voxel_gi->sdf_texture, "VoxelGI SDF Texture");
-			}
-			RID shared_tex;
-			{
-				RD::TextureView tv;
-				tv.format_override = RD::DATA_FORMAT_R8_UINT;
-				shared_tex = RD::texture_create_shared(tv, voxel_gi->sdf_texture);
-			}
-			//update SDF texture
-			Vector<RD::Uniform> uniforms;
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
-				u.binding = 1;
-				u.append_id(voxel_gi->octree_buffer);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
-				u.binding = 2;
-				u.append_id(voxel_gi->data_buffer);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 3;
-				u.append_id(shared_tex);
-				uniforms.push_back(u);
-			}
-
-			RID uniform_set = RD::uniform_set_create(uniforms, voxel_gi_sdf_shader_version_shader, 0);
-
-			{
-				uint32_t push_constant[4] = { 0, 0, 0, 0 };
-
-				for (int i = 0; i < voxel_gi->level_counts.size() - 1; i++) {
-					push_constant[0] += voxel_gi->level_counts[i];
-				}
-				push_constant[1] = push_constant[0] + voxel_gi->level_counts[voxel_gi->level_counts.size() - 1];
-
-				print_line("offset: " + itos(push_constant[0]));
-				print_line("size: " + itos(push_constant[1]));
-				//create SDF
-				RD::ComputeListID compute_list = RD::compute_list_begin();
-				RD::compute_list_bind_compute_pipeline(compute_list, voxel_gi_sdf_shader_pipeline);
-				RD::compute_list_bind_uniform_set(compute_list, uniform_set, 0);
-				RD::compute_list_set_push_constant(compute_list, push_constant, sizeof(uint32_t) * 4);
-				RD::compute_list_dispatch(compute_list, voxel_gi->octree_size.x / 4, voxel_gi->octree_size.y / 4, voxel_gi->octree_size.z / 4);
-				RD::compute_list_end();
-			}
-
-			RD::free(uniform_set);
-			RD::free(shared_tex);
-		}
-#endif
-	}
-
-	voxel_gi->version++;
-	voxel_gi->data_version++;
-
-	voxel_gi->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
-}
-
-AABB GI::voxel_gi_get_bounds(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, AABB());
-
-	return voxel_gi->bounds;
-}
-
-Vector3i GI::voxel_gi_get_octree_size(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Vector3i());
-	return voxel_gi->octree_size;
-}
-
-Vector<uint8_t> GI::voxel_gi_get_octree_cells(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
-
-	if (voxel_gi->octree_buffer.is_valid()) {
-		return RD::buffer_get_data(voxel_gi->octree_buffer);
-	}
-	return Vector<uint8_t>();
-}
-
-Vector<uint8_t> GI::voxel_gi_get_data_cells(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
-
-	if (voxel_gi->data_buffer.is_valid()) {
-		return RD::buffer_get_data(voxel_gi->data_buffer);
-	}
-	return Vector<uint8_t>();
-}
-
-Vector<uint8_t> GI::voxel_gi_get_distance_field(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
-
-	if (voxel_gi->data_buffer.is_valid()) {
-		return RD::texture_get_data(voxel_gi->sdf_texture, 0);
-	}
-	return Vector<uint8_t>();
-}
-
-Vector<int> GI::voxel_gi_get_level_counts(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Vector<int>());
-
-	return voxel_gi->level_counts;
-}
-
-Transform3D GI::voxel_gi_get_to_cell_xform(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, Transform3D());
-
-	return voxel_gi->to_cell_xform;
-}
-
-void GI::voxel_gi_set_dynamic_range(RID p_voxel_gi, float p_range)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->dynamic_range = p_range;
-	voxel_gi->version++;
-}
-
-float GI::voxel_gi_get_dynamic_range(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-
-	return voxel_gi->dynamic_range;
-}
-
-void GI::voxel_gi_set_propagation(RID p_voxel_gi, float p_range)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->propagation = p_range;
-	voxel_gi->version++;
-}
-
-float GI::voxel_gi_get_propagation(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->propagation;
-}
-
-void GI::voxel_gi_set_energy(RID p_voxel_gi, float p_energy)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->energy = p_energy;
-}
-
-float GI::voxel_gi_get_energy(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->energy;
-}
-
-void GI::voxel_gi_set_baked_exposure_normalization(RID p_voxel_gi, float p_baked_exposure)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->baked_exposure = p_baked_exposure;
-}
-
-float GI::voxel_gi_get_baked_exposure_normalization(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->baked_exposure;
-}
-
-void GI::voxel_gi_set_bias(RID p_voxel_gi, float p_bias)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->bias = p_bias;
-}
-
-float GI::voxel_gi_get_bias(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->bias;
-}
-
-void GI::voxel_gi_set_normal_bias(RID p_voxel_gi, float p_normal_bias)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->normal_bias = p_normal_bias;
-}
-
-float GI::voxel_gi_get_normal_bias(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->normal_bias;
-}
-
-void GI::voxel_gi_set_interior(RID p_voxel_gi, bool p_enable)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->interior = p_enable;
-}
-
-void GI::voxel_gi_set_use_two_bounces(RID p_voxel_gi, bool p_enable)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL(voxel_gi);
-
-	voxel_gi->use_two_bounces = p_enable;
-	voxel_gi->version++;
-}
-
-bool GI::voxel_gi_is_using_two_bounces(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, false);
-	return voxel_gi->use_two_bounces;
-}
-
-bool GI::voxel_gi_is_interior(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, false);
-	return voxel_gi->interior;
-}
-
-uint32_t GI::voxel_gi_get_version(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->version;
-}
-
-uint32_t GI::voxel_gi_get_data_version(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, 0);
-	return voxel_gi->data_version;
-}
-
-RID GI::voxel_gi_get_octree_buffer(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, RID());
-	return voxel_gi->octree_buffer;
-}
-
-RID GI::voxel_gi_get_data_buffer(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, RID());
-	return voxel_gi->data_buffer;
-}
-
-RID GI::voxel_gi_get_sdf_texture(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, RID());
-
-	return voxel_gi->sdf_texture;
-}
-
-Dependency* GI::voxel_gi_get_dependency(RID p_voxel_gi)
-{
-	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
-	ERR_FAIL_NULL_V(voxel_gi, nullptr);
-
-	return &voxel_gi->dependency;
-}
-
-void GI::sdfgi_reset() { sdfgi_current_version++; }
 
 static RID create_clear_texture(const RDC::TextureFormat& p_format, const String& p_name)
 {
@@ -2307,6 +1938,347 @@ void GI::VoxelGIInstance::debug(RD::DrawListID p_draw_list, RID p_framebuffer,
 	RD::draw_list_draw(p_draw_list, false, cell_count, 36);
 }
 
+void RendererRD::GI::VoxelGIInstance::update(bool p_update_light_instances,
+	const Vector<RID>& p_light_instances,
+	const PagedArray<RenderGeometryInstance*>& p_dynamic_objects)
+{
+}
+
+void GI::RenderBuffersGI::free_data()
+{
+	for (uint32_t v = 0; v < RendererSceneRender::MAX_RENDER_VIEWS; v++) {
+		if (RD::uniform_set_is_valid(uniform_set[v])) {
+			RD::free_rid(uniform_set[v]);
+		}
+		uniform_set[v] = RID();
+	}
+
+	if (scene_data_ubo.is_valid()) {
+		RD::free_rid(scene_data_ubo);
+		scene_data_ubo = RID();
+	}
+
+	if (voxel_gi_buffer.is_valid()) {
+		RD::free_rid(voxel_gi_buffer);
+		voxel_gi_buffer = RID();
+	}
+}
+
+RID RendererRD::GI::RenderBuffersGI::get_voxel_gi_buffer() { return RID(); }
+
+RID GI::voxel_gi_allocate() { return voxel_gi_owner.allocate_rid(); }
+
+void GI::voxel_gi_free(RID p_voxel_gi)
+{
+	voxel_gi_allocate_data(p_voxel_gi, Transform3D(), AABB(), Vector3i(), Vector<uint8_t>(),
+		Vector<uint8_t>(), Vector<uint8_t>(), Vector<int>()); // deallocate
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	voxel_gi->dependency.deleted_notify(p_voxel_gi);
+	voxel_gi_owner.free(p_voxel_gi);
+}
+
+void GI::voxel_gi_initialize(RID p_voxel_gi)
+{
+	voxel_gi_owner.initialize_rid(p_voxel_gi, VoxelGI());
+}
+
+void GI::voxel_gi_allocate_data(RID p_voxel_gi, const Transform3D& p_to_cell_xform,
+	const AABB& p_aabb, const Vector3i& p_octree_size, const Vector<uint8_t>& p_octree_cells,
+	const Vector<uint8_t>& p_data_cells, const Vector<uint8_t>& p_distance_field,
+	const Vector<int>& p_level_counts)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	if (voxel_gi->octree_buffer.is_valid()) {
+		RD::free_rid(voxel_gi->octree_buffer);
+		RD::free_rid(voxel_gi->data_buffer);
+		if (voxel_gi->sdf_texture.is_valid()) {
+			RD::free_rid(voxel_gi->sdf_texture);
+		}
+
+		voxel_gi->sdf_texture = RID();
+		voxel_gi->octree_buffer = RID();
+		voxel_gi->data_buffer = RID();
+		voxel_gi->octree_buffer_size = 0;
+		voxel_gi->data_buffer_size = 0;
+		voxel_gi->cell_count = 0;
+	}
+
+	voxel_gi->to_cell_xform = p_to_cell_xform;
+	voxel_gi->bounds = p_aabb;
+	voxel_gi->octree_size = p_octree_size;
+	voxel_gi->level_counts = p_level_counts;
+
+	if (p_octree_cells.size()) {
+		ERR_FAIL_COND(p_octree_cells.size() % 32 != 0); // cells size must be a multiple of 32
+
+		uint32_t cell_count = p_octree_cells.size() / 32;
+
+		ERR_FAIL_COND(p_data_cells.size() != (int)cell_count * 16); // see that data size matches
+
+		voxel_gi->cell_count = cell_count;
+		voxel_gi->octree_buffer = RD::storage_buffer_create(p_octree_cells.size(), p_octree_cells);
+		voxel_gi->octree_buffer_size = p_octree_cells.size();
+		voxel_gi->data_buffer = RD::storage_buffer_create(p_data_cells.size(), p_data_cells);
+		voxel_gi->data_buffer_size = p_data_cells.size();
+
+		if (p_distance_field.size()) {
+			RDC::TextureFormat tf;
+			tf.format = RDC::DATA_FORMAT_R8_UNORM;
+			tf.width = voxel_gi->octree_size.x;
+			tf.height = voxel_gi->octree_size.y;
+			tf.depth = voxel_gi->octree_size.z;
+			tf.texture_type = RDC::TEXTURE_TYPE_3D;
+			tf.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_CAN_UPDATE_BIT |
+							RDC::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+			Vector<Vector<uint8_t>> s;
+			s.push_back(p_distance_field);
+			voxel_gi->sdf_texture = RD::texture_create(tf, RDD::TextureView(), s);
+			RD::set_resource_name(voxel_gi->sdf_texture, "VoxelGI SDF Texture");
+		}
+	}
+
+	voxel_gi->version++;
+	voxel_gi->data_version++;
+
+	voxel_gi->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+}
+
+AABB GI::voxel_gi_get_bounds(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, AABB());
+
+	return voxel_gi->bounds;
+}
+
+Vector3i GI::voxel_gi_get_octree_size(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Vector3i());
+	return voxel_gi->octree_size;
+}
+
+Vector<uint8_t> GI::voxel_gi_get_octree_cells(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
+
+	if (voxel_gi->octree_buffer.is_valid()) {
+		return RD::buffer_get_data(voxel_gi->octree_buffer);
+	}
+	return Vector<uint8_t>();
+}
+
+Vector<uint8_t> GI::voxel_gi_get_data_cells(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
+
+	if (voxel_gi->data_buffer.is_valid()) {
+		return RD::buffer_get_data(voxel_gi->data_buffer);
+	}
+	return Vector<uint8_t>();
+}
+
+Vector<uint8_t> GI::voxel_gi_get_distance_field(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Vector<uint8_t>());
+
+	if (voxel_gi->data_buffer.is_valid()) {
+		return RD::texture_get_data(voxel_gi->sdf_texture, 0);
+	}
+	return Vector<uint8_t>();
+}
+
+Vector<int> GI::voxel_gi_get_level_counts(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Vector<int>());
+
+	return voxel_gi->level_counts;
+}
+
+Transform3D GI::voxel_gi_get_to_cell_xform(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, Transform3D());
+
+	return voxel_gi->to_cell_xform;
+}
+
+void GI::voxel_gi_set_dynamic_range(RID p_voxel_gi, float p_range)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->dynamic_range = p_range;
+	voxel_gi->version++;
+}
+
+float GI::voxel_gi_get_dynamic_range(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+
+	return voxel_gi->dynamic_range;
+}
+
+void GI::voxel_gi_set_propagation(RID p_voxel_gi, float p_range)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->propagation = p_range;
+	voxel_gi->version++;
+}
+
+float GI::voxel_gi_get_propagation(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->propagation;
+}
+
+void GI::voxel_gi_set_energy(RID p_voxel_gi, float p_energy)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->energy = p_energy;
+}
+
+float GI::voxel_gi_get_energy(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->energy;
+}
+
+void GI::voxel_gi_set_baked_exposure_normalization(RID p_voxel_gi, float p_baked_exposure)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->baked_exposure = p_baked_exposure;
+}
+
+float GI::voxel_gi_get_baked_exposure_normalization(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->baked_exposure;
+}
+
+void GI::voxel_gi_set_bias(RID p_voxel_gi, float p_bias)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->bias = p_bias;
+}
+
+float GI::voxel_gi_get_bias(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->bias;
+}
+
+void GI::voxel_gi_set_normal_bias(RID p_voxel_gi, float p_normal_bias)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->normal_bias = p_normal_bias;
+}
+
+float GI::voxel_gi_get_normal_bias(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->normal_bias;
+}
+
+void GI::voxel_gi_set_interior(RID p_voxel_gi, bool p_enable)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->interior = p_enable;
+}
+
+void GI::voxel_gi_set_use_two_bounces(RID p_voxel_gi, bool p_enable)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL(voxel_gi);
+
+	voxel_gi->use_two_bounces = p_enable;
+	voxel_gi->version++;
+}
+
+bool GI::voxel_gi_is_using_two_bounces(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, false);
+	return voxel_gi->use_two_bounces;
+}
+
+bool GI::voxel_gi_is_interior(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, false);
+	return voxel_gi->interior;
+}
+
+uint32_t GI::voxel_gi_get_version(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->version;
+}
+
+uint32_t GI::voxel_gi_get_data_version(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, 0);
+	return voxel_gi->data_version;
+}
+
+RID GI::voxel_gi_get_octree_buffer(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, RID());
+	return voxel_gi->octree_buffer;
+}
+
+RID GI::voxel_gi_get_data_buffer(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, RID());
+	return voxel_gi->data_buffer;
+}
+
+RID GI::voxel_gi_get_sdf_texture(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, RID());
+
+	return voxel_gi->sdf_texture;
+}
+
+Dependency* GI::voxel_gi_get_dependency(RID p_voxel_gi)
+{
+	VoxelGI* voxel_gi = voxel_gi_owner.get_or_null(p_voxel_gi);
+	ERR_FAIL_NULL_V(voxel_gi, nullptr);
+
+	return &voxel_gi->dependency;
+}
+
+void GI::sdfgi_reset() { sdfgi_current_version++; }
+
 void GI::finalize()
 {
 	if (!_initialized) {
@@ -2508,26 +2480,6 @@ void GI::setup_voxel_gi_instances(RenderDataRD* p_render_data,
 	}
 }
 
-void GI::RenderBuffersGI::free_data()
-{
-	for (uint32_t v = 0; v < RendererSceneRender::MAX_RENDER_VIEWS; v++) {
-		if (RD::uniform_set_is_valid(uniform_set[v])) {
-			RD::free_rid(uniform_set[v]);
-		}
-		uniform_set[v] = RID();
-	}
-
-	if (scene_data_ubo.is_valid()) {
-		RD::free_rid(scene_data_ubo);
-		scene_data_ubo = RID();
-	}
-
-	if (voxel_gi_buffer.is_valid()) {
-		RD::free_rid(voxel_gi_buffer);
-		voxel_gi_buffer = RID();
-	}
-}
-
 RID GI::voxel_gi_instance_create(RID p_base)
 {
 	VoxelGIInstance voxel_gi;
@@ -2580,14 +2532,6 @@ void GI::debug_voxel_gi(RID p_voxel_gi, RD::DrawListID p_draw_list, RID p_frameb
 }
 
 void GI::enable_vrs_shader_group() { shader.enable_group(GROUP_VRS); }
-
-RID RendererRD::GI::RenderBuffersGI::get_voxel_gi_buffer() { return RID(); }
-
-void RendererRD::GI::VoxelGIInstance::update(bool p_update_light_instances,
-	const Vector<RID>& p_light_instances,
-	const PagedArray<RenderGeometryInstance*>& p_dynamic_objects)
-{
-}
 
 void RendererRD::GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers,
 	const RID* p_color_buffers, RID p_dest_buffer, RID p_environment, unsigned int p_view_count,
@@ -2696,7 +2640,145 @@ void RendererRD::GI::initialize(RendererRD::SkyRD* p_sky)
 	_initialized = true;
 }
 
+// ---------------------------------------------------------------------------
+// RendererRD::Fog
+// ---------------------------------------------------------------------------
+
 using namespace RendererRD;
+
+bool Fog::VolumetricFog::sync_gi_dependent_sets_validity(bool p_ensure_freed)
+{
+	bool null = gi_dependent_sets_process_uniform_set_density.is_null();
+	bool valid = !null && RD::uniform_set_is_valid(
+							  gi_dependent_sets_process_uniform_set_density);
+
+#ifdef DEV_ENABLED
+	// It's all-or-nothing, or something else has changed that requires dev attention.
+	DEV_ASSERT(null == gi_dependent_sets_process_uniform_set.is_null());
+	DEV_ASSERT(null == gi_dependent_sets_process_uniform_set2.is_null());
+	DEV_ASSERT(
+		valid == RD::uniform_set_is_valid(gi_dependent_sets_process_uniform_set));
+	DEV_ASSERT(
+		valid == RD::uniform_set_is_valid(gi_dependent_sets_process_uniform_set2));
+#endif
+
+	if (valid) {
+		if (p_ensure_freed) {
+			RD::free_rid(gi_dependent_sets_process_uniform_set_density);
+			RD::free_rid(gi_dependent_sets_process_uniform_set);
+			RD::free_rid(gi_dependent_sets_process_uniform_set2);
+			valid = false;
+		}
+	}
+
+	if (!valid && !null) {
+		gi_dependent_sets_process_uniform_set_density = RID();
+		gi_dependent_sets_process_uniform_set = RID();
+		gi_dependent_sets_process_uniform_set2 = RID();
+	}
+
+	return valid;
+}
+
+void Fog::VolumetricFog::init(const Vector3i& fog_size, RID p_sky_shader)
+{
+	width = fog_size.x;
+	height = fog_size.y;
+	depth = fog_size.z;
+	atomic_type = RD::has_feature(RDC::SUPPORTS_IMAGE_ATOMIC_32_BIT)
+					  ? RDC::UNIFORM_TYPE_IMAGE
+					  : RDC::UNIFORM_TYPE_STORAGE_BUFFER;
+
+	RDC::TextureFormat tf;
+	tf.format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+	tf.width = fog_size.x;
+	tf.height = fog_size.y;
+	tf.depth = fog_size.z;
+	tf.texture_type = RDC::TEXTURE_TYPE_3D;
+	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+
+	light_density_map = RD::texture_create(tf, RDD::TextureView());
+	RD::set_resource_name(light_density_map, "Fog light-density map");
+
+	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_SAMPLING_BIT |
+					RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+
+	prev_light_density_map = RD::texture_create(tf, RDD::TextureView());
+	RD::set_resource_name(
+		prev_light_density_map, "Fog previous light-density map");
+	RD::texture_clear(prev_light_density_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
+
+	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_SAMPLING_BIT;
+
+	fog_map = RD::texture_create(tf, RDD::TextureView());
+	RD::set_resource_name(fog_map, "Fog map");
+
+	if (atomic_type == RDC::UNIFORM_TYPE_STORAGE_BUFFER) {
+		Vector<uint8_t> dm;
+		dm.resize_initialized(fog_size.x * fog_size.y * fog_size.z * 4);
+
+		density_map = RD::storage_buffer_create(dm.size(), dm);
+		RD::set_resource_name(density_map, "Fog density map");
+		light_map = RD::storage_buffer_create(dm.size(), dm);
+		RD::set_resource_name(light_map, "Fog light map");
+		emissive_map = RD::storage_buffer_create(dm.size(), dm);
+		RD::set_resource_name(emissive_map, "Fog emissive map");
+	}
+	else {
+		tf.format = RDC::DATA_FORMAT_R32_UINT;
+		tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT |
+						RDC::TEXTURE_USAGE_STORAGE_ATOMIC_BIT;
+		density_map = RD::texture_create(tf, RDD::TextureView());
+		RD::set_resource_name(density_map, "Fog density map");
+		RD::texture_clear(density_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
+		light_map = RD::texture_create(tf, RDD::TextureView());
+		RD::set_resource_name(light_map, "Fog light map");
+		RD::texture_clear(light_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
+		emissive_map = RD::texture_create(tf, RDD::TextureView());
+		RD::set_resource_name(emissive_map, "Fog emissive map");
+		RD::texture_clear(emissive_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
+	}
+
+	Vector<RD::Uniform> uniforms;
+	{
+		RD::Uniform u;
+		u.binding = 0;
+		u.uniform_type = RDC::UNIFORM_TYPE_TEXTURE;
+		u.append_id(fog_map);
+		uniforms.push_back(u);
+	}
+
+	sky_uniform_set = RD::uniform_set_create(
+		uniforms, p_sky_shader, RendererRD::SkyRD::SKY_SET_FOG);
+}
+
+Fog::VolumetricFog::~VolumetricFog()
+{
+	RD::free_rid(prev_light_density_map);
+	RD::free_rid(light_density_map);
+	RD::free_rid(fog_map);
+	RD::free_rid(density_map);
+	RD::free_rid(light_map);
+	RD::free_rid(emissive_map);
+
+	if (fog_uniform_set.is_valid() && RD::uniform_set_is_valid(fog_uniform_set)) {
+		RD::free_rid(fog_uniform_set);
+	}
+	if (copy_uniform_set.is_valid() &&
+		RD::uniform_set_is_valid(copy_uniform_set)) {
+		RD::free_rid(copy_uniform_set);
+	}
+
+	sync_gi_dependent_sets_validity(true);
+
+	if (sdfgi_uniform_set.is_valid() &&
+		RD::uniform_set_is_valid(sdfgi_uniform_set)) {
+		RD::free_rid(sdfgi_uniform_set);
+	}
+	if (sky_uniform_set.is_valid() && RD::uniform_set_is_valid(sky_uniform_set)) {
+		RD::free_rid(sky_uniform_set);
+	}
+}
 
 void Fog::initialize() {}
 
@@ -2885,142 +2967,6 @@ void Fog::free_fog_shader()
 	}
 }
 
-
-
-bool Fog::VolumetricFog::sync_gi_dependent_sets_validity(bool p_ensure_freed)
-{
-	bool null = gi_dependent_sets_process_uniform_set_density.is_null();
-	bool valid = !null && RD::uniform_set_is_valid(
-							  gi_dependent_sets_process_uniform_set_density);
-
-#ifdef DEV_ENABLED
-	// It's all-or-nothing, or something else has changed that requires dev attention.
-	DEV_ASSERT(null == gi_dependent_sets_process_uniform_set.is_null());
-	DEV_ASSERT(null == gi_dependent_sets_process_uniform_set2.is_null());
-	DEV_ASSERT(
-		valid == RD::uniform_set_is_valid(gi_dependent_sets_process_uniform_set));
-	DEV_ASSERT(
-		valid == RD::uniform_set_is_valid(gi_dependent_sets_process_uniform_set2));
-#endif
-
-	if (valid) {
-		if (p_ensure_freed) {
-			RD::free_rid(gi_dependent_sets_process_uniform_set_density);
-			RD::free_rid(gi_dependent_sets_process_uniform_set);
-			RD::free_rid(gi_dependent_sets_process_uniform_set2);
-			valid = false;
-		}
-	}
-
-	if (!valid && !null) {
-		gi_dependent_sets_process_uniform_set_density = RID();
-		gi_dependent_sets_process_uniform_set = RID();
-		gi_dependent_sets_process_uniform_set2 = RID();
-	}
-
-	return valid;
-}
-
-void Fog::VolumetricFog::init(const Vector3i& fog_size, RID p_sky_shader)
-{
-	width = fog_size.x;
-	height = fog_size.y;
-	depth = fog_size.z;
-	atomic_type = RD::has_feature(RDC::SUPPORTS_IMAGE_ATOMIC_32_BIT)
-					  ? RDC::UNIFORM_TYPE_IMAGE
-					  : RDC::UNIFORM_TYPE_STORAGE_BUFFER;
-
-	RDC::TextureFormat tf;
-	tf.format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
-	tf.width = fog_size.x;
-	tf.height = fog_size.y;
-	tf.depth = fog_size.z;
-	tf.texture_type = RDC::TEXTURE_TYPE_3D;
-	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
-
-	light_density_map = RD::texture_create(tf, RDD::TextureView());
-	RD::set_resource_name(light_density_map, "Fog light-density map");
-
-	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_SAMPLING_BIT |
-					RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT;
-
-	prev_light_density_map = RD::texture_create(tf, RDD::TextureView());
-	RD::set_resource_name(
-		prev_light_density_map, "Fog previous light-density map");
-	RD::texture_clear(prev_light_density_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
-
-	tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_SAMPLING_BIT;
-
-	fog_map = RD::texture_create(tf, RDD::TextureView());
-	RD::set_resource_name(fog_map, "Fog map");
-
-	if (atomic_type == RDC::UNIFORM_TYPE_STORAGE_BUFFER) {
-		Vector<uint8_t> dm;
-		dm.resize_initialized(fog_size.x * fog_size.y * fog_size.z * 4);
-
-		density_map = RD::storage_buffer_create(dm.size(), dm);
-		RD::set_resource_name(density_map, "Fog density map");
-		light_map = RD::storage_buffer_create(dm.size(), dm);
-		RD::set_resource_name(light_map, "Fog light map");
-		emissive_map = RD::storage_buffer_create(dm.size(), dm);
-		RD::set_resource_name(emissive_map, "Fog emissive map");
-	}
-	else {
-		tf.format = RDC::DATA_FORMAT_R32_UINT;
-		tf.usage_bits = RDC::TEXTURE_USAGE_STORAGE_BIT | RDC::TEXTURE_USAGE_CAN_COPY_TO_BIT |
-						RDC::TEXTURE_USAGE_STORAGE_ATOMIC_BIT;
-		density_map = RD::texture_create(tf, RDD::TextureView());
-		RD::set_resource_name(density_map, "Fog density map");
-		RD::texture_clear(density_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
-		light_map = RD::texture_create(tf, RDD::TextureView());
-		RD::set_resource_name(light_map, "Fog light map");
-		RD::texture_clear(light_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
-		emissive_map = RD::texture_create(tf, RDD::TextureView());
-		RD::set_resource_name(emissive_map, "Fog emissive map");
-		RD::texture_clear(emissive_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
-	}
-
-	Vector<RD::Uniform> uniforms;
-	{
-		RD::Uniform u;
-		u.binding = 0;
-		u.uniform_type = RDC::UNIFORM_TYPE_TEXTURE;
-		u.append_id(fog_map);
-		uniforms.push_back(u);
-	}
-
-	sky_uniform_set = RD::uniform_set_create(
-		uniforms, p_sky_shader, RendererRD::SkyRD::SKY_SET_FOG);
-}
-
-Fog::VolumetricFog::~VolumetricFog()
-{
-	RD::free_rid(prev_light_density_map);
-	RD::free_rid(light_density_map);
-	RD::free_rid(fog_map);
-	RD::free_rid(density_map);
-	RD::free_rid(light_map);
-	RD::free_rid(emissive_map);
-
-	if (fog_uniform_set.is_valid() && RD::uniform_set_is_valid(fog_uniform_set)) {
-		RD::free_rid(fog_uniform_set);
-	}
-	if (copy_uniform_set.is_valid() &&
-		RD::uniform_set_is_valid(copy_uniform_set)) {
-		RD::free_rid(copy_uniform_set);
-	}
-
-	sync_gi_dependent_sets_validity(true);
-
-	if (sdfgi_uniform_set.is_valid() &&
-		RD::uniform_set_is_valid(sdfgi_uniform_set)) {
-		RD::free_rid(sdfgi_uniform_set);
-	}
-	if (sky_uniform_set.is_valid() && RD::uniform_set_is_valid(sky_uniform_set)) {
-		RD::free_rid(sky_uniform_set);
-	}
-}
-
 Vector3i Fog::_point_get_position_in_froxel_volume(const Vector3& p_point, float fog_end,
 	const Vector2& fog_near_size, const Vector2& fog_far_size, float volumetric_fog_detail_spread,
 	const Vector3& fog_size, const Transform3D& p_cam_transform)
@@ -3046,6 +2992,18 @@ Vector3i Fog::_point_get_position_in_froxel_volume(const Vector3& p_point, float
 
 	return Vector3i(fog_position);
 }
+
+void RendererRD::Fog::volumetric_fog_update(
+	const RendererRD::Fog::VolumetricFogSettings& p_settings, const Projection& p_cam_projection,
+	const Transform3D& p_cam_transform, const Transform3D& p_view_transform, RID p_environment,
+	int p_directional_light_count, bool p_use_temporal_reprojection, int p_frame_index, int p_step,
+	const PagedArray<RID>& p_lights)
+{
+}
+
+// ---------------------------------------------------------------------------
+// Post-Processing & Screen-Space Effects
+// ---------------------------------------------------------------------------
 
 #include <thirdparty/misc/cubemap_coeffs.h>
 #include "servers/display/display_server.hh"
@@ -4594,6 +4552,10 @@ void SSEffects::downsample_depth(
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// SpatialUpscaler, MetalFX, FSR2 & TAA
+// ---------------------------------------------------------------------------
+
 #ifdef METAL_ENABLED
 #include "servers/display/display_server.hh"
 
@@ -4689,6 +4651,150 @@ SpatialUpscaler::~SpatialUpscaler()
 	}
 #endif
 }
+
+#ifdef METAL_ENABLED
+
+/* MetalFX Spatial Scaler */
+
+void SpatialUpscaler::_metalfx_callback(
+	RDD* p_driver, RDD::CommandBufferID p_command_buffer, MetalFXCallbackArgs* p_userdata)
+{
+	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
+	obj->end();
+
+	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(p_userdata->src_texture.id);
+	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(p_userdata->dst_texture.id);
+
+	MTLFX::SpatialScalerBase* scaler = p_userdata->scaler;
+	scaler->setColorTexture(src_texture);
+	scaler->setOutputTexture(dst_texture);
+	MTLFX::SpatialScaler* s = static_cast<MTLFX::SpatialScaler*>(scaler);
+	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
+	s->encodeToCommandBuffer(cmd->get_command_buffer());
+	obj->retain_resource(scaler);
+
+	_free_metalfx_callback_args(&p_userdata);
+}
+
+MFXSpatialContext* SpatialUpscaler::create_context(CreateParams p_params) const
+{
+	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_SPATIAL));
+
+	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	PixelFormats& pf = rdd->get_pixel_formats();
+	MTL::Device* dev = rdd->get_device();
+
+	NS::SharedPtr<MTLFX::SpatialScalerDescriptor> desc =
+		NS::TransferPtr(MTLFX::SpatialScalerDescriptor::alloc()->init());
+	desc->setInputWidth((NS::UInteger)p_params.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.height);
+
+	desc->setOutputWidth((NS::UInteger)p_params.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.second.height);
+
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.first));
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.second));
+	desc->setColorProcessingMode(MTLFX::SpatialScalerColorProcessingModeLinear);
+
+	return desc->newSpatialScaler(dev);
+}
+
+#ifdef METAL_MFXTEMPORAL_ENABLED
+
+/* MetalFX Temporal Scaler */
+
+
+
+MFXTemporalEffect::MFXTemporalEffect() {}
+MFXTemporalEffect::~MFXTemporalEffect() {}
+
+MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) const
+{
+	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_TEMPORAL));
+
+	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	PixelFormats& pf = rdd->get_pixel_formats();
+	MTL::Device* dev = rdd->get_device();
+
+	NS::SharedPtr<MTLFX::TemporalScalerDescriptor> desc =
+		NS::TransferPtr(MTLFX::TemporalScalerDescriptor::alloc()->init());
+	desc->setInputWidth((NS::UInteger)p_params.first.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.first.height);
+
+	desc->setOutputWidth((NS::UInteger)p_params.first.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.first.second.height);
+
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[0]));
+	desc->setDepthTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[1]));
+	desc->setMotionTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[2]));
+	desc->setAutoExposureEnabled(false);
+
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[4]));
+
+	MFXTemporalContext* scaler = desc->newTemporalScaler(dev);
+	scaler->setMotionVectorScaleX(p_params.first.second.x);
+	scaler->setMotionVectorScaleY(p_params.first.second.y);
+	scaler->setDepthReversed(true);
+
+	return scaler;
+}
+
+void MFXTemporalEffect::process(
+	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
+{
+	CallbackArgs* userdata = args_allocator.alloc(this, p_ctx,
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<0>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<1>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<2>(p_params))),
+		std::get<3>(p_params).is_valid()
+			? RDD::TextureID(
+				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<3>(p_params)))
+			: RDD::TextureID(),
+		std::get<5>(p_params),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<4>(p_params))),
+		std::get<6>(p_params));
+	RD::CallbackResource res[3] = {
+		RD::CallbackResource(std::get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(std::get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(std::get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
+	};
+	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
+		VectorView<RD::CallbackResource>(res, 3));
+}
+
+void MFXTemporalEffect::callback(
+	RDD* p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs* p_userdata)
+{
+	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
+	obj->end();
+
+	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(std::get<2>(*p_userdata).id);
+	MTL::Texture* depth = reinterpret_cast<MTL::Texture*>(std::get<3>(*p_userdata).id);
+	MTL::Texture* motion = reinterpret_cast<MTL::Texture*>(std::get<4>(*p_userdata).id);
+	MTL::Texture* exposure = reinterpret_cast<MTL::Texture*>(std::get<5>(*p_userdata).id);
+
+	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(std::get<7>(*p_userdata).id);
+
+	MTLFX::TemporalScalerBase* scaler = std::get<1>(*p_userdata);
+	scaler->setReset(std::get<8>(*p_userdata));
+	scaler->setColorTexture(src_texture);
+	scaler->setDepthTexture(depth);
+	scaler->setMotionTexture(motion);
+	scaler->setExposureTexture(exposure);
+	scaler->setJitterOffsetX(std::get<6>(*p_userdata).x);
+	scaler->setJitterOffsetY(std::get<6>(*p_userdata).y);
+	scaler->setOutputTexture(dst_texture);
+	MTLFX::TemporalScaler* s = static_cast<MTLFX::TemporalScaler*>(scaler);
+	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
+	s->encodeToCommandBuffer(cmd->get_command_buffer());
+	obj->retain_resource(scaler);
+
+	free_callback_args(&p_userdata);
+}
+
+#endif // METAL_MFXTEMPORAL_ENABLED
+
+#endif // METAL_ENABLED
 
 /* FSR2 */
 
@@ -5461,152 +5567,10 @@ void RendererRD::TAA::resolve(RID p_dest_framebuffer, RID p_current_color, RID p
 {
 }
 
-#ifdef METAL_ENABLED
+// ---------------------------------------------------------------------------
+// RendererSceneRenderRD & ClusterBuilderRD
+// ---------------------------------------------------------------------------
 
-/* MetalFX Spatial Scaler */
-
-void SpatialUpscaler::_metalfx_callback(
-	RDD* p_driver, RDD::CommandBufferID p_command_buffer, MetalFXCallbackArgs* p_userdata)
-{
-	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
-	obj->end();
-
-	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(p_userdata->src_texture.id);
-	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(p_userdata->dst_texture.id);
-
-	MTLFX::SpatialScalerBase* scaler = p_userdata->scaler;
-	scaler->setColorTexture(src_texture);
-	scaler->setOutputTexture(dst_texture);
-	MTLFX::SpatialScaler* s = static_cast<MTLFX::SpatialScaler*>(scaler);
-	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
-	s->encodeToCommandBuffer(cmd->get_command_buffer());
-	obj->retain_resource(scaler);
-
-	_free_metalfx_callback_args(&p_userdata);
-}
-
-MFXSpatialContext* SpatialUpscaler::create_context(CreateParams p_params) const
-{
-	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_SPATIAL));
-
-	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
-	PixelFormats& pf = rdd->get_pixel_formats();
-	MTL::Device* dev = rdd->get_device();
-
-	NS::SharedPtr<MTLFX::SpatialScalerDescriptor> desc =
-		NS::TransferPtr(MTLFX::SpatialScalerDescriptor::alloc()->init());
-	desc->setInputWidth((NS::UInteger)p_params.first.first.width);
-	desc->setInputHeight((NS::UInteger)p_params.first.first.height);
-
-	desc->setOutputWidth((NS::UInteger)p_params.first.second.width);
-	desc->setOutputHeight((NS::UInteger)p_params.first.second.height);
-
-	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.first));
-	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.second));
-	desc->setColorProcessingMode(MTLFX::SpatialScalerColorProcessingModeLinear);
-
-	return desc->newSpatialScaler(dev);
-}
-
-#ifdef METAL_MFXTEMPORAL_ENABLED
-
-/* MetalFX Temporal Scaler */
-
-
-
-MFXTemporalEffect::MFXTemporalEffect() {}
-MFXTemporalEffect::~MFXTemporalEffect() {}
-
-MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) const
-{
-	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_TEMPORAL));
-
-	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
-	PixelFormats& pf = rdd->get_pixel_formats();
-	MTL::Device* dev = rdd->get_device();
-
-	NS::SharedPtr<MTLFX::TemporalScalerDescriptor> desc =
-		NS::TransferPtr(MTLFX::TemporalScalerDescriptor::alloc()->init());
-	desc->setInputWidth((NS::UInteger)p_params.first.first.first.width);
-	desc->setInputHeight((NS::UInteger)p_params.first.first.first.height);
-
-	desc->setOutputWidth((NS::UInteger)p_params.first.first.second.width);
-	desc->setOutputHeight((NS::UInteger)p_params.first.first.second.height);
-
-	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[0]));
-	desc->setDepthTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[1]));
-	desc->setMotionTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[2]));
-	desc->setAutoExposureEnabled(false);
-
-	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[4]));
-
-	MFXTemporalContext* scaler = desc->newTemporalScaler(dev);
-	scaler->setMotionVectorScaleX(p_params.first.second.x);
-	scaler->setMotionVectorScaleY(p_params.first.second.y);
-	scaler->setDepthReversed(true);
-
-	return scaler;
-}
-
-void MFXTemporalEffect::process(
-	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
-{
-	CallbackArgs* userdata = args_allocator.alloc(this, p_ctx,
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<0>(p_params))),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<1>(p_params))),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<2>(p_params))),
-		std::get<3>(p_params).is_valid()
-			? RDD::TextureID(
-				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<3>(p_params)))
-			: RDD::TextureID(),
-		std::get<5>(p_params),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<4>(p_params))),
-		std::get<6>(p_params));
-	RD::CallbackResource res[3] = {
-		RD::CallbackResource(std::get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(std::get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(std::get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
-	};
-	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
-		VectorView<RD::CallbackResource>(res, 3));
-}
-
-void MFXTemporalEffect::callback(
-	RDD* p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs* p_userdata)
-{
-	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
-	obj->end();
-
-	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(std::get<2>(*p_userdata).id);
-	MTL::Texture* depth = reinterpret_cast<MTL::Texture*>(std::get<3>(*p_userdata).id);
-	MTL::Texture* motion = reinterpret_cast<MTL::Texture*>(std::get<4>(*p_userdata).id);
-	MTL::Texture* exposure = reinterpret_cast<MTL::Texture*>(std::get<5>(*p_userdata).id);
-
-	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(std::get<7>(*p_userdata).id);
-
-	MTLFX::TemporalScalerBase* scaler = std::get<1>(*p_userdata);
-	scaler->setReset(std::get<8>(*p_userdata));
-	scaler->setColorTexture(src_texture);
-	scaler->setDepthTexture(depth);
-	scaler->setMotionTexture(motion);
-	scaler->setExposureTexture(exposure);
-	scaler->setJitterOffsetX(std::get<6>(*p_userdata).x);
-	scaler->setJitterOffsetY(std::get<6>(*p_userdata).y);
-	scaler->setOutputTexture(dst_texture);
-	MTLFX::TemporalScaler* s = static_cast<MTLFX::TemporalScaler*>(scaler);
-	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
-	s->encodeToCommandBuffer(cmd->get_command_buffer());
-	obj->retain_resource(scaler);
-
-	free_callback_args(&p_userdata);
-}
-
-#endif // METAL_MFXTEMPORAL_ENABLED
-
-#endif // METAL_ENABLED
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh" // IWYU pragma: keep. RENDER_TIMESTAMP macro uses RSG.
 
 void get_vogel_disk(float* r_kernel, int p_sample_count)
@@ -7654,14 +7618,6 @@ void RendererSceneRenderRD::base_uniforms_changed()
 
 void RendererSceneRenderRD::_process_compositor_effects(
 	RSE::CompositorEffectCallbackType p_callback_type, const RenderDataRD* p_render_data)
-{
-}
-
-void RendererRD::Fog::volumetric_fog_update(
-	const RendererRD::Fog::VolumetricFogSettings& p_settings, const Projection& p_cam_projection,
-	const Transform3D& p_cam_transform, const Transform3D& p_view_transform, RID p_environment,
-	int p_directional_light_count, bool p_use_temporal_reprojection, int p_frame_index, int p_step,
-	const PagedArray<RID>& p_lights)
 {
 }
 

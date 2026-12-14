@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_scene_cull.cpp                                              */
+/*  rendering_scene_cull.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,14 +55,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-// #define DEBUG_CULL_TIME
-#ifdef DEBUG_CULL_TIME
-#endif
-
-#ifdef LIGHT_CULLER_DEBUG_FLASH
-#endif
-
-/* HALTON SEQUENCE */
+// ---------------------------------------------------------------------------
+// RendererSceneCull
+// ---------------------------------------------------------------------------
 
 #ifndef _3D_DISABLED
 static float get_halton_value(int p_index, int p_base)
@@ -4385,6 +4380,10 @@ bool RendererSceneCull::free(RID p_rid)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// InstanceUniforms & RenderingLightCuller
+// ---------------------------------------------------------------------------
+
 void InstanceUniforms::free(RID p_self)
 {
 	ERR_FAIL_COND(p_self.is_null());
@@ -5820,6 +5819,10 @@ void RendererSceneOcclusionCull::HZBuffer::update_camera_rays(
 RendererSceneOcclusionCull::HZBuffer::~HZBuffer() {}
 
 #endif // MODULE_RAYCAST_ENABLED
+
+// ---------------------------------------------------------------------------
+// RendererCanvasCull
+// ---------------------------------------------------------------------------
 
 // Use the same antialiasing feather size as flat StyleBox's default
 // (but doubled, as it's specified for both sides here).

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  vector2.h                                                             */
+/*  vector2.hh                                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,18 +32,17 @@
 #pragma once
 
 #include "core/typedefs.hh"
-// --- Folded from core/templates/hashfuncs.h ---
-#include "core/typedefs.hh"
 
 #ifdef _MSC_VER
 #include <intrin.h> // Needed for `__umulh` below.
 #endif
 
-template <typename F, typename S> struct Pair;
+// ---------------------------------------------------------------------------
+// Hash Functions & Hashers
+// ---------------------------------------------------------------------------
 
-/**
- * Hashing functions
- */
+class String;
+template <typename F, typename S> struct Pair;
 
 /**
  * DJB2 Hash function
@@ -326,8 +325,7 @@ inline constexpr uint64_t hash_table_size_primes_inv[HASH_TABLE_SIZE_MAX] = {368
 /**
  * Fastmod computes ( n mod d ) given the precomputed c much faster than n % d.
  * The implementation of fastmod is based on the following paper by Daniel Lemire et al.
- * Faster Remainder by Direct Computation: Appl
-ications to Compilers and Software Libraries
+ * Faster Remainder by Direct Computation: Applications to Compilers and Software Libraries
  * https://arxiv.org/abs/1902.01961
  */
 static _FORCE_INLINE_ uint32_t fastmod(const uint32_t p_n, const uint64_t p_c, const uint32_t p_d)
@@ -354,9 +352,9 @@ static _FORCE_INLINE_ uint32_t fastmod(const uint32_t p_n, const uint64_t p_c, c
 #endif // _MSC_VER
 }
 
-// --- Folded from core/templates/rid.h ---
-
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// RID
+// ---------------------------------------------------------------------------
 
 class RID
 {
@@ -397,13 +395,10 @@ public:
 };
 
 template <> inline constexpr bool is_zero_constructible_v<RID> = true;
-// --- End core/templates/rid.h ---
 
-// --- Folded from core/math/color.h ---
-#include "core/typedefs.hh"
-
-
-class String;
+// ---------------------------------------------------------------------------
+// Color
+// ---------------------------------------------------------------------------
 
 struct [[nodiscard]] Color {
 	float r = 0.0f;
@@ -775,13 +770,11 @@ constexpr bool Color::operator<(const Color &p_color) const {
 constexpr Color operator*(float p_scalar, const Color &p_color) {
 	return p_color * p_scalar;
 }
-// --- End core/math/color.h ---
 
-// --- Folded from core/math/vector2i.h ---
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// Vector2i
+// ---------------------------------------------------------------------------
 
-
-class String;
 struct Vector2;
 
 struct [[nodiscard]] Vector2i {
@@ -1004,10 +997,10 @@ typedef Vector2i Point2i;
 
 template <>
 inline constexpr bool is_zero_constructible_v<Vector2i> = true;
-// --- End core/math/vector2i.h ---
 
-// --- Folded from core/templates/pair.h ---
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// Pair & KeyValue
+// ---------------------------------------------------------------------------
 
 template <typename F, typename S> struct Pair
 {
@@ -1104,11 +1097,10 @@ template <typename K, typename V> struct KeyValue
 // KeyValue is zero-constructible if and only if both constrained types are zero-constructible.
 template <typename K, typename V>
 inline constexpr bool is_zero_constructible_v<KeyValue<K, V>> = is_zero_constructible_v<K> && is_zero_constructible_v<V>;
-// --- End core/templates/pair.h ---
-// --- End core/templates/hashfuncs.h ---
 
-class String;
-struct Vector2i;
+// ---------------------------------------------------------------------------
+// Vector2
+// ---------------------------------------------------------------------------
 
 struct [[nodiscard]] Vector2
 {

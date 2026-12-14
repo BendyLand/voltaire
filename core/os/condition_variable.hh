@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  condition_variable.h                                                  */
+/*  condition_variable.hh                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,10 +32,11 @@
 #pragma once
 
 #include "core/os/mutex.hh"
-// --- Folded from core/os/safe_binary_mutex.h ---
 #include "core/typedefs.hh"
-#include "core/os/mutex.hh"
-#include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// SafeBinaryMutex
+// ---------------------------------------------------------------------------
 
 #ifdef THREADS_ENABLED
 
@@ -137,7 +138,9 @@ public:
 #endif
 };
 
-// --- End core/os/safe_binary_mutex.h ---
+// ---------------------------------------------------------------------------
+// ConditionVariable
+// ---------------------------------------------------------------------------
 
 #ifdef THREADS_ENABLED
 
@@ -191,18 +194,17 @@ public:
 	}
 };
 
-// --- Folded from core/templates/command_queue_mt.h ---
-#include "core/os/mutex.hh"
+// ---------------------------------------------------------------------------
+// CommandQueueMT
+// ---------------------------------------------------------------------------
+
 #include "core/string/ustring.hh"
-// --- Folded from core/templates/simple_type.h ---
+
+#include <tuple>
 #include <type_traits>
 
 template <typename T>
 using GetSimpleTypeT = typename std::remove_cv_t<std::remove_reference_t<T>>;
-
-// --- End core/templates/simple_type.h ---
-#include "core/typedefs.hh"
-#include <tuple>
 
 class CommandQueueMT
 {
@@ -241,8 +243,6 @@ class CommandQueueMT
 			}
 		}
 	};
-
-	/***** BASE *******/
 
 	static const uint32_t DEFAULT_COMMAND_MEM_SIZE_KB = 64;
 

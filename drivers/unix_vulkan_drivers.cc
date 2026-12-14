@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unix_vulkan_drivers.cpp                                               */
+/*  unix_vulkan_drivers.cc                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -47,9 +47,6 @@
 #ifdef VULKAN_ENABLED
 
 #include <thirdparty/misc/smolv.h>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef DEBUG_ENABLED
 #ifndef _MSC_VER
@@ -68,7 +65,6 @@ class FileAccess;
 class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 {
 	struct SwapChain;
-	// Plain C virtual Vulkan command queue tracking swapchain image semaphores and backing queue index.
 	struct CommandQueue {
 		LocalVector<VkSemaphore> image_semaphores;
 		LocalVector<SwapChain*> image_semaphores_swap_chains;
@@ -216,7 +212,6 @@ private:
 #endif
 
 public:
-	// Plain C Vulkan buffer allocation, texel view, and dynamic persistent ring mapping state.
 	struct BufferInfo {
 		VkBuffer vk_buffer = VK_NULL_HANDLE;
 		VmaAllocation allocation_handle = nullptr;
@@ -399,7 +394,6 @@ public:
 	virtual void framebuffer_free(FramebufferID p_framebuffer) override final;
 
 private:
-	// Plain C Vulkan shader stage modules, descriptor set layouts, re-spirv cache, and pipeline layout.
 	struct ShaderInfo {
 		String shader_name;
 		VkShaderStageFlags vk_push_constant_stages = 0;
@@ -1068,6 +1062,10 @@ static_assert(ENUM_MEMBERS_EQUAL(RDC::COMPARE_OP_GREATER_OR_EQUAL, VK_COMPARE_OP
 static_assert(ENUM_MEMBERS_EQUAL(RDC::COMPARE_OP_ALWAYS, VK_COMPARE_OP_ALWAYS));
 
 static_assert(ARRAYS_COMPATIBLE_FIELDWISE(Rect2i, VkRect2D));
+
+// ---------------------------------------------------------------------------
+// Instance, Device & Command Queues
+// ---------------------------------------------------------------------------
 
 uint32_t RenderingDeviceDriverVulkan::subgroup_capabilities_supported_stages_flags_rd() const
 {
@@ -2828,6 +2826,966 @@ Error RenderingDeviceDriverVulkan::initialize(uint32_t p_device_index, uint32_t 
 	return OK;
 }
 
+RDD::CommandQueueFamilyID RenderingDeviceDriverVulkan::command_queue_family_get(
+		uint32_t p_cmd_queue_family_bits,
+		RenderingContextDriver::SurfaceID p_surface)
+{
+	VkQueueFlags required_flags = 0;
+	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_GRAPHICS_BIT) {
+		required_flags = Utils::set_flag(required_flags, VK_QUEUE_GRAPHICS_BIT);
+	}
+	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_COMPUTE_BIT) {
+		required_flags = Utils::set_flag(required_flags, VK_QUEUE_COMPUTE_BIT);
+	}
+	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_TRANSFER_BIT) {
+		required_flags = Utils::set_flag(required_flags, VK_QUEUE_TRANSFER_BIT);
+	}
+
+	uint32_t picked_family_index = UINT_MAX;
+	uint32_t picked_queue_flags_count = UINT_MAX;
+
+	for (uint32_t i = 0; i < queue_family_properties.size(); i++) {
+		if (queue_families[i].is_empty()) {
+			// Ignore empty queue families.
+			continue;
+		}
+
+		// Ensure the queue family supports every required functional capability.
+		if ((queue_family_properties[i].queueFlags & required_flags) != required_flags) {
+			continue;
+		}
+
+		// Present is not an explicit bitflag in VkQueueFlags; it must be queried against the surface.
+		if (p_surface != 0 &&
+				!context_driver->queue_family_supports_present(physical_device, i, p_surface)) {
+			continue;
+		}
+
+		// Count the set bits to prefer dedicated queues with the least extraneous functionality.
+		uint32_t queue_flags_count = 0;
+		for (uint32_t j = 0; j < 32; j++) {
+			if (queue_family_properties[i].queueFlags & (1u << j)) {
+				queue_flags_count++;
+			}
+		}
+
+		if (queue_flags_count < picked_queue_flags_count) {
+			picked_family_index = i;
+			picked_queue_flags_count = queue_flags_count;
+		}
+	}
+
+	if (picked_family_index >= queue_family_properties.size()) {
+		return CommandQueueFamilyID();
+	}
+
+	// 0 represents an invalid ID; offset by 1.
+	return CommandQueueFamilyID(picked_family_index + 1);
+}
+
+RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(
+	CommandQueueFamilyID p_cmd_queue_family, bool p_identify_as_main_queue)
+{
+	DEV_ASSERT(p_cmd_queue_family.id != 0);
+
+	// Make a virtual queue on top of a real queue. Use the queue from the family with the least
+	// amount of virtual queues created.
+	uint32_t family_index = p_cmd_queue_family.id - 1;
+	TightLocalVector<Queue>& queue_family = queue_families[family_index];
+	uint32_t picked_queue_index = UINT_MAX;
+	uint32_t picked_virtual_count = UINT_MAX;
+	for (uint32_t i = 0; i < queue_family.size(); i++) {
+		if (queue_family[i].first.second < picked_virtual_count) {
+			picked_queue_index = i;
+			picked_virtual_count = queue_family[i].first.second;
+		}
+	}
+
+	ERR_FAIL_COND_V_MSG(picked_queue_index >= queue_family.size(), CommandQueueID(),
+		"Couldn't find a Vulkan command queue in the picked family.");
+
+#if defined(SWAPPY_FRAME_PACING_ENABLED)
+	if (swappy_frame_pacer_enable) {
+		VkQueue selected_queue;
+		vkGetDeviceQueue(vk_device, family_index, picked_queue_index, &selected_queue);
+		SwappyVk_setQueueFamilyIndex(vk_device, selected_queue, family_index);
+	}
+#endif
+
+	// Create the virtual queue.
+	CommandQueue* command_queue = memnew(CommandQueue);
+	command_queue->queue_family = family_index;
+	command_queue->queue_index = picked_queue_index;
+	queue_family[picked_queue_index].first.second++;
+
+	// If is was identified as the main queue and a hook is active, indicate it as such to the hook.
+	if (p_identify_as_main_queue && VulkanHooks::is_bound()) {
+		VulkanHooks::set_direct_queue_family_and_index(family_index, picked_queue_index);
+	}
+
+	return CommandQueueID(command_queue);
+}
+
+Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueueID p_cmd_queue,
+	VectorView<SemaphoreID> p_wait_semaphores, VectorView<CommandBufferID> p_cmd_buffers,
+	VectorView<SemaphoreID> p_cmd_semaphores, FenceID p_cmd_fence,
+	VectorView<SwapChainID> p_swap_chains)
+{
+	DEV_ASSERT(p_cmd_queue.id != 0);
+
+	VkResult err;
+	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
+	Queue& device_queue = queue_families[command_queue->queue_family][command_queue->queue_index];
+	Fence* fence = (Fence*)(p_cmd_fence.id);
+	VkFence vk_fence = (fence != nullptr) ? fence->first : VK_NULL_HANDLE;
+
+	thread_local LocalVector<VkSemaphore> wait_semaphores;
+	thread_local LocalVector<VkPipelineStageFlags> wait_semaphores_stages;
+	wait_semaphores.clear();
+	wait_semaphores_stages.clear();
+
+	if (!command_queue->pending_semaphores_for_execute.is_empty()) {
+		for (uint32_t i = 0; i < command_queue->pending_semaphores_for_execute.size(); i++) {
+			VkSemaphore wait_semaphore =
+				command_queue->image_semaphores[command_queue->pending_semaphores_for_execute[i]];
+			wait_semaphores.push_back(wait_semaphore);
+			wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		}
+
+		command_queue->pending_semaphores_for_execute.clear();
+	}
+
+	for (uint32_t i = 0; i < p_wait_semaphores.size(); i++) {
+		// FIXME: Allow specifying the stage mask in more detail.
+		wait_semaphores.push_back(VkSemaphore(p_wait_semaphores[i].id));
+		wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+	}
+
+	if (!pending_flushes_allocations.is_empty()) {
+		// We must do this now, even if p_cmd_buffers is empty; because afterwards
+		// pending_flushes_allocations could become dangling. We cannot delay this call for the next
+		// frame(s).
+		err = vmaFlushAllocations(allocator, pending_flushes_allocations.size(),
+			pending_flushes_allocations.ptr(), pending_flushes_offsets.ptr(),
+			pending_flushes_sizes.ptr());
+		pending_flushes_allocations.clear();
+		pending_flushes_offsets.clear();
+		pending_flushes_sizes.clear();
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
+			vformat("Couldn't flush Vulkan memory allocations (VkResult error %d).", err));
+	}
+
+	if (p_cmd_buffers.size() > 0) {
+		thread_local LocalVector<VkCommandBuffer> command_buffers;
+		thread_local LocalVector<VkSemaphore> present_semaphores;
+		thread_local LocalVector<VkSemaphore> signal_semaphores;
+		command_buffers.clear();
+		present_semaphores.clear();
+		signal_semaphores.clear();
+
+		for (uint32_t i = 0; i < p_cmd_buffers.size(); i++) {
+			const CommandBufferInfo* command_buffer =
+				(const CommandBufferInfo*)(p_cmd_buffers[i].id);
+			command_buffers.push_back(command_buffer->first);
+		}
+
+		for (uint32_t i = 0; i < p_cmd_semaphores.size(); i++) {
+			signal_semaphores.push_back(VkSemaphore(p_cmd_semaphores[i].id));
+		}
+
+		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
+			const SwapChain* swap_chain = (const SwapChain*)(p_swap_chains[i].id);
+			VkSemaphore semaphore = swap_chain->present_semaphores[swap_chain->image_index];
+			present_semaphores.push_back(semaphore);
+			signal_semaphores.push_back(semaphore);
+		}
+
+		VkSubmitInfo submit_info = {};
+		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		submit_info.waitSemaphoreCount = wait_semaphores.size();
+		submit_info.pWaitSemaphores = wait_semaphores.ptr();
+		submit_info.pWaitDstStageMask = wait_semaphores_stages.ptr();
+		submit_info.commandBufferCount = command_buffers.size();
+		submit_info.pCommandBuffers = command_buffers.ptr();
+		submit_info.signalSemaphoreCount = signal_semaphores.size();
+		submit_info.pSignalSemaphores = signal_semaphores.ptr();
+
+		device_queue.second.lock();
+		err = vkQueueSubmit(device_queue.first.first, 1, &submit_info, vk_fence);
+		device_queue.second.unlock();
+
+		if (err == VK_ERROR_DEVICE_LOST) {
+			print_lost_device_info();
+			CRASH_NOW_MSG(
+				"Vulkan device was lost. This could be due to a driver issue, a hardware issue, or "
+				"the driver resetting itself because it was unresponsive for too long (TDR).");
+		}
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
+			vformat("Couldn't submit to Vulkan queue (VkResult error %d).", err));
+
+		if (fence != nullptr && !command_queue->pending_semaphores_for_fence.is_empty()) {
+			fence->second = command_queue;
+
+			// Indicate to the fence that it should release the semaphores that were waited on this
+			// submission the next time the fence is waited on.
+			for (uint32_t i = 0; i < command_queue->pending_semaphores_for_fence.size(); i++) {
+				command_queue->image_semaphores_for_fences.push_back(
+					{fence, command_queue->pending_semaphores_for_fence[i]});
+			}
+
+			command_queue->pending_semaphores_for_fence.clear();
+		}
+
+		if (!present_semaphores.is_empty()) {
+			// If command buffers were executed, swap chains must wait on the present semaphore used
+			// by the command queue.
+			wait_semaphores = present_semaphores;
+		}
+	}
+
+	if (p_swap_chains.size() > 0) {
+		thread_local LocalVector<VkSwapchainKHR> swapchains;
+		thread_local LocalVector<uint32_t> image_indices;
+		thread_local LocalVector<VkResult> results;
+		swapchains.clear();
+		image_indices.clear();
+
+		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
+			SwapChain* swap_chain = (SwapChain*)(p_swap_chains[i].id);
+			swapchains.push_back(swap_chain->vk_swapchain);
+			DEV_ASSERT(swap_chain->image_index < swap_chain->images.size());
+			image_indices.push_back(swap_chain->image_index);
+		}
+
+		results.resize(swapchains.size());
+
+		VkPresentInfoKHR present_info = {};
+        present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        present_info.waitSemaphoreCount = wait_semaphores.size();
+        present_info.pWaitSemaphores = wait_semaphores.ptr();
+		present_info.swapchainCount = swapchains.size();
+		present_info.pSwapchains = swapchains.ptr();
+		present_info.pImageIndices = image_indices.ptr();
+		present_info.pResults = results.ptr();
+
+		device_queue.second.lock();
+#if defined(SWAPPY_FRAME_PACING_ENABLED)
+		if (swappy_frame_pacer_enable) {
+			err = SwappyVk_queuePresent(device_queue.first.first, &present_info);
+		}
+		else {
+			printf("[VK] QueuePresentKHR called for window %d\n", (int)p_window);
+			err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
+			printf("[VK] QueuePresentKHR result = %d\n", (int)err);
+		}
+#else
+		err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
+#endif
+
+		device_queue.second.unlock();
+
+		// Set the index to an invalid value. If any of the swap chains returned out of date,
+		// indicate it should be resized the next time it's acquired.
+		bool any_result_is_out_of_date = false;
+		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
+			SwapChain* swap_chain = (SwapChain*)(p_swap_chains[i].id);
+			swap_chain->image_index = UINT_MAX;
+			if (results[i] == VK_ERROR_OUT_OF_DATE_KHR) {
+				context_driver->surface_set_needs_resize(swap_chain->surface, true);
+				any_result_is_out_of_date = true;
+			}
+		}
+
+		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {
+			// It is possible for presentation to fail with out of date while acquire might've
+			// succeeded previously. This case will be considered a silent failure as it can be
+			// triggered easily by resizing a window in the OS natively.
+			return FAILED;
+		}
+
+		// Handling VK_SUBOPTIMAL_KHR the same as VK_SUCCESS is completely intentional.
+		//
+		// Godot does not currently support native rotation in Android when creating the swap chain.
+		// It intentionally uses VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR instead of the current
+		// transform bits available in the surface capabilities. Choosing the transform that leads
+		// to optimal presentation leads to distortion that makes the application unusable, as the
+		// rotation of all the content is not handled at the moment.
+		//
+		// VK_SUBOPTIMAL_KHR is accepted as a successful case even if it's not the most efficient
+		// solution to work around this problem. This behavior should not be changed unless the swap
+		// chain recreation uses the current transform bits, as it'll lead to very low performance
+		// in Android by entering an endless loop where it'll always resize the swap chain every
+		// frame.
+
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS && err != VK_SUBOPTIMAL_KHR, FAILED,
+			"Couldn't present to Vulkan queue (VkResult error " + get_vulkan_result(err) + ").");
+	}
+
+	return OK;
+}
+
+void RenderingDeviceDriverVulkan::command_queue_free(CommandQueueID p_cmd_queue)
+{
+	DEV_ASSERT(p_cmd_queue);
+
+	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
+
+	// Erase all the semaphores used for image acquisition.
+	for (VkSemaphore semaphore : command_queue->image_semaphores) {
+		vkDestroySemaphore(
+			vk_device, semaphore, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
+	}
+
+	// Retrieve the queue family corresponding to the virtual queue.
+	DEV_ASSERT(command_queue->queue_family < queue_families.size());
+	TightLocalVector<Queue>& queue_family = queue_families[command_queue->queue_family];
+
+	// Decrease the virtual queue count.
+	DEV_ASSERT(command_queue->queue_index < queue_family.size());
+	DEV_ASSERT(queue_family[command_queue->queue_index].first.second > 0);
+	queue_family[command_queue->queue_index].first.second--;
+
+	// Destroy the virtual queue structure.
+	memdelete(command_queue);
+}
+
+void RenderingDeviceDriverVulkan::on_device_lost() const
+{
+	if (device_functions_GetDeviceFaultInfoEXT == nullptr) {
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "VK_EXT_device_fault not available.");
+		return;
+	}
+
+	VkDeviceFaultCountsEXT fault_counts = {};
+	fault_counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
+	VkResult vkres = device_functions_GetDeviceFaultInfoEXT(vk_device, &fault_counts, nullptr);
+
+	if (vkres != VK_SUCCESS) {
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
+			"vkGetDeviceFaultInfoEXT returned " + itos(vkres) +
+				" when getting fault count, skipping VK_EXT_device_fault report...");
+		return;
+	}
+
+	String err_msg;
+	VkDeviceFaultInfoEXT fault_info = {};
+	fault_info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
+	fault_info.pVendorInfos =
+		fault_counts.vendorInfoCount
+			? (VkDeviceFaultVendorInfoEXT*)memalloc(
+				  fault_counts.vendorInfoCount * sizeof(VkDeviceFaultVendorInfoEXT))
+			: nullptr;
+	fault_info.pAddressInfos =
+		fault_counts.addressInfoCount
+			? (VkDeviceFaultAddressInfoEXT*)memalloc(
+				  fault_counts.addressInfoCount * sizeof(VkDeviceFaultAddressInfoEXT))
+			: nullptr;
+	fault_counts.vendorBinarySize = 0;
+	vkres = device_functions_GetDeviceFaultInfoEXT(vk_device, &fault_counts, &fault_info);
+	if (vkres != VK_SUCCESS) {
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
+			"vkGetDeviceFaultInfoEXT returned " + itos(vkres) +
+				" when getting fault info, skipping VK_EXT_device_fault report...");
+	}
+	else {
+		err_msg += "** Report from VK_EXT_device_fault **";
+		err_msg += "\nDescription: " + String(fault_info.description);
+		err_msg += "\nVendor infos:";
+		for (uint32_t vd = 0; vd < fault_counts.vendorInfoCount; ++vd) {
+			const VkDeviceFaultVendorInfoEXT* vendor_info = &fault_info.pVendorInfos[vd];
+			err_msg += "\nInfo " + itos(vd);
+			err_msg += "\n   Description: " + String(vendor_info->description);
+			err_msg += "\n   Fault code : " + itos(vendor_info->vendorFaultCode);
+			err_msg += "\n   Fault data : " + itos(vendor_info->vendorFaultData);
+		}
+
+		static constexpr const char* addressTypeNames[] = {
+			"NONE",
+			"READ_INVALID",
+			"WRITE_INVALID",
+			"EXECUTE_INVALID",
+			"INSTRUCTION_POINTER_UNKNOWN",
+			"INSTRUCTION_POINTER_INVALID",
+			"INSTRUCTION_POINTER_FAULT",
+		};
+		err_msg += "\nAddresses info:";
+		for (uint32_t ad = 0; ad < fault_counts.addressInfoCount; ++ad) {
+			const VkDeviceFaultAddressInfoEXT* addr_info = &fault_info.pAddressInfos[ad];
+			// From
+			// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDeviceFaultAddressInfoEXT.html
+			const VkDeviceAddress lower =
+				(addr_info->reportedAddress & ~(addr_info->addressPrecision - 1));
+			const VkDeviceAddress upper =
+				(addr_info->reportedAddress | (addr_info->addressPrecision - 1));
+			err_msg += "\nInfo " + itos(ad);
+			err_msg += "\n   Type            : " + String(addressTypeNames[addr_info->addressType]);
+			err_msg += "\n   Reported address: " + itos(addr_info->reportedAddress);
+			err_msg += "\n   Lower address   : " + itos(lower);
+			err_msg += "\n   Upper address   : " + itos(upper);
+			err_msg += "\n   Precision       : " + itos(addr_info->addressPrecision);
+		}
+	}
+
+	_err_print_error(FUNCTION_STR, __FILE__, __LINE__, err_msg);
+
+	if (fault_info.pVendorInfos) {
+		memfree(fault_info.pVendorInfos);
+	}
+	if (fault_info.pAddressInfos) {
+		memfree(fault_info.pAddressInfos);
+	}
+
+	_err_print_error(
+		FUNCTION_STR, __FILE__, __LINE__, context_driver->get_driver_and_device_memory_report());
+}
+
+void RenderingDeviceDriverVulkan::print_lost_device_info()
+{
+#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
+	{
+		String error_msg =
+			"Printing last known breadcrumbs in reverse order (last executed first).";
+		if (!Engine::is_accurate_breadcrumbs_enabled()) {
+			error_msg += "\nSome of them might be inaccurate. Try running with "
+						 "--accurate-breadcrumbs for precise information.";
+		}
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, error_msg);
+	}
+
+	uint8_t* breadcrumb_ptr = nullptr;
+	VkResult map_result = VK_SUCCESS;
+
+	vmaFlushAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
+		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
+	vmaInvalidateAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
+		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
+	{
+		void* ptr = nullptr;
+		map_result =
+			vmaMapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, &ptr);
+		breadcrumb_ptr = reinterpret_cast<uint8_t*>(ptr);
+	}
+
+	if (breadcrumb_ptr && map_result == VK_SUCCESS) {
+		uint32_t last_breadcrumb_offset = 0;
+		{
+			_err_print_error_asap(
+				"Searching last breadcrumb. We've sent up to ID: " + itos(breadcrumb_id - 1u));
+
+			// Scan the whole buffer to find the offset with the highest ID.
+			// That means that was the last one to be written.
+			//
+			// We use "breadcrumb_id - id" to account for wraparound.
+			// e.g. breadcrumb_id = 2 and id = 4294967294; then 2 - 4294967294 = 4.
+			// The one with the smallest difference is the closest to breadcrumb_id, which means
+			// it's the last written command.
+			uint32_t biggest_id = 0u;
+			uint32_t smallest_id_diff = std::numeric_limits<uint32_t>::max();
+			const uint32_t* breadcrumb_ptr32 = reinterpret_cast<const uint32_t*>(breadcrumb_ptr);
+			for (size_t i = 0u; i < BREADCRUMB_BUFFER_ENTRIES; ++i) {
+				const uint32_t id = breadcrumb_ptr32[i * 2u];
+				const uint32_t id_diff = breadcrumb_id - id;
+				if (id_diff < smallest_id_diff) {
+					biggest_id = i;
+					smallest_id_diff = id_diff;
+				}
+			}
+
+			_err_print_error_asap(
+				"Last breadcrumb ID found: " + itos(breadcrumb_ptr32[biggest_id * 2u]));
+
+			last_breadcrumb_offset = biggest_id * sizeof(uint32_t) * 2u;
+		}
+
+		const size_t entries_to_print = 8u; // Note: The value is arbitrary.
+		for (size_t i = 0u; i < entries_to_print; ++i) {
+			const uint32_t last_breadcrumb = *reinterpret_cast<uint32_t*>(
+				breadcrumb_ptr + last_breadcrumb_offset + sizeof(uint32_t));
+			const uint32_t phase = last_breadcrumb & uint32_t(~((1 << 16) - 1));
+			const uint32_t user_data = last_breadcrumb & ((1 << 16) - 1);
+			String error_msg = "Last known breadcrumb: ";
+
+			switch (phase) {
+			case RDC::BreadcrumbMarker::ALPHA_PASS:
+				error_msg += "ALPHA_PASS";
+				break;
+			case RDC::BreadcrumbMarker::BLIT_PASS:
+				error_msg += "BLIT_PASS";
+				break;
+			case RDC::BreadcrumbMarker::DEBUG_PASS:
+				error_msg += "DEBUG_PASS";
+				break;
+			case RDC::BreadcrumbMarker::LIGHTMAPPER_PASS:
+				error_msg += "LIGHTMAPPER_PASS";
+				break;
+			case RDC::BreadcrumbMarker::OPAQUE_PASS:
+				error_msg += "OPAQUE_PASS";
+				break;
+			case RDC::BreadcrumbMarker::POST_PROCESSING_PASS:
+				error_msg += "POST_PROCESSING_PASS";
+				break;
+			case RDC::BreadcrumbMarker::REFLECTION_PROBES:
+				error_msg += "REFLECTION_PROBES";
+				break;
+			case RDC::BreadcrumbMarker::SHADOW_PASS_CUBE:
+				error_msg += "SHADOW_PASS_CUBE";
+				break;
+			case RDC::BreadcrumbMarker::SHADOW_PASS_DIRECTIONAL:
+				error_msg += "SHADOW_PASS_DIRECTIONAL";
+				break;
+			case RDC::BreadcrumbMarker::SKY_PASS:
+				error_msg += "SKY_PASS";
+				break;
+			case RDC::BreadcrumbMarker::TRANSPARENT_PASS:
+				error_msg += "TRANSPARENT_PASS";
+				break;
+			case RDC::BreadcrumbMarker::UI_PASS:
+				error_msg += "UI_PASS";
+				break;
+			default:
+				error_msg += "UNKNOWN_BREADCRUMB(" + itos((uint32_t)phase) + ')';
+				break;
+			}
+
+			if (user_data != 0) {
+				error_msg += " | User data: " + itos(user_data);
+			}
+
+			_err_print_error_asap(error_msg);
+
+			if (last_breadcrumb_offset == 0u) {
+				// Decrement last_breadcrumb_idx, wrapping underflow.
+				last_breadcrumb_offset = BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u;
+			}
+			last_breadcrumb_offset -= sizeof(uint32_t) * 2u;
+		}
+
+		vmaUnmapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle);
+		breadcrumb_ptr = nullptr;
+	}
+	else {
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
+			"Couldn't map breadcrumb buffer. VkResult = " + itos(map_result));
+	}
+#endif
+	on_device_lost();
+}
+
+inline String RenderingDeviceDriverVulkan::get_vulkan_result(VkResult err)
+{
+#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
+	if (err == VK_ERROR_OUT_OF_HOST_MEMORY) {
+		return "VK_ERROR_OUT_OF_HOST_MEMORY";
+	}
+	else if (err == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+		return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
+	}
+	else if (err == VK_ERROR_DEVICE_LOST) {
+		return "VK_ERROR_DEVICE_LOST";
+	}
+	else if (err == VK_ERROR_SURFACE_LOST_KHR) {
+		return "VK_ERROR_SURFACE_LOST_KHR";
+	}
+	else if (err == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) {
+		return "VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT";
+	}
+#endif
+	return itos(err);
+}
+
+void RenderingDeviceDriverVulkan::begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn)
+{
+	// Per-frame segments are not required in Vulkan.
+}
+
+void RenderingDeviceDriverVulkan::end_segment()
+{
+	// Per-frame segments are not required in Vulkan.
+}
+
+void RenderingDeviceDriverVulkan::set_object_name(
+	ObjectType p_type, ID p_driver_id, const String& p_name)
+{
+	switch (p_type) {
+	case OBJECT_TYPE_TEXTURE: {
+		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
+		if (tex_info->alloc_handle) {
+			_set_object_name(
+				VK_OBJECT_TYPE_IMAGE, (uint64_t)tex_info->vk_view_create_info.image, p_name);
+		}
+		_set_object_name(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)tex_info->vk_view, p_name + " View");
+	} break;
+	case OBJECT_TYPE_SAMPLER: {
+		_set_object_name(VK_OBJECT_TYPE_SAMPLER, p_driver_id.id, p_name);
+	} break;
+	case OBJECT_TYPE_BUFFER: {
+		const BufferInfo* buf_info = (const BufferInfo*)p_driver_id.id;
+		_set_object_name(VK_OBJECT_TYPE_BUFFER, (uint64_t)buf_info->vk_buffer, p_name);
+		if (buf_info->vk_view) {
+			_set_object_name(
+				VK_OBJECT_TYPE_BUFFER_VIEW, (uint64_t)buf_info->vk_view, p_name + " View");
+		}
+	} break;
+	case OBJECT_TYPE_SHADER: {
+		const ShaderInfo* shader_info = (const ShaderInfo*)p_driver_id.id;
+		for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
+			_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+				(uint64_t)shader_info->vk_descriptor_set_layouts[i], p_name);
+		}
+		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)shader_info->vk_pipeline_layout,
+			p_name + " Pipeline Layout");
+	} break;
+	case OBJECT_TYPE_UNIFORM_SET: {
+		const UniformSetInfo* usi = (const UniformSetInfo*)p_driver_id.id;
+		_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET, (uint64_t)usi->first.first, p_name);
+	} break;
+	case OBJECT_TYPE_PIPELINE: {
+		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
+	} break;
+	case OBJECT_TYPE_ACCELERATION_STRUCTURE: {
+		DEV_ASSERT(false);
+	} break;
+	case OBJECT_TYPE_RAYTRACING_PIPELINE: {
+		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
+	} break;
+	default: {
+		DEV_ASSERT(false);
+	}
+	}
+}
+
+uint64_t RenderingDeviceDriverVulkan::get_resource_native_handle(
+	RDC::DriverResource p_type, ID p_driver_id)
+{
+	switch (p_type) {
+	case RDC::DRIVER_RESOURCE_LOGICAL_DEVICE: {
+		return (uint64_t)vk_device;
+	}
+	case RDC::DRIVER_RESOURCE_PHYSICAL_DEVICE: {
+		return (uint64_t)physical_device;
+	}
+	case RDC::DRIVER_RESOURCE_TOPMOST_OBJECT: {
+		return (uint64_t)context_driver->instance_get();
+	}
+	case RDC::DRIVER_RESOURCE_COMMAND_QUEUE: {
+		const CommandQueue* queue_info = (const CommandQueue*)p_driver_id.id;
+		return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].first.first;
+	}
+	case RDC::DRIVER_RESOURCE_QUEUE_FAMILY: {
+		return uint32_t(p_driver_id.id) - 1;
+	}
+	case RDC::DRIVER_RESOURCE_TEXTURE: {
+		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
+		return (uint64_t)tex_info->vk_view_create_info.image;
+	}
+	case RDC::DRIVER_RESOURCE_TEXTURE_VIEW: {
+		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
+		return (uint64_t)tex_info->vk_view;
+	}
+	case RDC::DRIVER_RESOURCE_TEXTURE_DATA_FORMAT: {
+		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
+		return (uint64_t)tex_info->vk_view_create_info.format;
+	}
+	case RDC::DRIVER_RESOURCE_SAMPLER:
+	case RDC::DRIVER_RESOURCE_UNIFORM_SET:
+	case RDC::DRIVER_RESOURCE_BUFFER:
+	case RDC::DRIVER_RESOURCE_COMPUTE_PIPELINE:
+	case RDC::DRIVER_RESOURCE_RENDER_PIPELINE: {
+		return p_driver_id.id;
+	}
+	default: {
+		return 0;
+	}
+	}
+}
+
+uint64_t RenderingDeviceDriverVulkan::get_total_memory_used()
+{
+	const VkPhysicalDeviceMemoryProperties* memory_properties = nullptr;
+	vmaGetMemoryProperties(allocator, &memory_properties);
+
+	VmaBudget* budgets = ALLOCA_ARRAY(VmaBudget, memory_properties->memoryHeapCount);
+	vmaGetHeapBudgets(allocator, budgets);
+
+	uint64_t total_memory_used = 0;
+	for (uint32_t i = 0; i < memory_properties->memoryHeapCount; i++) {
+		total_memory_used += budgets[i].statistics.allocationBytes;
+	}
+
+	return total_memory_used;
+}
+
+uint64_t RenderingDeviceDriverVulkan::get_lazily_memory_used()
+{
+	return vmaCalculateLazilyAllocatedBytes(allocator);
+}
+
+uint64_t RenderingDeviceDriverVulkan::limit_get(RDC::Limit p_limit)
+{
+	const VkPhysicalDeviceLimits& limits = physical_device_properties.limits;
+	uint64_t safe_unbounded = ((uint64_t)1 << 30);
+	switch (p_limit) {
+	case RDC::LIMIT_MAX_BOUND_UNIFORM_SETS:
+		return limits.maxBoundDescriptorSets;
+	case RDC::LIMIT_MAX_FRAMEBUFFER_COLOR_ATTACHMENTS:
+		return limits.maxColorAttachments;
+	case RDC::LIMIT_MAX_TEXTURES_PER_UNIFORM_SET:
+		return limits.maxDescriptorSetSampledImages;
+	case RDC::LIMIT_MAX_SAMPLERS_PER_UNIFORM_SET:
+		return limits.maxDescriptorSetSamplers;
+	case RDC::LIMIT_MAX_STORAGE_BUFFERS_PER_UNIFORM_SET:
+		return limits.maxDescriptorSetStorageBuffers;
+	case RDC::LIMIT_MAX_STORAGE_IMAGES_PER_UNIFORM_SET:
+		return limits.maxDescriptorSetStorageImages;
+	case RDC::LIMIT_MAX_UNIFORM_BUFFERS_PER_UNIFORM_SET:
+		return limits.maxDescriptorSetUniformBuffers;
+	case RDC::LIMIT_MAX_DRAW_INDEXED_INDEX:
+		return limits.maxDrawIndexedIndexValue;
+	case RDC::LIMIT_MAX_FRAMEBUFFER_HEIGHT:
+		return limits.maxFramebufferHeight;
+	case RDC::LIMIT_MAX_FRAMEBUFFER_WIDTH:
+		return limits.maxFramebufferWidth;
+	case RDC::LIMIT_MAX_TEXTURE_ARRAY_LAYERS:
+		return limits.maxImageArrayLayers;
+	case RDC::LIMIT_MAX_TEXTURE_SIZE_1D:
+		return limits.maxImageDimension1D;
+	case RDC::LIMIT_MAX_TEXTURE_SIZE_2D:
+		return limits.maxImageDimension2D;
+	case RDC::LIMIT_MAX_TEXTURE_SIZE_3D:
+		return limits.maxImageDimension3D;
+	case RDC::LIMIT_MAX_TEXTURE_SIZE_CUBE:
+		return limits.maxImageDimensionCube;
+	case RDC::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE:
+		return limits.maxPerStageDescriptorSampledImages;
+	case RDC::LIMIT_MAX_SAMPLERS_PER_SHADER_STAGE:
+		return limits.maxPerStageDescriptorSamplers;
+	case RDC::LIMIT_MAX_STORAGE_BUFFERS_PER_SHADER_STAGE:
+		return limits.maxPerStageDescriptorStorageBuffers;
+	case RDC::LIMIT_MAX_STORAGE_IMAGES_PER_SHADER_STAGE:
+		return limits.maxPerStageDescriptorStorageImages;
+	case RDC::LIMIT_MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE:
+		return limits.maxPerStageDescriptorUniformBuffers;
+	case RDC::LIMIT_MAX_PUSH_CONSTANT_SIZE:
+		return limits.maxPushConstantsSize;
+	case RDC::LIMIT_MAX_UNIFORM_BUFFER_SIZE:
+		return limits.maxUniformBufferRange;
+	case RDC::LIMIT_MAX_VERTEX_INPUT_ATTRIBUTE_OFFSET:
+		return limits.maxVertexInputAttributeOffset;
+	case RDC::LIMIT_MAX_VERTEX_INPUT_ATTRIBUTES:
+		return limits.maxVertexInputAttributes;
+	case RDC::LIMIT_MAX_VERTEX_INPUT_BINDINGS:
+		return limits.maxVertexInputBindings;
+	case RDC::LIMIT_MAX_VERTEX_INPUT_BINDING_STRIDE:
+		return limits.maxVertexInputBindingStride;
+	case RDC::LIMIT_MIN_UNIFORM_BUFFER_OFFSET_ALIGNMENT:
+		return limits.minUniformBufferOffsetAlignment;
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_X:
+		return limits.maxComputeWorkGroupCount[0];
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_Y:
+		return limits.maxComputeWorkGroupCount[1];
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_Z:
+		return limits.maxComputeWorkGroupCount[2];
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_INVOCATIONS:
+		return limits.maxComputeWorkGroupInvocations;
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_X:
+		return limits.maxComputeWorkGroupSize[0];
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_Y:
+		return limits.maxComputeWorkGroupSize[1];
+	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_Z:
+		return limits.maxComputeWorkGroupSize[2];
+	case RDC::LIMIT_MAX_COMPUTE_SHARED_MEMORY_SIZE:
+		return limits.maxComputeSharedMemorySize;
+	case RDC::LIMIT_MAX_VIEWPORT_DIMENSIONS_X:
+		return limits.maxViewportDimensions[0];
+	case RDC::LIMIT_MAX_VIEWPORT_DIMENSIONS_Y:
+		return limits.maxViewportDimensions[1];
+	case RDC::LIMIT_SUBGROUP_SIZE:
+		return subgroup_capabilities_size;
+	case RDC::LIMIT_SUBGROUP_MIN_SIZE:
+		return subgroup_capabilities_min_size;
+	case RDC::LIMIT_SUBGROUP_MAX_SIZE:
+		return subgroup_capabilities_max_size;
+	case RDC::LIMIT_SUBGROUP_IN_SHADERS:
+		return subgroup_capabilities_supported_stages_flags_rd();
+	case RDC::LIMIT_SUBGROUP_OPERATIONS:
+		return subgroup_capabilities_supported_operations_flags_rd();
+	case RDC::LIMIT_MAX_SHADER_VARYINGS:
+		// The Vulkan spec states that built in varyings like gl_FragCoord should count against
+		// this, but in practice, that doesn't seem to be the case. The validation layers don't even
+		// complain.
+		return MIN(limits.maxVertexOutputComponents / 4, limits.maxFragmentInputComponents / 4);
+	default: {
+#ifdef DEV_ENABLED
+		WARN_PRINT("Returning maximum value for unknown limit " + itos(p_limit) + ".");
+#endif
+		return safe_unbounded;
+	}
+	}
+}
+
+uint64_t RenderingDeviceDriverVulkan::api_trait_get(ApiTrait p_trait)
+{
+	switch (p_trait) {
+	case API_TRAIT_TEXTURE_TRANSFER_ALIGNMENT:
+		return (uint64_t)MAX(
+			(uint64_t)16, physical_device_properties.limits.optimalBufferCopyOffsetAlignment);
+	case API_TRAIT_SHADER_CHANGE_INVALIDATION:
+		return (uint64_t)SHADER_CHANGE_INVALIDATION_INCOMPATIBLE_SETS_PLUS_CASCADE;
+	case API_TRAIT_ACCELERATION_STRUCTURE_INSTANCE_SIZE:
+		return sizeof(VkAccelerationStructureInstanceKHR);
+	case API_TRAIT_SHADER_GROUP_HANDLE_SIZE:
+		return raytracing_capabilities_shader_group_handle_size;
+	case API_TRAIT_SHADER_GROUP_HANDLE_ALIGNMENT:
+		return raytracing_capabilities_shader_group_handle_alignment;
+	case API_TRAIT_SHADER_GROUP_BASE_ALIGNMENT:
+		return raytracing_capabilities_shader_group_base_alignment;
+	default:
+		return RenderingDeviceDriver::api_trait_get(p_trait);
+	}
+}
+
+bool RenderingDeviceDriverVulkan::has_feature(RDC::Features p_feature)
+{
+	switch (p_feature) {
+	case RDC::SUPPORTS_HALF_FLOAT:
+		return shader_capabilities_shader_float16_is_supported &&
+			   physical_device_features.shaderInt16 &&
+			   storage_buffer_capabilities_storage_buffer_16_bit_access_is_supported;
+	case RDC::SUPPORTS_FRAGMENT_SHADER_WITH_ONLY_SIDE_EFFECTS:
+		return true;
+	case RDC::SUPPORTS_BUFFER_DEVICE_ADDRESS:
+		return buffer_device_address_support;
+	case RDC::SUPPORTS_IMAGE_ATOMIC_32_BIT:
+#if (defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED))
+		// MoltenVK has previously had issues with 32-bit atomics on images.
+		return false;
+#else
+		return true;
+#endif
+	case RDC::SUPPORTS_VULKAN_MEMORY_MODEL:
+		return vulkan_memory_model_support && vulkan_memory_model_device_scope_support;
+	case RDC::SUPPORTS_FRAMEBUFFER_DEPTH_RESOLVE:
+		return framebuffer_depth_resolve;
+	case RDC::SUPPORTS_POINT_SIZE:
+		return true;
+	case RDC::SUPPORTS_RAY_QUERY:
+		return acceleration_structure_capabilities_acceleration_structure_support &&
+			   ray_query_support;
+	case RDC::SUPPORTS_RAYTRACING_PIPELINE:
+		return acceleration_structure_capabilities_acceleration_structure_support &&
+			   raytracing_capabilities_raytracing_pipeline_support;
+	case RDC::SUPPORTS_HDR_OUTPUT:
+#if defined(WINDOWS_ENABLED)
+		// When using a Vulkan swapchain on Windows, some configurations
+		// involving integrated GPU hardware do not function correctly
+		// with HDR output.
+		return false;
+#elif defined(APPLE_EMBEDDED_ENABLED)
+		// HDR output with Vulkan currently does not function correctly on iOS. (Tested on iPhone 13
+		// Pro, iOS 26.3.1(a))
+		return false;
+#else
+		return context_driver->is_colorspace_supported();
+#endif // defined(WINDOWS_ENABLED)
+	default:
+		return false;
+	}
+}
+
+const RDD::MultiviewCapabilities& RenderingDeviceDriverVulkan::get_multiview_capabilities()
+{
+	return multiview_capabilities;
+}
+
+const RDD::FragmentShadingRateCapabilities&
+RenderingDeviceDriverVulkan::get_fragment_shading_rate_capabilities()
+{
+	return fsr_capabilities;
+}
+
+const RDD::FragmentDensityMapCapabilities&
+RenderingDeviceDriverVulkan::get_fragment_density_map_capabilities()
+{
+	return fdm_capabilities;
+}
+
+String RenderingDeviceDriverVulkan::get_api_name() const { return "Vulkan"; }
+
+String RenderingDeviceDriverVulkan::get_api_version() const
+{
+	uint32_t api_version = physical_device_properties.apiVersion;
+	return vformat("%d.%d.%d", VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version),
+		VK_API_VERSION_PATCH(api_version));
+}
+
+String RenderingDeviceDriverVulkan::get_pipeline_cache_uuid() const { return pipeline_cache_id; }
+
+const RDD::Capabilities& RenderingDeviceDriverVulkan::get_capabilities() const
+{
+	return device_capabilities;
+}
+
+const RenderingShaderContainerFormat&
+RenderingDeviceDriverVulkan::get_shader_container_format() const
+{
+	return shader_container_format;
+}
+
+bool RenderingDeviceDriverVulkan::is_composite_alpha_supported(CommandQueueID p_queue) const
+{
+	if (has_comp_alpha.has((uint64_t)p_queue.id)) {
+		return has_comp_alpha[(uint64_t)p_queue.id];
+	}
+	return false;
+}
+
+RDC::DriverWorkarounds RenderingDeviceDriverVulkan::get_driver_workarounds() const
+{
+	return driver_workarounds;
+}
+
+RenderingDeviceDriverVulkan::RenderingDeviceDriverVulkan(
+	RenderingContextDriverVulkan* p_context_driver)
+{
+	DEV_ASSERT(p_context_driver != nullptr);
+	context_driver = p_context_driver;
+}
+
+RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan()
+{
+#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
+	if (breadcrumb_buffer != BufferID()) {
+		buffer_free(breadcrumb_buffer);
+	}
+#endif
+
+	while (small_allocs_pools.size()) {
+		HashMap<uint32_t, VmaPool>::Iterator E = small_allocs_pools.begin();
+		vmaDestroyPool(allocator, E->value);
+		small_allocs_pools.remove(E);
+	}
+	vmaDestroyAllocator(allocator);
+
+	// Destroy linearly allocated descriptor pools.
+	for (KeyValue<int, DescriptorSetPools>& pool_map : linear_descriptor_set_pools) {
+		for (KeyValue<DescriptorSetPoolKey, HashMap<VkDescriptorPool, uint32_t>> pools :
+			pool_map.value) {
+			for (KeyValue<VkDescriptorPool, uint32_t> descriptor_pool : pools.value) {
+				vkDestroyDescriptorPool(vk_device, descriptor_pool.key,
+					VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_POOL));
+			}
+		}
+	}
+
+	if (vk_device != VK_NULL_HANDLE) {
+		vkDestroyDevice(vk_device, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Memory & Buffers
+// ---------------------------------------------------------------------------
+
 static const uint32_t SMALL_ALLOCATION_MAX_SIZE = 4096;
 
 VmaPool RenderingDeviceDriverVulkan::_find_or_create_small_allocs_pool(uint32_t p_mem_type_index)
@@ -3156,6 +4114,10 @@ uint64_t RenderingDeviceDriverVulkan::buffer_get_device_address(BufferID p_buffe
 	address_info.buffer = buf_info->vk_buffer;
 	return vkGetBufferDeviceAddress(vk_device, &address_info);
 }
+
+// ---------------------------------------------------------------------------
+// Textures & Samplers
+// ---------------------------------------------------------------------------
 
 static const VkImageType RD_TEX_TYPE_TO_VK_IMG_TYPE[RDC::TEXTURE_TYPE_MAX] = {
 	VK_IMAGE_TYPE_1D,
@@ -3913,6 +4875,10 @@ bool RenderingDeviceDriverVulkan::sampler_is_format_supported_for_filter(
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// Shaders, Uniform Sets, Render Passes & Pipelines
+// ---------------------------------------------------------------------------
+
 RDD::VertexFormatID RenderingDeviceDriverVulkan::vertex_format_create(
 	Span<RDC::VertexAttribute> p_vertex_attribs, const RDC::VertexAttributeBindingsMap& p_vertex_bindings)
 {
@@ -3955,1494 +4921,243 @@ void RenderingDeviceDriverVulkan::vertex_format_free(VertexFormatID p_vertex_for
 	VersatileResource::free(resources_allocator, vf_info);
 }
 
-// RDD::PipelineStageBits == VkPipelineStageFlagBits.
+// RDD::AttachmentLoadOp == VkAttachmentLoadOp.
+static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_LOAD_OP_CLEAR));
 static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT));
+	ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_DONT_CARE));
+
+// RDD::AttachmentStoreOp == VkAttachmentStoreOp.
+static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_STORE_OP_STORE));
 static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT,
-	VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT,
-	VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_GEOMETRY_SHADER_BIT, VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT,
-	VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT,
-	VK_PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT_EXT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::PIPELINE_STAGE_RAY_TRACING_SHADER_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT,
-	VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR));
+	ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_STORE_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE));
 
-// RDD::BarrierAccessBits == VkAccessFlagBits.
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::BARRIER_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_ACCESS_INDIRECT_COMMAND_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_INDEX_READ_BIT, VK_ACCESS_INDEX_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::BARRIER_ACCESS_VERTEX_ATTRIBUTE_READ_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_UNIFORM_READ_BIT, VK_ACCESS_UNIFORM_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::BARRIER_ACCESS_INPUT_ATTACHMENT_READ_BIT, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_WRITE_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::BARRIER_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(
-	RDD::BARRIER_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
-	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_HOST_READ_BIT, VK_ACCESS_HOST_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_HOST_WRITE_BIT, VK_ACCESS_HOST_WRITE_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_MEMORY_READ_BIT, VK_ACCESS_MEMORY_READ_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_WRITE_BIT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT,
-	VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_FRAGMENT_DENSITY_MAP_ATTACHMENT_READ_BIT,
-	VK_ACCESS_FRAGMENT_DENSITY_MAP_READ_BIT_EXT));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_READ_BIT,
-	VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT,
-	VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR));
+// Assuming Vulkan and RDD's are backed by uint32_t in:
+// - VkSubpassDescription2::pPreserveAttachments and RDD::Subpass::preserve_attachments.
+// - VkRenderPassCreateInfo2KHR::pCorrelatedViewMasks and p_view_correlation_mask.
 
-static VkPipelineStageFlags _remove_pipeline_stage_shader_bits(VkPipelineStageFlags p_flags)
+static void _attachment_reference_to_vk(const RDD::AttachmentReference& p_attachment_reference,
+	VkAttachmentReference2KHR* r_vk_attachment_reference)
 {
-	p_flags &=
-		~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
-			VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT |
-			VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-	return p_flags;
+	*r_vk_attachment_reference = {};
+	r_vk_attachment_reference->sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
+	r_vk_attachment_reference->attachment = p_attachment_reference.attachment;
+	r_vk_attachment_reference->layout = RD_TO_VK_LAYOUT[p_attachment_reference.layout];
+	r_vk_attachment_reference->aspectMask = (VkImageAspectFlags)p_attachment_reference.aspect;
 }
 
-void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd_buffer,
-	uint32_t p_dst_stages,
-	VectorView<MemoryAccessBarrier> p_memory_barriers, VectorView<BufferBarrier> p_buffer_barriers,
-	VectorView<TextureBarrier> p_texture_barriers)
+RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
+	VectorView<Attachment> p_attachments, VectorView<Subpass> p_subpasses,
+	VectorView<SubpassDependency> p_subpass_dependencies, uint32_t p_view_count,
+	AttachmentReference p_fragment_density_map_attachment)
 {
-	VkMemoryBarrier* vk_memory_barriers = ALLOCA_ARRAY(VkMemoryBarrier, p_memory_barriers.size());
-	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
-		vk_memory_barriers[i] = {};
-		vk_memory_barriers[i].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-		vk_memory_barriers[i].srcAccessMask =
-			_rd_to_vk_access_flags(p_memory_barriers[i].first) &
-			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-		vk_memory_barriers[i].dstAccessMask =
-			_rd_to_vk_access_flags(p_memory_barriers[i].second) &
-			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+	// These are only used if we use multiview but we need to define them in scope.
+	const uint32_t view_mask = (1 << p_view_count) - 1;
+	const uint32_t correlation_mask = (1 << p_view_count) - 1;
+
+	VkAttachmentDescription2KHR* vk_attachments =
+		ALLOCA_ARRAY(VkAttachmentDescription2KHR, p_attachments.size());
+	for (uint32_t i = 0; i < p_attachments.size(); i++) {
+		vk_attachments[i] = {};
+		vk_attachments[i].sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2_KHR;
+		vk_attachments[i].format = RD_TO_VK_FORMAT[p_attachments[i].format];
+		vk_attachments[i].samples = _ensure_supported_sample_count(p_attachments[i].samples);
+		vk_attachments[i].loadOp = (VkAttachmentLoadOp)p_attachments[i].load_op;
+		vk_attachments[i].storeOp = (VkAttachmentStoreOp)p_attachments[i].store_op;
+		vk_attachments[i].stencilLoadOp = (VkAttachmentLoadOp)p_attachments[i].stencil_load_op;
+		vk_attachments[i].stencilStoreOp = (VkAttachmentStoreOp)p_attachments[i].stencil_store_op;
+		vk_attachments[i].initialLayout = RD_TO_VK_LAYOUT[p_attachments[i].initial_layout];
+		vk_attachments[i].finalLayout = RD_TO_VK_LAYOUT[p_attachments[i].final_layout];
 	}
 
-	VkBufferMemoryBarrier* vk_buffer_barriers =
-		ALLOCA_ARRAY(VkBufferMemoryBarrier, p_buffer_barriers.size());
-	for (uint32_t i = 0; i < p_buffer_barriers.size(); i++) {
-		vk_buffer_barriers[i] = {};
-		vk_buffer_barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-		vk_buffer_barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_buffer_barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_buffer_barriers[i].srcAccessMask =
-			_rd_to_vk_access_flags(p_buffer_barriers[i].src_access) &
-			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-		vk_buffer_barriers[i].dstAccessMask =
-			_rd_to_vk_access_flags(p_buffer_barriers[i].dst_access) &
-			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-		vk_buffer_barriers[i].buffer =
-			((const BufferInfo*)p_buffer_barriers[i].buffer.id)->vk_buffer;
-		vk_buffer_barriers[i].offset = p_buffer_barriers[i].offset;
-		vk_buffer_barriers[i].size = p_buffer_barriers[i].size;
-	}
-
-	VkImageMemoryBarrier* vk_image_barriers =
-		ALLOCA_ARRAY(VkImageMemoryBarrier, p_texture_barriers.size());
-	for (uint32_t i = 0; i < p_texture_barriers.size(); i++) {
-		const TextureInfo* tex_info = (const TextureInfo*)p_texture_barriers[i].texture.id;
-		vk_image_barriers[i] = {};
-		vk_image_barriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-		vk_image_barriers[i].srcAccessMask =
-			_rd_to_vk_access_flags(p_texture_barriers[i].src_access);
-		vk_image_barriers[i].dstAccessMask =
-			_rd_to_vk_access_flags(p_texture_barriers[i].dst_access);
-		vk_image_barriers[i].oldLayout = RD_TO_VK_LAYOUT[p_texture_barriers[i].prev_layout];
-		vk_image_barriers[i].newLayout = RD_TO_VK_LAYOUT[p_texture_barriers[i].next_layout];
-		vk_image_barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_image_barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_image_barriers[i].image = tex_info->vk_view_create_info.image;
-		vk_image_barriers[i].subresourceRange.aspectMask =
-			(VkImageAspectFlags)p_texture_barriers[i].subresources.aspect;
-		vk_image_barriers[i].subresourceRange.baseMipLevel =
-			p_texture_barriers[i].subresources.base_mipmap;
-		vk_image_barriers[i].subresourceRange.levelCount =
-			p_texture_barriers[i].subresources.mipmap_count;
-		vk_image_barriers[i].subresourceRange.baseArrayLayer =
-			p_texture_barriers[i].subresources.base_layer;
-		vk_image_barriers[i].subresourceRange.layerCount =
-			p_texture_barriers[i].subresources.layer_count;
-	}
-
-	VkPipelineStageFlags src_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
-	VkPipelineStageFlags dst_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
-
-#if PRINT_NATIVE_COMMANDS
-	print_line(
-		vformat("vkCmdPipelineBarrier MEMORY %d BUFFER %d TEXTURE %d",
-			p_memory_barriers.size(), p_buffer_barriers.size(), p_texture_barriers.size()));
-	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
-		print_line(vformat("  VkMemoryBarrier #%d src 0x%uX dst 0x%uX", i,
-			vk_memory_barriers[i].srcAccessMask, vk_memory_barriers[i].dstAccessMask));
-	}
-
-	for (uint32_t i = 0; i < p_buffer_barriers.size(); i++) {
-		print_line(vformat("  VkBufferMemoryBarrier #%d src 0x%uX dst 0x%uX buffer 0x%ux", i,
-			vk_buffer_barriers[i].srcAccessMask, vk_buffer_barriers[i].dstAccessMask,
-			uint64_t(vk_buffer_barriers[i].buffer)));
-	}
-
-	for (uint32_t i = 0; i < p_texture_barriers.size(); i++) {
-		print_line(vformat("  VkImageMemoryBarrier #%d src 0x%uX dst 0x%uX image 0x%ux old %d new "
-						   "%d (%d %d %d %d)",
-			i, vk_image_barriers[i].srcAccessMask, vk_image_barriers[i].dstAccessMask,
-			uint64_t(vk_image_barriers[i].image), vk_image_barriers[i].oldLayout,
-			vk_image_barriers[i].newLayout, vk_image_barriers[i].subresourceRange.baseMipLevel,
-			vk_image_barriers[i].subresourceRange.levelCount,
-			vk_image_barriers[i].subresourceRange.baseArrayLayer,
-			vk_image_barriers[i].subresourceRange.layerCount));
-	}
-
-#endif
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdPipelineBarrier(command_buffer->first, src_stage_flags, dst_stage_flags, 0,
-		p_memory_barriers.size(), vk_memory_barriers, p_buffer_barriers.size(), vk_buffer_barriers,
-		p_texture_barriers.size(), vk_image_barriers);
-
-}
-
-RDD::FenceID RenderingDeviceDriverVulkan::fence_create()
-{
-	VkFence vk_fence = VK_NULL_HANDLE;
-	VkFenceCreateInfo create_info = {};
-	create_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-	VkResult err = vkCreateFence(
-		vk_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE), &vk_fence);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FenceID(),
-		vformat("Couldn't create Vulkan fence (VkResult error %d).", err));
-
-	Fence* fence = memnew(Fence);
-	fence->first = vk_fence;
-	fence->second = nullptr;
-	return FenceID(fence);
-}
-
-Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
-{
-	Fence* fence = (Fence*)(p_fence.id);
-	VkResult fence_status = vkGetFenceStatus(vk_device, fence->first);
-	if (fence_status == VK_NOT_READY) {
-		VkResult err = vkWaitForFences(vk_device, 1, &fence->first, VK_TRUE, UINT64_MAX);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-			vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
-	}
-
-	VkResult err = vkResetFences(vk_device, 1, &fence->first);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-		vformat("Couldn't reset Vulkan fence (VkResult error %d).", err));
-
-	if (fence->second != nullptr) {
-		// Release all semaphores that the command queue associated to the fence waited on the last
-		// time it was submitted.
-		LocalVector<Pair<void*, uint32_t>>& pairs =
-			fence->second->image_semaphores_for_fences;
-		uint32_t i = 0;
-		while (i < pairs.size()) {
-			if (pairs[i].first == fence) {
-				_release_image_semaphore(fence->second, pairs[i].second, true);
-				fence->second->free_image_semaphores.push_back(pairs[i].second);
-				pairs.remove_at(i);
-			}
-			else {
-				i++;
-			}
+	VkSubpassDescription2KHR* vk_subpasses =
+		ALLOCA_ARRAY(VkSubpassDescription2KHR, p_subpasses.size());
+	for (uint32_t i = 0; i < p_subpasses.size(); i++) {
+		VkAttachmentReference2KHR* vk_subpass_input_attachments =
+			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].input_references.size());
+		for (uint32_t j = 0; j < p_subpasses[i].input_references.size(); j++) {
+			_attachment_reference_to_vk(
+				p_subpasses[i].input_references[j], &vk_subpass_input_attachments[j]);
 		}
 
-		fence->second = nullptr;
-	}
+		VkAttachmentReference2KHR* vk_subpass_color_attachments =
+			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].color_references.size());
+		for (uint32_t j = 0; j < p_subpasses[i].color_references.size(); j++) {
+			_attachment_reference_to_vk(
+				p_subpasses[i].color_references[j], &vk_subpass_color_attachments[j]);
+		}
 
-	return OK;
-}
+		VkAttachmentReference2KHR* vk_subpass_resolve_attachments =
+			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].resolve_references.size());
+		for (uint32_t j = 0; j < p_subpasses[i].resolve_references.size(); j++) {
+			_attachment_reference_to_vk(
+				p_subpasses[i].resolve_references[j], &vk_subpass_resolve_attachments[j]);
+		}
 
-void RenderingDeviceDriverVulkan::fence_free(FenceID p_fence)
-{
-	Fence* fence = (Fence*)(p_fence.id);
-	vkDestroyFence(vk_device, fence->first, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE));
-	memdelete(fence);
-}
+		VkAttachmentReference2KHR* vk_subpass_depth_stencil_attachment = nullptr;
+		if (p_subpasses[i].depth_stencil_reference.attachment != AttachmentReference::UNUSED) {
+			vk_subpass_depth_stencil_attachment = ALLOCA_SINGLE(VkAttachmentReference2KHR);
+			_attachment_reference_to_vk(
+				p_subpasses[i].depth_stencil_reference, vk_subpass_depth_stencil_attachment);
+		}
 
-RDD::SemaphoreID RenderingDeviceDriverVulkan::semaphore_create()
-{
-	VkSemaphore semaphore = VK_NULL_HANDLE;
-	VkSemaphoreCreateInfo create_info = {};
-	create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-	VkResult err = vkCreateSemaphore(vk_device, &create_info,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &semaphore);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, SemaphoreID(),
-		vformat("Couldn't create Vulkan semaphore (VkResult error %d).", err));
+		vk_subpasses[i] = {};
+		vk_subpasses[i].sType = VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2_KHR;
+		vk_subpasses[i].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+		vk_subpasses[i].viewMask = p_view_count == 1 ? 0 : view_mask;
+		vk_subpasses[i].inputAttachmentCount = p_subpasses[i].input_references.size();
+		vk_subpasses[i].pInputAttachments = vk_subpass_input_attachments;
+		vk_subpasses[i].colorAttachmentCount = p_subpasses[i].color_references.size();
+		vk_subpasses[i].pColorAttachments = vk_subpass_color_attachments;
+		vk_subpasses[i].pResolveAttachments = vk_subpass_resolve_attachments;
+		vk_subpasses[i].pDepthStencilAttachment = vk_subpass_depth_stencil_attachment;
+		vk_subpasses[i].preserveAttachmentCount = p_subpasses[i].preserve_attachments.size();
+		vk_subpasses[i].pPreserveAttachments = p_subpasses[i].preserve_attachments.ptr();
 
-	return SemaphoreID(semaphore);
-}
+		// Fragment shading rate.
+		if (std::get<5>(fsr_capabilities) &&
+			p_subpasses[i].fragment_shading_rate_reference.attachment !=
+				AttachmentReference::UNUSED) {
+			VkAttachmentReference2KHR* vk_subpass_fsr_attachment =
+				ALLOCA_SINGLE(VkAttachmentReference2KHR);
+			*vk_subpass_fsr_attachment = {};
+			vk_subpass_fsr_attachment->sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
+			vk_subpass_fsr_attachment->attachment =
+				p_subpasses[i].fragment_shading_rate_reference.attachment;
+			vk_subpass_fsr_attachment->layout =
+				VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
 
-void RenderingDeviceDriverVulkan::semaphore_free(SemaphoreID p_semaphore)
-{
-	vkDestroySemaphore(vk_device, VkSemaphore(p_semaphore.id),
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
-}
+			VkFragmentShadingRateAttachmentInfoKHR* vk_fsr_info =
+				ALLOCA_SINGLE(VkFragmentShadingRateAttachmentInfoKHR);
+			*vk_fsr_info = {};
+			vk_fsr_info->sType = VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR;
+			vk_fsr_info->pNext = vk_subpasses[i].pNext;
+			vk_fsr_info->pFragmentShadingRateAttachment = vk_subpass_fsr_attachment;
+			vk_fsr_info->shadingRateAttachmentTexelSize.width =
+				p_subpasses[i].fragment_shading_rate_texel_size.x;
+			vk_fsr_info->shadingRateAttachmentTexelSize.height =
+				p_subpasses[i].fragment_shading_rate_texel_size.y;
 
-RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(
-	CommandQueueFamilyID p_cmd_queue_family, bool p_identify_as_main_queue)
-{
-	DEV_ASSERT(p_cmd_queue_family.id != 0);
+			vk_subpasses[i].pNext = vk_fsr_info;
+		}
 
-	// Make a virtual queue on top of a real queue. Use the queue from the family with the least
-	// amount of virtual queues created.
-	uint32_t family_index = p_cmd_queue_family.id - 1;
-	TightLocalVector<Queue>& queue_family = queue_families[family_index];
-	uint32_t picked_queue_index = UINT_MAX;
-	uint32_t picked_virtual_count = UINT_MAX;
-	for (uint32_t i = 0; i < queue_family.size(); i++) {
-		if (queue_family[i].first.second < picked_virtual_count) {
-			picked_queue_index = i;
-			picked_virtual_count = queue_family[i].first.second;
+		// Depth resolve.
+		if (framebuffer_depth_resolve &&
+			p_subpasses[i].depth_resolve_reference.attachment != AttachmentReference::UNUSED) {
+			VkAttachmentReference2KHR* vk_subpass_depth_resolve_attachment =
+				ALLOCA_SINGLE(VkAttachmentReference2KHR);
+			*vk_subpass_depth_resolve_attachment = {};
+			vk_subpass_depth_resolve_attachment->sType =
+				VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
+			vk_subpass_depth_resolve_attachment->attachment =
+				p_subpasses[i].depth_resolve_reference.attachment;
+			vk_subpass_depth_resolve_attachment->layout =
+				VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+			VkSubpassDescriptionDepthStencilResolveKHR* vk_depth_resolve_info =
+				ALLOCA_SINGLE(VkSubpassDescriptionDepthStencilResolveKHR);
+			*vk_depth_resolve_info = {};
+			vk_depth_resolve_info->sType =
+				VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE;
+			vk_depth_resolve_info->pNext = vk_subpasses[i].pNext;
+			vk_depth_resolve_info->depthResolveMode = VK_RESOLVE_MODE_MAX_BIT_KHR;
+			vk_depth_resolve_info->stencilResolveMode =
+				VK_RESOLVE_MODE_NONE_KHR; // we don't resolve our stencil (for now)
+			vk_depth_resolve_info->pDepthStencilResolveAttachment =
+				vk_subpass_depth_resolve_attachment;
+
+			vk_subpasses[i].pNext = vk_depth_resolve_info;
 		}
 	}
 
-	ERR_FAIL_COND_V_MSG(picked_queue_index >= queue_family.size(), CommandQueueID(),
-		"Couldn't find a Vulkan command queue in the picked family.");
-
-#if defined(SWAPPY_FRAME_PACING_ENABLED)
-	if (swappy_frame_pacer_enable) {
-		VkQueue selected_queue;
-		vkGetDeviceQueue(vk_device, family_index, picked_queue_index, &selected_queue);
-		SwappyVk_setQueueFamilyIndex(vk_device, selected_queue, family_index);
-	}
-#endif
-
-	// Create the virtual queue.
-	CommandQueue* command_queue = memnew(CommandQueue);
-	command_queue->queue_family = family_index;
-	command_queue->queue_index = picked_queue_index;
-	queue_family[picked_queue_index].first.second++;
-
-	// If is was identified as the main queue and a hook is active, indicate it as such to the hook.
-	if (p_identify_as_main_queue && VulkanHooks::is_bound()) {
-		VulkanHooks::set_direct_queue_family_and_index(family_index, picked_queue_index);
+	VkSubpassDependency2KHR* vk_subpass_dependencies =
+		ALLOCA_ARRAY(VkSubpassDependency2KHR, p_subpass_dependencies.size());
+	for (uint32_t i = 0; i < p_subpass_dependencies.size(); i++) {
+		vk_subpass_dependencies[i] = {};
+		vk_subpass_dependencies[i].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2;
+		vk_subpass_dependencies[i].srcSubpass = p_subpass_dependencies[i].src_subpass;
+		vk_subpass_dependencies[i].dstSubpass = p_subpass_dependencies[i].dst_subpass;
+		vk_subpass_dependencies[i].srcStageMask =
+			_rd_to_vk_pipeline_stages(p_subpass_dependencies[i].src_stages);
+		vk_subpass_dependencies[i].dstStageMask =
+			_rd_to_vk_pipeline_stages(p_subpass_dependencies[i].dst_stages);
+		vk_subpass_dependencies[i].srcAccessMask =
+			_rd_to_vk_access_flags(p_subpass_dependencies[i].src_access);
+		vk_subpass_dependencies[i].dstAccessMask =
+			_rd_to_vk_access_flags(p_subpass_dependencies[i].dst_access);
 	}
 
-	return CommandQueueID(command_queue);
-}
+	VkRenderPassCreateInfo2KHR create_info = {};
+	create_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2_KHR;
+	create_info.attachmentCount = p_attachments.size();
+	create_info.pAttachments = vk_attachments;
+	create_info.subpassCount = p_subpasses.size();
+	create_info.pSubpasses = vk_subpasses;
+	create_info.dependencyCount = p_subpass_dependencies.size();
+	create_info.pDependencies = vk_subpass_dependencies;
+	create_info.correlatedViewMaskCount = p_view_count == 1 ? 0 : 1;
+	create_info.pCorrelatedViewMasks = p_view_count == 1 ? nullptr : &correlation_mask;
 
-Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueueID p_cmd_queue,
-	VectorView<SemaphoreID> p_wait_semaphores, VectorView<CommandBufferID> p_cmd_buffers,
-	VectorView<SemaphoreID> p_cmd_semaphores, FenceID p_cmd_fence,
-	VectorView<SwapChainID> p_swap_chains)
-{
-	DEV_ASSERT(p_cmd_queue.id != 0);
+	// Multiview.
+	if (p_view_count > 1 && device_functions_CreateRenderPass2KHR == nullptr) {
+		// This is only required when not using vkCreateRenderPass2.
+		// We add it if vkCreateRenderPass2KHR is not supported,
+		// resulting this in being passed to our vkCreateRenderPass fallback.
 
-	VkResult err;
-	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
-	Queue& device_queue = queue_families[command_queue->queue_family][command_queue->queue_index];
-	Fence* fence = (Fence*)(p_cmd_fence.id);
-	VkFence vk_fence = (fence != nullptr) ? fence->first : VK_NULL_HANDLE;
-
-	thread_local LocalVector<VkSemaphore> wait_semaphores;
-	thread_local LocalVector<VkPipelineStageFlags> wait_semaphores_stages;
-	wait_semaphores.clear();
-	wait_semaphores_stages.clear();
-
-	if (!command_queue->pending_semaphores_for_execute.is_empty()) {
-		for (uint32_t i = 0; i < command_queue->pending_semaphores_for_execute.size(); i++) {
-			VkSemaphore wait_semaphore =
-				command_queue->image_semaphores[command_queue->pending_semaphores_for_execute[i]];
-			wait_semaphores.push_back(wait_semaphore);
-			wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		uint32_t* vk_view_masks = ALLOCA_ARRAY(uint32_t, p_subpasses.size());
+		for (uint32_t i = 0; i < p_subpasses.size(); i++) {
+			vk_view_masks[i] = view_mask;
 		}
 
-		command_queue->pending_semaphores_for_execute.clear();
+		VkRenderPassMultiviewCreateInfo* multiview_create_info =
+			ALLOCA_SINGLE(VkRenderPassMultiviewCreateInfo);
+		*multiview_create_info = {};
+		multiview_create_info->sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
+		multiview_create_info->subpassCount = p_subpasses.size();
+		multiview_create_info->pViewMasks = vk_view_masks;
+		multiview_create_info->correlationMaskCount = 1;
+		multiview_create_info->pCorrelationMasks = &correlation_mask;
+
+		create_info.pNext = multiview_create_info;
 	}
 
-	for (uint32_t i = 0; i < p_wait_semaphores.size(); i++) {
-		// FIXME: Allow specifying the stage mask in more detail.
-		wait_semaphores.push_back(VkSemaphore(p_wait_semaphores[i].id));
-		wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+	// Fragment density map.
+	bool uses_fragment_density_map =
+		std::get<3>(fdm_capabilities) &&
+		p_fragment_density_map_attachment.attachment != AttachmentReference::UNUSED;
+	if (uses_fragment_density_map) {
+		VkRenderPassFragmentDensityMapCreateInfoEXT* vk_fdm_info =
+			ALLOCA_SINGLE(VkRenderPassFragmentDensityMapCreateInfoEXT);
+		vk_fdm_info->sType = VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT;
+		vk_fdm_info->fragmentDensityMapAttachment.attachment =
+			p_fragment_density_map_attachment.attachment;
+		vk_fdm_info->fragmentDensityMapAttachment.layout =
+			RD_TO_VK_LAYOUT[p_fragment_density_map_attachment.layout];
+		vk_fdm_info->pNext = create_info.pNext;
+		create_info.pNext = vk_fdm_info;
 	}
-
-	if (!pending_flushes_allocations.is_empty()) {
-		// We must do this now, even if p_cmd_buffers is empty; because afterwards
-		// pending_flushes_allocations could become dangling. We cannot delay this call for the next
-		// frame(s).
-		err = vmaFlushAllocations(allocator, pending_flushes_allocations.size(),
-			pending_flushes_allocations.ptr(), pending_flushes_offsets.ptr(),
-			pending_flushes_sizes.ptr());
-		pending_flushes_allocations.clear();
-		pending_flushes_offsets.clear();
-		pending_flushes_sizes.clear();
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-			vformat("Couldn't flush Vulkan memory allocations (VkResult error %d).", err));
-	}
-
-	if (p_cmd_buffers.size() > 0) {
-		thread_local LocalVector<VkCommandBuffer> command_buffers;
-		thread_local LocalVector<VkSemaphore> present_semaphores;
-		thread_local LocalVector<VkSemaphore> signal_semaphores;
-		command_buffers.clear();
-		present_semaphores.clear();
-		signal_semaphores.clear();
-
-		for (uint32_t i = 0; i < p_cmd_buffers.size(); i++) {
-			const CommandBufferInfo* command_buffer =
-				(const CommandBufferInfo*)(p_cmd_buffers[i].id);
-			command_buffers.push_back(command_buffer->first);
-		}
-
-		for (uint32_t i = 0; i < p_cmd_semaphores.size(); i++) {
-			signal_semaphores.push_back(VkSemaphore(p_cmd_semaphores[i].id));
-		}
-
-		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
-			const SwapChain* swap_chain = (const SwapChain*)(p_swap_chains[i].id);
-			VkSemaphore semaphore = swap_chain->present_semaphores[swap_chain->image_index];
-			present_semaphores.push_back(semaphore);
-			signal_semaphores.push_back(semaphore);
-		}
-
-		VkSubmitInfo submit_info = {};
-		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-		submit_info.waitSemaphoreCount = wait_semaphores.size();
-		submit_info.pWaitSemaphores = wait_semaphores.ptr();
-		submit_info.pWaitDstStageMask = wait_semaphores_stages.ptr();
-		submit_info.commandBufferCount = command_buffers.size();
-		submit_info.pCommandBuffers = command_buffers.ptr();
-		submit_info.signalSemaphoreCount = signal_semaphores.size();
-		submit_info.pSignalSemaphores = signal_semaphores.ptr();
-
-		device_queue.second.lock();
-		err = vkQueueSubmit(device_queue.first.first, 1, &submit_info, vk_fence);
-		device_queue.second.unlock();
-
-		if (err == VK_ERROR_DEVICE_LOST) {
-			print_lost_device_info();
-			CRASH_NOW_MSG(
-				"Vulkan device was lost. This could be due to a driver issue, a hardware issue, or "
-				"the driver resetting itself because it was unresponsive for too long (TDR).");
-		}
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-			vformat("Couldn't submit to Vulkan queue (VkResult error %d).", err));
-
-		if (fence != nullptr && !command_queue->pending_semaphores_for_fence.is_empty()) {
-			fence->second = command_queue;
-
-			// Indicate to the fence that it should release the semaphores that were waited on this
-			// submission the next time the fence is waited on.
-			for (uint32_t i = 0; i < command_queue->pending_semaphores_for_fence.size(); i++) {
-				command_queue->image_semaphores_for_fences.push_back(
-					{fence, command_queue->pending_semaphores_for_fence[i]});
-			}
-
-			command_queue->pending_semaphores_for_fence.clear();
-		}
-
-		if (!present_semaphores.is_empty()) {
-			// If command buffers were executed, swap chains must wait on the present semaphore used
-			// by the command queue.
-			wait_semaphores = present_semaphores;
-		}
-	}
-
-	if (p_swap_chains.size() > 0) {
-		thread_local LocalVector<VkSwapchainKHR> swapchains;
-		thread_local LocalVector<uint32_t> image_indices;
-		thread_local LocalVector<VkResult> results;
-		swapchains.clear();
-		image_indices.clear();
-
-		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
-			SwapChain* swap_chain = (SwapChain*)(p_swap_chains[i].id);
-			swapchains.push_back(swap_chain->vk_swapchain);
-			DEV_ASSERT(swap_chain->image_index < swap_chain->images.size());
-			image_indices.push_back(swap_chain->image_index);
-		}
-
-		results.resize(swapchains.size());
-
-		VkPresentInfoKHR present_info = {};
-        present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-        present_info.waitSemaphoreCount = wait_semaphores.size();
-        present_info.pWaitSemaphores = wait_semaphores.ptr();
-		present_info.swapchainCount = swapchains.size();
-		present_info.pSwapchains = swapchains.ptr();
-		present_info.pImageIndices = image_indices.ptr();
-		present_info.pResults = results.ptr();
-
-		device_queue.second.lock();
-#if defined(SWAPPY_FRAME_PACING_ENABLED)
-		if (swappy_frame_pacer_enable) {
-			err = SwappyVk_queuePresent(device_queue.first.first, &present_info);
-		}
-		else {
-			printf("[VK] QueuePresentKHR called for window %d\n", (int)p_window);
-			err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
-			printf("[VK] QueuePresentKHR result = %d\n", (int)err);
-		}
-#else
-		err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
-#endif
-
-		device_queue.second.unlock();
-
-		// Set the index to an invalid value. If any of the swap chains returned out of date,
-		// indicate it should be resized the next time it's acquired.
-		bool any_result_is_out_of_date = false;
-		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
-			SwapChain* swap_chain = (SwapChain*)(p_swap_chains[i].id);
-			swap_chain->image_index = UINT_MAX;
-			if (results[i] == VK_ERROR_OUT_OF_DATE_KHR) {
-				context_driver->surface_set_needs_resize(swap_chain->surface, true);
-				any_result_is_out_of_date = true;
-			}
-		}
-
-		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {
-			// It is possible for presentation to fail with out of date while acquire might've
-			// succeeded previously. This case will be considered a silent failure as it can be
-			// triggered easily by resizing a window in the OS natively.
-			return FAILED;
-		}
-
-		// Handling VK_SUBOPTIMAL_KHR the same as VK_SUCCESS is completely intentional.
-		//
-		// Godot does not currently support native rotation in Android when creating the swap chain.
-		// It intentionally uses VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR instead of the current
-		// transform bits available in the surface capabilities. Choosing the transform that leads
-		// to optimal presentation leads to distortion that makes the application unusable, as the
-		// rotation of all the content is not handled at the moment.
-		//
-		// VK_SUBOPTIMAL_KHR is accepted as a successful case even if it's not the most efficient
-		// solution to work around this problem. This behavior should not be changed unless the swap
-		// chain recreation uses the current transform bits, as it'll lead to very low performance
-		// in Android by entering an endless loop where it'll always resize the swap chain every
-		// frame.
-
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS && err != VK_SUBOPTIMAL_KHR, FAILED,
-			"Couldn't present to Vulkan queue (VkResult error " + get_vulkan_result(err) + ").");
-	}
-
-	return OK;
-}
-
-void RenderingDeviceDriverVulkan::command_queue_free(CommandQueueID p_cmd_queue)
-{
-	DEV_ASSERT(p_cmd_queue);
-
-	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
-
-	// Erase all the semaphores used for image acquisition.
-	for (VkSemaphore semaphore : command_queue->image_semaphores) {
-		vkDestroySemaphore(
-			vk_device, semaphore, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
-	}
-
-	// Retrieve the queue family corresponding to the virtual queue.
-	DEV_ASSERT(command_queue->queue_family < queue_families.size());
-	TightLocalVector<Queue>& queue_family = queue_families[command_queue->queue_family];
-
-	// Decrease the virtual queue count.
-	DEV_ASSERT(command_queue->queue_index < queue_family.size());
-	DEV_ASSERT(queue_family[command_queue->queue_index].first.second > 0);
-	queue_family[command_queue->queue_index].first.second--;
-
-	// Destroy the virtual queue structure.
-	memdelete(command_queue);
-}
-
-RDD::CommandPoolID RenderingDeviceDriverVulkan::command_pool_create(
-	CommandQueueFamilyID p_cmd_queue_family, CommandBufferType p_cmd_buffer_type)
-{
-	DEV_ASSERT(p_cmd_queue_family.id != 0);
-
-	uint32_t family_index = p_cmd_queue_family.id - 1;
-	VkCommandPoolCreateInfo cmd_pool_info = {};
-	cmd_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-	cmd_pool_info.queueFamilyIndex = family_index;
-
-	if (!RDC::command_pool_reset_enabled) {
-		cmd_pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	}
-
-	VkCommandPool vk_command_pool = VK_NULL_HANDLE;
-	VkResult res = vkCreateCommandPool(vk_device, &cmd_pool_info,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_COMMAND_POOL), &vk_command_pool);
-	ERR_FAIL_COND_V_MSG(res, CommandPoolID(),
-		vformat("Couldn't create Vulkan command pool (VkResult error %d).", res));
-
-	CommandPool* command_pool = memnew(CommandPool);
-	command_pool->first.first = vk_command_pool;
-	command_pool->first.second = p_cmd_buffer_type;
-	return CommandPoolID(command_pool);
-}
-
-bool RenderingDeviceDriverVulkan::command_pool_reset(CommandPoolID p_cmd_pool)
-{
-	DEV_ASSERT(p_cmd_pool);
-
-	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
-	VkResult err = vkResetCommandPool(vk_device, command_pool->first.first, 0);
-	ERR_FAIL_COND_V_MSG(
-		err, false, vformat("Couldn't reset Vulkan command pool (VkResult error %d).", err));
-
-	return true;
-}
-
-void RenderingDeviceDriverVulkan::command_pool_free(CommandPoolID p_cmd_pool)
-{
-	DEV_ASSERT(p_cmd_pool);
-
-	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
-	for (CommandBufferInfo* command_buffer : command_pool->second) {
-		VersatileResource::free(resources_allocator, command_buffer);
-	}
-
-	vkDestroyCommandPool(vk_device, command_pool->first.first,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_COMMAND_POOL));
-	memdelete(command_pool);
-}
-
-RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandPoolID p_cmd_pool)
-{
-	DEV_ASSERT(p_cmd_pool);
-
-	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
-	VkCommandBufferAllocateInfo cmd_buf_info = {};
-	cmd_buf_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-	cmd_buf_info.commandPool = command_pool->first.first;
-	cmd_buf_info.commandBufferCount = 1;
-
-	if (command_pool->first.second == COMMAND_BUFFER_TYPE_SECONDARY) {
-		cmd_buf_info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-	}
-	else {
-		cmd_buf_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-	}
-
-	VkCommandBuffer vk_command_buffer = VK_NULL_HANDLE;
-	VkResult err = vkAllocateCommandBuffers(vk_device, &cmd_buf_info, &vk_command_buffer);
-	ERR_FAIL_COND_V_MSG(err, CommandBufferID(),
-		vformat("Couldn't allocate Vulkan command buffer (VkResult error %d).", err));
-
-	CommandBufferInfo* command_buffer =
-		VersatileResource::allocate<CommandBufferInfo>(resources_allocator);
-	command_buffer->first = vk_command_buffer;
-	command_pool->second.push_back(command_buffer);
-	return CommandBufferID(command_buffer);
-}
-
-bool RenderingDeviceDriverVulkan::command_buffer_begin(CommandBufferID p_cmd_buffer)
-{
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-
-	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
-	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-	cmd_buf_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
-	ERR_FAIL_COND_V_MSG(
-		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
-
-	return true;
-}
-
-bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID p_cmd_buffer,
-	RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer)
-{
-	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
-	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-
-	VkCommandBufferInheritanceInfo inheritance_info = {};
-	inheritance_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-	inheritance_info.renderPass = render_pass->first;
-	inheritance_info.subpass = p_subpass;
-	inheritance_info.framebuffer = framebuffer->first.first;
-
-	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
-	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-	cmd_buf_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
-							   VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
-	cmd_buf_begin_info.pInheritanceInfo = &inheritance_info;
-
-	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
-	ERR_FAIL_COND_V_MSG(
-		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
-
-	return true;
-}
-
-void RenderingDeviceDriverVulkan::command_buffer_end(CommandBufferID p_cmd_buffer)
-{
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	vkEndCommandBuffer(command_buffer->first);
-}
-
-void RenderingDeviceDriverVulkan::command_buffer_execute_secondary(
-	CommandBufferID p_cmd_buffer, VectorView<CommandBufferID> p_secondary_cmd_buffers)
-{
-	thread_local LocalVector<VkCommandBuffer> secondary_command_buffers;
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	secondary_command_buffers.resize(p_secondary_cmd_buffers.size());
-	for (uint32_t i = 0; i < p_secondary_cmd_buffers.size(); i++) {
-		CommandBufferInfo* secondary_command_buffer =
-			(CommandBufferInfo*)(p_secondary_cmd_buffers[i].id);
-		secondary_command_buffers[i] = secondary_command_buffer->first;
-	}
-
-	vkCmdExecuteCommands(command_buffer->first, p_secondary_cmd_buffers.size(),
-		secondary_command_buffers.ptr());
-}
-
-using FormatCandidate = Pair<Pair<VkFormat, VkColorSpaceKHR>, RDC::ColorSpace>;
-
-bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(
-	RenderingContextDriver::SurfaceID p_surface, VkFormat& r_format, VkColorSpaceKHR& r_color_space,
-	RDC::ColorSpace& r_rdd_color_space)
-{
-	DEV_ASSERT(p_surface != 0);
-
-	RenderingContextDriverVulkan::Surface* surface =
-		(RenderingContextDriverVulkan::Surface*)(p_surface);
-	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
-
-	// Retrieve the formats supported by the surface.
-	uint32_t format_count = 0;
-	TightLocalVector<VkSurfaceFormatKHR> formats;
-	// Loop until we get the full format list. This shouldn't have to loop more than twice on most
-	// systems.
-	while (true) {
-		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, nullptr);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
-			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
-
-		formats.resize(format_count);
-		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
-		if (err == VK_SUCCESS) {
-			break;
-		}
-
-		ERR_FAIL_COND_V_MSG(err != VK_INCOMPLETE, false,
-			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
-	}
-	formats.resize(format_count);
-
-	// If the format list includes just one entry of VK_FORMAT_UNDEFINED, the surface has no
-	// preferred format.
-	if (format_count == 1 && formats[0].format == VK_FORMAT_UNDEFINED) {
-		r_format = VK_FORMAT_B8G8R8A8_UNORM;
-		r_color_space = formats[0].colorSpace;
-		return true;
-	}
-
-	bool colorspace_supported = context_driver->is_colorspace_supported();
-	bool hdr_output_requested = context_driver->surface_get_hdr_output_enabled(p_surface);
-
-	// Determine which formats to prefer based on the requested capabilities.
-	FixedVector<FormatCandidate, 6> preferred_formats;
-	if (hdr_output_requested) {
-		// Our preferred HDR format is 16-bit float + extended linear.
-		if (context_driver->is_colorspace_externally_managed()) {
-			// When the colorspace is managed externally to the driver we need to disable its color
-			// management. The colorspace which disables color management is
-			// VK_COLOR_SPACE_PASS_THROUGH_EXT.
-			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
-
-			// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do
-			// not support PASS_THROUGH_EXT.
-			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
-		}
-		else if (colorspace_supported) {
-			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
-		}
-	}
-
-	// Some drivers may use wp-color-management even when performing SDR.
-	// https://github.com/godotengine/godot/pull/102987#discussion_r2913373482
-	if (context_driver->is_colorspace_externally_managed()) {
-		preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-		preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-	}
-
-	// These formats are always considered for SDR.
-	preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-	preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-
-	bool found = false;
-	for (const FormatCandidate& candidate : preferred_formats) {
-		for (uint32_t i = 0; i < format_count; i++) {
-			if (formats[i].format == candidate.first.first &&
-				formats[i].colorSpace == candidate.first.second) {
-				r_format = formats[i].format;
-				r_color_space = formats[i].colorSpace;
-				r_rdd_color_space = candidate.second;
-				found = true;
-				break;
-			}
-		}
-
-		if (found) {
-			break;
-		}
-	}
-
-	// Warnings for when HDR capabilities are requested but not found.
-	if (hdr_output_requested) {
-		if (!colorspace_supported && !context_driver->is_colorspace_externally_managed()) {
-			WARN_PRINT("HDR output requested but the vulkan driver does not support "
-					   "VK_EXT_swapchain_colorspace, falling back to SDR.");
-		}
-
-		if (r_rdd_color_space == RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB) {
-			WARN_PRINT("HDR output requested but no HDR compatible format was found, falling back "
-					   "to SDR.");
-		}
-	}
-
-	return found;
-}
-
-void RenderingDeviceDriverVulkan::_swap_chain_release(SwapChain* swap_chain)
-{
-	// Destroy views and framebuffers associated to the swapchain's images.
-	for (FramebufferID framebuffer : swap_chain->framebuffers) {
-		framebuffer_free(framebuffer);
-	}
-
-	for (VkImageView view : swap_chain->image_views) {
-		vkDestroyImageView(
-			vk_device, view, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE_VIEW));
-	}
-
-	swap_chain->image_index = UINT_MAX;
-	swap_chain->images.clear();
-	swap_chain->image_views.clear();
-	swap_chain->framebuffers.clear();
-
-	if (swap_chain->vk_swapchain != VK_NULL_HANDLE) {
-#if defined(SWAPPY_FRAME_PACING_ENABLED)
-		if (swappy_frame_pacer_enable) {
-			// Swappy has a bug where the ANativeWindow will be leaked if we call
-			// SwappyVk_destroySwapchain, so we must release it by hand.
-			SwappyVk_setWindow(vk_device, swap_chain->vk_swapchain, nullptr);
-			SwappyVk_destroySwapchain(vk_device, swap_chain->vk_swapchain);
-		}
-#endif
-		device_functions_DestroySwapchainKHR(vk_device, swap_chain->vk_swapchain,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SWAPCHAIN_KHR));
-		swap_chain->vk_swapchain = VK_NULL_HANDLE;
-	}
-
-	if (swap_chain->render_pass.id != 0) {
-		render_pass_free(swap_chain->render_pass);
-		swap_chain->render_pass = RenderPassID();
-	}
-
-	for (uint32_t i = 0; i < swap_chain->command_queues_acquired.size(); i++) {
-		_recreate_image_semaphore(swap_chain->command_queues_acquired[i],
-			swap_chain->command_queues_acquired_semaphores[i], false);
-	}
-
-	swap_chain->command_queues_acquired.clear();
-	swap_chain->command_queues_acquired_semaphores.clear();
-
-	for (VkSemaphore semaphore : swap_chain->present_semaphores) {
-		vkDestroySemaphore(
-			vk_device, semaphore, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
-	}
-
-	swap_chain->present_semaphores.clear();
-}
-
-RenderingDeviceDriver::SwapChainID RenderingDeviceDriverVulkan::swap_chain_create(
-	RenderingContextDriver::SurfaceID p_surface)
-{
-	DEV_ASSERT(p_surface != 0);
-
-	// Create an empty swap chain until it is resized.
-	SwapChain* swap_chain = memnew(SwapChain);
-	swap_chain->surface = p_surface;
-	return SwapChainID(swap_chain);
-}
-
-RDD::CommandQueueFamilyID RenderingDeviceDriverVulkan::command_queue_family_get(
-		uint32_t p_cmd_queue_family_bits,
-		RenderingContextDriver::SurfaceID p_surface)
-{
-	VkQueueFlags required_flags = 0;
-	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_GRAPHICS_BIT) {
-		required_flags = Utils::set_flag(required_flags, VK_QUEUE_GRAPHICS_BIT);
-	}
-	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_COMPUTE_BIT) {
-		required_flags = Utils::set_flag(required_flags, VK_QUEUE_COMPUTE_BIT);
-	}
-	if (p_cmd_queue_family_bits & RDD::COMMAND_QUEUE_FAMILY_TRANSFER_BIT) {
-		required_flags = Utils::set_flag(required_flags, VK_QUEUE_TRANSFER_BIT);
-	}
-
-	uint32_t picked_family_index = UINT_MAX;
-	uint32_t picked_queue_flags_count = UINT_MAX;
-
-	for (uint32_t i = 0; i < queue_family_properties.size(); i++) {
-		if (queue_families[i].is_empty()) {
-			// Ignore empty queue families.
-			continue;
-		}
-
-		// Ensure the queue family supports every required functional capability.
-		if ((queue_family_properties[i].queueFlags & required_flags) != required_flags) {
-			continue;
-		}
-
-		// Present is not an explicit bitflag in VkQueueFlags; it must be queried against the surface.
-		if (p_surface != 0 &&
-				!context_driver->queue_family_supports_present(physical_device, i, p_surface)) {
-			continue;
-		}
-
-		// Count the set bits to prefer dedicated queues with the least extraneous functionality.
-		uint32_t queue_flags_count = 0;
-		for (uint32_t j = 0; j < 32; j++) {
-			if (queue_family_properties[i].queueFlags & (1u << j)) {
-				queue_flags_count++;
-			}
-		}
-
-		if (queue_flags_count < picked_queue_flags_count) {
-			picked_family_index = i;
-			picked_queue_flags_count = queue_flags_count;
-		}
-	}
-
-	if (picked_family_index >= queue_family_properties.size()) {
-		return CommandQueueFamilyID();
-	}
-
-	// 0 represents an invalid ID; offset by 1.
-	return CommandQueueFamilyID(picked_family_index + 1);
-}
-
-Error RenderingDeviceDriverVulkan::swap_chain_resize(
-	CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, uint32_t p_desired_framebuffer_count)
-{
-	DEV_ASSERT(p_cmd_queue.id != 0);
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-
-	// Release all current contents of the swap chain.
-	_swap_chain_release(swap_chain);
-
-	// Validate if the command queue being used supports creating the swap chain for this surface.
-	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
-	if (!context_driver->queue_family_supports_present(
-			physical_device, command_queue->queue_family, swap_chain->surface)) {
-		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Surface is not supported by device. Did the GPU go "
-										"offline? Was the window created on another monitor? Check"
-										"previous errors and try launching with --gpu-validation.");
-	}
-
-	// Retrieve the surface's capabilities.
-	RenderingContextDriverVulkan::Surface* surface =
-		(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
-	VkSurfaceCapabilitiesKHR surface_capabilities = {};
-	VkResult err = functions.GetPhysicalDeviceSurfaceCapabilitiesKHR(
-		physical_device, std::get<0>(*surface), &surface_capabilities);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't get Vulkan surface capabilities (VkResult error %d).", err));
-
-	// No swapchain yet, this is the first time we're creating it.
-	if (!swap_chain->vk_swapchain) {
-		if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {
-			// The current extent is currently undefined, so the current surface width and height
-			// will be clamped to the surface's capabilities. We make sure to overwrite
-			// surface_capabilities.currentExtent.width so that the same check further below does
-			// not set extent.width = CLAMP( std::get<1>(*surface), ... ) on the first run of this
-			// function, because that'd be potentially unswapped.
-			surface_capabilities.currentExtent.width =
-				CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
-					surface_capabilities.maxImageExtent.width);
-			surface_capabilities.currentExtent.height =
-				CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
-					surface_capabilities.maxImageExtent.height);
-		}
-
-		// We must SWAP() only once otherwise we'll keep ping-ponging between
-		// the right and wrong resolutions after multiple calls to swap_chain_resize().
-		if (surface_capabilities.currentTransform & VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ||
-			surface_capabilities.currentTransform & VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) {
-			// Swap to get identity width and height.
-			SWAP(surface_capabilities.currentExtent.width,
-				surface_capabilities.currentExtent.height);
-		}
-	}
-
-	VkExtent2D extent;
-	if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {
-		// The current extent is currently undefined, so the current surface width and height will
-		// be clamped to the surface's capabilities. We can only be here on the second call to
-		// swap_chain_resize(), by which time std::get<1>(*surface) & std::get<2>(*surface) should already be
-		// swapped if needed.
-		extent.width = CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
-			surface_capabilities.maxImageExtent.width);
-		extent.height = CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
-			surface_capabilities.maxImageExtent.height);
-	}
-	else {
-		// Grab the dimensions from the current extent.
-		extent = surface_capabilities.currentExtent;
-		std::get<1>(*surface) = extent.width;
-		std::get<2>(*surface) = extent.height;
-	}
-
-	if (std::get<1>(*surface) == 0 || std::get<2>(*surface) == 0) {
-		// The surface doesn't have valid dimensions, so we can't create a swap chain.
-		return ERR_SKIP;
-	}
-
-	// Find what present modes are supported.
-	TightLocalVector<VkPresentModeKHR> present_modes;
-	uint32_t present_modes_count = 0;
-	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
-		physical_device, std::get<0>(*surface), &present_modes_count, nullptr);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
-
-	present_modes.resize(present_modes_count);
-	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
-		physical_device, std::get<0>(*surface), &present_modes_count, present_modes.ptr());
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
-
-	// Choose the present mode based on the display server setting.
-	VkPresentModeKHR present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
-	String present_mode_name = "Enabled";
-	switch (std::get<3>(*surface)) {
-	case DisplayServerEnums::VSYNC_MAILBOX:
-		present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
-		present_mode_name = "Mailbox";
-		break;
-	case DisplayServerEnums::VSYNC_ADAPTIVE:
-		present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-		present_mode_name = "Adaptive";
-		break;
-	case DisplayServerEnums::VSYNC_ENABLED:
-		present_mode = VK_PRESENT_MODE_FIFO_KHR;
-		present_mode_name = "Enabled";
-		break;
-	case DisplayServerEnums::VSYNC_DISABLED:
-		present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-		present_mode_name = "Disabled";
-		break;
-	}
-
-	bool present_mode_available = present_modes.has(present_mode);
-	if (!present_mode_available) {
-		// Present mode is not available, fall back to FIFO which is guaranteed to be supported.
-		WARN_PRINT(vformat(
-			"The requested V-Sync mode %s is not available. Falling back to V-Sync mode Enabled.",
-			present_mode_name));
-		std::get<3>(*surface) = DisplayServerEnums::VSYNC_ENABLED;
-		present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
-	}
-
-	// Clamp the desired image count to the surface's capabilities.
-	uint32_t desired_swapchain_images =
-		MAX(p_desired_framebuffer_count, surface_capabilities.minImageCount);
-	if (surface_capabilities.maxImageCount > 0) {
-		// Only clamp to the max image count if it's defined. A max image count of 0 means there's
-		// no upper limit to the amount of images.
-		desired_swapchain_images =
-			MIN(desired_swapchain_images, surface_capabilities.maxImageCount);
-	}
-
-	// Refer to the comment in command_queue_present() for more details.
-	VkSurfaceTransformFlagBitsKHR surface_transform_bits = surface_capabilities.currentTransform;
-
-	VkCompositeAlphaFlagBitsKHR composite_alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	if (OS::is_layered_allowed() ||
-		!(surface_capabilities.supportedCompositeAlpha & composite_alpha)) {
-		// Find a supported composite alpha mode - one of these is guaranteed to be set.
-		VkCompositeAlphaFlagBitsKHR composite_alpha_flags[4] = {
-			VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
-			VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
-
-		for (uint32_t i = 0; i < ARRAY_SIZE(composite_alpha_flags); i++) {
-			if (surface_capabilities.supportedCompositeAlpha & composite_alpha_flags[i]) {
-				composite_alpha = composite_alpha_flags[i];
-				break;
-			}
-		}
-		has_comp_alpha[(uint64_t)p_cmd_queue.id] =
-			(composite_alpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
-	}
-
-	// Determine the format and color space for the swap chain.
-	VkFormat format = VK_FORMAT_UNDEFINED;
-	VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-	RDC::ColorSpace rdc_color_space = RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB;
-	if (!_determine_swap_chain_format(swap_chain->surface, format, color_space, rdc_color_space)) {
-		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Vulkan surface did not return any valid formats.");
-	}
-	else {
-		swap_chain->format = format;
-		swap_chain->color_space = color_space;
-		swap_chain->rdd_color_space = rdc_color_space;
-	}
-
-	VkSwapchainCreateInfoKHR swap_create_info = {};
-	swap_create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
-	swap_create_info.surface = std::get<0>(*surface);
-	swap_create_info.minImageCount = desired_swapchain_images;
-	swap_create_info.imageFormat = swap_chain->format;
-	swap_create_info.imageColorSpace = swap_chain->color_space;
-	swap_create_info.imageExtent = extent;
-	swap_create_info.imageArrayLayers = 1;
-	swap_create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-	swap_create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	swap_create_info.preTransform = surface_transform_bits;
-	switch (swap_create_info.preTransform) {
-	case VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR:
-		swap_chain->pre_transform_rotation_degrees = 0;
-		break;
-	case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:
-		swap_chain->pre_transform_rotation_degrees = 90;
-		break;
-	case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR:
-		swap_chain->pre_transform_rotation_degrees = 180;
-		break;
-	case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR:
-		swap_chain->pre_transform_rotation_degrees = 270;
-		break;
-	default:
-		WARN_PRINT("Unexpected swap_create_info.preTransform = " +
-				   itos(swap_create_info.preTransform) + ".");
-		swap_chain->pre_transform_rotation_degrees = 0;
-		break;
-	}
-	swap_create_info.compositeAlpha = composite_alpha;
-	swap_create_info.presentMode = present_mode;
-	swap_create_info.clipped = true;
-	err = device_functions_CreateSwapchainKHR(vk_device, &swap_create_info,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SWAPCHAIN_KHR), &swap_chain->vk_swapchain);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't create Vulkan swapchain (VkResult error %d).", err));
-
-#if defined(SWAPPY_FRAME_PACING_ENABLED)
-	if (swappy_frame_pacer_enable) {
-		SwappyVk_initAndGetRefreshCycleDuration(get_jni_env(),
-			OS_Android::get_godot_java()->get_activity(),
-			physical_device, vk_device, swap_chain->vk_swapchain, &swap_chain->refresh_duration);
-		SwappyVk_setWindow(vk_device, swap_chain->vk_swapchain,
-			OS_Android::get_native_window());
-		SwappyVk_setSwapIntervalNS(
-			vk_device, swap_chain->vk_swapchain, swap_chain->refresh_duration);
-
-		enum SwappyModes
-		{
-			PIPELINE_FORCED_ON,
-			AUTO_FPS_PIPELINE_FORCED_ON,
-			AUTO_FPS_AUTO_PIPELINE,
-		};
-
-		switch (swappy_mode) {
-		case PIPELINE_FORCED_ON:
-			SwappyVk_setAutoSwapInterval(true);
-			SwappyVk_setAutoPipelineMode(true);
-			break;
-		case AUTO_FPS_PIPELINE_FORCED_ON:
-			SwappyVk_setAutoSwapInterval(true);
-			SwappyVk_setAutoPipelineMode(false);
-			break;
-		case AUTO_FPS_AUTO_PIPELINE:
-			SwappyVk_setAutoSwapInterval(false);
-			SwappyVk_setAutoPipelineMode(false);
-			break;
-		}
-	}
-#endif
-
-	uint32_t image_count = 0;
-	err = device_functions_GetSwapchainImagesKHR(
-		vk_device, swap_chain->vk_swapchain, &image_count, nullptr);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't get Vulkan swapchain images (VkResult error %d).", err));
-
-	swap_chain->images.resize(image_count);
-	err = device_functions_GetSwapchainImagesKHR(
-		vk_device, swap_chain->vk_swapchain, &image_count, swap_chain->images.ptr());
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't get Vulkan swapchain images (VkResult error %d).", err));
-
-	VkImageViewCreateInfo view_create_info = {};
-	view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-	view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-	view_create_info.format = swap_chain->format;
-	view_create_info.components.r = VK_COMPONENT_SWIZZLE_R;
-	view_create_info.components.g = VK_COMPONENT_SWIZZLE_G;
-	view_create_info.components.b = VK_COMPONENT_SWIZZLE_B;
-	view_create_info.components.a = VK_COMPONENT_SWIZZLE_A;
-	view_create_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	view_create_info.subresourceRange.levelCount = 1;
-	view_create_info.subresourceRange.layerCount = 1;
-
-	swap_chain->image_views.reserve(image_count);
-
-	VkImageView image_view;
-	for (uint32_t i = 0; i < image_count; i++) {
-		view_create_info.image = swap_chain->images[i];
-		err = vkCreateImageView(vk_device, &view_create_info,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE_VIEW), &image_view);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-			vformat(
-				"Couldn't create Vulkan image view for swapchain image (VkResult error %d).", err));
-
-		swap_chain->image_views.push_back(image_view);
-	}
-
-	swap_chain->framebuffers.reserve(image_count);
-
-	// Create the render pass for the chosen format.
-	VkAttachmentDescription2KHR attachment = {};
-	attachment.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2_KHR;
-	attachment.format = format;
-	attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-	VkAttachmentReference2KHR color_reference = {};
-	color_reference.sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
-	color_reference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-	VkSubpassDescription2KHR subpass = {};
-	subpass.sType = VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2_KHR;
-	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-	subpass.colorAttachmentCount = 1;
-	subpass.pColorAttachments = &color_reference;
-
-	VkRenderPassCreateInfo2KHR pass_info = {};
-	pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2_KHR;
-	pass_info.attachmentCount = 1;
-	pass_info.pAttachments = &attachment;
-	pass_info.subpassCount = 1;
-	pass_info.pSubpasses = &subpass;
 
 	VkRenderPass vk_render_pass = VK_NULL_HANDLE;
-	err = _create_render_pass(vk_device, &pass_info,
+	VkResult res = _create_render_pass(vk_device, &create_info,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS), &vk_render_pass);
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-		vformat("Couldn't create Vulkan render pass for swapchain (VkResult error %d).", err));
+	ERR_FAIL_COND_V_MSG(res, RenderPassID(),
+		vformat("Couldn't create Vulkan render pass (VkResult error %d).", res));
 
-	RenderPassInfo* render_pass_info =
-		VersatileResource::allocate<RenderPassInfo>(resources_allocator);
-	render_pass_info->first = vk_render_pass;
-	render_pass_info->second = false;
-
-	DEV_ASSERT(swap_chain->render_pass.id == 0);
-	swap_chain->render_pass = RenderPassID(render_pass_info);
-
-	VkFramebufferCreateInfo fb_create_info = {};
-	fb_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-	fb_create_info.renderPass = vk_render_pass;
-	fb_create_info.attachmentCount = 1;
-	fb_create_info.width = std::get<1>(*surface);
-	fb_create_info.height = std::get<2>(*surface);
-	fb_create_info.layers = 1;
-
-	VkFramebuffer vk_framebuffer;
-	for (uint32_t i = 0; i < image_count; i++) {
-		fb_create_info.pAttachments = &swap_chain->image_views[i];
-		err = vkCreateFramebuffer(vk_device, &fb_create_info,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FRAMEBUFFER), &vk_framebuffer);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
-			vformat("Couldn't create Vulkan framebuffer for swapchain image (VkResult error %d).",
-				err));
-
-		Framebuffer* framebuffer = memnew(Framebuffer);
-		framebuffer->first.first = vk_framebuffer;
-		framebuffer->second.first = swap_chain->images[i];
-		framebuffer->second.second.first = view_create_info.subresourceRange;
-		swap_chain->framebuffers.push_back(RDD::FramebufferID(framebuffer));
-	}
-
-	VkSemaphore vk_semaphore = VK_NULL_HANDLE;
-	for (uint32_t i = 0; i < image_count; i++) {
-		VkSemaphoreCreateInfo create_info = {};
-		create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-
-		err = vkCreateSemaphore(vk_device, &create_info,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &vk_semaphore);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-			vformat(
-				"Couldn't create Vulkan semaphore for swapchain image (VkResult error %d).", err));
-
-		swap_chain->present_semaphores.push_back(vk_semaphore);
-	}
-
-	// Once everything's been created correctly, indicate the surface no longer needs to be resized.
-	context_driver->surface_set_needs_resize(swap_chain->surface, false);
-
-	return OK;
+	RenderPassInfo* render_pass = VersatileResource::allocate<RenderPassInfo>(resources_allocator);
+	render_pass->first = vk_render_pass;
+	render_pass->second = uses_fragment_density_map;
+	return RenderPassID(render_pass);
 }
 
-RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
-	CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, bool& r_resize_required)
+void RenderingDeviceDriverVulkan::render_pass_free(RenderPassID p_render_pass)
 {
-	DEV_ASSERT(p_cmd_queue);
-	DEV_ASSERT(p_swap_chain);
-
-	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	if ((swap_chain->vk_swapchain == VK_NULL_HANDLE) ||
-		context_driver->surface_get_needs_resize(swap_chain->surface)) {
-		// The surface does not have a valid swap chain or it indicates it requires a resize.
-		r_resize_required = true;
-		return FramebufferID();
-	}
-
-	VkResult err;
-	VkSemaphore semaphore = VK_NULL_HANDLE;
-	uint32_t semaphore_index = 0;
-	if (command_queue->free_image_semaphores.is_empty()) {
-		// Add a new semaphore if none are free.
-		VkSemaphoreCreateInfo create_info = {};
-		create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-		err = vkCreateSemaphore(vk_device, &create_info,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &semaphore);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FramebufferID(),
-			vformat("Couldn't create Vulkan semaphore for acquiring swapchain image (VkResult "
-					"error %d).",
-				err));
-
-		semaphore_index = command_queue->image_semaphores.size();
-		command_queue->image_semaphores.push_back(semaphore);
-		command_queue->image_semaphores_swap_chains.push_back(swap_chain);
-	}
-	else {
-		// Pick a free semaphore.
-		uint32_t free_index = command_queue->free_image_semaphores.size() - 1;
-		semaphore_index = command_queue->free_image_semaphores[free_index];
-		command_queue->image_semaphores_swap_chains[semaphore_index] = swap_chain;
-		command_queue->free_image_semaphores.remove_at(free_index);
-		semaphore = command_queue->image_semaphores[semaphore_index];
-	}
-
-	// Store in the swap chain the acquired semaphore.
-	swap_chain->command_queues_acquired.push_back(command_queue);
-	swap_chain->command_queues_acquired_semaphores.push_back(semaphore_index);
-
-	err = device_functions_AcquireNextImageKHR(vk_device, swap_chain->vk_swapchain, UINT64_MAX,
-		semaphore, VK_NULL_HANDLE, &swap_chain->image_index);
-	if (err == VK_ERROR_OUT_OF_DATE_KHR) {
-		// Out of date leaves the semaphore in a signaled state that will never finish, so it's
-		// necessary to recreate it.
-		bool semaphore_recreated = _recreate_image_semaphore(command_queue, semaphore_index, true);
-		ERR_FAIL_COND_V_MSG(!semaphore_recreated, FramebufferID(),
-			"Couldn't recreate Vulkan semaphore after swapchain becoming out of date.");
-
-		// Swap chain is out of date and must be recreated.
-		r_resize_required = true;
-		return FramebufferID();
-	}
-	else if (err != VK_SUCCESS && err != VK_SUBOPTIMAL_KHR) {
-		// Swap chain failed to present but the reason is unknown.
-		// Refer to the comment in command_queue_present() as to why VK_SUBOPTIMAL_KHR is handled
-		// the same as VK_SUCCESS.
-		return FramebufferID();
-	}
-
-	// Indicate the command queue should wait on these semaphores on the next submission and that it
-	// should indicate they're free again on the next fence.
-	command_queue->pending_semaphores_for_execute.push_back(semaphore_index);
-	command_queue->pending_semaphores_for_fence.push_back(semaphore_index);
-
-	// Return the corresponding framebuffer to the new current image.
-	FramebufferID framebuffer_id = swap_chain->framebuffers[swap_chain->image_index];
-	Framebuffer* framebuffer = (Framebuffer*)(framebuffer_id.id);
-	framebuffer->second.second.second = true;
-	return framebuffer_id;
+	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
+	vkDestroyRenderPass(vk_device, render_pass->first,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS));
+	VersatileResource::free<RenderPassInfo>(resources_allocator, render_pass);
 }
 
-RDD::RenderPassID RenderingDeviceDriverVulkan::swap_chain_get_render_pass(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	return swap_chain->render_pass;
-}
-
-int RenderingDeviceDriverVulkan::swap_chain_get_pre_rotation_degrees(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	return swap_chain->pre_transform_rotation_degrees;
-}
-
-RDC::DataFormat RenderingDeviceDriverVulkan::swap_chain_get_format(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	switch (swap_chain->format) {
-	case VK_FORMAT_B8G8R8A8_UNORM:
-		return RDC::DATA_FORMAT_B8G8R8A8_UNORM;
-	case VK_FORMAT_R8G8B8A8_UNORM:
-		return RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-	case VK_FORMAT_R16G16B16A16_SFLOAT:
-		return RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
-	default:
-		DEV_ASSERT(false && "Unknown swap chain format.");
-		return RDC::DATA_FORMAT_MAX;
-	}
-}
-
-RDC::ColorSpace RenderingDeviceDriverVulkan::swap_chain_get_color_space(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	return swap_chain->rdd_color_space;
-}
-
-bool RenderingDeviceDriverVulkan::swap_chain_get_hdr_output_supported(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	RenderingContextDriverVulkan::Surface* surface =
-		(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
-	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
-
-	// Retrieve the formats supported by the surface.
-	uint32_t format_count = 0;
-	TightLocalVector<VkSurfaceFormatKHR> formats;
-	while (true) {
-		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, nullptr);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
-			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
-
-		formats.resize(format_count);
-		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
-			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
-		if (err == VK_SUCCESS) {
-			break;
-		}
-
-		ERR_FAIL_COND_V_MSG(err != VK_INCOMPLETE, false,
-			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
-	}
-	formats.resize(format_count);
-
-	// If the format list includes just one entry of VK_FORMAT_UNDEFINED, the surface has no
-	// preferred format. Just to be safe, we assume this means HDR will not be supported.
-	if (format_count == 1 && formats[0].format == VK_FORMAT_UNDEFINED) {
-		return false;
-	}
-
-	bool colorspace_supported = context_driver->is_colorspace_supported();
-
-	// Determine which formats to prefer based on the requested capabilities.
-	// Our preferred HDR format is 16-bit float + extended linear.
-	FixedVector<FormatCandidate, 2> hdr_formats;
-	if (context_driver->is_colorspace_externally_managed()) {
-		// When the colorspace is managed externally to the driver we need to disable its color
-		// management. The colorspace which disables color management is
-		// VK_COLOR_SPACE_PASS_THROUGH_EXT.
-		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
-
-		// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do not
-		// support PASS_THROUGH_EXT.
-		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
-	}
-	else if (colorspace_supported) {
-		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
-	}
-	else {
-		return false;
-	}
-
-	for (const FormatCandidate& candidate : hdr_formats) {
-		for (uint32_t i = 0; i < format_count; i++) {
-			if (formats[i].format == candidate.first.first &&
-				formats[i].colorSpace == candidate.first.second) {
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
-void RenderingDeviceDriverVulkan::swap_chain_set_max_fps(SwapChainID p_swap_chain, int p_max_fps)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-#ifdef SWAPPY_FRAME_PACING_ENABLED
-	if (!swappy_frame_pacer_enable) {
-		return;
-	}
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	if (swap_chain->vk_swapchain != VK_NULL_HANDLE) {
-		const uint64_t max_time =
-			p_max_fps > 0 ? uint64_t((1000.0 * 1000.0 * 1000.0) / p_max_fps) : 0;
-		SwappyVk_setSwapIntervalNS(
-			vk_device, swap_chain->vk_swapchain, MAX(swap_chain->refresh_duration, max_time));
-	}
-#endif
-}
-
-void RenderingDeviceDriverVulkan::swap_chain_free(SwapChainID p_swap_chain)
-{
-	DEV_ASSERT(p_swap_chain.id != 0);
-
-	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
-	_swap_chain_release(swap_chain);
-
-	memdelete(swap_chain);
-}
+static_assert(ARRAYS_COMPATIBLE_FIELDWISE(RDD::RenderPassClearValue, VkClearValue));
 
 RDD::FramebufferID RenderingDeviceDriverVulkan::framebuffer_create(RenderPassID p_render_pass,
 	VectorView<TextureID> p_attachments, uint32_t p_width, uint32_t p_height)
@@ -6416,282 +6131,10 @@ void RenderingDeviceDriverVulkan::linear_uniform_set_pools_reset(int p_linear_po
 	}
 }
 
-void RenderingDeviceDriverVulkan::command_uniform_set_prepare_for_use(CommandBufferID p_cmd_buffer,
-	UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index)
-{
-}
-
-static_assert(ARRAYS_COMPATIBLE_FIELDWISE(RDD::BufferCopyRegion, VkBufferCopy));
-
-static void _texture_subresource_range_to_vk(
-	const RDD::TextureSubresourceRange& p_subresources, VkImageSubresourceRange* r_vk_subreources)
-{
-	*r_vk_subreources = {};
-	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources.aspect;
-	r_vk_subreources->baseMipLevel = p_subresources.base_mipmap;
-	r_vk_subreources->levelCount = p_subresources.mipmap_count;
-	r_vk_subreources->baseArrayLayer = p_subresources.base_layer;
-	r_vk_subreources->layerCount = p_subresources.layer_count;
-}
-
-static void _texture_subresource_layers_to_vk(
-	const RDD::TextureSubresourceLayers& p_subresources, VkImageSubresourceLayers* r_vk_subreources)
-{
-	*r_vk_subreources = {};
-	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources[0];
-	r_vk_subreources->mipLevel = p_subresources[1];
-	r_vk_subreources->baseArrayLayer = p_subresources[2];
-	r_vk_subreources->layerCount = p_subresources[3];
-}
-
-static void _buffer_texture_copy_region_to_vk(const RDD::BufferTextureCopyRegion& p_copy_region,
-	uint32_t p_buffer_row_length, VkBufferImageCopy* r_vk_copy_region)
-{
-	*r_vk_copy_region = {};
-	r_vk_copy_region->bufferOffset = p_copy_region.buffer_offset;
-	r_vk_copy_region->bufferRowLength = p_buffer_row_length;
-	r_vk_copy_region->imageSubresource.aspectMask =
-		(VkImageAspectFlags)(1 << p_copy_region.texture_subresource.first);
-	r_vk_copy_region->imageSubresource.mipLevel = p_copy_region.texture_subresource.second.second;
-	r_vk_copy_region->imageSubresource.baseArrayLayer = p_copy_region.texture_subresource.second.first;
-	r_vk_copy_region->imageSubresource.layerCount = 1;
-	r_vk_copy_region->imageOffset.x = p_copy_region.texture_offset.x;
-	r_vk_copy_region->imageOffset.y = p_copy_region.texture_offset.y;
-	r_vk_copy_region->imageOffset.z = p_copy_region.texture_offset.z;
-	r_vk_copy_region->imageExtent.width = p_copy_region.texture_region_size.x;
-	r_vk_copy_region->imageExtent.height = p_copy_region.texture_region_size.y;
-	r_vk_copy_region->imageExtent.depth = p_copy_region.texture_region_size.z;
-}
-
-static void _texture_copy_region_to_vk(
-	const RDD::TextureCopyRegion& p_copy_region, VkImageCopy* r_vk_copy_region)
-{
-	*r_vk_copy_region = {};
-	_texture_subresource_layers_to_vk(
-		p_copy_region.src_subresources, &r_vk_copy_region->srcSubresource);
-	r_vk_copy_region->srcOffset.x = p_copy_region.src_offset.x;
-	r_vk_copy_region->srcOffset.y = p_copy_region.src_offset.y;
-	r_vk_copy_region->srcOffset.z = p_copy_region.src_offset.z;
-	_texture_subresource_layers_to_vk(
-		p_copy_region.dst_subresources, &r_vk_copy_region->dstSubresource);
-	r_vk_copy_region->dstOffset.x = p_copy_region.dst_offset.x;
-	r_vk_copy_region->dstOffset.y = p_copy_region.dst_offset.y;
-	r_vk_copy_region->dstOffset.z = p_copy_region.dst_offset.z;
-	r_vk_copy_region->extent.width = p_copy_region.size.x;
-	r_vk_copy_region->extent.height = p_copy_region.size.y;
-	r_vk_copy_region->extent.depth = p_copy_region.size.z;
-}
-
-void RenderingDeviceDriverVulkan::command_clear_buffer(
-	CommandBufferID p_cmd_buffer, BufferID p_buffer, uint64_t p_offset, uint64_t p_size)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdFillBuffer(command_buffer->first, buf_info->vk_buffer, p_offset, p_size, 0);
-}
-
-void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buffer,
-	BufferID p_src_buffer, BufferID p_dst_buffer, VectorView<BufferCopyRegion> p_regions)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* src_buf_info = (const BufferInfo*)p_src_buffer.id;
-	const BufferInfo* dst_buf_info = (const BufferInfo*)p_dst_buffer.id;
-	vkCmdCopyBuffer(command_buffer->first, src_buf_info->vk_buffer,
-		dst_buf_info->vk_buffer, p_regions.size(), (const VkBufferCopy*)p_regions.ptr());
-}
-
-void RenderingDeviceDriverVulkan::command_copy_texture(CommandBufferID p_cmd_buffer,
-	TextureID p_src_texture, TextureLayout p_src_texture_layout, TextureID p_dst_texture,
-	TextureLayout p_dst_texture_layout, VectorView<TextureCopyRegion> p_regions)
-{
-	VkImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkImageCopy, p_regions.size());
-	for (uint32_t i = 0; i < p_regions.size(); i++) {
-		_texture_copy_region_to_vk(p_regions[i], &vk_copy_regions[i]);
-	}
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const TextureInfo* src_tex_info = (const TextureInfo*)p_src_texture.id;
-	const TextureInfo* dst_tex_info = (const TextureInfo*)p_dst_texture.id;
-
-#ifdef DEBUG_ENABLED
-	if (src_tex_info->transient) {
-		ERR_PRINT(
-			"TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in command_copy_texture.");
-	}
-	if (dst_tex_info->transient) {
-		ERR_PRINT(
-			"TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in command_copy_texture.");
-	}
-#endif
-
-	vkCmdCopyImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_dst_texture_layout], p_regions.size(), vk_copy_regions);
-}
-
-void RenderingDeviceDriverVulkan::command_resolve_texture(CommandBufferID p_cmd_buffer,
-	TextureID p_src_texture, TextureLayout p_src_texture_layout, uint32_t p_src_layer,
-	uint32_t p_src_mipmap, TextureID p_dst_texture, TextureLayout p_dst_texture_layout,
-	uint32_t p_dst_layer, uint32_t p_dst_mipmap)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const TextureInfo* src_tex_info = (const TextureInfo*)p_src_texture.id;
-	const TextureInfo* dst_tex_info = (const TextureInfo*)p_dst_texture.id;
-
-	VkImageResolve vk_resolve = {};
-	vk_resolve.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	vk_resolve.srcSubresource.mipLevel = p_src_mipmap;
-	vk_resolve.srcSubresource.baseArrayLayer = p_src_layer;
-	vk_resolve.srcSubresource.layerCount = 1;
-	vk_resolve.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	vk_resolve.dstSubresource.mipLevel = p_dst_mipmap;
-	vk_resolve.dstSubresource.baseArrayLayer = p_dst_layer;
-	vk_resolve.dstSubresource.layerCount = 1;
-	vk_resolve.extent.width = MAX(1u, src_tex_info->vk_create_info.extent.width >> p_src_mipmap);
-	vk_resolve.extent.height = MAX(1u, src_tex_info->vk_create_info.extent.height >> p_src_mipmap);
-	vk_resolve.extent.depth = MAX(1u, src_tex_info->vk_create_info.extent.depth >> p_src_mipmap);
-
-#ifdef DEBUG_ENABLED
-	if (src_tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in "
-				  "command_resolve_texture. Use a resolve store action pass instead.");
-	}
-	if (dst_tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in "
-				  "command_resolve_texture.");
-	}
-#endif
-
-	vkCmdResolveImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_dst_texture_layout], 1, &vk_resolve);
-}
-
-void RenderingDeviceDriverVulkan::command_clear_color_texture(CommandBufferID p_cmd_buffer,
-	TextureID p_texture, TextureLayout p_texture_layout, const Color& p_color,
-	const TextureSubresourceRange& p_subresources)
-{
-	VkClearColorValue vk_color = {};
-	memcpy(&vk_color.float32, p_color.as_float4_buffer(), sizeof(VkClearColorValue::float32));
-
-	VkImageSubresourceRange vk_subresources = {};
-	_texture_subresource_range_to_vk(p_subresources, &vk_subresources);
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const TextureInfo* tex_info = (const TextureInfo*)p_texture.id;
-#ifdef DEBUG_ENABLED
-	if (tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_texture must not be used in "
-				  "command_clear_color_texture. Use a clear store action pass instead.");
-	}
-#endif
-	vkCmdClearColorImage(command_buffer->first, tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_texture_layout], &vk_color, 1, &vk_subresources);
-}
-
-void RenderingDeviceDriverVulkan::command_clear_depth_stencil_texture(CommandBufferID p_cmd_buffer,
-	TextureID p_texture, TextureLayout p_texture_layout, float p_depth, uint8_t p_stencil,
-	const TextureSubresourceRange& p_subresources)
-{
-	VkClearDepthStencilValue vk_depth_stencil = {};
-	vk_depth_stencil.depth = p_depth;
-	vk_depth_stencil.stencil = p_stencil;
-
-	VkImageSubresourceRange vk_subresources = {};
-	_texture_subresource_range_to_vk(p_subresources, &vk_subresources);
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const TextureInfo* tex_info = (const TextureInfo*)p_texture.id;
-#ifdef DEBUG_ENABLED
-	if (tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_texture must not be used in "
-				  "command_clear_depth_stencil_texture. Use a clear store action pass instead.");
-	}
-#endif
-	vkCmdClearDepthStencilImage(command_buffer->first,
-		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_texture_layout], &vk_depth_stencil,
-		1, &vk_subresources);
-}
-
-void RenderingDeviceDriverVulkan::command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer,
-	BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout,
-	VectorView<BufferTextureCopyRegion> p_regions)
-{
-	const TextureInfo* tex_info = (const TextureInfo*)p_dst_texture.id;
-
-	if (tex_info->is_subsampled) {
-		// Subsampled images can't be copied into, only used as attachments to a framebuffer.
-		return;
-	}
-
-	uint32_t pixel_size = RDC::get_image_format_pixel_size(tex_info->rd_format);
-	uint32_t block_size = RDC::get_compressed_image_format_block_byte_size(tex_info->rd_format);
-	uint32_t block_w, block_h;
-	RDC::get_compressed_image_format_block_dimensions(tex_info->rd_format, block_w, block_h);
-
-	VkBufferImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkBufferImageCopy, p_regions.size());
-	for (uint32_t i = 0; i < p_regions.size(); i++) {
-		_buffer_texture_copy_region_to_vk(p_regions[i],
-			p_regions[i].row_pitch * block_w / (pixel_size * block_size), &vk_copy_regions[i]);
-	}
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_src_buffer.id;
-#ifdef DEBUG_ENABLED
-	if (tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in "
-				  "command_copy_buffer_to_texture.");
-	}
-#endif
-	vkCmdCopyBufferToImage(command_buffer->first, buf_info->vk_buffer,
-		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_dst_texture_layout],
-		p_regions.size(), vk_copy_regions);
-}
-
-void RenderingDeviceDriverVulkan::command_copy_texture_to_buffer(CommandBufferID p_cmd_buffer,
-	TextureID p_src_texture, TextureLayout p_src_texture_layout, BufferID p_dst_buffer,
-	VectorView<BufferTextureCopyRegion> p_regions)
-{
-	const TextureInfo* tex_info = (const TextureInfo*)p_src_texture.id;
-
-	uint32_t pixel_size = RDC::get_image_format_pixel_size(tex_info->rd_format);
-	uint32_t block_size = RDC::get_compressed_image_format_block_byte_size(tex_info->rd_format);
-	uint32_t block_w, block_h;
-	RDC::get_compressed_image_format_block_dimensions(tex_info->rd_format, block_w, block_h);
-
-	VkBufferImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkBufferImageCopy, p_regions.size());
-	for (uint32_t i = 0; i < p_regions.size(); i++) {
-		_buffer_texture_copy_region_to_vk(p_regions[i],
-			p_regions[i].row_pitch * block_w / (pixel_size * block_size), &vk_copy_regions[i]);
-	}
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_dst_buffer.id;
-#ifdef DEBUG_ENABLED
-	if (tex_info->transient) {
-		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in "
-				  "command_copy_texture_to_buffer.");
-	}
-#endif
-	vkCmdCopyImageToBuffer(command_buffer->first, tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_src_texture_layout], buf_info->vk_buffer, p_regions.size(),
-		vk_copy_regions);
-}
-
 void RenderingDeviceDriverVulkan::pipeline_free(PipelineID p_pipeline)
 {
 	vkDestroyPipeline(vk_device, (VkPipeline)p_pipeline.id,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE));
-}
-
-void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_cmd_buffer,
-	ShaderID p_shader, uint32_t p_dst_first_index, VectorView<uint32_t> p_data)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdPushConstants(command_buffer->first, shader_info->vk_pipeline_layout,
-		shader_info->vk_push_constant_stages, p_dst_first_index * sizeof(uint32_t),
-		p_data.size() * sizeof(uint32_t), p_data.ptr());
 }
 
 int RenderingDeviceDriverVulkan::caching_instance_count = 0;
@@ -6820,565 +6263,6 @@ Vector<uint8_t> RenderingDeviceDriverVulkan::pipeline_cache_serialize()
 		pipelines_cache_buffer.ptr() + sizeof(PipelineCacheHeader), pipelines_cache_current_size);
 
 	return pipelines_cache_buffer;
-}
-
-// RDD::AttachmentLoadOp == VkAttachmentLoadOp.
-static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD));
-static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_LOAD_OP_CLEAR));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_DONT_CARE));
-
-// RDD::AttachmentStoreOp == VkAttachmentStoreOp.
-static_assert(ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_STORE_OP_STORE));
-static_assert(
-	ENUM_MEMBERS_EQUAL(RDD::ATTACHMENT_STORE_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE));
-
-// Assuming Vulkan and RDD's are backed by uint32_t in:
-// - VkSubpassDescription2::pPreserveAttachments and RDD::Subpass::preserve_attachments.
-// - VkRenderPassCreateInfo2KHR::pCorrelatedViewMasks and p_view_correlation_mask.
-
-static void _attachment_reference_to_vk(const RDD::AttachmentReference& p_attachment_reference,
-	VkAttachmentReference2KHR* r_vk_attachment_reference)
-{
-	*r_vk_attachment_reference = {};
-	r_vk_attachment_reference->sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
-	r_vk_attachment_reference->attachment = p_attachment_reference.attachment;
-	r_vk_attachment_reference->layout = RD_TO_VK_LAYOUT[p_attachment_reference.layout];
-	r_vk_attachment_reference->aspectMask = (VkImageAspectFlags)p_attachment_reference.aspect;
-}
-
-RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
-	VectorView<Attachment> p_attachments, VectorView<Subpass> p_subpasses,
-	VectorView<SubpassDependency> p_subpass_dependencies, uint32_t p_view_count,
-	AttachmentReference p_fragment_density_map_attachment)
-{
-	// These are only used if we use multiview but we need to define them in scope.
-	const uint32_t view_mask = (1 << p_view_count) - 1;
-	const uint32_t correlation_mask = (1 << p_view_count) - 1;
-
-	VkAttachmentDescription2KHR* vk_attachments =
-		ALLOCA_ARRAY(VkAttachmentDescription2KHR, p_attachments.size());
-	for (uint32_t i = 0; i < p_attachments.size(); i++) {
-		vk_attachments[i] = {};
-		vk_attachments[i].sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2_KHR;
-		vk_attachments[i].format = RD_TO_VK_FORMAT[p_attachments[i].format];
-		vk_attachments[i].samples = _ensure_supported_sample_count(p_attachments[i].samples);
-		vk_attachments[i].loadOp = (VkAttachmentLoadOp)p_attachments[i].load_op;
-		vk_attachments[i].storeOp = (VkAttachmentStoreOp)p_attachments[i].store_op;
-		vk_attachments[i].stencilLoadOp = (VkAttachmentLoadOp)p_attachments[i].stencil_load_op;
-		vk_attachments[i].stencilStoreOp = (VkAttachmentStoreOp)p_attachments[i].stencil_store_op;
-		vk_attachments[i].initialLayout = RD_TO_VK_LAYOUT[p_attachments[i].initial_layout];
-		vk_attachments[i].finalLayout = RD_TO_VK_LAYOUT[p_attachments[i].final_layout];
-	}
-
-	VkSubpassDescription2KHR* vk_subpasses =
-		ALLOCA_ARRAY(VkSubpassDescription2KHR, p_subpasses.size());
-	for (uint32_t i = 0; i < p_subpasses.size(); i++) {
-		VkAttachmentReference2KHR* vk_subpass_input_attachments =
-			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].input_references.size());
-		for (uint32_t j = 0; j < p_subpasses[i].input_references.size(); j++) {
-			_attachment_reference_to_vk(
-				p_subpasses[i].input_references[j], &vk_subpass_input_attachments[j]);
-		}
-
-		VkAttachmentReference2KHR* vk_subpass_color_attachments =
-			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].color_references.size());
-		for (uint32_t j = 0; j < p_subpasses[i].color_references.size(); j++) {
-			_attachment_reference_to_vk(
-				p_subpasses[i].color_references[j], &vk_subpass_color_attachments[j]);
-		}
-
-		VkAttachmentReference2KHR* vk_subpass_resolve_attachments =
-			ALLOCA_ARRAY(VkAttachmentReference2KHR, p_subpasses[i].resolve_references.size());
-		for (uint32_t j = 0; j < p_subpasses[i].resolve_references.size(); j++) {
-			_attachment_reference_to_vk(
-				p_subpasses[i].resolve_references[j], &vk_subpass_resolve_attachments[j]);
-		}
-
-		VkAttachmentReference2KHR* vk_subpass_depth_stencil_attachment = nullptr;
-		if (p_subpasses[i].depth_stencil_reference.attachment != AttachmentReference::UNUSED) {
-			vk_subpass_depth_stencil_attachment = ALLOCA_SINGLE(VkAttachmentReference2KHR);
-			_attachment_reference_to_vk(
-				p_subpasses[i].depth_stencil_reference, vk_subpass_depth_stencil_attachment);
-		}
-
-		vk_subpasses[i] = {};
-		vk_subpasses[i].sType = VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2_KHR;
-		vk_subpasses[i].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-		vk_subpasses[i].viewMask = p_view_count == 1 ? 0 : view_mask;
-		vk_subpasses[i].inputAttachmentCount = p_subpasses[i].input_references.size();
-		vk_subpasses[i].pInputAttachments = vk_subpass_input_attachments;
-		vk_subpasses[i].colorAttachmentCount = p_subpasses[i].color_references.size();
-		vk_subpasses[i].pColorAttachments = vk_subpass_color_attachments;
-		vk_subpasses[i].pResolveAttachments = vk_subpass_resolve_attachments;
-		vk_subpasses[i].pDepthStencilAttachment = vk_subpass_depth_stencil_attachment;
-		vk_subpasses[i].preserveAttachmentCount = p_subpasses[i].preserve_attachments.size();
-		vk_subpasses[i].pPreserveAttachments = p_subpasses[i].preserve_attachments.ptr();
-
-		// Fragment shading rate.
-		if (std::get<5>(fsr_capabilities) &&
-			p_subpasses[i].fragment_shading_rate_reference.attachment !=
-				AttachmentReference::UNUSED) {
-			VkAttachmentReference2KHR* vk_subpass_fsr_attachment =
-				ALLOCA_SINGLE(VkAttachmentReference2KHR);
-			*vk_subpass_fsr_attachment = {};
-			vk_subpass_fsr_attachment->sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
-			vk_subpass_fsr_attachment->attachment =
-				p_subpasses[i].fragment_shading_rate_reference.attachment;
-			vk_subpass_fsr_attachment->layout =
-				VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
-
-			VkFragmentShadingRateAttachmentInfoKHR* vk_fsr_info =
-				ALLOCA_SINGLE(VkFragmentShadingRateAttachmentInfoKHR);
-			*vk_fsr_info = {};
-			vk_fsr_info->sType = VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR;
-			vk_fsr_info->pNext = vk_subpasses[i].pNext;
-			vk_fsr_info->pFragmentShadingRateAttachment = vk_subpass_fsr_attachment;
-			vk_fsr_info->shadingRateAttachmentTexelSize.width =
-				p_subpasses[i].fragment_shading_rate_texel_size.x;
-			vk_fsr_info->shadingRateAttachmentTexelSize.height =
-				p_subpasses[i].fragment_shading_rate_texel_size.y;
-
-			vk_subpasses[i].pNext = vk_fsr_info;
-		}
-
-		// Depth resolve.
-		if (framebuffer_depth_resolve &&
-			p_subpasses[i].depth_resolve_reference.attachment != AttachmentReference::UNUSED) {
-			VkAttachmentReference2KHR* vk_subpass_depth_resolve_attachment =
-				ALLOCA_SINGLE(VkAttachmentReference2KHR);
-			*vk_subpass_depth_resolve_attachment = {};
-			vk_subpass_depth_resolve_attachment->sType =
-				VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
-			vk_subpass_depth_resolve_attachment->attachment =
-				p_subpasses[i].depth_resolve_reference.attachment;
-			vk_subpass_depth_resolve_attachment->layout =
-				VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-			VkSubpassDescriptionDepthStencilResolveKHR* vk_depth_resolve_info =
-				ALLOCA_SINGLE(VkSubpassDescriptionDepthStencilResolveKHR);
-			*vk_depth_resolve_info = {};
-			vk_depth_resolve_info->sType =
-				VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE;
-			vk_depth_resolve_info->pNext = vk_subpasses[i].pNext;
-			vk_depth_resolve_info->depthResolveMode = VK_RESOLVE_MODE_MAX_BIT_KHR;
-			vk_depth_resolve_info->stencilResolveMode =
-				VK_RESOLVE_MODE_NONE_KHR; // we don't resolve our stencil (for now)
-			vk_depth_resolve_info->pDepthStencilResolveAttachment =
-				vk_subpass_depth_resolve_attachment;
-
-			vk_subpasses[i].pNext = vk_depth_resolve_info;
-		}
-	}
-
-	VkSubpassDependency2KHR* vk_subpass_dependencies =
-		ALLOCA_ARRAY(VkSubpassDependency2KHR, p_subpass_dependencies.size());
-	for (uint32_t i = 0; i < p_subpass_dependencies.size(); i++) {
-		vk_subpass_dependencies[i] = {};
-		vk_subpass_dependencies[i].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2;
-		vk_subpass_dependencies[i].srcSubpass = p_subpass_dependencies[i].src_subpass;
-		vk_subpass_dependencies[i].dstSubpass = p_subpass_dependencies[i].dst_subpass;
-		vk_subpass_dependencies[i].srcStageMask =
-			_rd_to_vk_pipeline_stages(p_subpass_dependencies[i].src_stages);
-		vk_subpass_dependencies[i].dstStageMask =
-			_rd_to_vk_pipeline_stages(p_subpass_dependencies[i].dst_stages);
-		vk_subpass_dependencies[i].srcAccessMask =
-			_rd_to_vk_access_flags(p_subpass_dependencies[i].src_access);
-		vk_subpass_dependencies[i].dstAccessMask =
-			_rd_to_vk_access_flags(p_subpass_dependencies[i].dst_access);
-	}
-
-	VkRenderPassCreateInfo2KHR create_info = {};
-	create_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2_KHR;
-	create_info.attachmentCount = p_attachments.size();
-	create_info.pAttachments = vk_attachments;
-	create_info.subpassCount = p_subpasses.size();
-	create_info.pSubpasses = vk_subpasses;
-	create_info.dependencyCount = p_subpass_dependencies.size();
-	create_info.pDependencies = vk_subpass_dependencies;
-	create_info.correlatedViewMaskCount = p_view_count == 1 ? 0 : 1;
-	create_info.pCorrelatedViewMasks = p_view_count == 1 ? nullptr : &correlation_mask;
-
-	// Multiview.
-	if (p_view_count > 1 && device_functions_CreateRenderPass2KHR == nullptr) {
-		// This is only required when not using vkCreateRenderPass2.
-		// We add it if vkCreateRenderPass2KHR is not supported,
-		// resulting this in being passed to our vkCreateRenderPass fallback.
-
-		uint32_t* vk_view_masks = ALLOCA_ARRAY(uint32_t, p_subpasses.size());
-		for (uint32_t i = 0; i < p_subpasses.size(); i++) {
-			vk_view_masks[i] = view_mask;
-		}
-
-		VkRenderPassMultiviewCreateInfo* multiview_create_info =
-			ALLOCA_SINGLE(VkRenderPassMultiviewCreateInfo);
-		*multiview_create_info = {};
-		multiview_create_info->sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
-		multiview_create_info->subpassCount = p_subpasses.size();
-		multiview_create_info->pViewMasks = vk_view_masks;
-		multiview_create_info->correlationMaskCount = 1;
-		multiview_create_info->pCorrelationMasks = &correlation_mask;
-
-		create_info.pNext = multiview_create_info;
-	}
-
-	// Fragment density map.
-	bool uses_fragment_density_map =
-		std::get<3>(fdm_capabilities) &&
-		p_fragment_density_map_attachment.attachment != AttachmentReference::UNUSED;
-	if (uses_fragment_density_map) {
-		VkRenderPassFragmentDensityMapCreateInfoEXT* vk_fdm_info =
-			ALLOCA_SINGLE(VkRenderPassFragmentDensityMapCreateInfoEXT);
-		vk_fdm_info->sType = VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT;
-		vk_fdm_info->fragmentDensityMapAttachment.attachment =
-			p_fragment_density_map_attachment.attachment;
-		vk_fdm_info->fragmentDensityMapAttachment.layout =
-			RD_TO_VK_LAYOUT[p_fragment_density_map_attachment.layout];
-		vk_fdm_info->pNext = create_info.pNext;
-		create_info.pNext = vk_fdm_info;
-	}
-
-	VkRenderPass vk_render_pass = VK_NULL_HANDLE;
-	VkResult res = _create_render_pass(vk_device, &create_info,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS), &vk_render_pass);
-	ERR_FAIL_COND_V_MSG(res, RenderPassID(),
-		vformat("Couldn't create Vulkan render pass (VkResult error %d).", res));
-
-	RenderPassInfo* render_pass = VersatileResource::allocate<RenderPassInfo>(resources_allocator);
-	render_pass->first = vk_render_pass;
-	render_pass->second = uses_fragment_density_map;
-	return RenderPassID(render_pass);
-}
-
-void RenderingDeviceDriverVulkan::render_pass_free(RenderPassID p_render_pass)
-{
-	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
-	vkDestroyRenderPass(vk_device, render_pass->first,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS));
-	VersatileResource::free<RenderPassInfo>(resources_allocator, render_pass);
-}
-
-static_assert(ARRAYS_COMPATIBLE_FIELDWISE(RDD::RenderPassClearValue, VkClearValue));
-
-void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cmd_buffer,
-	RenderPassID p_render_pass, FramebufferID p_framebuffer, CommandBufferType p_cmd_buffer_type,
-	const Rect2i& p_rect, VectorView<RenderPassClearValue> p_clear_values)
-{
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
-	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
-
-	ERR_FAIL_NULL(command_buffer);
-	ERR_FAIL_COND(command_buffer->first == VK_NULL_HANDLE);
-	ERR_FAIL_NULL(render_pass);
-	ERR_FAIL_COND(render_pass->first == VK_NULL_HANDLE);
-	ERR_FAIL_NULL(framebuffer);
-	ERR_FAIL_COND(framebuffer->first.first == VK_NULL_HANDLE);
-
-	if (p_rect.size.x <= 0 || p_rect.size.y <= 0) {
-		return;
-	}
-
-	if (framebuffer->second.second.second) {
-		if (framebuffer->second.first != VK_NULL_HANDLE) {
-			VkImageMemoryBarrier image_barrier = {};
-			image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-			image_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-			image_barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-			image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-			image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-			image_barrier.image = framebuffer->second.first;
-			image_barrier.subresourceRange = framebuffer->second.second.first;
-			if (image_barrier.subresourceRange.aspectMask == 0) {
-				image_barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-				image_barrier.subresourceRange.levelCount = 1;
-				image_barrier.subresourceRange.layerCount = 1;
-			}
-			vkCmdPipelineBarrier(command_buffer->first,
-				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1,
-				&image_barrier);
-		}
-		framebuffer->second.second.second = false;
-	}
-
-	VkRenderPassBeginInfo render_pass_begin = {};
-	render_pass_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-	render_pass_begin.renderPass = render_pass->first;
-	render_pass_begin.framebuffer = framebuffer->first.first;
-
-	render_pass_begin.renderArea.offset.x = p_rect.position.x;
-	render_pass_begin.renderArea.offset.y = p_rect.position.y;
-	render_pass_begin.renderArea.extent.width = p_rect.size.x;
-	render_pass_begin.renderArea.extent.height = p_rect.size.y;
-
-	render_pass_begin.clearValueCount = p_clear_values.size();
-	render_pass_begin.pClearValues =
-		(p_clear_values.size() > 0) ? (const VkClearValue*)p_clear_values.ptr() : nullptr;
-
-	vkCmdBeginRenderPass(command_buffer->first, &render_pass_begin,
-		(p_cmd_buffer_type == COMMAND_BUFFER_TYPE_SECONDARY)
-			? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS
-			: VK_SUBPASS_CONTENTS_INLINE);
-}
-
-void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_buffer)
-{
-	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	DEV_ASSERT(command_buffer->second.first != nullptr && "A framebuffer must be active.");
-	DEV_ASSERT(command_buffer->second.second != nullptr && "A render pass must be active.");
-
-	if (device_functions_EndRenderPass2KHR != nullptr && std::get<7>(fdm_capabilities) &&
-		command_buffer->second.second->second) {
-		LocalVector<VkOffset2D> fragment_density_offsets;
-		if (VulkanHooks::is_bound()) {
-			VulkanHooks::get_fragment_density_offsets(
-				fragment_density_offsets, std::get<2>(fdm_capabilities));
-		}
-		if (fragment_density_offsets.size() > 0) {
-			VkSubpassFragmentDensityMapOffsetEndInfoQCOM offset_info = {};
-			offset_info.sType = VK_STRUCTURE_TYPE_SUBPASS_FRAGMENT_DENSITY_MAP_OFFSET_END_INFO_QCOM;
-			offset_info.pFragmentDensityOffsets = fragment_density_offsets.ptr();
-			offset_info.fragmentDensityOffsetCount = fragment_density_offsets.size();
-
-			VkSubpassEndInfo subpass_end_info = {};
-			subpass_end_info.sType = VK_STRUCTURE_TYPE_SUBPASS_END_INFO;
-			subpass_end_info.pNext = &offset_info;
-
-			device_functions_EndRenderPass2KHR(
-				command_buffer->first, &subpass_end_info);
-		}
-		else {
-			vkCmdEndRenderPass(command_buffer->first);
-		}
-	}
-	else {
-		if (command_buffer->second.second == nullptr) {
-	        return;
-	    }
-		vkCmdEndRenderPass(command_buffer->first);
-	}
-	command_buffer->second.second = nullptr;
-	command_buffer->second.first = nullptr;
-
-#if PRINT_NATIVE_COMMANDS
-	print_line("vkCmdEndRenderPass");
-#endif
-}
-
-void RenderingDeviceDriverVulkan::command_next_render_subpass(
-	CommandBufferID p_cmd_buffer, CommandBufferType p_cmd_buffer_type)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	VkSubpassContents vk_subpass_contents = p_cmd_buffer_type == COMMAND_BUFFER_TYPE_PRIMARY
-												? VK_SUBPASS_CONTENTS_INLINE
-												: VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS;
-	vkCmdNextSubpass(command_buffer->first, vk_subpass_contents);
-}
-
-void RenderingDeviceDriverVulkan::command_render_set_viewport(
-	CommandBufferID p_cmd_buffer, VectorView<Rect2i> p_viewports)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	VkViewport* vk_viewports = ALLOCA_ARRAY(VkViewport, p_viewports.size());
-	for (uint32_t i = 0; i < p_viewports.size(); i++) {
-		vk_viewports[i] = {};
-		vk_viewports[i].x = p_viewports[i].position.x;
-		vk_viewports[i].y = p_viewports[i].position.y;
-		vk_viewports[i].width = p_viewports[i].size.x;
-		vk_viewports[i].height = p_viewports[i].size.y;
-		vk_viewports[i].minDepth = 0.0f;
-		vk_viewports[i].maxDepth = 1.0f;
-	}
-	vkCmdSetViewport(command_buffer->first, 0, p_viewports.size(), vk_viewports);
-}
-
-void RenderingDeviceDriverVulkan::command_render_set_scissor(
-	CommandBufferID p_cmd_buffer, VectorView<Rect2i> p_scissors)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdSetScissor(
-		command_buffer->first, 0, p_scissors.size(), (VkRect2D*)p_scissors.ptr());
-}
-
-void RenderingDeviceDriverVulkan::command_render_clear_attachments(CommandBufferID p_cmd_buffer,
-	VectorView<AttachmentClear> p_attachment_clears, VectorView<Rect2i> p_rects)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-
-	VkClearAttachment* vk_clears = ALLOCA_ARRAY(VkClearAttachment, p_attachment_clears.size());
-	for (uint32_t i = 0; i < p_attachment_clears.size(); i++) {
-		vk_clears[i] = {};
-		memcpy(&vk_clears[i].clearValue, &p_attachment_clears[i].value, sizeof(VkClearValue));
-		vk_clears[i].colorAttachment = p_attachment_clears[i].color_attachment;
-		vk_clears[i].aspectMask = p_attachment_clears[i].aspect;
-	}
-
-	VkClearRect* vk_rects = ALLOCA_ARRAY(VkClearRect, p_rects.size());
-	for (uint32_t i = 0; i < p_rects.size(); i++) {
-		vk_rects[i] = {};
-		vk_rects[i].rect.offset.x = p_rects[i].position.x;
-		vk_rects[i].rect.offset.y = p_rects[i].position.y;
-		vk_rects[i].rect.extent.width = p_rects[i].size.x;
-		vk_rects[i].rect.extent.height = p_rects[i].size.y;
-		vk_rects[i].baseArrayLayer = 0;
-		vk_rects[i].layerCount = 1;
-	}
-
-	vkCmdClearAttachments(command_buffer->first, p_attachment_clears.size(), vk_clears,
-		p_rects.size(), vk_rects);
-}
-
-void RenderingDeviceDriverVulkan::command_bind_render_pipeline(
-	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdBindPipeline(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
-		(VkPipeline)p_pipeline.id);
-}
-
-void RenderingDeviceDriverVulkan::command_bind_render_uniform_sets(CommandBufferID p_cmd_buffer,
-	VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index,
-	uint32_t p_set_count, uint32_t p_dynamic_offsets)
-{
-	if (p_set_count == 0) {
-		return;
-	}
-
-	thread_local LocalVector<VkDescriptorSet> sets;
-	sets.clear();
-	sets.resize(p_set_count);
-
-	uint32_t dynamic_offsets[MAX_DYNAMIC_BUFFERS];
-	uint32_t shift = 0u;
-	uint32_t curr_dynamic_offset = 0u;
-
-	for (uint32_t i = 0; i < p_set_count; i++) {
-		const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_sets[i].id;
-
-		sets[i] = usi->first.first;
-
-		// At this point this assert should already have been validated.
-		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
-
-		const uint32_t dynamic_offset_count = usi->second.second.size();
-		for (uint32_t j = 0u; j < dynamic_offset_count; ++j) {
-			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
-			shift += 4u;
-			dynamic_offsets[curr_dynamic_offset++] =
-				uint32_t(frame_idx * usi->second.second[j]->size);
-		}
-	}
-
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
-		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
-		curr_dynamic_offset, dynamic_offsets);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw(CommandBufferID p_cmd_buffer,
-	uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex,
-	uint32_t p_first_instance)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdDraw(command_buffer->first, p_vertex_count, p_instance_count, p_base_vertex,
-		p_first_instance);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw_indexed(CommandBufferID p_cmd_buffer,
-	uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index,
-	int32_t p_vertex_offset, uint32_t p_first_instance)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdDrawIndexed(command_buffer->first, p_index_count, p_instance_count,
-		p_first_index, p_vertex_offset, p_first_instance);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect(CommandBufferID p_cmd_buffer,
-	BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	vkCmdDrawIndexedIndirect(
-		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
-	CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset,
-	BufferID p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count,
-	uint32_t p_stride)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndexedIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
-		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw_indirect(CommandBufferID p_cmd_buffer,
-	BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	vkCmdDrawIndirect(
-		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
-}
-
-void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBufferID p_cmd_buffer,
-	BufferID p_indirect_buffer, uint64_t p_offset, BufferID p_count_buffer,
-	uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
-		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
-}
-
-void RenderingDeviceDriverVulkan::command_render_bind_vertex_buffers(CommandBufferID p_cmd_buffer,
-	uint32_t p_binding_count, const BufferID* p_buffers, const uint64_t* p_offsets,
-	uint64_t p_dynamic_offsets)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	VkBuffer* vk_buffers = ALLOCA_ARRAY(VkBuffer, p_binding_count);
-	uint64_t* vk_offsets = ALLOCA_ARRAY(uint64_t, p_binding_count);
-	for (uint32_t i = 0; i < p_binding_count; i++) {
-		const BufferInfo* buf_info = (const BufferInfo*)p_buffers[i].id;
-		uint64_t offset = p_offsets[i];
-		if (buffer_is_dynamic(*buf_info)) {
-			uint64_t frame_idx = p_dynamic_offsets & 0x3; // Assuming max 4 frames.
-			p_dynamic_offsets >>= 2;
-			offset += frame_idx * buf_info->size;
-		}
-		vk_buffers[i] = buf_info->vk_buffer;
-		vk_offsets[i] = offset;
-	}
-	vkCmdBindVertexBuffers(
-		command_buffer->first, 0, p_binding_count, vk_buffers, vk_offsets);
-}
-
-void RenderingDeviceDriverVulkan::command_render_bind_index_buffer(
-	CommandBufferID p_cmd_buffer, BufferID p_buffer, RDC::IndexBufferFormat p_format, uint64_t p_offset)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdBindIndexBuffer(command_buffer->first, buf_info->vk_buffer, p_offset,
-		p_format == RDC::INDEX_BUFFER_FORMAT_UINT16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-}
-
-void RenderingDeviceDriverVulkan::command_render_set_blend_constants(
-	CommandBufferID p_cmd_buffer, const Color& p_constants)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdSetBlendConstants(command_buffer->first, p_constants.as_float4_buffer());
-}
-
-void RenderingDeviceDriverVulkan::command_render_set_line_width(
-	CommandBufferID p_cmd_buffer, float p_width)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdSetLineWidth(command_buffer->first, p_width);
 }
 
 static const VkPrimitiveTopology RD_TO_VK_PRIMITIVE[RDC::RENDER_PRIMITIVE_MAX] = {
@@ -7936,6 +6820,1052 @@ static_assert(
 	ENUM_MEMBERS_EQUAL(RDC::ACCELERATION_STRUCTURE_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT,
 		VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR));
 
+RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
+	ShaderID p_shader, VectorView<RDC::PipelineSpecializationConstant> p_specialization_constants)
+{
+	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
+
+	VkComputePipelineCreateInfo pipeline_create_info = {};
+	pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+	pipeline_create_info.stage = shader_info->vk_stages_create_info[0];
+	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
+
+	if (p_specialization_constants.size()) {
+		VkSpecializationMapEntry* specialization_map_entries =
+			ALLOCA_ARRAY(VkSpecializationMapEntry, p_specialization_constants.size());
+		for (uint32_t i = 0; i < p_specialization_constants.size(); i++) {
+			specialization_map_entries[i] = {};
+			specialization_map_entries[i].constantID = p_specialization_constants[i].constant_id;
+			specialization_map_entries[i].offset =
+				(const char*)&p_specialization_constants[i].int_value -
+				(const char*)p_specialization_constants.ptr();
+			specialization_map_entries[i].size = sizeof(uint32_t);
+		}
+
+		VkSpecializationInfo* specialization_info = ALLOCA_SINGLE(VkSpecializationInfo);
+		*specialization_info = {};
+		specialization_info->dataSize =
+			p_specialization_constants.size() * sizeof(RDC::PipelineSpecializationConstant);
+		specialization_info->pData = p_specialization_constants.ptr();
+		specialization_info->mapEntryCount = p_specialization_constants.size();
+		specialization_info->pMapEntries = specialization_map_entries;
+
+		pipeline_create_info.stage.pSpecializationInfo = specialization_info;
+	}
+
+	VkPipeline vk_pipeline = VK_NULL_HANDLE;
+	VkResult err =
+		vkCreateComputePipelines(vk_device, pipelines_cache_vk_cache, 1, &pipeline_create_info,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
+	ERR_FAIL_COND_V_MSG(err, PipelineID(),
+		vformat("Couldn't create Vulkan compute pipelines (VkResult error %d).", err));
+
+	return PipelineID(vk_pipeline);
+}
+
+// ---------------------------------------------------------------------------
+// Command Buffers, Barriers, Queries & Sync
+// ---------------------------------------------------------------------------
+
+RDD::FenceID RenderingDeviceDriverVulkan::fence_create()
+{
+	VkFence vk_fence = VK_NULL_HANDLE;
+	VkFenceCreateInfo create_info = {};
+	create_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+	VkResult err = vkCreateFence(
+		vk_device, &create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE), &vk_fence);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FenceID(),
+		vformat("Couldn't create Vulkan fence (VkResult error %d).", err));
+
+	Fence* fence = memnew(Fence);
+	fence->first = vk_fence;
+	fence->second = nullptr;
+	return FenceID(fence);
+}
+
+Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
+{
+	Fence* fence = (Fence*)(p_fence.id);
+	VkResult fence_status = vkGetFenceStatus(vk_device, fence->first);
+	if (fence_status == VK_NOT_READY) {
+		VkResult err = vkWaitForFences(vk_device, 1, &fence->first, VK_TRUE, UINT64_MAX);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
+			vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
+	}
+
+	VkResult err = vkResetFences(vk_device, 1, &fence->first);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
+		vformat("Couldn't reset Vulkan fence (VkResult error %d).", err));
+
+	if (fence->second != nullptr) {
+		// Release all semaphores that the command queue associated to the fence waited on the last
+		// time it was submitted.
+		LocalVector<Pair<void*, uint32_t>>& pairs =
+			fence->second->image_semaphores_for_fences;
+		uint32_t i = 0;
+		while (i < pairs.size()) {
+			if (pairs[i].first == fence) {
+				_release_image_semaphore(fence->second, pairs[i].second, true);
+				fence->second->free_image_semaphores.push_back(pairs[i].second);
+				pairs.remove_at(i);
+			}
+			else {
+				i++;
+			}
+		}
+
+		fence->second = nullptr;
+	}
+
+	return OK;
+}
+
+void RenderingDeviceDriverVulkan::fence_free(FenceID p_fence)
+{
+	Fence* fence = (Fence*)(p_fence.id);
+	vkDestroyFence(vk_device, fence->first, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE));
+	memdelete(fence);
+}
+
+RDD::SemaphoreID RenderingDeviceDriverVulkan::semaphore_create()
+{
+	VkSemaphore semaphore = VK_NULL_HANDLE;
+	VkSemaphoreCreateInfo create_info = {};
+	create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+	VkResult err = vkCreateSemaphore(vk_device, &create_info,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &semaphore);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, SemaphoreID(),
+		vformat("Couldn't create Vulkan semaphore (VkResult error %d).", err));
+
+	return SemaphoreID(semaphore);
+}
+
+void RenderingDeviceDriverVulkan::semaphore_free(SemaphoreID p_semaphore)
+{
+	vkDestroySemaphore(vk_device, VkSemaphore(p_semaphore.id),
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
+}
+
+RDD::CommandPoolID RenderingDeviceDriverVulkan::command_pool_create(
+	CommandQueueFamilyID p_cmd_queue_family, CommandBufferType p_cmd_buffer_type)
+{
+	DEV_ASSERT(p_cmd_queue_family.id != 0);
+
+	uint32_t family_index = p_cmd_queue_family.id - 1;
+	VkCommandPoolCreateInfo cmd_pool_info = {};
+	cmd_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+	cmd_pool_info.queueFamilyIndex = family_index;
+
+	if (!RDC::command_pool_reset_enabled) {
+		cmd_pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+	}
+
+	VkCommandPool vk_command_pool = VK_NULL_HANDLE;
+	VkResult res = vkCreateCommandPool(vk_device, &cmd_pool_info,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_COMMAND_POOL), &vk_command_pool);
+	ERR_FAIL_COND_V_MSG(res, CommandPoolID(),
+		vformat("Couldn't create Vulkan command pool (VkResult error %d).", res));
+
+	CommandPool* command_pool = memnew(CommandPool);
+	command_pool->first.first = vk_command_pool;
+	command_pool->first.second = p_cmd_buffer_type;
+	return CommandPoolID(command_pool);
+}
+
+bool RenderingDeviceDriverVulkan::command_pool_reset(CommandPoolID p_cmd_pool)
+{
+	DEV_ASSERT(p_cmd_pool);
+
+	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
+	VkResult err = vkResetCommandPool(vk_device, command_pool->first.first, 0);
+	ERR_FAIL_COND_V_MSG(
+		err, false, vformat("Couldn't reset Vulkan command pool (VkResult error %d).", err));
+
+	return true;
+}
+
+void RenderingDeviceDriverVulkan::command_pool_free(CommandPoolID p_cmd_pool)
+{
+	DEV_ASSERT(p_cmd_pool);
+
+	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
+	for (CommandBufferInfo* command_buffer : command_pool->second) {
+		VersatileResource::free(resources_allocator, command_buffer);
+	}
+
+	vkDestroyCommandPool(vk_device, command_pool->first.first,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_COMMAND_POOL));
+	memdelete(command_pool);
+}
+
+RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandPoolID p_cmd_pool)
+{
+	DEV_ASSERT(p_cmd_pool);
+
+	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
+	VkCommandBufferAllocateInfo cmd_buf_info = {};
+	cmd_buf_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+	cmd_buf_info.commandPool = command_pool->first.first;
+	cmd_buf_info.commandBufferCount = 1;
+
+	if (command_pool->first.second == COMMAND_BUFFER_TYPE_SECONDARY) {
+		cmd_buf_info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+	}
+	else {
+		cmd_buf_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	}
+
+	VkCommandBuffer vk_command_buffer = VK_NULL_HANDLE;
+	VkResult err = vkAllocateCommandBuffers(vk_device, &cmd_buf_info, &vk_command_buffer);
+	ERR_FAIL_COND_V_MSG(err, CommandBufferID(),
+		vformat("Couldn't allocate Vulkan command buffer (VkResult error %d).", err));
+
+	CommandBufferInfo* command_buffer =
+		VersatileResource::allocate<CommandBufferInfo>(resources_allocator);
+	command_buffer->first = vk_command_buffer;
+	command_pool->second.push_back(command_buffer);
+	return CommandBufferID(command_buffer);
+}
+
+bool RenderingDeviceDriverVulkan::command_buffer_begin(CommandBufferID p_cmd_buffer)
+{
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+
+	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
+	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	cmd_buf_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
+	ERR_FAIL_COND_V_MSG(
+		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
+
+	return true;
+}
+
+bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID p_cmd_buffer,
+	RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer)
+{
+	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
+	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+
+	VkCommandBufferInheritanceInfo inheritance_info = {};
+	inheritance_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
+	inheritance_info.renderPass = render_pass->first;
+	inheritance_info.subpass = p_subpass;
+	inheritance_info.framebuffer = framebuffer->first.first;
+
+	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
+	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	cmd_buf_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
+							   VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
+	cmd_buf_begin_info.pInheritanceInfo = &inheritance_info;
+
+	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
+	ERR_FAIL_COND_V_MSG(
+		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
+
+	return true;
+}
+
+void RenderingDeviceDriverVulkan::command_buffer_end(CommandBufferID p_cmd_buffer)
+{
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+	vkEndCommandBuffer(command_buffer->first);
+}
+
+void RenderingDeviceDriverVulkan::command_buffer_execute_secondary(
+	CommandBufferID p_cmd_buffer, VectorView<CommandBufferID> p_secondary_cmd_buffers)
+{
+	thread_local LocalVector<VkCommandBuffer> secondary_command_buffers;
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+	secondary_command_buffers.resize(p_secondary_cmd_buffers.size());
+	for (uint32_t i = 0; i < p_secondary_cmd_buffers.size(); i++) {
+		CommandBufferInfo* secondary_command_buffer =
+			(CommandBufferInfo*)(p_secondary_cmd_buffers[i].id);
+		secondary_command_buffers[i] = secondary_command_buffer->first;
+	}
+
+	vkCmdExecuteCommands(command_buffer->first, p_secondary_cmd_buffers.size(),
+		secondary_command_buffers.ptr());
+}
+
+// RDD::PipelineStageBits == VkPipelineStageFlagBits.
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT));
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT));
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT));
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT,
+	VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT,
+	VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_GEOMETRY_SHADER_BIT, VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT));
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT));
+static_assert(
+	ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT,
+	VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT,
+	VK_PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT_EXT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::PIPELINE_STAGE_RAY_TRACING_SHADER_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT,
+	VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR));
+
+// RDD::BarrierAccessBits == VkAccessFlagBits.
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::BARRIER_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_ACCESS_INDIRECT_COMMAND_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_INDEX_READ_BIT, VK_ACCESS_INDEX_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::BARRIER_ACCESS_VERTEX_ATTRIBUTE_READ_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_UNIFORM_READ_BIT, VK_ACCESS_UNIFORM_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::BARRIER_ACCESS_INPUT_ATTACHMENT_READ_BIT, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_WRITE_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::BARRIER_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(
+	RDD::BARRIER_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_HOST_READ_BIT, VK_ACCESS_HOST_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_HOST_WRITE_BIT, VK_ACCESS_HOST_WRITE_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_MEMORY_READ_BIT, VK_ACCESS_MEMORY_READ_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_WRITE_BIT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT,
+	VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_FRAGMENT_DENSITY_MAP_ATTACHMENT_READ_BIT,
+	VK_ACCESS_FRAGMENT_DENSITY_MAP_READ_BIT_EXT));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_READ_BIT,
+	VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR));
+static_assert(ENUM_MEMBERS_EQUAL(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT,
+	VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR));
+
+static VkPipelineStageFlags _remove_pipeline_stage_shader_bits(VkPipelineStageFlags p_flags)
+{
+	p_flags &=
+		~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
+			VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT |
+			VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+	return p_flags;
+}
+
+void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd_buffer,
+	uint32_t p_dst_stages,
+	VectorView<MemoryAccessBarrier> p_memory_barriers, VectorView<BufferBarrier> p_buffer_barriers,
+	VectorView<TextureBarrier> p_texture_barriers)
+{
+	VkMemoryBarrier* vk_memory_barriers = ALLOCA_ARRAY(VkMemoryBarrier, p_memory_barriers.size());
+	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
+		vk_memory_barriers[i] = {};
+		vk_memory_barriers[i].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		vk_memory_barriers[i].srcAccessMask =
+			_rd_to_vk_access_flags(p_memory_barriers[i].first) &
+			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+		vk_memory_barriers[i].dstAccessMask =
+			_rd_to_vk_access_flags(p_memory_barriers[i].second) &
+			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+	}
+
+	VkBufferMemoryBarrier* vk_buffer_barriers =
+		ALLOCA_ARRAY(VkBufferMemoryBarrier, p_buffer_barriers.size());
+	for (uint32_t i = 0; i < p_buffer_barriers.size(); i++) {
+		vk_buffer_barriers[i] = {};
+		vk_buffer_barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+		vk_buffer_barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		vk_buffer_barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		vk_buffer_barriers[i].srcAccessMask =
+			_rd_to_vk_access_flags(p_buffer_barriers[i].src_access) &
+			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+		vk_buffer_barriers[i].dstAccessMask =
+			_rd_to_vk_access_flags(p_buffer_barriers[i].dst_access) &
+			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+		vk_buffer_barriers[i].buffer =
+			((const BufferInfo*)p_buffer_barriers[i].buffer.id)->vk_buffer;
+		vk_buffer_barriers[i].offset = p_buffer_barriers[i].offset;
+		vk_buffer_barriers[i].size = p_buffer_barriers[i].size;
+	}
+
+	VkImageMemoryBarrier* vk_image_barriers =
+		ALLOCA_ARRAY(VkImageMemoryBarrier, p_texture_barriers.size());
+	for (uint32_t i = 0; i < p_texture_barriers.size(); i++) {
+		const TextureInfo* tex_info = (const TextureInfo*)p_texture_barriers[i].texture.id;
+		vk_image_barriers[i] = {};
+		vk_image_barriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		vk_image_barriers[i].srcAccessMask =
+			_rd_to_vk_access_flags(p_texture_barriers[i].src_access);
+		vk_image_barriers[i].dstAccessMask =
+			_rd_to_vk_access_flags(p_texture_barriers[i].dst_access);
+		vk_image_barriers[i].oldLayout = RD_TO_VK_LAYOUT[p_texture_barriers[i].prev_layout];
+		vk_image_barriers[i].newLayout = RD_TO_VK_LAYOUT[p_texture_barriers[i].next_layout];
+		vk_image_barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		vk_image_barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		vk_image_barriers[i].image = tex_info->vk_view_create_info.image;
+		vk_image_barriers[i].subresourceRange.aspectMask =
+			(VkImageAspectFlags)p_texture_barriers[i].subresources.aspect;
+		vk_image_barriers[i].subresourceRange.baseMipLevel =
+			p_texture_barriers[i].subresources.base_mipmap;
+		vk_image_barriers[i].subresourceRange.levelCount =
+			p_texture_barriers[i].subresources.mipmap_count;
+		vk_image_barriers[i].subresourceRange.baseArrayLayer =
+			p_texture_barriers[i].subresources.base_layer;
+		vk_image_barriers[i].subresourceRange.layerCount =
+			p_texture_barriers[i].subresources.layer_count;
+	}
+
+	VkPipelineStageFlags src_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
+	VkPipelineStageFlags dst_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
+
+#if PRINT_NATIVE_COMMANDS
+	print_line(
+		vformat("vkCmdPipelineBarrier MEMORY %d BUFFER %d TEXTURE %d",
+			p_memory_barriers.size(), p_buffer_barriers.size(), p_texture_barriers.size()));
+	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
+		print_line(vformat("  VkMemoryBarrier #%d src 0x%uX dst 0x%uX", i,
+			vk_memory_barriers[i].srcAccessMask, vk_memory_barriers[i].dstAccessMask));
+	}
+
+	for (uint32_t i = 0; i < p_buffer_barriers.size(); i++) {
+		print_line(vformat("  VkBufferMemoryBarrier #%d src 0x%uX dst 0x%uX buffer 0x%ux", i,
+			vk_buffer_barriers[i].srcAccessMask, vk_buffer_barriers[i].dstAccessMask,
+			uint64_t(vk_buffer_barriers[i].buffer)));
+	}
+
+	for (uint32_t i = 0; i < p_texture_barriers.size(); i++) {
+		print_line(vformat("  VkImageMemoryBarrier #%d src 0x%uX dst 0x%uX image 0x%ux old %d new "
+						   "%d (%d %d %d %d)",
+			i, vk_image_barriers[i].srcAccessMask, vk_image_barriers[i].dstAccessMask,
+			uint64_t(vk_image_barriers[i].image), vk_image_barriers[i].oldLayout,
+			vk_image_barriers[i].newLayout, vk_image_barriers[i].subresourceRange.baseMipLevel,
+			vk_image_barriers[i].subresourceRange.levelCount,
+			vk_image_barriers[i].subresourceRange.baseArrayLayer,
+			vk_image_barriers[i].subresourceRange.layerCount));
+	}
+
+#endif
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdPipelineBarrier(command_buffer->first, src_stage_flags, dst_stage_flags, 0,
+		p_memory_barriers.size(), vk_memory_barriers, p_buffer_barriers.size(), vk_buffer_barriers,
+		p_texture_barriers.size(), vk_image_barriers);
+
+}
+
+void RenderingDeviceDriverVulkan::command_uniform_set_prepare_for_use(CommandBufferID p_cmd_buffer,
+	UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index)
+{
+}
+
+static_assert(ARRAYS_COMPATIBLE_FIELDWISE(RDD::BufferCopyRegion, VkBufferCopy));
+
+static void _texture_subresource_range_to_vk(
+	const RDD::TextureSubresourceRange& p_subresources, VkImageSubresourceRange* r_vk_subreources)
+{
+	*r_vk_subreources = {};
+	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources.aspect;
+	r_vk_subreources->baseMipLevel = p_subresources.base_mipmap;
+	r_vk_subreources->levelCount = p_subresources.mipmap_count;
+	r_vk_subreources->baseArrayLayer = p_subresources.base_layer;
+	r_vk_subreources->layerCount = p_subresources.layer_count;
+}
+
+static void _texture_subresource_layers_to_vk(
+	const RDD::TextureSubresourceLayers& p_subresources, VkImageSubresourceLayers* r_vk_subreources)
+{
+	*r_vk_subreources = {};
+	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources[0];
+	r_vk_subreources->mipLevel = p_subresources[1];
+	r_vk_subreources->baseArrayLayer = p_subresources[2];
+	r_vk_subreources->layerCount = p_subresources[3];
+}
+
+static void _buffer_texture_copy_region_to_vk(const RDD::BufferTextureCopyRegion& p_copy_region,
+	uint32_t p_buffer_row_length, VkBufferImageCopy* r_vk_copy_region)
+{
+	*r_vk_copy_region = {};
+	r_vk_copy_region->bufferOffset = p_copy_region.buffer_offset;
+	r_vk_copy_region->bufferRowLength = p_buffer_row_length;
+	r_vk_copy_region->imageSubresource.aspectMask =
+		(VkImageAspectFlags)(1 << p_copy_region.texture_subresource.first);
+	r_vk_copy_region->imageSubresource.mipLevel = p_copy_region.texture_subresource.second.second;
+	r_vk_copy_region->imageSubresource.baseArrayLayer = p_copy_region.texture_subresource.second.first;
+	r_vk_copy_region->imageSubresource.layerCount = 1;
+	r_vk_copy_region->imageOffset.x = p_copy_region.texture_offset.x;
+	r_vk_copy_region->imageOffset.y = p_copy_region.texture_offset.y;
+	r_vk_copy_region->imageOffset.z = p_copy_region.texture_offset.z;
+	r_vk_copy_region->imageExtent.width = p_copy_region.texture_region_size.x;
+	r_vk_copy_region->imageExtent.height = p_copy_region.texture_region_size.y;
+	r_vk_copy_region->imageExtent.depth = p_copy_region.texture_region_size.z;
+}
+
+static void _texture_copy_region_to_vk(
+	const RDD::TextureCopyRegion& p_copy_region, VkImageCopy* r_vk_copy_region)
+{
+	*r_vk_copy_region = {};
+	_texture_subresource_layers_to_vk(
+		p_copy_region.src_subresources, &r_vk_copy_region->srcSubresource);
+	r_vk_copy_region->srcOffset.x = p_copy_region.src_offset.x;
+	r_vk_copy_region->srcOffset.y = p_copy_region.src_offset.y;
+	r_vk_copy_region->srcOffset.z = p_copy_region.src_offset.z;
+	_texture_subresource_layers_to_vk(
+		p_copy_region.dst_subresources, &r_vk_copy_region->dstSubresource);
+	r_vk_copy_region->dstOffset.x = p_copy_region.dst_offset.x;
+	r_vk_copy_region->dstOffset.y = p_copy_region.dst_offset.y;
+	r_vk_copy_region->dstOffset.z = p_copy_region.dst_offset.z;
+	r_vk_copy_region->extent.width = p_copy_region.size.x;
+	r_vk_copy_region->extent.height = p_copy_region.size.y;
+	r_vk_copy_region->extent.depth = p_copy_region.size.z;
+}
+
+void RenderingDeviceDriverVulkan::command_clear_buffer(
+	CommandBufferID p_cmd_buffer, BufferID p_buffer, uint64_t p_offset, uint64_t p_size)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
+	vkCmdFillBuffer(command_buffer->first, buf_info->vk_buffer, p_offset, p_size, 0);
+}
+
+void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buffer,
+	BufferID p_src_buffer, BufferID p_dst_buffer, VectorView<BufferCopyRegion> p_regions)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* src_buf_info = (const BufferInfo*)p_src_buffer.id;
+	const BufferInfo* dst_buf_info = (const BufferInfo*)p_dst_buffer.id;
+	vkCmdCopyBuffer(command_buffer->first, src_buf_info->vk_buffer,
+		dst_buf_info->vk_buffer, p_regions.size(), (const VkBufferCopy*)p_regions.ptr());
+}
+
+void RenderingDeviceDriverVulkan::command_copy_texture(CommandBufferID p_cmd_buffer,
+	TextureID p_src_texture, TextureLayout p_src_texture_layout, TextureID p_dst_texture,
+	TextureLayout p_dst_texture_layout, VectorView<TextureCopyRegion> p_regions)
+{
+	VkImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkImageCopy, p_regions.size());
+	for (uint32_t i = 0; i < p_regions.size(); i++) {
+		_texture_copy_region_to_vk(p_regions[i], &vk_copy_regions[i]);
+	}
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const TextureInfo* src_tex_info = (const TextureInfo*)p_src_texture.id;
+	const TextureInfo* dst_tex_info = (const TextureInfo*)p_dst_texture.id;
+
+#ifdef DEBUG_ENABLED
+	if (src_tex_info->transient) {
+		ERR_PRINT(
+			"TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in command_copy_texture.");
+	}
+	if (dst_tex_info->transient) {
+		ERR_PRINT(
+			"TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in command_copy_texture.");
+	}
+#endif
+
+	vkCmdCopyImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_dst_texture_layout], p_regions.size(), vk_copy_regions);
+}
+
+void RenderingDeviceDriverVulkan::command_resolve_texture(CommandBufferID p_cmd_buffer,
+	TextureID p_src_texture, TextureLayout p_src_texture_layout, uint32_t p_src_layer,
+	uint32_t p_src_mipmap, TextureID p_dst_texture, TextureLayout p_dst_texture_layout,
+	uint32_t p_dst_layer, uint32_t p_dst_mipmap)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const TextureInfo* src_tex_info = (const TextureInfo*)p_src_texture.id;
+	const TextureInfo* dst_tex_info = (const TextureInfo*)p_dst_texture.id;
+
+	VkImageResolve vk_resolve = {};
+	vk_resolve.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	vk_resolve.srcSubresource.mipLevel = p_src_mipmap;
+	vk_resolve.srcSubresource.baseArrayLayer = p_src_layer;
+	vk_resolve.srcSubresource.layerCount = 1;
+	vk_resolve.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	vk_resolve.dstSubresource.mipLevel = p_dst_mipmap;
+	vk_resolve.dstSubresource.baseArrayLayer = p_dst_layer;
+	vk_resolve.dstSubresource.layerCount = 1;
+	vk_resolve.extent.width = MAX(1u, src_tex_info->vk_create_info.extent.width >> p_src_mipmap);
+	vk_resolve.extent.height = MAX(1u, src_tex_info->vk_create_info.extent.height >> p_src_mipmap);
+	vk_resolve.extent.depth = MAX(1u, src_tex_info->vk_create_info.extent.depth >> p_src_mipmap);
+
+#ifdef DEBUG_ENABLED
+	if (src_tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in "
+				  "command_resolve_texture. Use a resolve store action pass instead.");
+	}
+	if (dst_tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in "
+				  "command_resolve_texture.");
+	}
+#endif
+
+	vkCmdResolveImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_dst_texture_layout], 1, &vk_resolve);
+}
+
+void RenderingDeviceDriverVulkan::command_clear_color_texture(CommandBufferID p_cmd_buffer,
+	TextureID p_texture, TextureLayout p_texture_layout, const Color& p_color,
+	const TextureSubresourceRange& p_subresources)
+{
+	VkClearColorValue vk_color = {};
+	memcpy(&vk_color.float32, p_color.as_float4_buffer(), sizeof(VkClearColorValue::float32));
+
+	VkImageSubresourceRange vk_subresources = {};
+	_texture_subresource_range_to_vk(p_subresources, &vk_subresources);
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const TextureInfo* tex_info = (const TextureInfo*)p_texture.id;
+#ifdef DEBUG_ENABLED
+	if (tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_texture must not be used in "
+				  "command_clear_color_texture. Use a clear store action pass instead.");
+	}
+#endif
+	vkCmdClearColorImage(command_buffer->first, tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_texture_layout], &vk_color, 1, &vk_subresources);
+}
+
+void RenderingDeviceDriverVulkan::command_clear_depth_stencil_texture(CommandBufferID p_cmd_buffer,
+	TextureID p_texture, TextureLayout p_texture_layout, float p_depth, uint8_t p_stencil,
+	const TextureSubresourceRange& p_subresources)
+{
+	VkClearDepthStencilValue vk_depth_stencil = {};
+	vk_depth_stencil.depth = p_depth;
+	vk_depth_stencil.stencil = p_stencil;
+
+	VkImageSubresourceRange vk_subresources = {};
+	_texture_subresource_range_to_vk(p_subresources, &vk_subresources);
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const TextureInfo* tex_info = (const TextureInfo*)p_texture.id;
+#ifdef DEBUG_ENABLED
+	if (tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_texture must not be used in "
+				  "command_clear_depth_stencil_texture. Use a clear store action pass instead.");
+	}
+#endif
+	vkCmdClearDepthStencilImage(command_buffer->first,
+		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_texture_layout], &vk_depth_stencil,
+		1, &vk_subresources);
+}
+
+void RenderingDeviceDriverVulkan::command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer,
+	BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout,
+	VectorView<BufferTextureCopyRegion> p_regions)
+{
+	const TextureInfo* tex_info = (const TextureInfo*)p_dst_texture.id;
+
+	if (tex_info->is_subsampled) {
+		// Subsampled images can't be copied into, only used as attachments to a framebuffer.
+		return;
+	}
+
+	uint32_t pixel_size = RDC::get_image_format_pixel_size(tex_info->rd_format);
+	uint32_t block_size = RDC::get_compressed_image_format_block_byte_size(tex_info->rd_format);
+	uint32_t block_w, block_h;
+	RDC::get_compressed_image_format_block_dimensions(tex_info->rd_format, block_w, block_h);
+
+	VkBufferImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkBufferImageCopy, p_regions.size());
+	for (uint32_t i = 0; i < p_regions.size(); i++) {
+		_buffer_texture_copy_region_to_vk(p_regions[i],
+			p_regions[i].row_pitch * block_w / (pixel_size * block_size), &vk_copy_regions[i]);
+	}
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_src_buffer.id;
+#ifdef DEBUG_ENABLED
+	if (tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_dst_texture must not be used in "
+				  "command_copy_buffer_to_texture.");
+	}
+#endif
+	vkCmdCopyBufferToImage(command_buffer->first, buf_info->vk_buffer,
+		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_dst_texture_layout],
+		p_regions.size(), vk_copy_regions);
+}
+
+void RenderingDeviceDriverVulkan::command_copy_texture_to_buffer(CommandBufferID p_cmd_buffer,
+	TextureID p_src_texture, TextureLayout p_src_texture_layout, BufferID p_dst_buffer,
+	VectorView<BufferTextureCopyRegion> p_regions)
+{
+	const TextureInfo* tex_info = (const TextureInfo*)p_src_texture.id;
+
+	uint32_t pixel_size = RDC::get_image_format_pixel_size(tex_info->rd_format);
+	uint32_t block_size = RDC::get_compressed_image_format_block_byte_size(tex_info->rd_format);
+	uint32_t block_w, block_h;
+	RDC::get_compressed_image_format_block_dimensions(tex_info->rd_format, block_w, block_h);
+
+	VkBufferImageCopy* vk_copy_regions = ALLOCA_ARRAY(VkBufferImageCopy, p_regions.size());
+	for (uint32_t i = 0; i < p_regions.size(); i++) {
+		_buffer_texture_copy_region_to_vk(p_regions[i],
+			p_regions[i].row_pitch * block_w / (pixel_size * block_size), &vk_copy_regions[i]);
+	}
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_dst_buffer.id;
+#ifdef DEBUG_ENABLED
+	if (tex_info->transient) {
+		ERR_PRINT("TEXTURE_USAGE_TRANSIENT_BIT p_src_texture must not be used in "
+				  "command_copy_texture_to_buffer.");
+	}
+#endif
+	vkCmdCopyImageToBuffer(command_buffer->first, tex_info->vk_view_create_info.image,
+		RD_TO_VK_LAYOUT[p_src_texture_layout], buf_info->vk_buffer, p_regions.size(),
+		vk_copy_regions);
+}
+
+void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_cmd_buffer,
+	ShaderID p_shader, uint32_t p_dst_first_index, VectorView<uint32_t> p_data)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
+	vkCmdPushConstants(command_buffer->first, shader_info->vk_pipeline_layout,
+		shader_info->vk_push_constant_stages, p_dst_first_index * sizeof(uint32_t),
+		p_data.size() * sizeof(uint32_t), p_data.ptr());
+}
+
+void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cmd_buffer,
+	RenderPassID p_render_pass, FramebufferID p_framebuffer, CommandBufferType p_cmd_buffer_type,
+	const Rect2i& p_rect, VectorView<RenderPassClearValue> p_clear_values)
+{
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
+	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
+
+	ERR_FAIL_NULL(command_buffer);
+	ERR_FAIL_COND(command_buffer->first == VK_NULL_HANDLE);
+	ERR_FAIL_NULL(render_pass);
+	ERR_FAIL_COND(render_pass->first == VK_NULL_HANDLE);
+	ERR_FAIL_NULL(framebuffer);
+	ERR_FAIL_COND(framebuffer->first.first == VK_NULL_HANDLE);
+
+	if (p_rect.size.x <= 0 || p_rect.size.y <= 0) {
+		return;
+	}
+
+	if (framebuffer->second.second.second) {
+		if (framebuffer->second.first != VK_NULL_HANDLE) {
+			VkImageMemoryBarrier image_barrier = {};
+			image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+			image_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			image_barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			image_barrier.image = framebuffer->second.first;
+			image_barrier.subresourceRange = framebuffer->second.second.first;
+			if (image_barrier.subresourceRange.aspectMask == 0) {
+				image_barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				image_barrier.subresourceRange.levelCount = 1;
+				image_barrier.subresourceRange.layerCount = 1;
+			}
+			vkCmdPipelineBarrier(command_buffer->first,
+				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1,
+				&image_barrier);
+		}
+		framebuffer->second.second.second = false;
+	}
+
+	VkRenderPassBeginInfo render_pass_begin = {};
+	render_pass_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+	render_pass_begin.renderPass = render_pass->first;
+	render_pass_begin.framebuffer = framebuffer->first.first;
+
+	render_pass_begin.renderArea.offset.x = p_rect.position.x;
+	render_pass_begin.renderArea.offset.y = p_rect.position.y;
+	render_pass_begin.renderArea.extent.width = p_rect.size.x;
+	render_pass_begin.renderArea.extent.height = p_rect.size.y;
+
+	render_pass_begin.clearValueCount = p_clear_values.size();
+	render_pass_begin.pClearValues =
+		(p_clear_values.size() > 0) ? (const VkClearValue*)p_clear_values.ptr() : nullptr;
+
+	vkCmdBeginRenderPass(command_buffer->first, &render_pass_begin,
+		(p_cmd_buffer_type == COMMAND_BUFFER_TYPE_SECONDARY)
+			? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS
+			: VK_SUBPASS_CONTENTS_INLINE);
+}
+
+void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_buffer)
+{
+	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
+	DEV_ASSERT(command_buffer->second.first != nullptr && "A framebuffer must be active.");
+	DEV_ASSERT(command_buffer->second.second != nullptr && "A render pass must be active.");
+
+	if (device_functions_EndRenderPass2KHR != nullptr && std::get<7>(fdm_capabilities) &&
+		command_buffer->second.second->second) {
+		LocalVector<VkOffset2D> fragment_density_offsets;
+		if (VulkanHooks::is_bound()) {
+			VulkanHooks::get_fragment_density_offsets(
+				fragment_density_offsets, std::get<2>(fdm_capabilities));
+		}
+		if (fragment_density_offsets.size() > 0) {
+			VkSubpassFragmentDensityMapOffsetEndInfoQCOM offset_info = {};
+			offset_info.sType = VK_STRUCTURE_TYPE_SUBPASS_FRAGMENT_DENSITY_MAP_OFFSET_END_INFO_QCOM;
+			offset_info.pFragmentDensityOffsets = fragment_density_offsets.ptr();
+			offset_info.fragmentDensityOffsetCount = fragment_density_offsets.size();
+
+			VkSubpassEndInfo subpass_end_info = {};
+			subpass_end_info.sType = VK_STRUCTURE_TYPE_SUBPASS_END_INFO;
+			subpass_end_info.pNext = &offset_info;
+
+			device_functions_EndRenderPass2KHR(
+				command_buffer->first, &subpass_end_info);
+		}
+		else {
+			vkCmdEndRenderPass(command_buffer->first);
+		}
+	}
+	else {
+		if (command_buffer->second.second == nullptr) {
+	        return;
+	    }
+		vkCmdEndRenderPass(command_buffer->first);
+	}
+	command_buffer->second.second = nullptr;
+	command_buffer->second.first = nullptr;
+
+#if PRINT_NATIVE_COMMANDS
+	print_line("vkCmdEndRenderPass");
+#endif
+}
+
+void RenderingDeviceDriverVulkan::command_next_render_subpass(
+	CommandBufferID p_cmd_buffer, CommandBufferType p_cmd_buffer_type)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	VkSubpassContents vk_subpass_contents = p_cmd_buffer_type == COMMAND_BUFFER_TYPE_PRIMARY
+												? VK_SUBPASS_CONTENTS_INLINE
+												: VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS;
+	vkCmdNextSubpass(command_buffer->first, vk_subpass_contents);
+}
+
+void RenderingDeviceDriverVulkan::command_render_set_viewport(
+	CommandBufferID p_cmd_buffer, VectorView<Rect2i> p_viewports)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	VkViewport* vk_viewports = ALLOCA_ARRAY(VkViewport, p_viewports.size());
+	for (uint32_t i = 0; i < p_viewports.size(); i++) {
+		vk_viewports[i] = {};
+		vk_viewports[i].x = p_viewports[i].position.x;
+		vk_viewports[i].y = p_viewports[i].position.y;
+		vk_viewports[i].width = p_viewports[i].size.x;
+		vk_viewports[i].height = p_viewports[i].size.y;
+		vk_viewports[i].minDepth = 0.0f;
+		vk_viewports[i].maxDepth = 1.0f;
+	}
+	vkCmdSetViewport(command_buffer->first, 0, p_viewports.size(), vk_viewports);
+}
+
+void RenderingDeviceDriverVulkan::command_render_set_scissor(
+	CommandBufferID p_cmd_buffer, VectorView<Rect2i> p_scissors)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdSetScissor(
+		command_buffer->first, 0, p_scissors.size(), (VkRect2D*)p_scissors.ptr());
+}
+
+void RenderingDeviceDriverVulkan::command_render_clear_attachments(CommandBufferID p_cmd_buffer,
+	VectorView<AttachmentClear> p_attachment_clears, VectorView<Rect2i> p_rects)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+
+	VkClearAttachment* vk_clears = ALLOCA_ARRAY(VkClearAttachment, p_attachment_clears.size());
+	for (uint32_t i = 0; i < p_attachment_clears.size(); i++) {
+		vk_clears[i] = {};
+		memcpy(&vk_clears[i].clearValue, &p_attachment_clears[i].value, sizeof(VkClearValue));
+		vk_clears[i].colorAttachment = p_attachment_clears[i].color_attachment;
+		vk_clears[i].aspectMask = p_attachment_clears[i].aspect;
+	}
+
+	VkClearRect* vk_rects = ALLOCA_ARRAY(VkClearRect, p_rects.size());
+	for (uint32_t i = 0; i < p_rects.size(); i++) {
+		vk_rects[i] = {};
+		vk_rects[i].rect.offset.x = p_rects[i].position.x;
+		vk_rects[i].rect.offset.y = p_rects[i].position.y;
+		vk_rects[i].rect.extent.width = p_rects[i].size.x;
+		vk_rects[i].rect.extent.height = p_rects[i].size.y;
+		vk_rects[i].baseArrayLayer = 0;
+		vk_rects[i].layerCount = 1;
+	}
+
+	vkCmdClearAttachments(command_buffer->first, p_attachment_clears.size(), vk_clears,
+		p_rects.size(), vk_rects);
+}
+
+void RenderingDeviceDriverVulkan::command_bind_render_pipeline(
+	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdBindPipeline(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
+		(VkPipeline)p_pipeline.id);
+}
+
+void RenderingDeviceDriverVulkan::command_bind_render_uniform_sets(CommandBufferID p_cmd_buffer,
+	VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index,
+	uint32_t p_set_count, uint32_t p_dynamic_offsets)
+{
+	if (p_set_count == 0) {
+		return;
+	}
+
+	thread_local LocalVector<VkDescriptorSet> sets;
+	sets.clear();
+	sets.resize(p_set_count);
+
+	uint32_t dynamic_offsets[MAX_DYNAMIC_BUFFERS];
+	uint32_t shift = 0u;
+	uint32_t curr_dynamic_offset = 0u;
+
+	for (uint32_t i = 0; i < p_set_count; i++) {
+		const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_sets[i].id;
+
+		sets[i] = usi->first.first;
+
+		// At this point this assert should already have been validated.
+		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
+
+		const uint32_t dynamic_offset_count = usi->second.second.size();
+		for (uint32_t j = 0u; j < dynamic_offset_count; ++j) {
+			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
+			shift += 4u;
+			dynamic_offsets[curr_dynamic_offset++] =
+				uint32_t(frame_idx * usi->second.second[j]->size);
+		}
+	}
+
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
+	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
+		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
+		curr_dynamic_offset, dynamic_offsets);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw(CommandBufferID p_cmd_buffer,
+	uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex,
+	uint32_t p_first_instance)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdDraw(command_buffer->first, p_vertex_count, p_instance_count, p_base_vertex,
+		p_first_instance);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw_indexed(CommandBufferID p_cmd_buffer,
+	uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index,
+	int32_t p_vertex_offset, uint32_t p_first_instance)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdDrawIndexed(command_buffer->first, p_index_count, p_instance_count,
+		p_first_index, p_vertex_offset, p_first_instance);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect(CommandBufferID p_cmd_buffer,
+	BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
+	vkCmdDrawIndexedIndirect(
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
+	CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset,
+	BufferID p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count,
+	uint32_t p_stride)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
+	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
+	vkCmdDrawIndexedIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
+		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw_indirect(CommandBufferID p_cmd_buffer,
+	BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
+	vkCmdDrawIndirect(
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
+}
+
+void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBufferID p_cmd_buffer,
+	BufferID p_indirect_buffer, uint64_t p_offset, BufferID p_count_buffer,
+	uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
+	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
+	vkCmdDrawIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
+		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
+}
+
+void RenderingDeviceDriverVulkan::command_render_bind_vertex_buffers(CommandBufferID p_cmd_buffer,
+	uint32_t p_binding_count, const BufferID* p_buffers, const uint64_t* p_offsets,
+	uint64_t p_dynamic_offsets)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	VkBuffer* vk_buffers = ALLOCA_ARRAY(VkBuffer, p_binding_count);
+	uint64_t* vk_offsets = ALLOCA_ARRAY(uint64_t, p_binding_count);
+	for (uint32_t i = 0; i < p_binding_count; i++) {
+		const BufferInfo* buf_info = (const BufferInfo*)p_buffers[i].id;
+		uint64_t offset = p_offsets[i];
+		if (buffer_is_dynamic(*buf_info)) {
+			uint64_t frame_idx = p_dynamic_offsets & 0x3; // Assuming max 4 frames.
+			p_dynamic_offsets >>= 2;
+			offset += frame_idx * buf_info->size;
+		}
+		vk_buffers[i] = buf_info->vk_buffer;
+		vk_offsets[i] = offset;
+	}
+	vkCmdBindVertexBuffers(
+		command_buffer->first, 0, p_binding_count, vk_buffers, vk_offsets);
+}
+
+void RenderingDeviceDriverVulkan::command_render_bind_index_buffer(
+	CommandBufferID p_cmd_buffer, BufferID p_buffer, RDC::IndexBufferFormat p_format, uint64_t p_offset)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
+	vkCmdBindIndexBuffer(command_buffer->first, buf_info->vk_buffer, p_offset,
+		p_format == RDC::INDEX_BUFFER_FORMAT_UINT16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+}
+
+void RenderingDeviceDriverVulkan::command_render_set_blend_constants(
+	CommandBufferID p_cmd_buffer, const Color& p_constants)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdSetBlendConstants(command_buffer->first, p_constants.as_float4_buffer());
+}
+
+void RenderingDeviceDriverVulkan::command_render_set_line_width(
+	CommandBufferID p_cmd_buffer, float p_width)
+{
+	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
+	vkCmdSetLineWidth(command_buffer->first, p_width);
+}
+
 void RenderingDeviceDriverVulkan::command_bind_compute_pipeline(
 	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
 {
@@ -7997,49 +7927,6 @@ void RenderingDeviceDriverVulkan::command_compute_dispatch_indirect(
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	vkCmdDispatchIndirect(command_buffer->first, buf_info->vk_buffer, p_offset);
-}
-
-RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
-	ShaderID p_shader, VectorView<RDC::PipelineSpecializationConstant> p_specialization_constants)
-{
-	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-
-	VkComputePipelineCreateInfo pipeline_create_info = {};
-	pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	pipeline_create_info.stage = shader_info->vk_stages_create_info[0];
-	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
-
-	if (p_specialization_constants.size()) {
-		VkSpecializationMapEntry* specialization_map_entries =
-			ALLOCA_ARRAY(VkSpecializationMapEntry, p_specialization_constants.size());
-		for (uint32_t i = 0; i < p_specialization_constants.size(); i++) {
-			specialization_map_entries[i] = {};
-			specialization_map_entries[i].constantID = p_specialization_constants[i].constant_id;
-			specialization_map_entries[i].offset =
-				(const char*)&p_specialization_constants[i].int_value -
-				(const char*)p_specialization_constants.ptr();
-			specialization_map_entries[i].size = sizeof(uint32_t);
-		}
-
-		VkSpecializationInfo* specialization_info = ALLOCA_SINGLE(VkSpecializationInfo);
-		*specialization_info = {};
-		specialization_info->dataSize =
-			p_specialization_constants.size() * sizeof(RDC::PipelineSpecializationConstant);
-		specialization_info->pData = p_specialization_constants.ptr();
-		specialization_info->mapEntryCount = p_specialization_constants.size();
-		specialization_info->pMapEntries = specialization_map_entries;
-
-		pipeline_create_info.stage.pSpecializationInfo = specialization_info;
-	}
-
-	VkPipeline vk_pipeline = VK_NULL_HANDLE;
-	VkResult err =
-		vkCreateComputePipelines(vk_device, pipelines_cache_vk_cache, 1, &pipeline_create_info,
-			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
-	ERR_FAIL_COND_V_MSG(err, PipelineID(),
-		vformat("Couldn't create Vulkan compute pipelines (VkResult error %d).", err));
-
-	return PipelineID(vk_pipeline);
 }
 
 RDD::QueryPoolID RenderingDeviceDriverVulkan::timestamp_query_pool_create(uint32_t p_query_count)
@@ -8220,637 +8107,767 @@ void RenderingDeviceDriverVulkan::command_insert_breadcrumb(
 #endif
 }
 
-void RenderingDeviceDriverVulkan::on_device_lost() const
+// ---------------------------------------------------------------------------
+// Swapchain
+// ---------------------------------------------------------------------------
+
+using FormatCandidate = Pair<Pair<VkFormat, VkColorSpaceKHR>, RDC::ColorSpace>;
+
+bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(
+	RenderingContextDriver::SurfaceID p_surface, VkFormat& r_format, VkColorSpaceKHR& r_color_space,
+	RDC::ColorSpace& r_rdd_color_space)
 {
-	if (device_functions_GetDeviceFaultInfoEXT == nullptr) {
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "VK_EXT_device_fault not available.");
-		return;
-	}
+	DEV_ASSERT(p_surface != 0);
 
-	VkDeviceFaultCountsEXT fault_counts = {};
-	fault_counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
-	VkResult vkres = device_functions_GetDeviceFaultInfoEXT(vk_device, &fault_counts, nullptr);
+	RenderingContextDriverVulkan::Surface* surface =
+		(RenderingContextDriverVulkan::Surface*)(p_surface);
+	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
 
-	if (vkres != VK_SUCCESS) {
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
-			"vkGetDeviceFaultInfoEXT returned " + itos(vkres) +
-				" when getting fault count, skipping VK_EXT_device_fault report...");
-		return;
-	}
+	// Retrieve the formats supported by the surface.
+	uint32_t format_count = 0;
+	TightLocalVector<VkSurfaceFormatKHR> formats;
+	// Loop until we get the full format list. This shouldn't have to loop more than twice on most
+	// systems.
+	while (true) {
+		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
+			physical_device, std::get<0>(*surface), &format_count, nullptr);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
+			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
 
-	String err_msg;
-	VkDeviceFaultInfoEXT fault_info = {};
-	fault_info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
-	fault_info.pVendorInfos =
-		fault_counts.vendorInfoCount
-			? (VkDeviceFaultVendorInfoEXT*)memalloc(
-				  fault_counts.vendorInfoCount * sizeof(VkDeviceFaultVendorInfoEXT))
-			: nullptr;
-	fault_info.pAddressInfos =
-		fault_counts.addressInfoCount
-			? (VkDeviceFaultAddressInfoEXT*)memalloc(
-				  fault_counts.addressInfoCount * sizeof(VkDeviceFaultAddressInfoEXT))
-			: nullptr;
-	fault_counts.vendorBinarySize = 0;
-	vkres = device_functions_GetDeviceFaultInfoEXT(vk_device, &fault_counts, &fault_info);
-	if (vkres != VK_SUCCESS) {
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
-			"vkGetDeviceFaultInfoEXT returned " + itos(vkres) +
-				" when getting fault info, skipping VK_EXT_device_fault report...");
-	}
-	else {
-		err_msg += "** Report from VK_EXT_device_fault **";
-		err_msg += "\nDescription: " + String(fault_info.description);
-		err_msg += "\nVendor infos:";
-		for (uint32_t vd = 0; vd < fault_counts.vendorInfoCount; ++vd) {
-			const VkDeviceFaultVendorInfoEXT* vendor_info = &fault_info.pVendorInfos[vd];
-			err_msg += "\nInfo " + itos(vd);
-			err_msg += "\n   Description: " + String(vendor_info->description);
-			err_msg += "\n   Fault code : " + itos(vendor_info->vendorFaultCode);
-			err_msg += "\n   Fault data : " + itos(vendor_info->vendorFaultData);
+		formats.resize(format_count);
+		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
+			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
+		if (err == VK_SUCCESS) {
+			break;
 		}
 
-		static constexpr const char* addressTypeNames[] = {
-			"NONE",
-			"READ_INVALID",
-			"WRITE_INVALID",
-			"EXECUTE_INVALID",
-			"INSTRUCTION_POINTER_UNKNOWN",
-			"INSTRUCTION_POINTER_INVALID",
-			"INSTRUCTION_POINTER_FAULT",
-		};
-		err_msg += "\nAddresses info:";
-		for (uint32_t ad = 0; ad < fault_counts.addressInfoCount; ++ad) {
-			const VkDeviceFaultAddressInfoEXT* addr_info = &fault_info.pAddressInfos[ad];
-			// From
-			// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDeviceFaultAddressInfoEXT.html
-			const VkDeviceAddress lower =
-				(addr_info->reportedAddress & ~(addr_info->addressPrecision - 1));
-			const VkDeviceAddress upper =
-				(addr_info->reportedAddress | (addr_info->addressPrecision - 1));
-			err_msg += "\nInfo " + itos(ad);
-			err_msg += "\n   Type            : " + String(addressTypeNames[addr_info->addressType]);
-			err_msg += "\n   Reported address: " + itos(addr_info->reportedAddress);
-			err_msg += "\n   Lower address   : " + itos(lower);
-			err_msg += "\n   Upper address   : " + itos(upper);
-			err_msg += "\n   Precision       : " + itos(addr_info->addressPrecision);
+		ERR_FAIL_COND_V_MSG(err != VK_INCOMPLETE, false,
+			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
+	}
+	formats.resize(format_count);
+
+	// If the format list includes just one entry of VK_FORMAT_UNDEFINED, the surface has no
+	// preferred format.
+	if (format_count == 1 && formats[0].format == VK_FORMAT_UNDEFINED) {
+		r_format = VK_FORMAT_B8G8R8A8_UNORM;
+		r_color_space = formats[0].colorSpace;
+		return true;
+	}
+
+	bool colorspace_supported = context_driver->is_colorspace_supported();
+	bool hdr_output_requested = context_driver->surface_get_hdr_output_enabled(p_surface);
+
+	// Determine which formats to prefer based on the requested capabilities.
+	FixedVector<FormatCandidate, 6> preferred_formats;
+	if (hdr_output_requested) {
+		// Our preferred HDR format is 16-bit float + extended linear.
+		if (context_driver->is_colorspace_externally_managed()) {
+			// When the colorspace is managed externally to the driver we need to disable its color
+			// management. The colorspace which disables color management is
+			// VK_COLOR_SPACE_PASS_THROUGH_EXT.
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
+
+			// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do
+			// not support PASS_THROUGH_EXT.
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
+		}
+		else if (colorspace_supported) {
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 		}
 	}
 
-	_err_print_error(FUNCTION_STR, __FILE__, __LINE__, err_msg);
-
-	if (fault_info.pVendorInfos) {
-		memfree(fault_info.pVendorInfos);
-	}
-	if (fault_info.pAddressInfos) {
-		memfree(fault_info.pAddressInfos);
+	// Some drivers may use wp-color-management even when performing SDR.
+	// https://github.com/godotengine/godot/pull/102987#discussion_r2913373482
+	if (context_driver->is_colorspace_externally_managed()) {
+		preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+		preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
 	}
 
-	_err_print_error(
-		FUNCTION_STR, __FILE__, __LINE__, context_driver->get_driver_and_device_memory_report());
+	// These formats are always considered for SDR.
+	preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+	preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+
+	bool found = false;
+	for (const FormatCandidate& candidate : preferred_formats) {
+		for (uint32_t i = 0; i < format_count; i++) {
+			if (formats[i].format == candidate.first.first &&
+				formats[i].colorSpace == candidate.first.second) {
+				r_format = formats[i].format;
+				r_color_space = formats[i].colorSpace;
+				r_rdd_color_space = candidate.second;
+				found = true;
+				break;
+			}
+		}
+
+		if (found) {
+			break;
+		}
+	}
+
+	// Warnings for when HDR capabilities are requested but not found.
+	if (hdr_output_requested) {
+		if (!colorspace_supported && !context_driver->is_colorspace_externally_managed()) {
+			WARN_PRINT("HDR output requested but the vulkan driver does not support "
+					   "VK_EXT_swapchain_colorspace, falling back to SDR.");
+		}
+
+		if (r_rdd_color_space == RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB) {
+			WARN_PRINT("HDR output requested but no HDR compatible format was found, falling back "
+					   "to SDR.");
+		}
+	}
+
+	return found;
 }
 
-void RenderingDeviceDriverVulkan::print_lost_device_info()
+void RenderingDeviceDriverVulkan::_swap_chain_release(SwapChain* swap_chain)
 {
-#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
-	{
-		String error_msg =
-			"Printing last known breadcrumbs in reverse order (last executed first).";
-		if (!Engine::is_accurate_breadcrumbs_enabled()) {
-			error_msg += "\nSome of them might be inaccurate. Try running with "
-						 "--accurate-breadcrumbs for precise information.";
+	// Destroy views and framebuffers associated to the swapchain's images.
+	for (FramebufferID framebuffer : swap_chain->framebuffers) {
+		framebuffer_free(framebuffer);
+	}
+
+	for (VkImageView view : swap_chain->image_views) {
+		vkDestroyImageView(
+			vk_device, view, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE_VIEW));
+	}
+
+	swap_chain->image_index = UINT_MAX;
+	swap_chain->images.clear();
+	swap_chain->image_views.clear();
+	swap_chain->framebuffers.clear();
+
+	if (swap_chain->vk_swapchain != VK_NULL_HANDLE) {
+#if defined(SWAPPY_FRAME_PACING_ENABLED)
+		if (swappy_frame_pacer_enable) {
+			// Swappy has a bug where the ANativeWindow will be leaked if we call
+			// SwappyVk_destroySwapchain, so we must release it by hand.
+			SwappyVk_setWindow(vk_device, swap_chain->vk_swapchain, nullptr);
+			SwappyVk_destroySwapchain(vk_device, swap_chain->vk_swapchain);
 		}
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, error_msg);
+#endif
+		device_functions_DestroySwapchainKHR(vk_device, swap_chain->vk_swapchain,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SWAPCHAIN_KHR));
+		swap_chain->vk_swapchain = VK_NULL_HANDLE;
 	}
 
-	uint8_t* breadcrumb_ptr = nullptr;
-	VkResult map_result = VK_SUCCESS;
-
-	vmaFlushAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
-		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
-	vmaInvalidateAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
-		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
-	{
-		void* ptr = nullptr;
-		map_result =
-			vmaMapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, &ptr);
-		breadcrumb_ptr = reinterpret_cast<uint8_t*>(ptr);
+	if (swap_chain->render_pass.id != 0) {
+		render_pass_free(swap_chain->render_pass);
+		swap_chain->render_pass = RenderPassID();
 	}
 
-	if (breadcrumb_ptr && map_result == VK_SUCCESS) {
-		uint32_t last_breadcrumb_offset = 0;
+	for (uint32_t i = 0; i < swap_chain->command_queues_acquired.size(); i++) {
+		_recreate_image_semaphore(swap_chain->command_queues_acquired[i],
+			swap_chain->command_queues_acquired_semaphores[i], false);
+	}
+
+	swap_chain->command_queues_acquired.clear();
+	swap_chain->command_queues_acquired_semaphores.clear();
+
+	for (VkSemaphore semaphore : swap_chain->present_semaphores) {
+		vkDestroySemaphore(
+			vk_device, semaphore, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
+	}
+
+	swap_chain->present_semaphores.clear();
+}
+
+RenderingDeviceDriver::SwapChainID RenderingDeviceDriverVulkan::swap_chain_create(
+	RenderingContextDriver::SurfaceID p_surface)
+{
+	DEV_ASSERT(p_surface != 0);
+
+	// Create an empty swap chain until it is resized.
+	SwapChain* swap_chain = memnew(SwapChain);
+	swap_chain->surface = p_surface;
+	return SwapChainID(swap_chain);
+}
+
+Error RenderingDeviceDriverVulkan::swap_chain_resize(
+	CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, uint32_t p_desired_framebuffer_count)
+{
+	DEV_ASSERT(p_cmd_queue.id != 0);
+	DEV_ASSERT(p_swap_chain.id != 0);
+
+	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+
+	// Release all current contents of the swap chain.
+	_swap_chain_release(swap_chain);
+
+	// Validate if the command queue being used supports creating the swap chain for this surface.
+	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
+	if (!context_driver->queue_family_supports_present(
+			physical_device, command_queue->queue_family, swap_chain->surface)) {
+		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Surface is not supported by device. Did the GPU go "
+										"offline? Was the window created on another monitor? Check"
+										"previous errors and try launching with --gpu-validation.");
+	}
+
+	// Retrieve the surface's capabilities.
+	RenderingContextDriverVulkan::Surface* surface =
+		(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
+	VkSurfaceCapabilitiesKHR surface_capabilities = {};
+	VkResult err = functions.GetPhysicalDeviceSurfaceCapabilitiesKHR(
+		physical_device, std::get<0>(*surface), &surface_capabilities);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't get Vulkan surface capabilities (VkResult error %d).", err));
+
+	// No swapchain yet, this is the first time we're creating it.
+	if (!swap_chain->vk_swapchain) {
+		if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {
+			// The current extent is currently undefined, so the current surface width and height
+			// will be clamped to the surface's capabilities. We make sure to overwrite
+			// surface_capabilities.currentExtent.width so that the same check further below does
+			// not clamp to the unswapped surface dimensions on the first run of this function.
+			surface_capabilities.currentExtent.width =
+				CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
+					surface_capabilities.maxImageExtent.width);
+			surface_capabilities.currentExtent.height =
+				CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
+					surface_capabilities.maxImageExtent.height);
+		}
+
+		// We must SWAP() only once otherwise we'll keep ping-ponging between
+		// the right and wrong resolutions after multiple calls to swap_chain_resize().
+		if (surface_capabilities.currentTransform & VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ||
+			surface_capabilities.currentTransform & VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) {
+			// Swap to get identity width and height.
+			SWAP(surface_capabilities.currentExtent.width,
+				surface_capabilities.currentExtent.height);
+		}
+	}
+
+	VkExtent2D extent;
+	if (surface_capabilities.currentExtent.width == 0xFFFFFFFF) {
+		// The current extent is currently undefined, so the current surface width and height will
+		// be clamped to the surface's capabilities. We can only be here on the second call to
+		// swap_chain_resize(), by which time the surface dimensions should already be swapped if
+		// needed.
+		extent.width = CLAMP(std::get<1>(*surface), surface_capabilities.minImageExtent.width,
+			surface_capabilities.maxImageExtent.width);
+		extent.height = CLAMP(std::get<2>(*surface), surface_capabilities.minImageExtent.height,
+			surface_capabilities.maxImageExtent.height);
+	}
+	else {
+		// Grab the dimensions from the current extent.
+		extent = surface_capabilities.currentExtent;
+		std::get<1>(*surface) = extent.width;
+		std::get<2>(*surface) = extent.height;
+	}
+
+	if (std::get<1>(*surface) == 0 || std::get<2>(*surface) == 0) {
+		// The surface doesn't have valid dimensions, so we can't create a swap chain.
+		return ERR_SKIP;
+	}
+
+	// Find what present modes are supported.
+	TightLocalVector<VkPresentModeKHR> present_modes;
+	uint32_t present_modes_count = 0;
+	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
+		physical_device, std::get<0>(*surface), &present_modes_count, nullptr);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
+
+	present_modes.resize(present_modes_count);
+	err = functions.GetPhysicalDeviceSurfacePresentModesKHR(
+		physical_device, std::get<0>(*surface), &present_modes_count, present_modes.ptr());
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't get Vulkan surface present modes (VkResult error %d).", err));
+
+	// Choose the present mode based on the display server setting.
+	VkPresentModeKHR present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
+	String present_mode_name = "Enabled";
+	switch (std::get<3>(*surface)) {
+	case DisplayServerEnums::VSYNC_MAILBOX:
+		present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+		present_mode_name = "Mailbox";
+		break;
+	case DisplayServerEnums::VSYNC_ADAPTIVE:
+		present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+		present_mode_name = "Adaptive";
+		break;
+	case DisplayServerEnums::VSYNC_ENABLED:
+		present_mode = VK_PRESENT_MODE_FIFO_KHR;
+		present_mode_name = "Enabled";
+		break;
+	case DisplayServerEnums::VSYNC_DISABLED:
+		present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+		present_mode_name = "Disabled";
+		break;
+	}
+
+	bool present_mode_available = present_modes.has(present_mode);
+	if (!present_mode_available) {
+		// Present mode is not available, fall back to FIFO which is guaranteed to be supported.
+		WARN_PRINT(vformat(
+			"The requested V-Sync mode %s is not available. Falling back to V-Sync mode Enabled.",
+			present_mode_name));
+		std::get<3>(*surface) = DisplayServerEnums::VSYNC_ENABLED;
+		present_mode = VkPresentModeKHR::VK_PRESENT_MODE_FIFO_KHR;
+	}
+
+	// Clamp the desired image count to the surface's capabilities.
+	uint32_t desired_swapchain_images =
+		MAX(p_desired_framebuffer_count, surface_capabilities.minImageCount);
+	if (surface_capabilities.maxImageCount > 0) {
+		// Only clamp to the max image count if it's defined. A max image count of 0 means there's
+		// no upper limit to the amount of images.
+		desired_swapchain_images =
+			MIN(desired_swapchain_images, surface_capabilities.maxImageCount);
+	}
+
+	// Refer to the comment in command_queue_present() for more details.
+	VkSurfaceTransformFlagBitsKHR surface_transform_bits = surface_capabilities.currentTransform;
+
+	VkCompositeAlphaFlagBitsKHR composite_alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	if (OS::is_layered_allowed() ||
+		!(surface_capabilities.supportedCompositeAlpha & composite_alpha)) {
+		// Find a supported composite alpha mode - one of these is guaranteed to be set.
+		VkCompositeAlphaFlagBitsKHR composite_alpha_flags[4] = {
+			VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+			VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
+
+		for (uint32_t i = 0; i < ARRAY_SIZE(composite_alpha_flags); i++) {
+			if (surface_capabilities.supportedCompositeAlpha & composite_alpha_flags[i]) {
+				composite_alpha = composite_alpha_flags[i];
+				break;
+			}
+		}
+		has_comp_alpha[(uint64_t)p_cmd_queue.id] =
+			(composite_alpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+	}
+
+	// Determine the format and color space for the swap chain.
+	VkFormat format = VK_FORMAT_UNDEFINED;
+	VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+	RDC::ColorSpace rdc_color_space = RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB;
+	if (!_determine_swap_chain_format(swap_chain->surface, format, color_space, rdc_color_space)) {
+		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Vulkan surface did not return any valid formats.");
+	}
+	else {
+		swap_chain->format = format;
+		swap_chain->color_space = color_space;
+		swap_chain->rdd_color_space = rdc_color_space;
+	}
+
+	VkSwapchainCreateInfoKHR swap_create_info = {};
+	swap_create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+	swap_create_info.surface = std::get<0>(*surface);
+	swap_create_info.minImageCount = desired_swapchain_images;
+	swap_create_info.imageFormat = swap_chain->format;
+	swap_create_info.imageColorSpace = swap_chain->color_space;
+	swap_create_info.imageExtent = extent;
+	swap_create_info.imageArrayLayers = 1;
+	swap_create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	swap_create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	swap_create_info.preTransform = surface_transform_bits;
+	switch (swap_create_info.preTransform) {
+	case VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR:
+		swap_chain->pre_transform_rotation_degrees = 0;
+		break;
+	case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:
+		swap_chain->pre_transform_rotation_degrees = 90;
+		break;
+	case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR:
+		swap_chain->pre_transform_rotation_degrees = 180;
+		break;
+	case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR:
+		swap_chain->pre_transform_rotation_degrees = 270;
+		break;
+	default:
+		WARN_PRINT("Unexpected swap_create_info.preTransform = " +
+				   itos(swap_create_info.preTransform) + ".");
+		swap_chain->pre_transform_rotation_degrees = 0;
+		break;
+	}
+	swap_create_info.compositeAlpha = composite_alpha;
+	swap_create_info.presentMode = present_mode;
+	swap_create_info.clipped = true;
+	err = device_functions_CreateSwapchainKHR(vk_device, &swap_create_info,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SWAPCHAIN_KHR), &swap_chain->vk_swapchain);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't create Vulkan swapchain (VkResult error %d).", err));
+
+#if defined(SWAPPY_FRAME_PACING_ENABLED)
+	if (swappy_frame_pacer_enable) {
+		SwappyVk_initAndGetRefreshCycleDuration(get_jni_env(),
+			OS_Android::get_godot_java()->get_activity(),
+			physical_device, vk_device, swap_chain->vk_swapchain, &swap_chain->refresh_duration);
+		SwappyVk_setWindow(vk_device, swap_chain->vk_swapchain,
+			OS_Android::get_native_window());
+		SwappyVk_setSwapIntervalNS(
+			vk_device, swap_chain->vk_swapchain, swap_chain->refresh_duration);
+
+		enum SwappyModes
 		{
-			_err_print_error_asap(
-				"Searching last breadcrumb. We've sent up to ID: " + itos(breadcrumb_id - 1u));
+			PIPELINE_FORCED_ON,
+			AUTO_FPS_PIPELINE_FORCED_ON,
+			AUTO_FPS_AUTO_PIPELINE,
+		};
 
-			// Scan the whole buffer to find the offset with the highest ID.
-			// That means that was the last one to be written.
-			//
-			// We use "breadcrumb_id - id" to account for wraparound.
-			// e.g. breadcrumb_id = 2 and id = 4294967294; then 2 - 4294967294 = 4.
-			// The one with the smallest difference is the closest to breadcrumb_id, which means
-			// it's the last written command.
-			uint32_t biggest_id = 0u;
-			uint32_t smallest_id_diff = std::numeric_limits<uint32_t>::max();
-			const uint32_t* breadcrumb_ptr32 = reinterpret_cast<const uint32_t*>(breadcrumb_ptr);
-			for (size_t i = 0u; i < BREADCRUMB_BUFFER_ENTRIES; ++i) {
-				const uint32_t id = breadcrumb_ptr32[i * 2u];
-				const uint32_t id_diff = breadcrumb_id - id;
-				if (id_diff < smallest_id_diff) {
-					biggest_id = i;
-					smallest_id_diff = id_diff;
-				}
-			}
-
-			_err_print_error_asap(
-				"Last breadcrumb ID found: " + itos(breadcrumb_ptr32[biggest_id * 2u]));
-
-			last_breadcrumb_offset = biggest_id * sizeof(uint32_t) * 2u;
+		switch (swappy_mode) {
+		case PIPELINE_FORCED_ON:
+			SwappyVk_setAutoSwapInterval(true);
+			SwappyVk_setAutoPipelineMode(true);
+			break;
+		case AUTO_FPS_PIPELINE_FORCED_ON:
+			SwappyVk_setAutoSwapInterval(true);
+			SwappyVk_setAutoPipelineMode(false);
+			break;
+		case AUTO_FPS_AUTO_PIPELINE:
+			SwappyVk_setAutoSwapInterval(false);
+			SwappyVk_setAutoPipelineMode(false);
+			break;
 		}
+	}
+#endif
 
-		const size_t entries_to_print = 8u; // Note: The value is arbitrary.
-		for (size_t i = 0u; i < entries_to_print; ++i) {
-			const uint32_t last_breadcrumb = *reinterpret_cast<uint32_t*>(
-				breadcrumb_ptr + last_breadcrumb_offset + sizeof(uint32_t));
-			const uint32_t phase = last_breadcrumb & uint32_t(~((1 << 16) - 1));
-			const uint32_t user_data = last_breadcrumb & ((1 << 16) - 1);
-			String error_msg = "Last known breadcrumb: ";
+	uint32_t image_count = 0;
+	err = device_functions_GetSwapchainImagesKHR(
+		vk_device, swap_chain->vk_swapchain, &image_count, nullptr);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't get Vulkan swapchain images (VkResult error %d).", err));
 
-			switch (phase) {
-			case RDC::BreadcrumbMarker::ALPHA_PASS:
-				error_msg += "ALPHA_PASS";
-				break;
-			case RDC::BreadcrumbMarker::BLIT_PASS:
-				error_msg += "BLIT_PASS";
-				break;
-			case RDC::BreadcrumbMarker::DEBUG_PASS:
-				error_msg += "DEBUG_PASS";
-				break;
-			case RDC::BreadcrumbMarker::LIGHTMAPPER_PASS:
-				error_msg += "LIGHTMAPPER_PASS";
-				break;
-			case RDC::BreadcrumbMarker::OPAQUE_PASS:
-				error_msg += "OPAQUE_PASS";
-				break;
-			case RDC::BreadcrumbMarker::POST_PROCESSING_PASS:
-				error_msg += "POST_PROCESSING_PASS";
-				break;
-			case RDC::BreadcrumbMarker::REFLECTION_PROBES:
-				error_msg += "REFLECTION_PROBES";
-				break;
-			case RDC::BreadcrumbMarker::SHADOW_PASS_CUBE:
-				error_msg += "SHADOW_PASS_CUBE";
-				break;
-			case RDC::BreadcrumbMarker::SHADOW_PASS_DIRECTIONAL:
-				error_msg += "SHADOW_PASS_DIRECTIONAL";
-				break;
-			case RDC::BreadcrumbMarker::SKY_PASS:
-				error_msg += "SKY_PASS";
-				break;
-			case RDC::BreadcrumbMarker::TRANSPARENT_PASS:
-				error_msg += "TRANSPARENT_PASS";
-				break;
-			case RDC::BreadcrumbMarker::UI_PASS:
-				error_msg += "UI_PASS";
-				break;
-			default:
-				error_msg += "UNKNOWN_BREADCRUMB(" + itos((uint32_t)phase) + ')';
-				break;
-			}
+	swap_chain->images.resize(image_count);
+	err = device_functions_GetSwapchainImagesKHR(
+		vk_device, swap_chain->vk_swapchain, &image_count, swap_chain->images.ptr());
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't get Vulkan swapchain images (VkResult error %d).", err));
 
-			if (user_data != 0) {
-				error_msg += " | User data: " + itos(user_data);
-			}
+	VkImageViewCreateInfo view_create_info = {};
+	view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	view_create_info.format = swap_chain->format;
+	view_create_info.components.r = VK_COMPONENT_SWIZZLE_R;
+	view_create_info.components.g = VK_COMPONENT_SWIZZLE_G;
+	view_create_info.components.b = VK_COMPONENT_SWIZZLE_B;
+	view_create_info.components.a = VK_COMPONENT_SWIZZLE_A;
+	view_create_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	view_create_info.subresourceRange.levelCount = 1;
+	view_create_info.subresourceRange.layerCount = 1;
 
-			_err_print_error_asap(error_msg);
+	swap_chain->image_views.reserve(image_count);
 
-			if (last_breadcrumb_offset == 0u) {
-				// Decrement last_breadcrumb_idx, wrapping underflow.
-				last_breadcrumb_offset = BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u;
-			}
-			last_breadcrumb_offset -= sizeof(uint32_t) * 2u;
-		}
+	VkImageView image_view;
+	for (uint32_t i = 0; i < image_count; i++) {
+		view_create_info.image = swap_chain->images[i];
+		err = vkCreateImageView(vk_device, &view_create_info,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_IMAGE_VIEW), &image_view);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+			vformat(
+				"Couldn't create Vulkan image view for swapchain image (VkResult error %d).", err));
 
-		vmaUnmapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle);
-		breadcrumb_ptr = nullptr;
+		swap_chain->image_views.push_back(image_view);
+	}
+
+	swap_chain->framebuffers.reserve(image_count);
+
+	// Create the render pass for the chosen format.
+	VkAttachmentDescription2KHR attachment = {};
+	attachment.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2_KHR;
+	attachment.format = format;
+	attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+	VkAttachmentReference2KHR color_reference = {};
+	color_reference.sType = VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR;
+	color_reference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+	VkSubpassDescription2KHR subpass = {};
+	subpass.sType = VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2_KHR;
+	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+	subpass.colorAttachmentCount = 1;
+	subpass.pColorAttachments = &color_reference;
+
+	VkRenderPassCreateInfo2KHR pass_info = {};
+	pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2_KHR;
+	pass_info.attachmentCount = 1;
+	pass_info.pAttachments = &attachment;
+	pass_info.subpassCount = 1;
+	pass_info.pSubpasses = &subpass;
+
+	VkRenderPass vk_render_pass = VK_NULL_HANDLE;
+	err = _create_render_pass(vk_device, &pass_info,
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS), &vk_render_pass);
+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+		vformat("Couldn't create Vulkan render pass for swapchain (VkResult error %d).", err));
+
+	RenderPassInfo* render_pass_info =
+		VersatileResource::allocate<RenderPassInfo>(resources_allocator);
+	render_pass_info->first = vk_render_pass;
+	render_pass_info->second = false;
+
+	DEV_ASSERT(swap_chain->render_pass.id == 0);
+	swap_chain->render_pass = RenderPassID(render_pass_info);
+
+	VkFramebufferCreateInfo fb_create_info = {};
+	fb_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+	fb_create_info.renderPass = vk_render_pass;
+	fb_create_info.attachmentCount = 1;
+	fb_create_info.width = std::get<1>(*surface);
+	fb_create_info.height = std::get<2>(*surface);
+	fb_create_info.layers = 1;
+
+	VkFramebuffer vk_framebuffer;
+	for (uint32_t i = 0; i < image_count; i++) {
+		fb_create_info.pAttachments = &swap_chain->image_views[i];
+		err = vkCreateFramebuffer(vk_device, &fb_create_info,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FRAMEBUFFER), &vk_framebuffer);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, ERR_CANT_CREATE,
+			vformat("Couldn't create Vulkan framebuffer for swapchain image (VkResult error %d).",
+				err));
+
+		Framebuffer* framebuffer = memnew(Framebuffer);
+		framebuffer->first.first = vk_framebuffer;
+		framebuffer->second.first = swap_chain->images[i];
+		framebuffer->second.second.first = view_create_info.subresourceRange;
+		swap_chain->framebuffers.push_back(RDD::FramebufferID(framebuffer));
+	}
+
+	VkSemaphore vk_semaphore = VK_NULL_HANDLE;
+	for (uint32_t i = 0; i < image_count; i++) {
+		VkSemaphoreCreateInfo create_info = {};
+		create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+
+		err = vkCreateSemaphore(vk_device, &create_info,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &vk_semaphore);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
+			vformat(
+				"Couldn't create Vulkan semaphore for swapchain image (VkResult error %d).", err));
+
+		swap_chain->present_semaphores.push_back(vk_semaphore);
+	}
+
+	// Once everything's been created correctly, indicate the surface no longer needs to be resized.
+	context_driver->surface_set_needs_resize(swap_chain->surface, false);
+
+	return OK;
+}
+
+RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
+	CommandQueueID p_cmd_queue, SwapChainID p_swap_chain, bool& r_resize_required)
+{
+	DEV_ASSERT(p_cmd_queue);
+	DEV_ASSERT(p_swap_chain);
+
+	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	if ((swap_chain->vk_swapchain == VK_NULL_HANDLE) ||
+		context_driver->surface_get_needs_resize(swap_chain->surface)) {
+		// The surface does not have a valid swap chain or it indicates it requires a resize.
+		r_resize_required = true;
+		return FramebufferID();
+	}
+
+	VkResult err;
+	VkSemaphore semaphore = VK_NULL_HANDLE;
+	uint32_t semaphore_index = 0;
+	if (command_queue->free_image_semaphores.is_empty()) {
+		// Add a new semaphore if none are free.
+		VkSemaphoreCreateInfo create_info = {};
+		create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+		err = vkCreateSemaphore(vk_device, &create_info,
+			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE), &semaphore);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FramebufferID(),
+			vformat("Couldn't create Vulkan semaphore for acquiring swapchain image (VkResult "
+					"error %d).",
+				err));
+
+		semaphore_index = command_queue->image_semaphores.size();
+		command_queue->image_semaphores.push_back(semaphore);
+		command_queue->image_semaphores_swap_chains.push_back(swap_chain);
 	}
 	else {
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__,
-			"Couldn't map breadcrumb buffer. VkResult = " + itos(map_result));
+		// Pick a free semaphore.
+		uint32_t free_index = command_queue->free_image_semaphores.size() - 1;
+		semaphore_index = command_queue->free_image_semaphores[free_index];
+		command_queue->image_semaphores_swap_chains[semaphore_index] = swap_chain;
+		command_queue->free_image_semaphores.remove_at(free_index);
+		semaphore = command_queue->image_semaphores[semaphore_index];
 	}
-#endif
-	on_device_lost();
+
+	// Store in the swap chain the acquired semaphore.
+	swap_chain->command_queues_acquired.push_back(command_queue);
+	swap_chain->command_queues_acquired_semaphores.push_back(semaphore_index);
+
+	err = device_functions_AcquireNextImageKHR(vk_device, swap_chain->vk_swapchain, UINT64_MAX,
+		semaphore, VK_NULL_HANDLE, &swap_chain->image_index);
+	if (err == VK_ERROR_OUT_OF_DATE_KHR) {
+		// Out of date leaves the semaphore in a signaled state that will never finish, so it's
+		// necessary to recreate it.
+		bool semaphore_recreated = _recreate_image_semaphore(command_queue, semaphore_index, true);
+		ERR_FAIL_COND_V_MSG(!semaphore_recreated, FramebufferID(),
+			"Couldn't recreate Vulkan semaphore after swapchain becoming out of date.");
+
+		// Swap chain is out of date and must be recreated.
+		r_resize_required = true;
+		return FramebufferID();
+	}
+	else if (err != VK_SUCCESS && err != VK_SUBOPTIMAL_KHR) {
+		// Swap chain failed to present but the reason is unknown.
+		// Refer to the comment in command_queue_present() as to why VK_SUBOPTIMAL_KHR is handled
+		// the same as VK_SUCCESS.
+		return FramebufferID();
+	}
+
+	// Indicate the command queue should wait on these semaphores on the next submission and that it
+	// should indicate they're free again on the next fence.
+	command_queue->pending_semaphores_for_execute.push_back(semaphore_index);
+	command_queue->pending_semaphores_for_fence.push_back(semaphore_index);
+
+	// Return the corresponding framebuffer to the new current image.
+	FramebufferID framebuffer_id = swap_chain->framebuffers[swap_chain->image_index];
+	Framebuffer* framebuffer = (Framebuffer*)(framebuffer_id.id);
+	framebuffer->second.second.second = true;
+	return framebuffer_id;
 }
 
-inline String RenderingDeviceDriverVulkan::get_vulkan_result(VkResult err)
+RDD::RenderPassID RenderingDeviceDriverVulkan::swap_chain_get_render_pass(SwapChainID p_swap_chain)
 {
-#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
-	if (err == VK_ERROR_OUT_OF_HOST_MEMORY) {
-		return "VK_ERROR_OUT_OF_HOST_MEMORY";
-	}
-	else if (err == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-		return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
-	}
-	else if (err == VK_ERROR_DEVICE_LOST) {
-		return "VK_ERROR_DEVICE_LOST";
-	}
-	else if (err == VK_ERROR_SURFACE_LOST_KHR) {
-		return "VK_ERROR_SURFACE_LOST_KHR";
-	}
-	else if (err == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) {
-		return "VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT";
-	}
-#endif
-	return itos(err);
+	DEV_ASSERT(p_swap_chain.id != 0);
+
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	return swap_chain->render_pass;
 }
 
-void RenderingDeviceDriverVulkan::begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn)
+int RenderingDeviceDriverVulkan::swap_chain_get_pre_rotation_degrees(SwapChainID p_swap_chain)
 {
-	// Per-frame segments are not required in Vulkan.
+	DEV_ASSERT(p_swap_chain.id != 0);
+
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	return swap_chain->pre_transform_rotation_degrees;
 }
 
-void RenderingDeviceDriverVulkan::end_segment()
+RDC::DataFormat RenderingDeviceDriverVulkan::swap_chain_get_format(SwapChainID p_swap_chain)
 {
-	// Per-frame segments are not required in Vulkan.
-}
+	DEV_ASSERT(p_swap_chain.id != 0);
 
-void RenderingDeviceDriverVulkan::set_object_name(
-	ObjectType p_type, ID p_driver_id, const String& p_name)
-{
-	switch (p_type) {
-	case OBJECT_TYPE_TEXTURE: {
-		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
-		if (tex_info->alloc_handle) {
-			_set_object_name(
-				VK_OBJECT_TYPE_IMAGE, (uint64_t)tex_info->vk_view_create_info.image, p_name);
-		}
-		_set_object_name(VK_OBJECT_TYPE_IMAGE_VIEW, (uint64_t)tex_info->vk_view, p_name + " View");
-	} break;
-	case OBJECT_TYPE_SAMPLER: {
-		_set_object_name(VK_OBJECT_TYPE_SAMPLER, p_driver_id.id, p_name);
-	} break;
-	case OBJECT_TYPE_BUFFER: {
-		const BufferInfo* buf_info = (const BufferInfo*)p_driver_id.id;
-		_set_object_name(VK_OBJECT_TYPE_BUFFER, (uint64_t)buf_info->vk_buffer, p_name);
-		if (buf_info->vk_view) {
-			_set_object_name(
-				VK_OBJECT_TYPE_BUFFER_VIEW, (uint64_t)buf_info->vk_view, p_name + " View");
-		}
-	} break;
-	case OBJECT_TYPE_SHADER: {
-		const ShaderInfo* shader_info = (const ShaderInfo*)p_driver_id.id;
-		for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
-			_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
-				(uint64_t)shader_info->vk_descriptor_set_layouts[i], p_name);
-		}
-		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)shader_info->vk_pipeline_layout,
-			p_name + " Pipeline Layout");
-	} break;
-	case OBJECT_TYPE_UNIFORM_SET: {
-		const UniformSetInfo* usi = (const UniformSetInfo*)p_driver_id.id;
-		_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET, (uint64_t)usi->first.first, p_name);
-	} break;
-	case OBJECT_TYPE_PIPELINE: {
-		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
-	} break;
-	case OBJECT_TYPE_ACCELERATION_STRUCTURE: {
-		DEV_ASSERT(false);
-	} break;
-	case OBJECT_TYPE_RAYTRACING_PIPELINE: {
-		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
-	} break;
-	default: {
-		DEV_ASSERT(false);
-	}
-	}
-}
-
-uint64_t RenderingDeviceDriverVulkan::get_resource_native_handle(
-	RDC::DriverResource p_type, ID p_driver_id)
-{
-	switch (p_type) {
-	case RDC::DRIVER_RESOURCE_LOGICAL_DEVICE: {
-		return (uint64_t)vk_device;
-	}
-	case RDC::DRIVER_RESOURCE_PHYSICAL_DEVICE: {
-		return (uint64_t)physical_device;
-	}
-	case RDC::DRIVER_RESOURCE_TOPMOST_OBJECT: {
-		return (uint64_t)context_driver->instance_get();
-	}
-	case RDC::DRIVER_RESOURCE_COMMAND_QUEUE: {
-		const CommandQueue* queue_info = (const CommandQueue*)p_driver_id.id;
-		return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].first.first;
-	}
-	case RDC::DRIVER_RESOURCE_QUEUE_FAMILY: {
-		return uint32_t(p_driver_id.id) - 1;
-	}
-	case RDC::DRIVER_RESOURCE_TEXTURE: {
-		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
-		return (uint64_t)tex_info->vk_view_create_info.image;
-	}
-	case RDC::DRIVER_RESOURCE_TEXTURE_VIEW: {
-		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
-		return (uint64_t)tex_info->vk_view;
-	}
-	case RDC::DRIVER_RESOURCE_TEXTURE_DATA_FORMAT: {
-		const TextureInfo* tex_info = (const TextureInfo*)p_driver_id.id;
-		return (uint64_t)tex_info->vk_view_create_info.format;
-	}
-	case RDC::DRIVER_RESOURCE_SAMPLER:
-	case RDC::DRIVER_RESOURCE_UNIFORM_SET:
-	case RDC::DRIVER_RESOURCE_BUFFER:
-	case RDC::DRIVER_RESOURCE_COMPUTE_PIPELINE:
-	case RDC::DRIVER_RESOURCE_RENDER_PIPELINE: {
-		return p_driver_id.id;
-	}
-	default: {
-		return 0;
-	}
-	}
-}
-
-uint64_t RenderingDeviceDriverVulkan::get_total_memory_used()
-{
-	const VkPhysicalDeviceMemoryProperties* memory_properties = nullptr;
-	vmaGetMemoryProperties(allocator, &memory_properties);
-
-	VmaBudget* budgets = ALLOCA_ARRAY(VmaBudget, memory_properties->memoryHeapCount);
-	vmaGetHeapBudgets(allocator, budgets);
-
-	uint64_t total_memory_used = 0;
-	for (uint32_t i = 0; i < memory_properties->memoryHeapCount; i++) {
-		total_memory_used += budgets[i].statistics.allocationBytes;
-	}
-
-	return total_memory_used;
-}
-
-uint64_t RenderingDeviceDriverVulkan::get_lazily_memory_used()
-{
-	return vmaCalculateLazilyAllocatedBytes(allocator);
-}
-
-uint64_t RenderingDeviceDriverVulkan::limit_get(RDC::Limit p_limit)
-{
-	const VkPhysicalDeviceLimits& limits = physical_device_properties.limits;
-	uint64_t safe_unbounded = ((uint64_t)1 << 30);
-	switch (p_limit) {
-	case RDC::LIMIT_MAX_BOUND_UNIFORM_SETS:
-		return limits.maxBoundDescriptorSets;
-	case RDC::LIMIT_MAX_FRAMEBUFFER_COLOR_ATTACHMENTS:
-		return limits.maxColorAttachments;
-	case RDC::LIMIT_MAX_TEXTURES_PER_UNIFORM_SET:
-		return limits.maxDescriptorSetSampledImages;
-	case RDC::LIMIT_MAX_SAMPLERS_PER_UNIFORM_SET:
-		return limits.maxDescriptorSetSamplers;
-	case RDC::LIMIT_MAX_STORAGE_BUFFERS_PER_UNIFORM_SET:
-		return limits.maxDescriptorSetStorageBuffers;
-	case RDC::LIMIT_MAX_STORAGE_IMAGES_PER_UNIFORM_SET:
-		return limits.maxDescriptorSetStorageImages;
-	case RDC::LIMIT_MAX_UNIFORM_BUFFERS_PER_UNIFORM_SET:
-		return limits.maxDescriptorSetUniformBuffers;
-	case RDC::LIMIT_MAX_DRAW_INDEXED_INDEX:
-		return limits.maxDrawIndexedIndexValue;
-	case RDC::LIMIT_MAX_FRAMEBUFFER_HEIGHT:
-		return limits.maxFramebufferHeight;
-	case RDC::LIMIT_MAX_FRAMEBUFFER_WIDTH:
-		return limits.maxFramebufferWidth;
-	case RDC::LIMIT_MAX_TEXTURE_ARRAY_LAYERS:
-		return limits.maxImageArrayLayers;
-	case RDC::LIMIT_MAX_TEXTURE_SIZE_1D:
-		return limits.maxImageDimension1D;
-	case RDC::LIMIT_MAX_TEXTURE_SIZE_2D:
-		return limits.maxImageDimension2D;
-	case RDC::LIMIT_MAX_TEXTURE_SIZE_3D:
-		return limits.maxImageDimension3D;
-	case RDC::LIMIT_MAX_TEXTURE_SIZE_CUBE:
-		return limits.maxImageDimensionCube;
-	case RDC::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE:
-		return limits.maxPerStageDescriptorSampledImages;
-	case RDC::LIMIT_MAX_SAMPLERS_PER_SHADER_STAGE:
-		return limits.maxPerStageDescriptorSamplers;
-	case RDC::LIMIT_MAX_STORAGE_BUFFERS_PER_SHADER_STAGE:
-		return limits.maxPerStageDescriptorStorageBuffers;
-	case RDC::LIMIT_MAX_STORAGE_IMAGES_PER_SHADER_STAGE:
-		return limits.maxPerStageDescriptorStorageImages;
-	case RDC::LIMIT_MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE:
-		return limits.maxPerStageDescriptorUniformBuffers;
-	case RDC::LIMIT_MAX_PUSH_CONSTANT_SIZE:
-		return limits.maxPushConstantsSize;
-	case RDC::LIMIT_MAX_UNIFORM_BUFFER_SIZE:
-		return limits.maxUniformBufferRange;
-	case RDC::LIMIT_MAX_VERTEX_INPUT_ATTRIBUTE_OFFSET:
-		return limits.maxVertexInputAttributeOffset;
-	case RDC::LIMIT_MAX_VERTEX_INPUT_ATTRIBUTES:
-		return limits.maxVertexInputAttributes;
-	case RDC::LIMIT_MAX_VERTEX_INPUT_BINDINGS:
-		return limits.maxVertexInputBindings;
-	case RDC::LIMIT_MAX_VERTEX_INPUT_BINDING_STRIDE:
-		return limits.maxVertexInputBindingStride;
-	case RDC::LIMIT_MIN_UNIFORM_BUFFER_OFFSET_ALIGNMENT:
-		return limits.minUniformBufferOffsetAlignment;
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_X:
-		return limits.maxComputeWorkGroupCount[0];
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_Y:
-		return limits.maxComputeWorkGroupCount[1];
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_COUNT_Z:
-		return limits.maxComputeWorkGroupCount[2];
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_INVOCATIONS:
-		return limits.maxComputeWorkGroupInvocations;
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_X:
-		return limits.maxComputeWorkGroupSize[0];
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_Y:
-		return limits.maxComputeWorkGroupSize[1];
-	case RDC::LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_Z:
-		return limits.maxComputeWorkGroupSize[2];
-	case RDC::LIMIT_MAX_COMPUTE_SHARED_MEMORY_SIZE:
-		return limits.maxComputeSharedMemorySize;
-	case RDC::LIMIT_MAX_VIEWPORT_DIMENSIONS_X:
-		return limits.maxViewportDimensions[0];
-	case RDC::LIMIT_MAX_VIEWPORT_DIMENSIONS_Y:
-		return limits.maxViewportDimensions[1];
-	case RDC::LIMIT_SUBGROUP_SIZE:
-		return subgroup_capabilities_size;
-	case RDC::LIMIT_SUBGROUP_MIN_SIZE:
-		return subgroup_capabilities_min_size;
-	case RDC::LIMIT_SUBGROUP_MAX_SIZE:
-		return subgroup_capabilities_max_size;
-	case RDC::LIMIT_SUBGROUP_IN_SHADERS:
-		return subgroup_capabilities_supported_stages_flags_rd();
-	case RDC::LIMIT_SUBGROUP_OPERATIONS:
-		return subgroup_capabilities_supported_operations_flags_rd();
-	case RDC::LIMIT_MAX_SHADER_VARYINGS:
-		// The Vulkan spec states that built in varyings like gl_FragCoord should count against
-		// this, but in practice, that doesn't seem to be the case. The validation layers don't even
-		// complain.
-		return MIN(limits.maxVertexOutputComponents / 4, limits.maxFragmentInputComponents / 4);
-	default: {
-#ifdef DEV_ENABLED
-		WARN_PRINT("Returning maximum value for unknown limit " + itos(p_limit) + ".");
-#endif
-		return safe_unbounded;
-	}
-	}
-}
-
-uint64_t RenderingDeviceDriverVulkan::api_trait_get(ApiTrait p_trait)
-{
-	switch (p_trait) {
-	case API_TRAIT_TEXTURE_TRANSFER_ALIGNMENT:
-		return (uint64_t)MAX(
-			(uint64_t)16, physical_device_properties.limits.optimalBufferCopyOffsetAlignment);
-	case API_TRAIT_SHADER_CHANGE_INVALIDATION:
-		return (uint64_t)SHADER_CHANGE_INVALIDATION_INCOMPATIBLE_SETS_PLUS_CASCADE;
-	case API_TRAIT_ACCELERATION_STRUCTURE_INSTANCE_SIZE:
-		return sizeof(VkAccelerationStructureInstanceKHR);
-	case API_TRAIT_SHADER_GROUP_HANDLE_SIZE:
-		return raytracing_capabilities_shader_group_handle_size;
-	case API_TRAIT_SHADER_GROUP_HANDLE_ALIGNMENT:
-		return raytracing_capabilities_shader_group_handle_alignment;
-	case API_TRAIT_SHADER_GROUP_BASE_ALIGNMENT:
-		return raytracing_capabilities_shader_group_base_alignment;
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	switch (swap_chain->format) {
+	case VK_FORMAT_B8G8R8A8_UNORM:
+		return RDC::DATA_FORMAT_B8G8R8A8_UNORM;
+	case VK_FORMAT_R8G8B8A8_UNORM:
+		return RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+	case VK_FORMAT_R16G16B16A16_SFLOAT:
+		return RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
 	default:
-		return RenderingDeviceDriver::api_trait_get(p_trait);
+		DEV_ASSERT(false && "Unknown swap chain format.");
+		return RDC::DATA_FORMAT_MAX;
 	}
 }
 
-bool RenderingDeviceDriverVulkan::has_feature(RDC::Features p_feature)
+RDC::ColorSpace RenderingDeviceDriverVulkan::swap_chain_get_color_space(SwapChainID p_swap_chain)
 {
-	switch (p_feature) {
-	case RDC::SUPPORTS_HALF_FLOAT:
-		return shader_capabilities_shader_float16_is_supported &&
-			   physical_device_features.shaderInt16 &&
-			   storage_buffer_capabilities_storage_buffer_16_bit_access_is_supported;
-	case RDC::SUPPORTS_FRAGMENT_SHADER_WITH_ONLY_SIDE_EFFECTS:
-		return true;
-	case RDC::SUPPORTS_BUFFER_DEVICE_ADDRESS:
-		return buffer_device_address_support;
-	case RDC::SUPPORTS_IMAGE_ATOMIC_32_BIT:
-#if (defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED))
-		// MoltenVK has previously had issues with 32-bit atomics on images.
-		return false;
-#else
-		return true;
-#endif
-	case RDC::SUPPORTS_VULKAN_MEMORY_MODEL:
-		return vulkan_memory_model_support && vulkan_memory_model_device_scope_support;
-	case RDC::SUPPORTS_FRAMEBUFFER_DEPTH_RESOLVE:
-		return framebuffer_depth_resolve;
-	case RDC::SUPPORTS_POINT_SIZE:
-		return true;
-	case RDC::SUPPORTS_RAY_QUERY:
-		return acceleration_structure_capabilities_acceleration_structure_support &&
-			   ray_query_support;
-	case RDC::SUPPORTS_RAYTRACING_PIPELINE:
-		return acceleration_structure_capabilities_acceleration_structure_support &&
-			   raytracing_capabilities_raytracing_pipeline_support;
-	case RDC::SUPPORTS_HDR_OUTPUT:
-#if defined(WINDOWS_ENABLED)
-		// When using a Vulkan swapchain on Windows, some configurations
-		// involving integrated GPU hardware do not function correctly
-		// with HDR output.
-		return false;
-#elif defined(APPLE_EMBEDDED_ENABLED)
-		// HDR output with Vulkan currently does not function correctly on iOS. (Tested on iPhone 13
-		// Pro, iOS 26.3.1(a))
-		return false;
-#else
-		return context_driver->is_colorspace_supported();
-#endif // defined(WINDOWS_ENABLED)
-	default:
+	DEV_ASSERT(p_swap_chain.id != 0);
+
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	return swap_chain->rdd_color_space;
+}
+
+bool RenderingDeviceDriverVulkan::swap_chain_get_hdr_output_supported(SwapChainID p_swap_chain)
+{
+	DEV_ASSERT(p_swap_chain.id != 0);
+
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	RenderingContextDriverVulkan::Surface* surface =
+		(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
+	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
+
+	// Retrieve the formats supported by the surface.
+	uint32_t format_count = 0;
+	TightLocalVector<VkSurfaceFormatKHR> formats;
+	while (true) {
+		VkResult err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
+			physical_device, std::get<0>(*surface), &format_count, nullptr);
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
+			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
+
+		formats.resize(format_count);
+		err = functions.GetPhysicalDeviceSurfaceFormatsKHR(
+			physical_device, std::get<0>(*surface), &format_count, formats.ptr());
+		if (err == VK_SUCCESS) {
+			break;
+		}
+
+		ERR_FAIL_COND_V_MSG(err != VK_INCOMPLETE, false,
+			vformat("Couldn't retrieve Vulkan surface formats (VkResult error %d).", err));
+	}
+	formats.resize(format_count);
+
+	// If the format list includes just one entry of VK_FORMAT_UNDEFINED, the surface has no
+	// preferred format. Just to be safe, we assume this means HDR will not be supported.
+	if (format_count == 1 && formats[0].format == VK_FORMAT_UNDEFINED) {
 		return false;
 	}
-}
 
-const RDD::MultiviewCapabilities& RenderingDeviceDriverVulkan::get_multiview_capabilities()
-{
-	return multiview_capabilities;
-}
+	bool colorspace_supported = context_driver->is_colorspace_supported();
 
-const RDD::FragmentShadingRateCapabilities&
-RenderingDeviceDriverVulkan::get_fragment_shading_rate_capabilities()
-{
-	return fsr_capabilities;
-}
+	// Determine which formats to prefer based on the requested capabilities.
+	// Our preferred HDR format is 16-bit float + extended linear.
+	FixedVector<FormatCandidate, 2> hdr_formats;
+	if (context_driver->is_colorspace_externally_managed()) {
+		// When the colorspace is managed externally to the driver we need to disable its color
+		// management. The colorspace which disables color management is
+		// VK_COLOR_SPACE_PASS_THROUGH_EXT.
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 
-const RDD::FragmentDensityMapCapabilities&
-RenderingDeviceDriverVulkan::get_fragment_density_map_capabilities()
-{
-	return fdm_capabilities;
-}
-
-String RenderingDeviceDriverVulkan::get_api_name() const { return "Vulkan"; }
-
-String RenderingDeviceDriverVulkan::get_api_version() const
-{
-	uint32_t api_version = physical_device_properties.apiVersion;
-	return vformat("%d.%d.%d", VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version),
-		VK_API_VERSION_PATCH(api_version));
-}
-
-String RenderingDeviceDriverVulkan::get_pipeline_cache_uuid() const { return pipeline_cache_id; }
-
-const RDD::Capabilities& RenderingDeviceDriverVulkan::get_capabilities() const
-{
-	return device_capabilities;
-}
-
-const RenderingShaderContainerFormat&
-RenderingDeviceDriverVulkan::get_shader_container_format() const
-{
-	return shader_container_format;
-}
-
-bool RenderingDeviceDriverVulkan::is_composite_alpha_supported(CommandQueueID p_queue) const
-{
-	if (has_comp_alpha.has((uint64_t)p_queue.id)) {
-		return has_comp_alpha[(uint64_t)p_queue.id];
+		// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do not
+		// support PASS_THROUGH_EXT.
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
 	}
+	else if (colorspace_supported) {
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
+	}
+	else {
+		return false;
+	}
+
+	for (const FormatCandidate& candidate : hdr_formats) {
+		for (uint32_t i = 0; i < format_count; i++) {
+			if (formats[i].format == candidate.first.first &&
+				formats[i].colorSpace == candidate.first.second) {
+				return true;
+			}
+		}
+	}
+
 	return false;
 }
 
-RDC::DriverWorkarounds RenderingDeviceDriverVulkan::get_driver_workarounds() const
+void RenderingDeviceDriverVulkan::swap_chain_set_max_fps(SwapChainID p_swap_chain, int p_max_fps)
 {
-	return driver_workarounds;
-}
+	DEV_ASSERT(p_swap_chain.id != 0);
 
-RenderingDeviceDriverVulkan::RenderingDeviceDriverVulkan(
-	RenderingContextDriverVulkan* p_context_driver)
-{
-	DEV_ASSERT(p_context_driver != nullptr);
-	context_driver = p_context_driver;
-}
+#ifdef SWAPPY_FRAME_PACING_ENABLED
+	if (!swappy_frame_pacer_enable) {
+		return;
+	}
 
-RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan()
-{
-#if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
-	if (breadcrumb_buffer != BufferID()) {
-		buffer_free(breadcrumb_buffer);
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	if (swap_chain->vk_swapchain != VK_NULL_HANDLE) {
+		const uint64_t max_time =
+			p_max_fps > 0 ? uint64_t((1000.0 * 1000.0 * 1000.0) / p_max_fps) : 0;
+		SwappyVk_setSwapIntervalNS(
+			vk_device, swap_chain->vk_swapchain, MAX(swap_chain->refresh_duration, max_time));
 	}
 #endif
+}
 
-	while (small_allocs_pools.size()) {
-		HashMap<uint32_t, VmaPool>::Iterator E = small_allocs_pools.begin();
-		vmaDestroyPool(allocator, E->value);
-		small_allocs_pools.remove(E);
-	}
-	vmaDestroyAllocator(allocator);
+void RenderingDeviceDriverVulkan::swap_chain_free(SwapChainID p_swap_chain)
+{
+	DEV_ASSERT(p_swap_chain.id != 0);
 
-	// Destroy linearly allocated descriptor pools.
-	for (KeyValue<int, DescriptorSetPools>& pool_map : linear_descriptor_set_pools) {
-		for (KeyValue<DescriptorSetPoolKey, HashMap<VkDescriptorPool, uint32_t>> pools :
-			pool_map.value) {
-			for (KeyValue<VkDescriptorPool, uint32_t> descriptor_pool : pools.value) {
-				vkDestroyDescriptorPool(vk_device, descriptor_pool.key,
-					VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_POOL));
-			}
-		}
-	}
+	SwapChain* swap_chain = (SwapChain*)(p_swap_chain.id);
+	_swap_chain_release(swap_chain);
 
-	if (vk_device != VK_NULL_HANDLE) {
-		vkDestroyDevice(vk_device, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DEVICE));
-	}
+	memdelete(swap_chain);
 }
 
 #ifdef ARRAY_SIZE

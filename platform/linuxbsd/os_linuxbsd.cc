@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  os_linuxbsd.cpp                                                       */
+/*  os_linuxbsd.cc                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -922,6 +922,10 @@ int initialize_fontconfig(int verbose);
 #include <fontconfig/fontconfig.h>
 #endif
 #endif
+
+// ---------------------------------------------------------------------------
+// OS_LinuxBSD — Core Initialization, System Info & Fonts
+// ---------------------------------------------------------------------------
 
 void OS_LinuxBSD::alert(const String& p_alert, const String& p_title)
 {
@@ -2291,9 +2295,9 @@ void OS_LinuxBSD::run()
 	MainLoop::finalize();
 }
 
-/* -------------------------------------------------------------------------- */
-/*                        OS Static Platform Dispatch                         */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// OS Static Platform Dispatch
+// ---------------------------------------------------------------------------
 
 // Timing & Execution
 uint64_t OS::get_ticks_usec()
@@ -2531,9 +2535,12 @@ void OS::finalize()
 #undef Below
 #endif
 
+// ---------------------------------------------------------------------------
+// Crash Handler & Process Lifecycle
+// ---------------------------------------------------------------------------
+
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef DEBUG_ENABLED
 #undef CRASH_HANDLER_ENABLED
@@ -2646,11 +2653,11 @@ void CrashHandler::initialize() {}
 #undef Below
 #endif
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// FreeDesktop XDG Desktop Portal (D-Bus)
+// ---------------------------------------------------------------------------
 
 #ifdef DBUS_ENABLED
-
-#include "servers/display/display_server.hh"
 
 #ifdef SOWRAP_ENABLED
 #include "servers/display/display_server.hh"
@@ -3240,7 +3247,9 @@ void FreeDesktopPortalDesktop::_thread_monitor(void* p_userdata) {}
 #undef Below
 #endif
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// FreeDesktop AT-SPI Screen Reader Monitor (D-Bus)
+// ---------------------------------------------------------------------------
 
 #ifdef DBUS_ENABLED
 
@@ -3444,9 +3453,9 @@ FreeDesktopAtSPIMonitor::~FreeDesktopAtSPIMonitor() {
 #undef Below
 #endif
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Speech Dispatcher Text-to-Speech (TTS_Linux)
+// ---------------------------------------------------------------------------
 
 void TTS_Linux::_speech_index_mark(int p_msg_id, int p_type, const String& p_index_mark)
 {
@@ -3658,6 +3667,10 @@ void TTS_Linux::finalize()
 
 void TTS_Linux::speech_init_thread_func(void* p_userdata) {}
 
+// ---------------------------------------------------------------------------
+// LinuxBSD Main & LibGodot Entry Points
+// ---------------------------------------------------------------------------
+
 #if !defined(LIBGODOT_ENABLED)
 #include <clocale>
 #include <cstdio>
@@ -3814,6 +3827,10 @@ void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
 }
 #endif // defined(LIBGODOT_ENABLED)
 
+// ---------------------------------------------------------------------------
+// Vulkan Surface Context (RenderingContextDriverVulkan)
+// ---------------------------------------------------------------------------
+
 #ifdef VULKAN_ENABLED
 #ifdef X11_ENABLED
 #define Font X11Font
@@ -3899,6 +3916,10 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
 #undef Always
 #endif
 
+// ---------------------------------------------------------------------------
+// Dynamic Library Loading (dlopen)
+// ---------------------------------------------------------------------------
+
 Error OS::open_dynamic_library(
 	const String& p_path, void*& p_library_handle, GDExtensionData* p_data)
 {
@@ -3951,6 +3972,10 @@ Error OS::get_dynamic_library_symbol_handle(
 	return OK;
 }
 
+
+// ---------------------------------------------------------------------------
+// Wayland OpenGL/EGL Prime GPU Detection
+// ---------------------------------------------------------------------------
 
 #ifdef WAYLAND_ENABLED
 #ifdef GLES3_ENABLED
@@ -4249,6 +4274,10 @@ int DetectPrime::detect_egl(EGLenum p_platform_enum) {
 #ifdef Below
 #undef Below
 #endif
+
+// ---------------------------------------------------------------------------
+// Input & XKB Key Mapping (KeyMappingXKB)
+// ---------------------------------------------------------------------------
 
 typedef uint32_t xkb_keycode_t;
 typedef uint32_t xkb_keysym_t;
@@ -4702,6 +4731,10 @@ KeyLocation KeyMappingXKB::get_location(unsigned int p_code) {
 #endif
 
 #endif // WAYLAND_ENABLED
+
+// ---------------------------------------------------------------------------
+// X11 OpenGL Contexts (GLManager_X11) & Prime GPU Detection
+// ---------------------------------------------------------------------------
 
 #ifdef X11_ENABLED
 #define VOLTAIRE_LINUXBSD_X11_HEADERS
@@ -5422,6 +5455,10 @@ int DetectPrime::detect_x11()
 #ifdef Below
 #undef Below
 #endif
+
+// ---------------------------------------------------------------------------
+// X11 KeySym Input Mapping (KeyMappingX11)
+// ---------------------------------------------------------------------------
 
 void KeyMappingX11::initialize() {
 	// X11 Keysym to Godot Key map.

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_textures_materials.cpp                                          */
+/*  scene_textures_materials.cc                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,11 +55,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-// --- atlas_texture.cpp ---
-
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AtlasTexture
+// ---------------------------------------------------------------------------
 
 AtlasTexture::AnimData* AtlasTexture::_ensure_anim()
 {
@@ -528,12 +526,10 @@ AtlasTexture::~AtlasTexture()
 	}
 }
 
-// --- image_texture.cpp ---
+// ---------------------------------------------------------------------------
+// ImageTexture
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
-
-#include "core/version_generated.gen.h" // For svg.
-#include "servers/display/display_server.hh"
 #ifdef MODULE_SVG_ENABLED
 #endif
 
@@ -1139,6 +1135,10 @@ void ImageTexture::set_image(const Ref<Image>& p_image)
 	image_stored = true;
 }
 
+// ---------------------------------------------------------------------------
+// TextureLayered
+// ---------------------------------------------------------------------------
+
 void TextureLayered::set_layered_type(LayeredType p_type)
 {
 	layered_type = p_type;
@@ -1362,6 +1362,122 @@ TextureLayered::~TextureLayered()
 	}
 }
 
+Error TextureLayered::_load_compressed_data(
+	const String& p_path, Vector<Ref<Image>>& images, int& mipmap_limit, int p_size_limit)
+{
+	ERR_FAIL_COND_V(images.size() != 0, ERR_INVALID_PARAMETER);
+
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_OPEN, vformat("Unable to open file: %s.", p_path));
+
+	uint8_t header[4];
+	f->get_buffer(header, 4);
+	if (header[0] != 'G' || header[1] != 'S' || header[2] != 'T' || header[3] != 'L') {
+		ERR_FAIL_V_MSG(
+			ERR_FILE_CORRUPT, "Compressed texture layered file is corrupt (Bad header).");
+	}
+
+	uint32_t version = f->get_32();
+
+	if (version > FORMAT_VERSION) {
+		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT, "Compressed texture file is too new.");
+	}
+
+	uint32_t layer_count = f->get_32(); // layer count
+	uint32_t type = f->get_32();		// layer type
+	ERR_FAIL_COND_V((int)type != layered_type, ERR_INVALID_DATA);
+
+	uint32_t df = f->get_32(); // data format
+	mipmap_limit = int(f->get_32());
+	// reserved
+	f->get_32();
+	f->get_32();
+	f->get_32();
+
+	if (!(df & FORMAT_BIT_STREAM)) {
+		p_size_limit = 0;
+	}
+
+	images.resize(layer_count);
+
+	for (uint32_t i = 0; i < layer_count; i++) {
+		Ref<Image> image = CompressedTexture2D::load_image_from_file(f, p_size_limit);
+		ERR_FAIL_COND_V(image.is_null() || image->is_empty(), ERR_CANT_OPEN);
+		images.write[i] = image;
+	}
+
+	return OK;
+}
+
+Error TextureLayered::load(const String& p_path)
+{
+	if (kind == KIND_PLACEHOLDER) {
+		kind = KIND_COMPRESSED;
+	}
+
+	Vector<Ref<Image>> images;
+	int mipmap_limit = 0;
+
+	Error err = _load_compressed_data(p_path, images, mipmap_limit);
+	if (err != OK) {
+		return err;
+	}
+
+	compressed_data.path_to_file = p_path;
+
+	RID new_tex =
+		Renderer::texture_2d_layered_create(images, RSE::TextureLayeredType(layered_type));
+	ERR_FAIL_COND_V(new_tex.is_null(), ERR_CANT_CREATE);
+
+	if (texture_rid.is_valid()) {
+		Renderer::texture_replace(texture_rid, new_tex);
+	}
+	else {
+		texture_rid = new_tex;
+	}
+
+	compressed_data.width = images[0]->get_width();
+	compressed_data.height = images[0]->get_height();
+	compressed_data.mipmaps = images[0]->has_mipmaps();
+	compressed_data.format = images[0]->get_format();
+	compressed_data.layers = images.size();
+
+	if (get_path().is_empty()) {
+		Renderer::texture_set_path(texture_rid, p_path);
+	}
+	else {
+		Renderer::texture_set_path(texture_rid, get_path());
+	}
+
+	emit_changed();
+	return OK;
+}
+
+String TextureLayered::get_load_path() const { return compressed_data.path_to_file; }
+
+void TextureLayered::reload_from_file()
+{
+	if (kind != KIND_COMPRESSED) {
+		Resource::reload_from_file();
+		return;
+	}
+
+	String path = get_path();
+	if (!path.is_resource_file()) {
+		return;
+	}
+	path = ResourceLoader::path_remap(path);   // remap for translation
+	path = ResourceLoader::import_remap(path); // remap for import
+	if (!path.is_resource_file()) {
+		return;
+	}
+	load(path);
+}
+
+// ---------------------------------------------------------------------------
+// Texture3D
+// ---------------------------------------------------------------------------
+
 Image::Format Texture3D::get_format() const
 {
 	switch (kind) {
@@ -1545,8 +1661,122 @@ Texture3D::~Texture3D()
 	}
 }
 
-// --- external_texture.cpp ---
-#include "servers/display/display_server.hh"
+Error Texture3D::_load_compressed_data(const String& p_path, Vector<Ref<Image>>& r_data,
+	Image::Format& r_format, int& r_width, int& r_height, int& r_depth, bool& r_mipmaps)
+{
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_OPEN, vformat("Unable to open file: %s.", p_path));
+
+	uint8_t header[4];
+	f->get_buffer(header, 4);
+	ERR_FAIL_COND_V(header[0] != 'G' || header[1] != 'S' || header[2] != 'T' || header[3] != 'L',
+		ERR_FILE_UNRECOGNIZED);
+
+	// stored as compressed textures (used for lossless and lossy compression)
+	uint32_t version = f->get_32();
+
+	if (version > FORMAT_VERSION) {
+		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT, "Compressed texture file is too new.");
+	}
+
+	r_depth = f->get_32(); // depth
+	f->get_32();		   // ignored (mode)
+	f->get_32();		   // ignored (data format)
+
+	f->get_32(); // ignored
+	int mipmap_count = f->get_32();
+	f->get_32(); // ignored
+	f->get_32(); // ignored
+
+	r_mipmaps = mipmap_count != 0;
+
+	r_data.clear();
+
+	for (int i = 0; i < (r_depth + mipmap_count); i++) {
+		Ref<Image> image = CompressedTexture2D::load_image_from_file(f, 0);
+		ERR_FAIL_COND_V(image.is_null() || image->is_empty(), ERR_CANT_OPEN);
+		if (i == 0) {
+			r_format = image->get_format();
+			r_width = image->get_width();
+			r_height = image->get_height();
+		}
+		r_data.push_back(image);
+	}
+
+	return OK;
+}
+
+Error Texture3D::load(const String& p_path)
+{
+	if (kind == KIND_PLACEHOLDER) {
+		kind = KIND_COMPRESSED;
+	}
+
+	Vector<Ref<Image>> data;
+	Image::Format r_format;
+	int r_width, r_height, r_depth;
+	bool r_mipmaps;
+
+	Error err = _load_compressed_data(p_path, data, r_format, r_width, r_height, r_depth, r_mipmaps);
+	if (err != OK) {
+		return err;
+	}
+
+	compressed_data.path_to_file = p_path;
+
+	RID new_tex = Renderer::texture_3d_create(r_format, r_width, r_height, r_depth, r_mipmaps, data);
+	ERR_FAIL_COND_V(new_tex.is_null(), ERR_CANT_CREATE);
+
+	if (texture_rid.is_valid()) {
+		Renderer::texture_replace(texture_rid, new_tex);
+	}
+	else {
+		texture_rid = new_tex;
+	}
+
+	compressed_data.format = r_format;
+	compressed_data.width = r_width;
+	compressed_data.height = r_height;
+	compressed_data.depth = r_depth;
+	compressed_data.mipmaps = r_mipmaps;
+
+	if (get_path().is_empty()) {
+		Renderer::texture_set_path(texture_rid, p_path);
+	}
+	else {
+		Renderer::texture_set_path(texture_rid, get_path());
+	}
+
+	emit_changed();
+	return OK;
+}
+
+String Texture3D::get_load_path() const { return compressed_data.path_to_file; }
+
+void Texture3D::reload_from_file()
+{
+	if (kind != KIND_COMPRESSED) {
+		Resource::reload_from_file();
+		return;
+	}
+
+	String path = get_path();
+	if (!path.is_resource_file()) {
+		return;
+	}
+
+	path = ResourceLoader::path_remap(path);   // remap for translation
+	path = ResourceLoader::import_remap(path); // remap for import
+	if (!path.is_resource_file()) {
+		return;
+	}
+
+	load(path);
+}
+
+// ---------------------------------------------------------------------------
+// ExternalTexture
+// ---------------------------------------------------------------------------
 
 // External textures as defined by OES_EGL_image_external (GLES),
 // VK_ANDROID_external_memory_android_hardware_buffer (Vulkan), or live CameraServer feeds.
@@ -1602,8 +1832,6 @@ public:
 	explicit ExternalTexture(SourceMode p_mode = SOURCE_EXTERNAL_BUFFER);
 	~ExternalTexture();
 };
-
-#include "servers/display/display_server.hh"
 
 void ExternalTexture::set_source_mode(SourceMode p_mode)
 {
@@ -1793,8 +2021,9 @@ ExternalTexture::~ExternalTexture()
 	}
 }
 
-// --- drawable_texture_2d.cpp ---
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// DrawableTexture2D
+// ---------------------------------------------------------------------------
 
 class Material;
 
@@ -1858,8 +2087,6 @@ public:
 	DrawableTexture2D();
 	~DrawableTexture2D();
 };
-
-#include "servers/display/display_server.hh"
 
 DrawableTexture2D::DrawableTexture2D()
 {
@@ -1969,9 +2196,9 @@ void DrawableTexture2D::generate_mipmaps()
 	}
 }
 
-// --- curve_texture.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// CurveTexture
+// ---------------------------------------------------------------------------
 
 CurveTexture::CurveTexture(TextureMode p_mode) :
 	texture_mode(p_mode), _current_texture_mode(p_mode)
@@ -2211,9 +2438,9 @@ CurveTexture::~CurveTexture()
 	}
 }
 
-// --- gradient_texture.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// GradientTexture2D
+// ---------------------------------------------------------------------------
 
 GradientTexture2D::GradientTexture2D(bool p_1d) : is_1d(p_1d)
 {
@@ -2485,9 +2712,9 @@ void GradientTexture2D::update_now() const
 	}
 }
 
-// --- bit_map.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// BitMap
+// ---------------------------------------------------------------------------
 
 void BitMap::create(const Size2i& p_size)
 {
@@ -3116,9 +3343,9 @@ void BitMap::blit(const Vector2i& p_pos, const Ref<BitMap>& p_bitmap)
 	}
 }
 
-// --- sprite_frames.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// SpriteFrames
+// ---------------------------------------------------------------------------
 
 void SpriteFrames::add_frame(
 	const String& p_anim, const Ref<Texture2D>& p_texture, float p_duration, int p_at_pos)
@@ -3288,9 +3515,9 @@ SpriteFrames::SpriteFrames() { add_animation(SceneString(default_)); }
 void SpriteFrames::get_argument_options(
 	const String& p_function, int p_idx, List<String>* r_options) const {}
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// CompressedTexture2D
+// ---------------------------------------------------------------------------
 
 static const char* compression_mode_names[7] = {
 	"Lossless", "Lossy", "Basis Universal", "S3TC", "ETC2", "BPTC", "ASTC"};
@@ -3977,234 +4204,9 @@ CompressedTexture2D::~CompressedTexture2D()
 	}
 }
 
-Error Texture3D::_load_compressed_data(const String& p_path, Vector<Ref<Image>>& r_data,
-	Image::Format& r_format, int& r_width, int& r_height, int& r_depth, bool& r_mipmaps)
-{
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_OPEN, vformat("Unable to open file: %s.", p_path));
-
-	uint8_t header[4];
-	f->get_buffer(header, 4);
-	ERR_FAIL_COND_V(header[0] != 'G' || header[1] != 'S' || header[2] != 'T' || header[3] != 'L',
-		ERR_FILE_UNRECOGNIZED);
-
-	// stored as compressed textures (used for lossless and lossy compression)
-	uint32_t version = f->get_32();
-
-	if (version > FORMAT_VERSION) {
-		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT, "Compressed texture file is too new.");
-	}
-
-	r_depth = f->get_32(); // depth
-	f->get_32();		   // ignored (mode)
-	f->get_32();		   // ignored (data format)
-
-	f->get_32(); // ignored
-	int mipmap_count = f->get_32();
-	f->get_32(); // ignored
-	f->get_32(); // ignored
-
-	r_mipmaps = mipmap_count != 0;
-
-	r_data.clear();
-
-	for (int i = 0; i < (r_depth + mipmap_count); i++) {
-		Ref<Image> image = CompressedTexture2D::load_image_from_file(f, 0);
-		ERR_FAIL_COND_V(image.is_null() || image->is_empty(), ERR_CANT_OPEN);
-		if (i == 0) {
-			r_format = image->get_format();
-			r_width = image->get_width();
-			r_height = image->get_height();
-		}
-		r_data.push_back(image);
-	}
-
-	return OK;
-}
-
-Error Texture3D::load(const String& p_path)
-{
-	if (kind == KIND_PLACEHOLDER) {
-		kind = KIND_COMPRESSED;
-	}
-
-	Vector<Ref<Image>> data;
-	Image::Format r_format;
-	int r_width, r_height, r_depth;
-	bool r_mipmaps;
-
-	Error err = _load_compressed_data(p_path, data, r_format, r_width, r_height, r_depth, r_mipmaps);
-	if (err != OK) {
-		return err;
-	}
-
-	compressed_data.path_to_file = p_path;
-
-	RID new_tex = Renderer::texture_3d_create(r_format, r_width, r_height, r_depth, r_mipmaps, data);
-	ERR_FAIL_COND_V(new_tex.is_null(), ERR_CANT_CREATE);
-
-	if (texture_rid.is_valid()) {
-		Renderer::texture_replace(texture_rid, new_tex);
-	}
-	else {
-		texture_rid = new_tex;
-	}
-
-	compressed_data.format = r_format;
-	compressed_data.width = r_width;
-	compressed_data.height = r_height;
-	compressed_data.depth = r_depth;
-	compressed_data.mipmaps = r_mipmaps;
-
-	if (get_path().is_empty()) {
-		Renderer::texture_set_path(texture_rid, p_path);
-	}
-	else {
-		Renderer::texture_set_path(texture_rid, get_path());
-	}
-
-	emit_changed();
-	return OK;
-}
-
-String Texture3D::get_load_path() const { return compressed_data.path_to_file; }
-
-void Texture3D::reload_from_file()
-{
-	if (kind != KIND_COMPRESSED) {
-		Resource::reload_from_file();
-		return;
-	}
-
-	String path = get_path();
-	if (!path.is_resource_file()) {
-		return;
-	}
-
-	path = ResourceLoader::path_remap(path);   // remap for translation
-	path = ResourceLoader::import_remap(path); // remap for import
-	if (!path.is_resource_file()) {
-		return;
-	}
-
-	load(path);
-}
-
-Error TextureLayered::_load_compressed_data(
-	const String& p_path, Vector<Ref<Image>>& images, int& mipmap_limit, int p_size_limit)
-{
-	ERR_FAIL_COND_V(images.size() != 0, ERR_INVALID_PARAMETER);
-
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_OPEN, vformat("Unable to open file: %s.", p_path));
-
-	uint8_t header[4];
-	f->get_buffer(header, 4);
-	if (header[0] != 'G' || header[1] != 'S' || header[2] != 'T' || header[3] != 'L') {
-		ERR_FAIL_V_MSG(
-			ERR_FILE_CORRUPT, "Compressed texture layered file is corrupt (Bad header).");
-	}
-
-	uint32_t version = f->get_32();
-
-	if (version > FORMAT_VERSION) {
-		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT, "Compressed texture file is too new.");
-	}
-
-	uint32_t layer_count = f->get_32(); // layer count
-	uint32_t type = f->get_32();		// layer type
-	ERR_FAIL_COND_V((int)type != layered_type, ERR_INVALID_DATA);
-
-	uint32_t df = f->get_32(); // data format
-	mipmap_limit = int(f->get_32());
-	// reserved
-	f->get_32();
-	f->get_32();
-	f->get_32();
-
-	if (!(df & FORMAT_BIT_STREAM)) {
-		p_size_limit = 0;
-	}
-
-	images.resize(layer_count);
-
-	for (uint32_t i = 0; i < layer_count; i++) {
-		Ref<Image> image = CompressedTexture2D::load_image_from_file(f, p_size_limit);
-		ERR_FAIL_COND_V(image.is_null() || image->is_empty(), ERR_CANT_OPEN);
-		images.write[i] = image;
-	}
-
-	return OK;
-}
-
-Error TextureLayered::load(const String& p_path)
-{
-	if (kind == KIND_PLACEHOLDER) {
-		kind = KIND_COMPRESSED;
-	}
-
-	Vector<Ref<Image>> images;
-	int mipmap_limit = 0;
-
-	Error err = _load_compressed_data(p_path, images, mipmap_limit);
-	if (err != OK) {
-		return err;
-	}
-
-	compressed_data.path_to_file = p_path;
-
-	RID new_tex =
-		Renderer::texture_2d_layered_create(images, RSE::TextureLayeredType(layered_type));
-	ERR_FAIL_COND_V(new_tex.is_null(), ERR_CANT_CREATE);
-
-	if (texture_rid.is_valid()) {
-		Renderer::texture_replace(texture_rid, new_tex);
-	}
-	else {
-		texture_rid = new_tex;
-	}
-
-	compressed_data.width = images[0]->get_width();
-	compressed_data.height = images[0]->get_height();
-	compressed_data.mipmaps = images[0]->has_mipmaps();
-	compressed_data.format = images[0]->get_format();
-	compressed_data.layers = images.size();
-
-	if (get_path().is_empty()) {
-		Renderer::texture_set_path(texture_rid, p_path);
-	}
-	else {
-		Renderer::texture_set_path(texture_rid, get_path());
-	}
-
-	emit_changed();
-	return OK;
-}
-
-String TextureLayered::get_load_path() const { return compressed_data.path_to_file; }
-
-void TextureLayered::reload_from_file()
-{
-	if (kind != KIND_COMPRESSED) {
-		Resource::reload_from_file();
-		return;
-	}
-
-	String path = get_path();
-	if (!path.is_resource_file()) {
-		return;
-	}
-	path = ResourceLoader::path_remap(path);   // remap for translation
-	path = ResourceLoader::import_remap(path); // remap for import
-	if (!path.is_resource_file()) {
-		return;
-	}
-	load(path);
-}
-
-// --- compressed_texture_resource_format.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Compressed Texture ResourceFormatLoader
+// ---------------------------------------------------------------------------
 
 static Ref<Resource> _ctex_res_load(const String& p_path,
 	const String& p_original_path, Error* r_error, bool p_use_sub_threads, float* r_progress,
@@ -4294,9 +4296,10 @@ Ref<ResourceFormatLoader> ResourceFormatLoader::create_compressed_texture_loader
 	return Ref<ResourceFormatLoader>(memnew(ResourceFormatLoader(
 		_ctex_res_load, _ctex_res_exts, _ctex_res_handles_type, _ctex_res_get_type)));
 }
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Material
+// ---------------------------------------------------------------------------
 
 HashMap<Material::Standard3DMaterialKey, Material::CachedShaderEntry, Material::Standard3DMaterialKey>
 	Material::std3d_shader_map;
@@ -4318,6 +4321,12 @@ HashMap<Material::ParticleProcessMaterialKey, Material::CachedShaderEntry,
 	Material::ParticleProcessMaterialKey>
 	Material::particle_shader_map;
 RBSet<String> Material::min_max_properties;
+
+Mutex Material::sky_shader_mutex;
+RID Material::procedural_shader_cache[4];
+RID Material::panorama_shader_cache[2];
+RID Material::physical_shader_cache[4];
+RID Material::fog_shader;
 
 static HashMap<uint32_t, RID> untextured_std_mat_shaders;
 static HashSet<RID> untextured_std_mat_shader_set;
@@ -4716,6 +4725,10 @@ void Material::flush_changes()
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Material (KIND_STANDARD_3D)
+// ---------------------------------------------------------------------------
 
 void Material::_update_standard_3d_shader()
 {
@@ -7460,7 +7473,9 @@ void Material::set_alpha_hash_scale(float) {}
 
 void Material::set_alpha_antialiasing_edge(float) {}
 
-// --- KIND_CANVAS_ITEM implementation ---
+// ---------------------------------------------------------------------------
+// Material (KIND_CANVAS_ITEM)
+// ---------------------------------------------------------------------------
 
 void Material::cleanup_blit_shaders()
 {
@@ -7761,7 +7776,9 @@ void Material::_free_canvas_item_state()
 	canvas_state = nullptr;
 }
 
-// --- KIND_PARTICLE_PROCESS implementation ---
+// ---------------------------------------------------------------------------
+// Material (KIND_PARTICLE_PROCESS)
+// ---------------------------------------------------------------------------
 
 void Material::_queue_particle_process_shader_change()
 {
@@ -8284,9 +8301,764 @@ void Material::set_collision_friction(float) {}
 
 void Material::set_collision_bounce(float) {}
 
-// --- physics_material.cpp ---
+// ---------------------------------------------------------------------------
+// Material (KIND_SKY)
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+void Material::set_mode(Mode p_mode)
+{
+	if (!sky_state || sky_state->mode == p_mode) {
+		return;
+	}
+	sky_state->mode = p_mode;
+	if (sky_state->shader_set && _get_material().is_valid() && Renderer::data) {
+		sky_state->shader_set = false;
+		Renderer::material_set_shader(_get_material(), get_shader_rid());
+		sky_state->shader_set = true;
+	}
+}
+
+// Procedural sky
+
+void Material::set_sky_top_color(const Color& p_sky_top)
+{
+	if (sky_state) {
+		sky_state->sky_top_color = p_sky_top;
+	}
+}
+
+Color Material::get_sky_top_color() const
+{
+	return sky_state ? sky_state->sky_top_color : Color(0.385, 0.454, 0.55);
+}
+
+void Material::set_sky_horizon_color(const Color& p_sky_horizon)
+{
+	if (sky_state) {
+		sky_state->sky_horizon_color = p_sky_horizon;
+	}
+}
+
+Color Material::get_sky_horizon_color() const
+{
+	return sky_state ? sky_state->sky_horizon_color : Color(0.6463, 0.6558, 0.6708);
+}
+
+void Material::set_sky_curve(float p_curve)
+{
+	if (sky_state) {
+		sky_state->sky_curve = p_curve;
+	}
+}
+
+float Material::get_sky_curve() const { return sky_state ? sky_state->sky_curve : 0.15f; }
+
+void Material::set_sky_energy_multiplier(float p_multiplier)
+{
+	if (sky_state) {
+		sky_state->sky_energy_multiplier = p_multiplier;
+	}
+}
+
+float Material::get_sky_energy_multiplier() const
+{
+	return sky_state ? sky_state->sky_energy_multiplier : 1.0f;
+}
+
+void Material::set_sky_cover(const Ref<Texture2D>& p_sky_cover)
+{
+	if (!sky_state) {
+		return;
+	}
+	sky_state->sky_cover = p_sky_cover;
+	if (sky_state->mode == MODE_PROCEDURAL && Renderer::data) {
+		_update_procedural_shader(sky_state->use_debanding, sky_state->sky_cover.is_valid());
+		if (sky_state->shader_set && _get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), _get_procedural_shader_cache());
+		}
+	}
+}
+
+Ref<Texture2D> Material::get_sky_cover() const
+{
+	return sky_state ? sky_state->sky_cover : Ref<Texture2D>();
+}
+
+void Material::set_sky_cover_modulate(const Color& p_sky_cover_modulate)
+{
+	if (sky_state) {
+		sky_state->sky_cover_modulate = p_sky_cover_modulate;
+	}
+}
+
+Color Material::get_sky_cover_modulate() const
+{
+	return sky_state ? sky_state->sky_cover_modulate : Color(1, 1, 1);
+}
+
+void Material::set_ground_bottom_color(const Color& p_ground_bottom)
+{
+	if (sky_state) {
+		sky_state->ground_bottom_color = p_ground_bottom;
+	}
+}
+
+Color Material::get_ground_bottom_color() const
+{
+	return sky_state ? sky_state->ground_bottom_color : Color(0.2, 0.169, 0.133);
+}
+
+void Material::set_ground_horizon_color(const Color& p_ground_horizon)
+{
+	if (sky_state) {
+		sky_state->ground_horizon_color = p_ground_horizon;
+	}
+}
+
+Color Material::get_ground_horizon_color() const
+{
+	return sky_state ? sky_state->ground_horizon_color : Color(0.6463, 0.6558, 0.6708);
+}
+
+void Material::set_ground_curve(float p_curve)
+{
+	if (sky_state) {
+		sky_state->ground_curve = p_curve;
+	}
+}
+
+float Material::get_ground_curve() const { return sky_state ? sky_state->ground_curve : 0.02f; }
+
+void Material::set_ground_energy_multiplier(float p_energy)
+{
+	if (sky_state) {
+		sky_state->ground_energy_multiplier = p_energy;
+	}
+}
+
+float Material::get_ground_energy_multiplier() const
+{
+	return sky_state ? sky_state->ground_energy_multiplier : 1.0f;
+}
+
+void Material::set_sun_angle_max(float p_angle)
+{
+	if (sky_state) {
+		sky_state->sun_angle_max = p_angle;
+	}
+}
+
+float Material::get_sun_angle_max() const { return sky_state ? sky_state->sun_angle_max : 30.0f; }
+
+void Material::set_sun_curve(float p_curve)
+{
+	if (sky_state) {
+		sky_state->sun_curve = p_curve;
+	}
+}
+
+float Material::get_sun_curve() const { return sky_state ? sky_state->sun_curve : 0.15f; }
+
+// Shared sky
+
+void Material::set_use_debanding(bool p_use_debanding)
+{
+	if (!sky_state) {
+		return;
+	}
+	sky_state->use_debanding = p_use_debanding;
+	if (!Renderer::data) {
+		return;
+	}
+	if (sky_state->mode == MODE_PROCEDURAL) {
+		_update_procedural_shader(sky_state->use_debanding, sky_state->sky_cover.is_valid());
+		if (sky_state->shader_set && _get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), _get_procedural_shader_cache());
+		}
+	}
+	else if (sky_state->mode == MODE_PHYSICAL) {
+		_update_physical_shader(sky_state->use_debanding, sky_state->night_sky.is_valid());
+		if (sky_state->shader_set && _get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), _get_physical_shader_cache());
+		}
+	}
+}
+
+bool Material::get_use_debanding() const { return sky_state ? sky_state->use_debanding : true; }
+
+void Material::set_energy_multiplier(float p_multiplier)
+{
+	if (sky_state) {
+		sky_state->energy_multiplier = p_multiplier;
+	}
+}
+
+float Material::get_energy_multiplier() const
+{
+	return sky_state ? sky_state->energy_multiplier : 1.0f;
+}
+
+void Material::set_exposure_value(float p_exposure)
+{
+	set_energy_multiplier(Math::pow(2.0f, p_exposure));
+}
+
+float Material::get_exposure_value() const
+{
+	return Math::log(get_energy_multiplier()) / Math::log(2.0f);
+}
+
+// Panorama sky
+
+void Material::set_panorama(const Ref<Texture2D>& p_panorama)
+{
+	if (sky_state) {
+		sky_state->panorama = p_panorama;
+	}
+}
+
+Ref<Texture2D> Material::get_panorama() const
+{
+	return sky_state ? sky_state->panorama : Ref<Texture2D>();
+}
+
+void Material::set_filtering_enabled(bool p_enabled)
+{
+	if (!sky_state) {
+		return;
+	}
+	sky_state->filter = p_enabled;
+	if (sky_state->mode == MODE_PANORAMA && Renderer::data) {
+		_update_panorama_shader(sky_state->filter);
+		if (sky_state->shader_set && _get_material().is_valid()) {
+			Renderer::material_set_shader(
+				_get_material(), panorama_shader_cache[int(sky_state->filter)]);
+		}
+	}
+}
+
+bool Material::is_filtering_enabled() const { return sky_state ? sky_state->filter : true; }
+
+// Physical sky
+
+void Material::set_rayleigh_coefficient(float p_rayleigh)
+{
+	if (sky_state) {
+		sky_state->rayleigh = p_rayleigh;
+	}
+}
+
+float Material::get_rayleigh_coefficient() const { return sky_state ? sky_state->rayleigh : 2.0f; }
+
+void Material::set_rayleigh_color(Color p_rayleigh_color)
+{
+	if (sky_state) {
+		sky_state->rayleigh_color = p_rayleigh_color;
+	}
+}
+
+Color Material::get_rayleigh_color() const
+{
+	return sky_state ? sky_state->rayleigh_color : Color(0.3, 0.405, 0.6);
+}
+
+void Material::set_turbidity(float p_turbidity)
+{
+	if (sky_state) {
+		sky_state->turbidity = p_turbidity;
+	}
+}
+
+float Material::get_turbidity() const { return sky_state ? sky_state->turbidity : 10.0f; }
+
+void Material::set_mie_coefficient(float p_mie)
+{
+	if (sky_state) {
+		sky_state->mie = p_mie;
+	}
+}
+
+float Material::get_mie_coefficient() const { return sky_state ? sky_state->mie : 0.005f; }
+
+void Material::set_mie_eccentricity(float p_eccentricity)
+{
+	if (sky_state) {
+		sky_state->mie_eccentricity = p_eccentricity;
+	}
+}
+
+float Material::get_mie_eccentricity() const
+{
+	return sky_state ? sky_state->mie_eccentricity : 0.8f;
+}
+
+void Material::set_mie_color(Color p_mie_color)
+{
+	if (sky_state) {
+		sky_state->mie_color = p_mie_color;
+	}
+}
+
+Color Material::get_mie_color() const
+{
+	return sky_state ? sky_state->mie_color : Color(0.69, 0.729, 0.812);
+}
+
+void Material::set_sun_disk_scale(float p_sun_disk_scale)
+{
+	if (sky_state) {
+		sky_state->sun_disk_scale = p_sun_disk_scale;
+	}
+}
+
+float Material::get_sun_disk_scale() const { return sky_state ? sky_state->sun_disk_scale : 1.0f; }
+
+void Material::set_ground_color(Color p_ground_color)
+{
+	if (sky_state) {
+		sky_state->ground_color = p_ground_color;
+	}
+}
+
+Color Material::get_ground_color() const
+{
+	return sky_state ? sky_state->ground_color : Color(0.1, 0.07, 0.034);
+}
+
+void Material::set_night_sky(const Ref<Texture2D>& p_night_sky)
+{
+	if (!sky_state) {
+		return;
+	}
+	sky_state->night_sky = p_night_sky;
+	if (sky_state->mode == MODE_PHYSICAL && Renderer::data) {
+		_update_physical_shader(sky_state->use_debanding, sky_state->night_sky.is_valid());
+		if (sky_state->shader_set && _get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), _get_physical_shader_cache());
+		}
+	}
+}
+
+Ref<Texture2D> Material::get_night_sky() const
+{
+	return sky_state ? sky_state->night_sky : Ref<Texture2D>();
+}
+
+// Fog
+
+void Material::set_density(float p_density)
+{
+	if (sky_state) {
+		sky_state->density = p_density;
+	}
+}
+
+float Material::get_density() const { return sky_state ? sky_state->density : 1.0f; }
+
+void Material::set_height_falloff(float p_falloff)
+{
+	if (sky_state) {
+		sky_state->height_falloff = p_falloff;
+	}
+}
+
+float Material::get_height_falloff() const { return sky_state ? sky_state->height_falloff : 0.0f; }
+
+void Material::set_edge_fade(float p_edge_fade)
+{
+	if (sky_state) {
+		sky_state->edge_fade = p_edge_fade;
+	}
+}
+
+float Material::get_edge_fade() const { return sky_state ? sky_state->edge_fade : 0.1f; }
+
+void Material::set_density_texture(const Ref<Texture3D>& p_texture)
+{
+	if (sky_state) {
+		sky_state->density_texture = p_texture;
+	}
+}
+
+Ref<Texture3D> Material::get_density_texture() const
+{
+	return sky_state ? sky_state->density_texture : Ref<Texture3D>();
+}
+
+// Shader management
+
+RID Material::_get_procedural_shader_cache() const
+{
+	if (!sky_state) {
+		return RID();
+	}
+	return procedural_shader_cache[int(sky_state->use_debanding) +
+								   (sky_state->sky_cover.is_valid() ? 2 : 0)];
+}
+
+RID Material::_get_physical_shader_cache() const
+{
+	if (!sky_state) {
+		return RID();
+	}
+	return physical_shader_cache[int(sky_state->use_debanding) +
+								 (sky_state->night_sky.is_valid() ? 2 : 0)];
+}
+
+void Material::cleanup_shader()
+{
+	for (int i = 0; i < 4; i++) {
+		if (procedural_shader_cache[i].is_valid()) {
+			if (Renderer::data) {
+				Renderer::free_rid(procedural_shader_cache[i]);
+			}
+			procedural_shader_cache[i] = RID();
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (panorama_shader_cache[i].is_valid()) {
+			if (Renderer::data) {
+				Renderer::free_rid(panorama_shader_cache[i]);
+			}
+			panorama_shader_cache[i] = RID();
+		}
+	}
+	for (int i = 0; i < 4; i++) {
+		if (physical_shader_cache[i].is_valid()) {
+			if (Renderer::data) {
+				Renderer::free_rid(physical_shader_cache[i]);
+			}
+			physical_shader_cache[i] = RID();
+		}
+	}
+	if (fog_shader.is_valid()) {
+		if (Renderer::data) {
+			Renderer::free_rid(fog_shader);
+		}
+		fog_shader = RID();
+	}
+}
+
+void Material::_update_procedural_shader(bool p_use_debanding, bool p_use_sky_cover)
+{
+	if (!Renderer::data) {
+		return;
+	}
+	MutexLock shader_lock(sky_shader_mutex);
+	int index = int(p_use_debanding) + int(p_use_sky_cover) * 2;
+	if (procedural_shader_cache[index].is_null()) {
+		procedural_shader_cache[index] = Renderer::shader_create();
+
+		Renderer::shader_set_code(procedural_shader_cache[index],
+			vformat(R"(
+// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
+					R"('s SkyMaterial (Procedural).
+
+shader_type sky;
+%s
+
+uniform vec4 sky_top_color : source_color = vec4(0.385, 0.454, 0.55, 1.0);
+uniform vec4 sky_horizon_color : source_color = vec4(0.646, 0.656, 0.67, 1.0);
+uniform float inv_sky_curve : hint_range(1, 100) = 4.0;
+uniform vec4 ground_bottom_color : source_color = vec4(0.2, 0.169, 0.133, 1.0);
+uniform vec4 ground_horizon_color : source_color = vec4(0.646, 0.656, 0.67, 1.0);
+uniform float inv_ground_curve : hint_range(1, 100) = 30.0;
+uniform float sun_angle_max = 0.877;
+uniform float inv_sun_curve : hint_range(1, 100) = 22.78;
+uniform float exposure : hint_range(0, 128) = 1.0;
+
+uniform sampler2D sky_cover : filter_linear, source_color, hint_default_black;
+uniform vec4 sky_cover_modulate : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+
+void sky() {
+	float v_angle = clamp(EYEDIR.y, -1.0, 1.0);
+	vec3 sky = mix(sky_top_color.rgb, sky_horizon_color.rgb, clamp(pow(1.0 - v_angle, inv_sky_curve), 0.0, 1.0));
+
+	if (LIGHT0_ENABLED) {
+		float sun_angle = dot(LIGHT0_DIRECTION, EYEDIR);
+		float sun_size = cos(LIGHT0_SIZE);
+		if (sun_angle > sun_size) {
+			sky = LIGHT0_COLOR * LIGHT0_ENERGY;
+		}
+		else if (sun_angle > sun_angle_max) {
+			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
+			sky = mix(sky, LIGHT0_COLOR * LIGHT0_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
+		}
+	}
+
+	if (LIGHT1_ENABLED) {
+		float sun_angle = dot(LIGHT1_DIRECTION, EYEDIR);
+		float sun_size = cos(LIGHT1_SIZE);
+		if (sun_angle > sun_size) {
+			sky = LIGHT1_COLOR * LIGHT1_ENERGY;
+		}
+		else if (sun_angle > sun_angle_max) {
+			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
+			sky = mix(sky, LIGHT1_COLOR * LIGHT1_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
+		}
+	}
+
+	if (LIGHT2_ENABLED) {
+		float sun_angle = dot(LIGHT2_DIRECTION, EYEDIR);
+		float sun_size = cos(LIGHT2_SIZE);
+		if (sun_angle > sun_size) {
+			sky = LIGHT2_COLOR * LIGHT2_ENERGY;
+		}
+		else if (sun_angle > sun_angle_max) {
+			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
+			sky = mix(sky, LIGHT2_COLOR * LIGHT2_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
+		}
+	}
+
+	if (LIGHT3_ENABLED) {
+		float sun_angle = dot(LIGHT3_DIRECTION, EYEDIR);
+		float sun_size = cos(LIGHT3_SIZE);
+		if (sun_angle > sun_size) {
+			sky = LIGHT3_COLOR * LIGHT3_ENERGY;
+		}
+		else if (sun_angle > sun_angle_max) {
+			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
+			sky = mix(sky, LIGHT3_COLOR * LIGHT3_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
+		}
+	}
+
+	%s
+	%s
+	vec3 ground = mix(ground_bottom_color.rgb, ground_horizon_color.rgb, clamp(pow(1.0 + v_angle, inv_ground_curve), 0.0, 1.0));
+
+	COLOR = mix(ground, sky, step(0.0, EYEDIR.y)) * exposure;
+}
+)",
+				p_use_debanding ? "render_mode use_debanding;" : "",
+				p_use_sky_cover ? "vec4 sky_cover_texture = texture(sky_cover, SKY_COORDS);" : "",
+				p_use_sky_cover ? "sky += (sky_cover_texture.rgb * sky_cover_modulate.rgb) * "
+								  "sky_cover_texture.a * sky_cover_modulate.a;"
+								: ""));
+	}
+}
+
+void Material::_update_panorama_shader(bool p_filter)
+{
+	if (!Renderer::data) {
+		return;
+	}
+	MutexLock shader_lock(sky_shader_mutex);
+	int index = int(p_filter);
+	if (panorama_shader_cache[index].is_null()) {
+		panorama_shader_cache[index] = Renderer::shader_create();
+
+		Renderer::shader_set_code(
+			panorama_shader_cache[index], vformat(R"(
+// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
+												  R"('s SkyMaterial (Panorama).
+
+shader_type sky;
+
+uniform sampler2D source_panorama : %s, source_color, hint_default_black;
+uniform float exposure : hint_range(0, 128) = 1.0;
+
+void sky() {
+	COLOR = texture(source_panorama, SKY_COORDS).rgb * exposure;
+}
+)",
+											  p_filter ? "filter_linear" : "filter_nearest"));
+	}
+}
+
+void Material::_update_physical_shader(bool p_use_debanding, bool p_use_night_sky)
+{
+	if (!Renderer::data) {
+		return;
+	}
+	MutexLock shader_lock(sky_shader_mutex);
+	int index = int(p_use_debanding) + int(p_use_night_sky) * 2;
+	if (physical_shader_cache[index].is_null()) {
+		physical_shader_cache[index] = Renderer::shader_create();
+
+		Renderer::shader_set_code(physical_shader_cache[index],
+			vformat(R"(
+// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
+					R"('s SkyMaterial (Physical).
+
+shader_type sky;
+%s
+
+uniform float rayleigh : hint_range(0, 64) = 2.0;
+uniform vec4 rayleigh_color : source_color = vec4(0.3, 0.405, 0.6, 1.0);
+uniform float mie : hint_range(0, 1) = 0.005;
+uniform float mie_eccentricity : hint_range(-1, 1) = 0.8;
+uniform vec4 mie_color : source_color = vec4(0.69, 0.729, 0.812, 1.0);
+
+uniform float turbidity : hint_range(0, 1000) = 10.0;
+uniform float sun_disk_scale : hint_range(0, 360) = 1.0;
+uniform vec4 ground_color : source_color = vec4(0.1, 0.07, 0.034, 1.0);
+uniform float exposure : hint_range(0, 128) = 1.0;
+
+uniform sampler2D night_sky : filter_linear, source_color, hint_default_black;
+
+const vec3 UP = vec3( 0.0, 1.0, 0.0 );
+
+// Optical length at zenith for molecules.
+const float rayleigh_zenith_size = 8.4e3;
+const float mie_zenith_size = 1.25e3;
+
+float henyey_greenstein(float cos_theta, float g) {
+	const float k = 0.0795774715459;
+	return k * (1.0 - g * g) / (pow(1.0 + g * g - 2.0 * g * cos_theta, 1.5));
+}
+
+void sky() {
+	if (LIGHT0_ENABLED) {
+		float zenith_angle = clamp( dot(UP, normalize(LIGHT0_DIRECTION)), -1.0, 1.0 );
+		float sun_energy = max(0.0, 0.757 * zenith_angle) * LIGHT0_ENERGY;
+		float sun_fade = 1.0 - clamp(1.0 - exp(LIGHT0_DIRECTION.y), 0.0, 1.0);
+
+		// Rayleigh coefficients.
+		float rayleigh_coefficient = rayleigh - ( 1.0 * ( 1.0 - sun_fade ) );
+		vec3 rayleigh_beta = rayleigh_coefficient * rayleigh_color.rgb * 0.0001;
+		// mie coefficients from Preetham
+		vec3 mie_beta = turbidity * mie * mie_color.rgb * 0.000434;
+
+		// Optical length.
+		float zenith = max(0.0, dot(UP, EYEDIR));
+		float optical_mass = 1.0 / (zenith + 0.15 * pow(3.885 + 54.5 * zenith, -1.253));
+		float rayleigh_scatter = rayleigh_zenith_size * optical_mass;
+		float mie_scatter = mie_zenith_size * optical_mass;
+
+		// Light extinction based on thickness of atmosphere.
+		vec3 extinction = exp(-(rayleigh_beta * rayleigh_scatter + mie_beta * mie_scatter));
+
+		// In scattering.
+		float cos_theta = dot(EYEDIR, normalize(LIGHT0_DIRECTION));
+
+		float rayleigh_phase = (3.0 / (16.0 * PI)) * (1.0 + pow(cos_theta * 0.5 + 0.5, 2.0));
+		vec3 betaRTheta = rayleigh_beta * rayleigh_phase;
+
+		float mie_phase = henyey_greenstein(cos_theta, mie_eccentricity);
+		vec3 betaMTheta = mie_beta * mie_phase;
+
+		vec3 Lin = pow(sun_energy * ((betaRTheta + betaMTheta) / (rayleigh_beta + mie_beta)) * (1.0 - extinction), vec3(1.5));
+		// Hack from https://github.com/mrdoob/three.js/blob/master/examples/jsm/objects/Sky.js
+		Lin *= mix(vec3(1.0), pow(sun_energy * ((betaRTheta + betaMTheta) / (rayleigh_beta + mie_beta)) * extinction, vec3(0.5)), clamp(pow(1.0 - zenith_angle, 5.0), 0.0, 1.0));
+
+		// Hack in the ground color.
+		Lin  *= mix(ground_color.rgb, vec3(1.0), smoothstep(-0.1, 0.1, dot(UP, EYEDIR)));
+
+		// Solar disk and out-scattering.
+		float sunAngularDiameterCos = cos(LIGHT0_SIZE * sun_disk_scale);
+		float sunAngularDiameterCos2 = cos(LIGHT0_SIZE * sun_disk_scale * 0.5);
+		float sundisk = smoothstep(sunAngularDiameterCos, sunAngularDiameterCos2, cos_theta);
+		vec3 L0 = (sun_energy * extinction) * sundisk * LIGHT0_COLOR;
+		%s
+
+		vec3 color = Lin + L0;
+		COLOR = pow(color, vec3(1.0 / (1.2 + (1.2 * sun_fade))));
+		COLOR *= exposure;
+	}
+	else {
+		// There is no sun, so display night_sky and nothing else.
+		%s
+		COLOR *= exposure;
+	}
+}
+)",
+				p_use_debanding ? "render_mode use_debanding;" : "",
+				p_use_night_sky ? "L0 += texture(night_sky, SKY_COORDS).xyz * extinction;" : "",
+				p_use_night_sky ? "COLOR = texture(night_sky, SKY_COORDS).xyz;" : ""));
+	}
+}
+
+void Material::_update_fog_shader()
+{
+	if (!Renderer::data) {
+		return;
+	}
+	MutexLock shader_lock(sky_shader_mutex);
+	if (fog_shader.is_null()) {
+		fog_shader = Renderer::shader_create();
+
+		Renderer::shader_set_code(fog_shader, R"(
+// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
+											  R"('s SkyMaterial (Fog).
+
+shader_type fog;
+
+uniform float density : hint_range(0, 1, 0.0001) = 1.0;
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform vec4 emission : source_color = vec4(0, 0, 0, 1);
+uniform float height_falloff = 0.0;
+uniform float edge_fade = 0.1;
+uniform sampler3D density_texture: hint_default_white;
+
+void fog() {
+    DENSITY = density * clamp(exp2(-height_falloff * (WORLD_POSITION.y - OBJECT_POSITION.y)), 0.0, 1.0);
+    DENSITY *= texture(density_texture, UVW).r;
+    DENSITY *= pow(clamp(-2.0 * SDF / min(min(SIZE.x, SIZE.y), SIZE.z), 0.0, 1.0), edge_fade);
+    ALBEDO = albedo.rgb;
+    EMISSION = emission.rgb;
+}
+)");
+	}
+}
+
+void Material::_init_sky_state(Mode p_mode)
+{
+	sky_state = memnew(SkyState);
+	sky_state->mode = p_mode;
+	if (Renderer::data) {
+		_set_material(Renderer::material_create());
+	}
+
+	set_sky_top_color(Color(0.385, 0.454, 0.55));
+	set_sky_horizon_color(Color(0.6463, 0.6558, 0.6708));
+	set_sky_curve(0.15f);
+	set_sky_energy_multiplier(1.0f);
+	set_sky_cover_modulate(Color(1, 1, 1));
+
+	set_ground_bottom_color(Color(0.2, 0.169, 0.133));
+	set_ground_horizon_color(Color(0.6463, 0.6558, 0.6708));
+	set_ground_curve(0.02f);
+	set_ground_energy_multiplier(1.0f);
+
+	set_sun_angle_max(30.0f);
+	set_sun_curve(0.15f);
+
+	set_rayleigh_coefficient(2.0f);
+	set_rayleigh_color(Color(0.3, 0.405, 0.6));
+	set_mie_coefficient(0.005f);
+	set_mie_eccentricity(0.8f);
+	set_mie_color(Color(0.69, 0.729, 0.812));
+	set_turbidity(10.0f);
+	set_sun_disk_scale(1.0f);
+	set_ground_color(Color(0.1, 0.07, 0.034));
+
+	set_density(1.0f);
+	set_albedo(Color(1, 1, 1, 1));
+	set_emission(Color(0, 0, 0, 1));
+	set_height_falloff(0.0f);
+	set_edge_fade(0.1f);
+
+	set_energy_multiplier(1.0f);
+	if (sky_state->mode == MODE_PROCEDURAL || sky_state->mode == MODE_PHYSICAL) {
+		set_use_debanding(true);
+	}
+}
+
+void Material::_free_sky_state()
+{
+	if (!sky_state) {
+		return;
+	}
+	if (Renderer::data && sky_state->mode == MODE_FOG && _get_material().is_valid()) {
+		Renderer::material_set_shader(_get_material(), RID());
+	}
+	memdelete(sky_state);
+	sky_state = nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// PhysicsMaterial
+// ---------------------------------------------------------------------------
 
 #if !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 
@@ -8315,11 +9087,11 @@ void PhysicsMaterial::set_absorbent(bool p_val)
 }
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Shader
+// ---------------------------------------------------------------------------
 
 #ifdef TOOLS_ENABLED
-#include "core/version_generated.gen.h" // For regex.
 #ifdef MODULE_REGEX_ENABLED
 #endif
 #endif
@@ -8449,8 +9221,6 @@ Shader::~Shader()
 	}
 }
 
-// --- shader.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 void Shader::_set_default_texture_parameter_bind_compat_95126(
 	const String& p_name, const Ref<Texture2D>& p_texture, int p_index)
@@ -8468,9 +9238,9 @@ void Shader::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-// --- shader_include.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// ShaderInclude
+// ---------------------------------------------------------------------------
 
 void ShaderInclude::_dependency_changed() { emit_changed(); }
 
@@ -8481,6 +9251,3 @@ void ShaderInclude::set_include_path(const String& p_path) { include_path = p_pa
 void set_code(const String& p_text) {}
 
 void ShaderInclude::set_code(const String& p_code) {}
-
-// --- shader_resource_format.cpp ---
-

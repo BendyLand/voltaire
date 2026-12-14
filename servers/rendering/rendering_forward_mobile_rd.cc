@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_forward_mobile_rd.cpp                                       */
+/*  rendering_forward_mobile_rd.cc                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,11 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+
+// ---------------------------------------------------------------------------
+// RendererRD::LightStorage
+// ---------------------------------------------------------------------------
 
 using namespace RendererRD;
 
@@ -3224,6 +3229,11 @@ void RendererRD::LightStorage::finalize()
 
 bool RendererRD::LightStorage::has_directional_shadows(unsigned int p_index) { return false; }
 
+
+// ---------------------------------------------------------------------------
+// RendererRD::ParticlesStorage
+// ---------------------------------------------------------------------------
+
 using namespace RendererRD;
 
 void ParticlesStorage::finalize()
@@ -4297,7 +4307,6 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 	Particles* sub_emitter = particles_owner.get_or_null(p_particles->sub_emitter);
 
 	if (sub_emitter && sub_emitter->emission_storage_buffer.is_valid()) {
-		//	print_line("updating subemitter buffer");
 		int32_t zero[4] = {0, sub_emitter->amount, 0, 0};
 		push_constant.can_emit = true;
 
@@ -4721,6 +4730,10 @@ void RendererRD::ParticlesStorage::particles_set_view_axis(
 void RendererRD::ParticlesStorage::update_particles() {}
 
 
+// ---------------------------------------------------------------------------
+// RenderForwardMobile
+// ---------------------------------------------------------------------------
+
 #define PRELOAD_PIPELINES_ON_SURFACE_CACHE_CONSTRUCTION 1
 
 using namespace RendererSceneRenderImplementation;
@@ -4784,114 +4797,6 @@ void map_forward_id(ForwardIDType p_type, ForwardID p_id, uint32_t p_index, uint
 	allocators[p_type].second.second[p_id] = p_last_pass;
 }
 } // namespace RendererRD::ForwardIDStorage
-
-void RenderForwardMobile::fill_push_constant_instance_indices(
-	SceneState::InstanceData* p_instance_data, const GeometryInstanceForwardMobile* p_instance)
-{
-	RendererRD::ForwardIDStorage::ForwardIDAllocator* allocators =
-		RendererRD::ForwardIDStorage::allocators;
-	ERR_FAIL_NULL(allocators);
-
-	uint64_t current_frame = RendererCompositor::get_frame_number();
-
-	p_instance_data->omni_lights[0] = 0xFFFFFFFF;
-	p_instance_data->omni_lights[1] = 0xFFFFFFFF;
-
-	uint32_t idx = 0;
-	for (uint32_t i = 0; i < p_instance->omni_light_count; i++) {
-		uint32_t ofs = idx < 4 ? 0 : 1;
-		uint32_t shift = (idx & 0x3) << 3;
-		uint32_t mask = ~(0xFF << shift);
-
-		if (allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.second[p_instance->omni_lights[i]] == current_frame) {
-			p_instance_data->omni_lights[ofs] &= mask;
-			p_instance_data->omni_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.first[p_instance->omni_lights[i]])
-				<< shift;
-			idx++;
-		}
-	}
-
-	p_instance_data->spot_lights[0] = 0xFFFFFFFF;
-	p_instance_data->spot_lights[1] = 0xFFFFFFFF;
-
-	idx = 0;
-	for (uint32_t i = 0; i < p_instance->spot_light_count; i++) {
-		uint32_t ofs = idx < 4 ? 0 : 1;
-		uint32_t shift = (idx & 0x3) << 3;
-		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.second[p_instance->spot_lights[i]] == current_frame) {
-			p_instance_data->spot_lights[ofs] &= mask;
-			p_instance_data->spot_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.first[p_instance->spot_lights[i]])
-				<< shift;
-			idx++;
-		}
-	}
-
-	p_instance_data->area_lights[0] = 0xFFFFFFFF;
-	p_instance_data->area_lights[1] = 0xFFFFFFFF;
-
-	idx = 0;
-	for (uint32_t i = 0; i < p_instance->area_light_count; i++) {
-		uint32_t ofs = idx < 4 ? 0 : 1;
-		uint32_t shift = (idx & 0x3) << 3;
-		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.second[p_instance->area_lights[i]] == current_frame) {
-			p_instance_data->area_lights[ofs] &= mask;
-			p_instance_data->area_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.first[p_instance->area_lights[i]])
-				<< shift;
-			idx++;
-		}
-	}
-
-	p_instance_data->decals[0] = 0xFFFFFFFF;
-	p_instance_data->decals[1] = 0xFFFFFFFF;
-
-	idx = 0;
-	for (uint32_t i = 0; i < p_instance->decals_count; i++) {
-		uint32_t ofs = idx < 4 ? 0 : 1;
-		uint32_t shift = (idx & 0x3) << 3;
-		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.second[p_instance->decals[i]] ==
-			current_frame) {
-			p_instance_data->decals[ofs] &= mask;
-			p_instance_data->decals[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.first[p_instance->decals[i]])
-				<< shift;
-			idx++;
-		}
-	}
-
-	p_instance_data->reflection_probes[0] = 0xFFFFFFFF;
-	p_instance_data->reflection_probes[1] = 0xFFFFFFFF;
-
-	using ForwardIDByMap = Pair<uint8_t, RendererRD::ForwardID>;
-	ForwardIDByMap sorted_reflection_probes[MAX_RDL_CULL];
-	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
-		sorted_reflection_probes[i].second = p_instance->reflection_probes[i];
-		sorted_reflection_probes[i].first = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[p_instance->reflection_probes[i]];
-	}
-
-	auto map_desc = [](const ForwardIDByMap& a, const ForwardIDByMap& b) { return a.first > b.first; };
-	SortArray<ForwardIDByMap, decltype(map_desc)> sort_array{ map_desc };
-	sort_array.sort(sorted_reflection_probes, p_instance->reflection_probe_count);
-
-	idx = 0;
-	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
-		uint32_t ofs = idx < 4 ? 0 : 1;
-		uint32_t shift = (idx & 0x3) << 3;
-		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.second[sorted_reflection_probes[i].second] == current_frame) {
-			p_instance_data->reflection_probes[ofs] &= mask;
-			p_instance_data->reflection_probes[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[sorted_reflection_probes[i].second])
-				<< shift;
-			idx++;
-		}
-	}
-}
 
 void RenderForwardMobile::RenderBufferDataForwardMobile::free_data()
 {
@@ -5076,6 +4981,254 @@ RID RenderForwardMobile::RenderBufferDataForwardMobile::get_color_fbs(
 	};
 
 	return RID();
+}
+
+void RenderForwardMobile::SceneState::grow_instance_buffer(
+	RenderListType p_render_list, uint32_t p_req_element_count, bool p_append)
+{
+	if (p_req_element_count > 0) {
+		if (instance_buffer[p_render_list].get_size(0u) <
+			p_req_element_count * sizeof(SceneState::InstanceData)) {
+			instance_buffer[p_render_list].uninit();
+			uint32_t new_size = Math::nearest_power_of_2_templated(
+				MAX(uint64_t(INSTANCE_DATA_BUFFER_MIN_SIZE), p_req_element_count));
+			instance_buffer[p_render_list].set_storage_size(
+				0u, new_size * sizeof(SceneState::InstanceData));
+			curr_gpu_ptr[p_render_list] = nullptr;
+		}
+
+		const bool must_remap = instance_buffer[p_render_list].prepare_for_map(p_append);
+		if (must_remap) {
+			curr_gpu_ptr[p_render_list] = nullptr;
+		}
+	}
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::set_use_lightmap(
+	RID p_lightmap_instance, const Rect2& p_lightmap_uv_scale, int p_lightmap_slice_index)
+{
+	lightmap_instance = p_lightmap_instance;
+	lightmap_uv_scale = p_lightmap_uv_scale;
+	lightmap_slice_index = p_lightmap_slice_index;
+
+	_mark_dirty();
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(const Color* p_sh9)
+{
+	if (p_sh9) {
+		if (lightmap_sh == nullptr) {
+			lightmap_sh =
+				RenderForwardMobile::data->geometry_instance_lightmap_sh.alloc();
+		}
+
+		memcpy(lightmap_sh->data(), p_sh9, sizeof(Color) * 9);
+	}
+	else {
+		if (lightmap_sh != nullptr) {
+			RenderForwardMobile::data->geometry_instance_lightmap_sh.free(lightmap_sh);
+			lightmap_sh = nullptr;
+		}
+	}
+	_mark_dirty();
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::clear_light_instances()
+{
+	omni_light_count = 0;
+	spot_light_count = 0;
+	area_light_count = 0;
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::pair_light_instance(
+	const RID p_light_instance, RSE::LightType light_type, uint32_t placement_idx)
+{
+	if (placement_idx < (uint32_t)MAX_RDL_CULL) {
+		RendererRD::ForwardID light_id =
+			RendererRD::LightStorage::light_instance_get_forward_id(
+				p_light_instance);
+		switch (light_type) {
+		case RSE::LIGHT_OMNI: {
+			omni_lights[placement_idx] = light_id;
+			if (placement_idx >= omni_light_count) {
+				omni_light_count = placement_idx + 1;
+			}
+		} break;
+		case RSE::LIGHT_SPOT: {
+			spot_lights[placement_idx] = light_id;
+			if (placement_idx >= spot_light_count) {
+				spot_light_count = placement_idx + 1;
+			}
+		} break;
+		case RSE::LIGHT_AREA: {
+			area_lights[placement_idx] = light_id;
+			if (placement_idx >= area_light_count) {
+				area_light_count = placement_idx + 1;
+			}
+		} break;
+		default:
+			break;
+		}
+	}
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::pair_reflection_probe_instances(
+	const RID* p_reflection_probe_instances, uint32_t p_reflection_probe_instance_count)
+{
+	reflection_probe_count = p_reflection_probe_instance_count < (uint32_t)MAX_RDL_CULL
+								 ? p_reflection_probe_instance_count
+								 : (uint32_t)MAX_RDL_CULL;
+	for (uint32_t i = 0; i < reflection_probe_count; i++) {
+		reflection_probes[i] =
+			RendererRD::LightStorage::reflection_probe_instance_get_forward_id(
+				p_reflection_probe_instances[i]);
+	}
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::pair_decal_instances(
+	const RID* p_decal_instances, uint32_t p_decal_instance_count)
+{
+	decals_count = p_decal_instance_count < (uint32_t)MAX_RDL_CULL ? p_decal_instance_count
+																   : (uint32_t)MAX_RDL_CULL;
+	for (uint32_t i = 0; i < decals_count; i++) {
+		decals[i] = RendererRD::TextureStorage::decal_instance_get_forward_id(
+			p_decal_instances[i]);
+	}
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::set_softshadow_projector_pairing(
+	bool p_softshadow, bool p_projector)
+{
+	use_projector = p_projector;
+	use_soft_shadow = p_softshadow;
+}
+
+void RenderForwardMobile::GeometryInstanceForwardMobile::_mark_dirty()
+{
+	if (dirty_list_element.in_list()) {
+		return;
+	}
+
+	// clear surface caches
+	GeometryInstanceSurfaceDataCache* surf = surface_caches;
+
+	while (surf) {
+		GeometryInstanceSurfaceDataCache* next = surf->next;
+		RenderForwardMobile::data->geometry_instance_surface_alloc.free(surf);
+		surf = next;
+	}
+
+	surface_caches = nullptr;
+
+	RenderForwardMobile::data->geometry_instance_dirty_list.add(&dirty_list_element);
+}
+
+void RenderForwardMobile::fill_push_constant_instance_indices(
+	SceneState::InstanceData* p_instance_data, const GeometryInstanceForwardMobile* p_instance)
+{
+	RendererRD::ForwardIDStorage::ForwardIDAllocator* allocators =
+		RendererRD::ForwardIDStorage::allocators;
+	ERR_FAIL_NULL(allocators);
+
+	uint64_t current_frame = RendererCompositor::get_frame_number();
+
+	p_instance_data->omni_lights[0] = 0xFFFFFFFF;
+	p_instance_data->omni_lights[1] = 0xFFFFFFFF;
+
+	uint32_t idx = 0;
+	for (uint32_t i = 0; i < p_instance->omni_light_count; i++) {
+		uint32_t ofs = idx < 4 ? 0 : 1;
+		uint32_t shift = (idx & 0x3) << 3;
+		uint32_t mask = ~(0xFF << shift);
+
+		if (allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.second[p_instance->omni_lights[i]] == current_frame) {
+			p_instance_data->omni_lights[ofs] &= mask;
+			p_instance_data->omni_lights[ofs] |=
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.first[p_instance->omni_lights[i]])
+				<< shift;
+			idx++;
+		}
+	}
+
+	p_instance_data->spot_lights[0] = 0xFFFFFFFF;
+	p_instance_data->spot_lights[1] = 0xFFFFFFFF;
+
+	idx = 0;
+	for (uint32_t i = 0; i < p_instance->spot_light_count; i++) {
+		uint32_t ofs = idx < 4 ? 0 : 1;
+		uint32_t shift = (idx & 0x3) << 3;
+		uint32_t mask = ~(0xFF << shift);
+		if (allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.second[p_instance->spot_lights[i]] == current_frame) {
+			p_instance_data->spot_lights[ofs] &= mask;
+			p_instance_data->spot_lights[ofs] |=
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.first[p_instance->spot_lights[i]])
+				<< shift;
+			idx++;
+		}
+	}
+
+	p_instance_data->area_lights[0] = 0xFFFFFFFF;
+	p_instance_data->area_lights[1] = 0xFFFFFFFF;
+
+	idx = 0;
+	for (uint32_t i = 0; i < p_instance->area_light_count; i++) {
+		uint32_t ofs = idx < 4 ? 0 : 1;
+		uint32_t shift = (idx & 0x3) << 3;
+		uint32_t mask = ~(0xFF << shift);
+		if (allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.second[p_instance->area_lights[i]] == current_frame) {
+			p_instance_data->area_lights[ofs] &= mask;
+			p_instance_data->area_lights[ofs] |=
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.first[p_instance->area_lights[i]])
+				<< shift;
+			idx++;
+		}
+	}
+
+	p_instance_data->decals[0] = 0xFFFFFFFF;
+	p_instance_data->decals[1] = 0xFFFFFFFF;
+
+	idx = 0;
+	for (uint32_t i = 0; i < p_instance->decals_count; i++) {
+		uint32_t ofs = idx < 4 ? 0 : 1;
+		uint32_t shift = (idx & 0x3) << 3;
+		uint32_t mask = ~(0xFF << shift);
+		if (allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.second[p_instance->decals[i]] ==
+			current_frame) {
+			p_instance_data->decals[ofs] &= mask;
+			p_instance_data->decals[ofs] |=
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.first[p_instance->decals[i]])
+				<< shift;
+			idx++;
+		}
+	}
+
+	p_instance_data->reflection_probes[0] = 0xFFFFFFFF;
+	p_instance_data->reflection_probes[1] = 0xFFFFFFFF;
+
+	using ForwardIDByMap = Pair<uint8_t, RendererRD::ForwardID>;
+	ForwardIDByMap sorted_reflection_probes[MAX_RDL_CULL];
+	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
+		sorted_reflection_probes[i].second = p_instance->reflection_probes[i];
+		sorted_reflection_probes[i].first = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[p_instance->reflection_probes[i]];
+	}
+
+	auto map_desc = [](const ForwardIDByMap& a, const ForwardIDByMap& b) { return a.first > b.first; };
+	SortArray<ForwardIDByMap, decltype(map_desc)> sort_array{ map_desc };
+	sort_array.sort(sorted_reflection_probes, p_instance->reflection_probe_count);
+
+	idx = 0;
+	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
+		uint32_t ofs = idx < 4 ? 0 : 1;
+		uint32_t shift = (idx & 0x3) << 3;
+		uint32_t mask = ~(0xFF << shift);
+		if (allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.second[sorted_reflection_probes[i].second] == current_frame) {
+			p_instance_data->reflection_probes[ofs] &= mask;
+			p_instance_data->reflection_probes[ofs] |=
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[sorted_reflection_probes[i].second])
+				<< shift;
+			idx++;
+		}
+	}
 }
 
 RID RenderForwardMobile::reflection_probe_create_framebuffer(RID p_color, RID p_depth)
@@ -6218,27 +6371,6 @@ RID RenderForwardMobile::_render_buffers_get_velocity_texture(
 	return RID();
 }
 
-void RenderForwardMobile::SceneState::grow_instance_buffer(
-	RenderListType p_render_list, uint32_t p_req_element_count, bool p_append)
-{
-	if (p_req_element_count > 0) {
-		if (instance_buffer[p_render_list].get_size(0u) <
-			p_req_element_count * sizeof(SceneState::InstanceData)) {
-			instance_buffer[p_render_list].uninit();
-			uint32_t new_size = Math::nearest_power_of_2_templated(
-				MAX(uint64_t(INSTANCE_DATA_BUFFER_MIN_SIZE), p_req_element_count));
-			instance_buffer[p_render_list].set_storage_size(
-				0u, new_size * sizeof(SceneState::InstanceData));
-			curr_gpu_ptr[p_render_list] = nullptr;
-		}
-
-		const bool must_remap = instance_buffer[p_render_list].prepare_for_map(p_append);
-		if (must_remap) {
-			curr_gpu_ptr[p_render_list] = nullptr;
-		}
-	}
-}
-
 void RenderForwardMobile::_fill_instance_data(
 	RenderListType p_render_list, uint32_t p_offset, int32_t p_max_elements, bool p_update_buffer)
 {
@@ -6637,35 +6769,6 @@ void RendererSceneRenderImplementation::RenderForwardMobile::GeometryInstanceFor
 	RenderGeometryInstance::set_transform(p_transform, p_aabb, p_transformed_aabb);
 }
 
-void RenderForwardMobile::GeometryInstanceForwardMobile::set_use_lightmap(
-	RID p_lightmap_instance, const Rect2& p_lightmap_uv_scale, int p_lightmap_slice_index)
-{
-	lightmap_instance = p_lightmap_instance;
-	lightmap_uv_scale = p_lightmap_uv_scale;
-	lightmap_slice_index = p_lightmap_slice_index;
-
-	_mark_dirty();
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(const Color* p_sh9)
-{
-	if (p_sh9) {
-		if (lightmap_sh == nullptr) {
-			lightmap_sh =
-				RenderForwardMobile::data->geometry_instance_lightmap_sh.alloc();
-		}
-
-		memcpy(lightmap_sh->data(), p_sh9, sizeof(Color) * 9);
-	}
-	else {
-		if (lightmap_sh != nullptr) {
-			RenderForwardMobile::data->geometry_instance_lightmap_sh.free(lightmap_sh);
-			lightmap_sh = nullptr;
-		}
-	}
-	_mark_dirty();
-}
-
 void RenderForwardMobile::geometry_instance_free(RenderGeometryInstance* p_geometry_instance)
 {
 	GeometryInstanceForwardMobile* ginstance =
@@ -6696,96 +6799,6 @@ uint32_t RenderForwardMobile::get_max_lights_total()
 }
 
 uint32_t RenderForwardMobile::get_max_lights_per_mesh() { return (uint32_t)MAX_RDL_CULL; }
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::clear_light_instances()
-{
-	omni_light_count = 0;
-	spot_light_count = 0;
-	area_light_count = 0;
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::pair_light_instance(
-	const RID p_light_instance, RSE::LightType light_type, uint32_t placement_idx)
-{
-	if (placement_idx < (uint32_t)MAX_RDL_CULL) {
-		RendererRD::ForwardID light_id =
-			RendererRD::LightStorage::light_instance_get_forward_id(
-				p_light_instance);
-		switch (light_type) {
-		case RSE::LIGHT_OMNI: {
-			omni_lights[placement_idx] = light_id;
-			if (placement_idx >= omni_light_count) {
-				omni_light_count = placement_idx + 1;
-			}
-		} break;
-		case RSE::LIGHT_SPOT: {
-			spot_lights[placement_idx] = light_id;
-			if (placement_idx >= spot_light_count) {
-				spot_light_count = placement_idx + 1;
-			}
-		} break;
-		case RSE::LIGHT_AREA: {
-			area_lights[placement_idx] = light_id;
-			if (placement_idx >= area_light_count) {
-				area_light_count = placement_idx + 1;
-			}
-		} break;
-		default:
-			break;
-		}
-	}
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::pair_reflection_probe_instances(
-	const RID* p_reflection_probe_instances, uint32_t p_reflection_probe_instance_count)
-{
-	reflection_probe_count = p_reflection_probe_instance_count < (uint32_t)MAX_RDL_CULL
-								 ? p_reflection_probe_instance_count
-								 : (uint32_t)MAX_RDL_CULL;
-	for (uint32_t i = 0; i < reflection_probe_count; i++) {
-		reflection_probes[i] =
-			RendererRD::LightStorage::reflection_probe_instance_get_forward_id(
-				p_reflection_probe_instances[i]);
-	}
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::pair_decal_instances(
-	const RID* p_decal_instances, uint32_t p_decal_instance_count)
-{
-	decals_count = p_decal_instance_count < (uint32_t)MAX_RDL_CULL ? p_decal_instance_count
-																   : (uint32_t)MAX_RDL_CULL;
-	for (uint32_t i = 0; i < decals_count; i++) {
-		decals[i] = RendererRD::TextureStorage::decal_instance_get_forward_id(
-			p_decal_instances[i]);
-	}
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::set_softshadow_projector_pairing(
-	bool p_softshadow, bool p_projector)
-{
-	use_projector = p_projector;
-	use_soft_shadow = p_softshadow;
-}
-
-void RenderForwardMobile::GeometryInstanceForwardMobile::_mark_dirty()
-{
-	if (dirty_list_element.in_list()) {
-		return;
-	}
-
-	// clear surface caches
-	GeometryInstanceSurfaceDataCache* surf = surface_caches;
-
-	while (surf) {
-		GeometryInstanceSurfaceDataCache* next = surf->next;
-		RenderForwardMobile::data->geometry_instance_surface_alloc.free(surf);
-		surf = next;
-	}
-
-	surface_caches = nullptr;
-
-	RenderForwardMobile::data->geometry_instance_dirty_list.add(&dirty_list_element);
-}
 
 void RenderForwardMobile::_update_global_pipeline_data_requirements_from_light_storage()
 {
@@ -7081,15 +7094,6 @@ void RenderForwardMobile::_geometry_instance_update(RenderGeometryInstance* p_ge
 		}
 
 	} break;
-#if 0
-		case RSE::INSTANCE_IMMEDIATE: {
-			RasterizerStorageGLES3::Immediate *immediate = storage->immediate_owner.get_or_null(inst->base);
-			ERR_CONTINUE(!immediate);
-
-			_add_geometry(immediate, inst, nullptr, -1, p_depth_pass, p_shadow_pass);
-
-		} break;
-#endif
 	case RSE::INSTANCE_PARTICLES: {
 		int draw_passes = RendererRD::ParticlesStorage::particles_get_draw_passes(ginstance->data->base);
 
@@ -7696,6 +7700,10 @@ void RendererSceneRenderImplementation::RenderForwardMobile::enable_features(
 }
 #undef PRELOAD_PIPELINES_ON_SURFACE_CACHE_CONSTRUCTION
 
+// ---------------------------------------------------------------------------
+// SceneShaderForwardMobile
+// ---------------------------------------------------------------------------
+
 using namespace RendererSceneRenderImplementation;
 
 bool SceneShaderForwardMobile::ShaderData::is_animated() const
@@ -8004,6 +8012,18 @@ SceneShaderForwardMobile::ShaderData::ShaderData() : shader_list_element(this)
 		&SceneShaderForwardMobile::shader_mutex);
 }
 
+RID RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData::get_shader_variant(
+	RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderVersion p_version,
+	bool p_is_wireframe) const
+{
+	return RID();
+}
+
+void RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData::set_code(
+	const String& p_code)
+{
+}
+
 RendererRD::MaterialStorage::ShaderData* SceneShaderForwardMobile::_create_shader_func()
 {
 	MutexLock lock(SceneShaderForwardMobile::shader_mutex);
@@ -8094,13 +8114,6 @@ void SceneShaderForwardMobile::finalize()
 	data = nullptr;
 }
 
-RID RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData::get_shader_variant(
-	RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderVersion p_version,
-	bool p_is_wireframe) const
-{
-	return RID();
-}
-
 void RendererSceneRenderImplementation::SceneShaderForwardMobile::set_default_specialization(
 	const RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderSpecialization&
 		p_specialization)
@@ -8116,9 +8129,3 @@ RID RendererSceneRenderImplementation::SceneShaderForwardMobile::get_default_sha
 void RendererSceneRenderImplementation::SceneShaderForwardMobile::init(const String p_defines)
 {
 }
-
-void RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData::set_code(
-	const String& p_code)
-{
-}
-

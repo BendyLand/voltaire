@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_3d.cpp                                                  */
+/*  scene_nodes_3d.cc                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -61,40 +61,13 @@
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
-/*
+// ---------------------------------------------------------------------------
+// Node3D
+// ---------------------------------------------------------------------------
 
- possible algorithms:
-
- Algorithm 1: (current)
-
- definition of invalidation: global is invalid
-
- 1) If a node sets a LOCAL, it produces an invalidation of everything above
- .  a) If above is invalid, don't keep invalidating upwards
- 2) If a node sets a GLOBAL, it is converted to LOCAL (and forces validation of everything pending
-below)
-
- drawback: setting/reading globals is useful and used very often, and using affine inverses is slow
-
----
-
- Algorithm 2: (no longer current)
-
- definition of invalidation: NONE dirty, LOCAL dirty, GLOBAL dirty
-
- 1) If a node sets a LOCAL, it must climb the tree and set it as GLOBAL dirty
- .  a) marking GLOBALs as dirty up all the tree must be done always
- 2) If a node sets a GLOBAL, it marks local as dirty, and that's all?
-
- //is clearing the dirty state correct in this case?
-
- drawback: setting a local down the tree forces many tree walks often
-
---
-
-future: no idea
-
- */
+// Transform invalidation: setting a local transform invalidates global transforms downward
+// (stopping if a subtree is already dirty); setting a global transform converts it to local
+// after validating pending parent transforms.
 
 void Node3D::_notify_dirty()
 {
@@ -996,6 +969,10 @@ void Node3D::clear_subgizmo_selection() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Camera3D
+// ---------------------------------------------------------------------------
+
 void Camera3D::_update_audio_listener_state() {}
 
 void Camera3D::_request_camera_update() { _update_camera(); }
@@ -1812,6 +1789,10 @@ Camera3D::~Camera3D()
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Marker3D
+// ---------------------------------------------------------------------------
+
 class Marker3D : public Node3D
 {
 	real_t gizmo_extents = 0.25;
@@ -1830,6 +1811,10 @@ Marker3D::Marker3D() {}
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Path3D
+// ---------------------------------------------------------------------------
 
 Path3D::Path3D()
 {
@@ -1864,6 +1849,14 @@ Ref<Material> Path3D::get_debug_material() { return debug_material; }
 const Color& Path3D::get_debug_custom_color() const { return debug_custom_color; }
 
 Ref<Curve3D> Path3D::get_curve() const { return curve; }
+
+void Path3D::_update_debug_path_material() {}
+
+void Path3D::_update_debug_mesh() {}
+
+// ---------------------------------------------------------------------------
+// PathFollow3D
+// ---------------------------------------------------------------------------
 
 void PathFollow3D::update_transform()
 {
@@ -2057,11 +2050,11 @@ void PathFollow3D::set_tilt_enabled(bool p_enabled)
 
 bool PathFollow3D::is_tilt_enabled() const { return tilt_enabled; }
 
-void Path3D::_update_debug_path_material() {}
-
-void Path3D::_update_debug_mesh() {}
-
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// RemoteTransform3D
+// ---------------------------------------------------------------------------
 
 class RemoteTransform3D : public Node3D
 {
@@ -2165,6 +2158,10 @@ void RemoteTransform3D::_update_cache() {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// VelocityTracker3D
+// ---------------------------------------------------------------------------
+
 void VelocityTracker3D::set_track_physics_step(bool p_track_physics_step) {
 	physics_step = p_track_physics_step;
 }
@@ -2242,6 +2239,10 @@ VelocityTracker3D::VelocityTracker3D() {
 }
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// AudioListener3D
+// ---------------------------------------------------------------------------
 
 void AudioListener3D::_update_audio_listener_state() {}
 
@@ -2365,7 +2366,10 @@ AudioListener3D::AudioListener3D()
 
 AudioListener3D::~AudioListener3D() {}
 
-// --- audio_stream_player_3d.compat.inc ---
+// ---------------------------------------------------------------------------
+// AudioStreamPlayer3D
+// ---------------------------------------------------------------------------
+
 #ifndef DISABLE_DEPRECATED
 
 #include "servers/display/display_server.hh"
@@ -3103,6 +3107,10 @@ Area3D* AudioStreamPlayer3D::_get_overriding_area() { return nullptr; }
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// WorldEnvironment
+// ---------------------------------------------------------------------------
+
 void WorldEnvironment::_notification(int p_what)
 {
 	switch (p_what) {
@@ -3312,6 +3320,10 @@ void WorldEnvironment::set_compositor(const Ref<Compositor>& p_compositor)
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// RenderInstance3D
+// ---------------------------------------------------------------------------
 
 void RenderInstance3D::update_visibility(Node3D* p_owner)
 {
@@ -3699,6 +3711,10 @@ RenderInstance3D::~RenderInstance3D()
 
 #include <cfloat> // FLT_EPSILON
 
+// ---------------------------------------------------------------------------
+// MeshInstance3D
+// ---------------------------------------------------------------------------
+
 #ifndef NAVIGATION_3D_DISABLED
 RID MeshInstance3D::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_3D_DISABLED
@@ -3971,6 +3987,10 @@ MeshInstance3D* MeshInstance3D::create_debug_tangents_node()
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// MultiMeshInstance3D
+// ---------------------------------------------------------------------------
+
 #ifndef NAVIGATION_3D_DISABLED
 #include "servers/display/display_server.hh"
 
@@ -4029,6 +4049,10 @@ AABB MultiMeshInstance3D::get_aabb() const
 }
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ImporterMeshInstance3D
+// ---------------------------------------------------------------------------
 
 void ImporterMeshInstance3D::set_mesh(const Ref<ImporterMesh>& p_mesh) { mesh = p_mesh; }
 
@@ -4102,6 +4126,10 @@ ImporterMeshInstance3D::get_visibility_range_fade_mode() const
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Sprite3D
+// ---------------------------------------------------------------------------
 
 Color Sprite3D::_get_color_accum()
 {
@@ -4736,6 +4764,10 @@ Sprite3D::~Sprite3D()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Label3D
+// ---------------------------------------------------------------------------
+
 AABB Label3D::get_aabb() const { return aabb; }
 
 Ref<TriangleMesh> Label3D::generate_triangle_mesh() const
@@ -4764,7 +4796,6 @@ Ref<TriangleMesh> Label3D::generate_triangle_mesh() const
 	switch (vertical_alignment) {
 	case VERTICAL_ALIGNMENT_FILL:
 	case VERTICAL_ALIGNMENT_TOP: {
-		// Nothing.
 	} break;
 	case VERTICAL_ALIGNMENT_CENTER: {
 		vbegin = (total_h - line_spacing) / 2.0;
@@ -5175,6 +5206,10 @@ Ref<Font> Label3D::_get_font_or_default() const { return Ref<Font>(); }
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Decal
+// ---------------------------------------------------------------------------
+
 Vector3 Decal::get_size() const { return size; }
 
 Ref<Texture2D> Decal::get_texture(DecalTexture p_type) const
@@ -5321,6 +5356,10 @@ Decal::~Decal()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// FogVolume
+// ---------------------------------------------------------------------------
+
 class FogVolume : public Node3D
 {
 public:
@@ -5421,6 +5460,10 @@ FogVolume::~FogVolume()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Occluder3D
+// ---------------------------------------------------------------------------
 
 RID Occluder3D::get_rid() const { return occluder; }
 
@@ -5705,7 +5748,9 @@ Occluder3D::~Occluder3D()
 	}
 }
 
-/////////////////////////////////////////////////
+// ---------------------------------------------------------------------------
+// OccluderInstance3D
+// ---------------------------------------------------------------------------
 
 AABB OccluderInstance3D::get_aabb() const
 {
@@ -5861,6 +5906,10 @@ void OccluderInstance3D::_bake_node(Node*, Vector<Vector3>&, Vector<int>&) {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// VisibleOnScreenNotifier3D
+// ---------------------------------------------------------------------------
+
 class VisibleOnScreenNotifier3D : public Node3D
 {
 public:
@@ -6015,6 +6064,10 @@ VisibleOnScreenNotifier3D::~VisibleOnScreenNotifier3D()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CPUParticles3D
+// ---------------------------------------------------------------------------
+
 class Mesh;
 class RandomNumberGenerator;
 
@@ -6085,10 +6138,6 @@ private:
 	Vector<float> particle_data;
 	Vector<int> particle_order;
 
-
-
-	//
-
 	bool one_shot = false;
 
 	double lifetime = 1.0;
@@ -6113,8 +6162,6 @@ private:
 	DrawOrder draw_order = DRAW_ORDER_INDEX;
 
 	Ref<Mesh> mesh;
-
-	////////
 
 	Vector3 direction = Vector3(1, 0, 0);
 	real_t spread = 45.0;
@@ -6218,8 +6265,6 @@ public:
 	void request_particles_process(
 		real_t p_requested_process_time, real_t p_request_process_time_residual = 0.0f);
 
-	///////////////////
-
 	void set_direction(Vector3 p_direction);
 	Vector3 get_direction() const;
 
@@ -6284,199 +6329,6 @@ public:
 
 	CPUParticles3D() = default;
 	~CPUParticles3D();
-};
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-class Mesh;
-
-class GPUParticles3D : public Node3D
-{
-public:
-	RenderInstance3D render_instance;
-
-	enum DrawOrder
-	{
-		DRAW_ORDER_INDEX,
-		DRAW_ORDER_LIFETIME,
-		DRAW_ORDER_REVERSE_LIFETIME,
-		DRAW_ORDER_VIEW_DEPTH,
-	};
-
-	enum TransformAlign
-	{
-		TRANSFORM_ALIGN_DISABLED = RSE::PARTICLES_TRANSFORM_ALIGN_DISABLED,
-		TRANSFORM_ALIGN_Z_BILLBOARD = RSE::PARTICLES_TRANSFORM_ALIGN_Z_BILLBOARD,
-		TRANSFORM_ALIGN_Y_TO_VELOCITY = RSE::PARTICLES_TRANSFORM_ALIGN_Y_TO_VELOCITY,
-		TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY =
-			RSE::PARTICLES_TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY,
-		TRANSFORM_ALIGN_LOCAL_BILLBOARD = RSE::PARTICLES_TRANSFORM_ALIGN_LOCAL_BILLBOARD,
-	};
-
-	enum
-	{
-		MAX_DRAW_PASSES = 4
-	};
-
-private:
-	RID particles;
-
-	bool emitting = false;
-	bool active = false;
-	bool signal_canceled = false;
-	bool one_shot = false;
-	int amount = 0;
-	float amount_ratio = 1.0;
-	double lifetime = 0.0;
-	double pre_process_time = 0.0;
-	real_t explosiveness_ratio = 0.0;
-	real_t randomness_ratio = 0.0;
-	double speed_scale = 0.0;
-	AABB visibility_aabb;
-	bool local_coords = false;
-	int fixed_fps = 0;
-	bool fractional_delta = false;
-	bool interpolate = true;
-	NodePath sub_emitter;
-	real_t collision_base_size = 0.01;
-	uint32_t seed = 0;
-	bool use_fixed_seed = false;
-
-	bool trail_enabled = false;
-	double trail_lifetime = 0.3;
-
-	TransformAlign transform_align = TRANSFORM_ALIGN_DISABLED;
-	RSE::ParticlesTransformAlignCustomSrc transform_align_channel_filter =
-		RSE::ParticlesTransformAlignCustomSrc::PARTICLES_ALIGN_CHANNEL_FILTER_X;
-	RSE::ParticlesTransformAlignAxis transform_align_axis =
-		RSE::ParticlesTransformAlignAxis::PARTICLES_ALIGN_AXIS_Y;
-	bool transform_align_use_velocity = true;
-
-	Ref<Material> process_material;
-
-	DrawOrder draw_order = DRAW_ORDER_INDEX;
-
-	Vector<Ref<Mesh>> draw_passes;
-	Ref<Skin> skin;
-
-	double time = 0.0;
-	double emission_time = 0.0;
-	double active_time = 0.0;
-	float interp_to_end_factor = 0;
-	Vector3 previous_velocity;
-	Vector3 previous_position;
-
-	void _attach_sub_emitter();
-
-protected:
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(GPUParticles3D, Node3D)
-	virtual void fti_update_servers_xform() override;
-
-public:
-	virtual bool has_render_instance() const override { return true; }
-	RID get_instance() const { return render_instance.get_instance(); }
-	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
-	RID get_base() const { return render_instance.get_base(); }
-
-	AABB get_aabb() const;
-
-	void set_emitting(bool p_emitting);
-	void set_amount(int p_amount);
-	void set_lifetime(double p_lifetime);
-	void set_one_shot(bool p_one_shot);
-	void set_pre_process_time(double p_time);
-	void set_explosiveness_ratio(real_t p_ratio);
-	void set_randomness_ratio(real_t p_ratio);
-	void set_use_local_coordinates(bool p_enable);
-	void set_process_material(const Ref<Material>& p_material);
-	void set_speed_scale(double p_scale);
-	void set_collision_base_size(real_t p_ratio);
-	void set_trail_lifetime(double p_seconds);
-	void set_interp_to_end(float p_interp);
-
-	bool is_emitting() const;
-	int get_amount() const;
-
-	double get_lifetime() const;
-	bool get_one_shot() const;
-	double get_pre_process_time() const;
-	real_t get_explosiveness_ratio() const;
-	real_t get_randomness_ratio() const;
-	AABB get_visibility_aabb() const;
-	bool get_use_local_coordinates() const;
-	Ref<Material> get_process_material() const;
-	double get_speed_scale() const;
-	real_t get_collision_base_size() const;
-	bool is_trail_enabled() const;
-	double get_trail_lifetime() const;
-	float get_interp_to_end() const;
-
-	void set_amount_ratio(float p_ratio);
-	float get_amount_ratio() const;
-
-	void set_fixed_fps(int p_count);
-	int get_fixed_fps() const;
-
-	void set_fractional_delta(bool p_enable);
-	bool get_fractional_delta() const;
-
-	void set_interpolate(bool p_enable);
-	bool get_interpolate() const;
-
-	void set_draw_order(DrawOrder p_order);
-	DrawOrder get_draw_order() const;
-
-	void set_draw_passes(int p_count);
-	int get_draw_passes() const;
-
-	void set_draw_pass_mesh(int p_pass, const Ref<Mesh>& p_mesh);
-	Ref<Mesh> get_draw_pass_mesh(int p_pass) const;
-
-	PackedStringArray get_configuration_warnings() const override;
-
-	NodePath get_sub_emitter() const;
-
-	Ref<Skin> get_skin() const;
-
-	void set_transform_align(TransformAlign p_align);
-	TransformAlign get_transform_align() const;
-
-	void set_transform_align_channel_filter(
-		RSE::ParticlesTransformAlignCustomSrc p_align_channel_filter);
-	RSE::ParticlesTransformAlignCustomSrc get_transform_align_channel_filter() const;
-
-	void set_transform_align_axis(RSE::ParticlesTransformAlignAxis p_axis);
-	RSE::ParticlesTransformAlignAxis get_transform_align_axis() const;
-
-	void restart(bool p_keep_seed = false);
-
-	void set_use_fixed_seed(bool p_use_fixed_seed);
-	bool get_use_fixed_seed() const;
-
-	void set_seed(uint32_t p_seed);
-	uint32_t get_seed() const;
-	void request_particles_process(
-		real_t p_requested_process_time, real_t p_request_process_time_residual = 0.0f);
-
-	enum EmitFlags
-	{
-		EMIT_FLAG_POSITION = RSE::PARTICLES_EMIT_FLAG_POSITION,
-		EMIT_FLAG_ROTATION_SCALE = RSE::PARTICLES_EMIT_FLAG_ROTATION_SCALE,
-		EMIT_FLAG_VELOCITY = RSE::PARTICLES_EMIT_FLAG_VELOCITY,
-		EMIT_FLAG_COLOR = RSE::PARTICLES_EMIT_FLAG_COLOR,
-		EMIT_FLAG_CUSTOM = RSE::PARTICLES_EMIT_FLAG_CUSTOM
-	};
-
-	void emit_particle(const Transform3D& p_transform, const Vector3& p_velocity,
-		const Color& p_color, const Color& p_custom, uint32_t p_emit_flags);
-
-	AABB capture_aabb() const;
-	void convert_from_particles(Node* p_particles);
-
-	GPUParticles3D();
-	~GPUParticles3D();
 };
 
 #include "servers/display/display_server.hh"
@@ -7083,6 +6935,203 @@ PackedStringArray CPUParticles3D::get_configuration_warnings() const { return Pa
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// GPUParticles3D
+// ---------------------------------------------------------------------------
+
+class Mesh;
+
+class GPUParticles3D : public Node3D
+{
+public:
+	RenderInstance3D render_instance;
+
+	enum DrawOrder
+	{
+		DRAW_ORDER_INDEX,
+		DRAW_ORDER_LIFETIME,
+		DRAW_ORDER_REVERSE_LIFETIME,
+		DRAW_ORDER_VIEW_DEPTH,
+	};
+
+	enum TransformAlign
+	{
+		TRANSFORM_ALIGN_DISABLED = RSE::PARTICLES_TRANSFORM_ALIGN_DISABLED,
+		TRANSFORM_ALIGN_Z_BILLBOARD = RSE::PARTICLES_TRANSFORM_ALIGN_Z_BILLBOARD,
+		TRANSFORM_ALIGN_Y_TO_VELOCITY = RSE::PARTICLES_TRANSFORM_ALIGN_Y_TO_VELOCITY,
+		TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY =
+			RSE::PARTICLES_TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY,
+		TRANSFORM_ALIGN_LOCAL_BILLBOARD = RSE::PARTICLES_TRANSFORM_ALIGN_LOCAL_BILLBOARD,
+	};
+
+	enum
+	{
+		MAX_DRAW_PASSES = 4
+	};
+
+private:
+	RID particles;
+
+	bool emitting = false;
+	bool active = false;
+	bool signal_canceled = false;
+	bool one_shot = false;
+	int amount = 0;
+	float amount_ratio = 1.0;
+	double lifetime = 0.0;
+	double pre_process_time = 0.0;
+	real_t explosiveness_ratio = 0.0;
+	real_t randomness_ratio = 0.0;
+	double speed_scale = 0.0;
+	AABB visibility_aabb;
+	bool local_coords = false;
+	int fixed_fps = 0;
+	bool fractional_delta = false;
+	bool interpolate = true;
+	NodePath sub_emitter;
+	real_t collision_base_size = 0.01;
+	uint32_t seed = 0;
+	bool use_fixed_seed = false;
+
+	bool trail_enabled = false;
+	double trail_lifetime = 0.3;
+
+	TransformAlign transform_align = TRANSFORM_ALIGN_DISABLED;
+	RSE::ParticlesTransformAlignCustomSrc transform_align_channel_filter =
+		RSE::ParticlesTransformAlignCustomSrc::PARTICLES_ALIGN_CHANNEL_FILTER_X;
+	RSE::ParticlesTransformAlignAxis transform_align_axis =
+		RSE::ParticlesTransformAlignAxis::PARTICLES_ALIGN_AXIS_Y;
+	bool transform_align_use_velocity = true;
+
+	Ref<Material> process_material;
+
+	DrawOrder draw_order = DRAW_ORDER_INDEX;
+
+	Vector<Ref<Mesh>> draw_passes;
+	Ref<Skin> skin;
+
+	double time = 0.0;
+	double emission_time = 0.0;
+	double active_time = 0.0;
+	float interp_to_end_factor = 0;
+	Vector3 previous_velocity;
+	Vector3 previous_position;
+
+	void _attach_sub_emitter();
+
+protected:
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GPUParticles3D, Node3D)
+	virtual void fti_update_servers_xform() override;
+
+public:
+	virtual bool has_render_instance() const override { return true; }
+	RID get_instance() const { return render_instance.get_instance(); }
+	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
+	RID get_base() const { return render_instance.get_base(); }
+
+	AABB get_aabb() const;
+
+	void set_emitting(bool p_emitting);
+	void set_amount(int p_amount);
+	void set_lifetime(double p_lifetime);
+	void set_one_shot(bool p_one_shot);
+	void set_pre_process_time(double p_time);
+	void set_explosiveness_ratio(real_t p_ratio);
+	void set_randomness_ratio(real_t p_ratio);
+	void set_use_local_coordinates(bool p_enable);
+	void set_process_material(const Ref<Material>& p_material);
+	void set_speed_scale(double p_scale);
+	void set_collision_base_size(real_t p_ratio);
+	void set_trail_lifetime(double p_seconds);
+	void set_interp_to_end(float p_interp);
+
+	bool is_emitting() const;
+	int get_amount() const;
+
+	double get_lifetime() const;
+	bool get_one_shot() const;
+	double get_pre_process_time() const;
+	real_t get_explosiveness_ratio() const;
+	real_t get_randomness_ratio() const;
+	AABB get_visibility_aabb() const;
+	bool get_use_local_coordinates() const;
+	Ref<Material> get_process_material() const;
+	double get_speed_scale() const;
+	real_t get_collision_base_size() const;
+	bool is_trail_enabled() const;
+	double get_trail_lifetime() const;
+	float get_interp_to_end() const;
+
+	void set_amount_ratio(float p_ratio);
+	float get_amount_ratio() const;
+
+	void set_fixed_fps(int p_count);
+	int get_fixed_fps() const;
+
+	void set_fractional_delta(bool p_enable);
+	bool get_fractional_delta() const;
+
+	void set_interpolate(bool p_enable);
+	bool get_interpolate() const;
+
+	void set_draw_order(DrawOrder p_order);
+	DrawOrder get_draw_order() const;
+
+	void set_draw_passes(int p_count);
+	int get_draw_passes() const;
+
+	void set_draw_pass_mesh(int p_pass, const Ref<Mesh>& p_mesh);
+	Ref<Mesh> get_draw_pass_mesh(int p_pass) const;
+
+	PackedStringArray get_configuration_warnings() const override;
+
+	NodePath get_sub_emitter() const;
+
+	Ref<Skin> get_skin() const;
+
+	void set_transform_align(TransformAlign p_align);
+	TransformAlign get_transform_align() const;
+
+	void set_transform_align_channel_filter(
+		RSE::ParticlesTransformAlignCustomSrc p_align_channel_filter);
+	RSE::ParticlesTransformAlignCustomSrc get_transform_align_channel_filter() const;
+
+	void set_transform_align_axis(RSE::ParticlesTransformAlignAxis p_axis);
+	RSE::ParticlesTransformAlignAxis get_transform_align_axis() const;
+
+	void restart(bool p_keep_seed = false);
+
+	void set_use_fixed_seed(bool p_use_fixed_seed);
+	bool get_use_fixed_seed() const;
+
+	void set_seed(uint32_t p_seed);
+	uint32_t get_seed() const;
+	void request_particles_process(
+		real_t p_requested_process_time, real_t p_request_process_time_residual = 0.0f);
+
+	enum EmitFlags
+	{
+		EMIT_FLAG_POSITION = RSE::PARTICLES_EMIT_FLAG_POSITION,
+		EMIT_FLAG_ROTATION_SCALE = RSE::PARTICLES_EMIT_FLAG_ROTATION_SCALE,
+		EMIT_FLAG_VELOCITY = RSE::PARTICLES_EMIT_FLAG_VELOCITY,
+		EMIT_FLAG_COLOR = RSE::PARTICLES_EMIT_FLAG_COLOR,
+		EMIT_FLAG_CUSTOM = RSE::PARTICLES_EMIT_FLAG_CUSTOM
+	};
+
+	void emit_particle(const Transform3D& p_transform, const Vector3& p_velocity,
+		const Color& p_color, const Color& p_custom, uint32_t p_emit_flags);
+
+	AABB capture_aabb() const;
+	void convert_from_particles(Node* p_particles);
+
+	GPUParticles3D();
+	~GPUParticles3D();
+};
+
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
 AABB GPUParticles3D::get_aabb() const { return AABB(); }
@@ -7427,6 +7476,10 @@ void GPUParticles3D::set_draw_passes(int) {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// GPUParticlesCollision3D
+// ---------------------------------------------------------------------------
+
 class Mesh;
 
 class GPUParticlesCollision3D : public Node3D
@@ -7555,73 +7608,6 @@ public:
 
 	GPUParticlesCollision3D(ShapeType p_type = SHAPE_BOX);
 	~GPUParticlesCollision3D();
-};
-
-class GPUParticlesAttractor3D : public Node3D
-{
-public:
-	enum AttractorType
-	{
-		ATTRACTOR_SPHERE,
-		ATTRACTOR_BOX,
-		ATTRACTOR_VECTOR_FIELD,
-	};
-
-	RenderInstance3D render_instance;
-
-private:
-	AttractorType attractor_type = ATTRACTOR_SPHERE;
-	uint32_t cull_mask = 0xFFFFFFFF;
-	RID collision;
-	real_t strength = 1.0;
-	real_t attenuation = 1.0;
-	real_t directionality = 0.0;
-
-	real_t radius = 1.0;
-	Vector3 size = Vector3(2, 2, 2);
-	Ref<Texture3D> texture;
-
-	void _apply_attractor_type();
-
-protected:
-	_FORCE_INLINE_ RID _get_collision() const { return collision; }
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(GPUParticlesAttractor3D, Node3D)
-	virtual void fti_update_servers_xform() override;
-
-public:
-	virtual bool has_render_instance() const override { return true; }
-	RID get_instance() const { return render_instance.get_instance(); }
-	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
-	RID get_base() const { return render_instance.get_base(); }
-
-	void set_attractor_type(AttractorType p_type);
-	AttractorType get_attractor_type() const { return attractor_type; }
-
-	void set_cull_mask(uint32_t p_cull_mask);
-	uint32_t get_cull_mask() const;
-
-	void set_strength(real_t p_strength);
-	real_t get_strength() const;
-
-	void set_attenuation(real_t p_attenuation);
-	real_t get_attenuation() const;
-
-	real_t get_directionality() const;
-
-	void set_radius(real_t p_radius);
-	real_t get_radius() const { return radius; }
-
-	void set_size(const Vector3& p_size);
-	Vector3 get_size() const { return size; }
-
-	void set_texture(const Ref<Texture3D>& p_texture);
-	Ref<Texture3D> get_texture() const { return texture; }
-
-	AABB get_aabb() const;
-
-	GPUParticlesAttractor3D(AttractorType p_type = ATTRACTOR_SPHERE);
-	~GPUParticlesAttractor3D();
 };
 
 #include "servers/display/display_server.hh"
@@ -7852,6 +7838,77 @@ GPUParticlesCollision3D::~GPUParticlesCollision3D()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// GPUParticlesAttractor3D
+// ---------------------------------------------------------------------------
+
+class GPUParticlesAttractor3D : public Node3D
+{
+public:
+	enum AttractorType
+	{
+		ATTRACTOR_SPHERE,
+		ATTRACTOR_BOX,
+		ATTRACTOR_VECTOR_FIELD,
+	};
+
+	RenderInstance3D render_instance;
+
+private:
+	AttractorType attractor_type = ATTRACTOR_SPHERE;
+	uint32_t cull_mask = 0xFFFFFFFF;
+	RID collision;
+	real_t strength = 1.0;
+	real_t attenuation = 1.0;
+	real_t directionality = 0.0;
+
+	real_t radius = 1.0;
+	Vector3 size = Vector3(2, 2, 2);
+	Ref<Texture3D> texture;
+
+	void _apply_attractor_type();
+
+protected:
+	_FORCE_INLINE_ RID _get_collision() const { return collision; }
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GPUParticlesAttractor3D, Node3D)
+	virtual void fti_update_servers_xform() override;
+
+public:
+	virtual bool has_render_instance() const override { return true; }
+	RID get_instance() const { return render_instance.get_instance(); }
+	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
+	RID get_base() const { return render_instance.get_base(); }
+
+	void set_attractor_type(AttractorType p_type);
+	AttractorType get_attractor_type() const { return attractor_type; }
+
+	void set_cull_mask(uint32_t p_cull_mask);
+	uint32_t get_cull_mask() const;
+
+	void set_strength(real_t p_strength);
+	real_t get_strength() const;
+
+	void set_attenuation(real_t p_attenuation);
+	real_t get_attenuation() const;
+
+	real_t get_directionality() const;
+
+	void set_radius(real_t p_radius);
+	real_t get_radius() const { return radius; }
+
+	void set_size(const Vector3& p_size);
+	Vector3 get_size() const { return size; }
+
+	void set_texture(const Ref<Texture3D>& p_texture);
+	Ref<Texture3D> get_texture() const { return texture; }
+
+	AABB get_aabb() const;
+
+	GPUParticlesAttractor3D(AttractorType p_type = ATTRACTOR_SPHERE);
+	~GPUParticlesAttractor3D();
+};
+
 void GPUParticlesAttractor3D::_apply_attractor_type()
 {
 	if (!collision.is_valid()) {
@@ -7962,6 +8019,10 @@ GPUParticlesAttractor3D::~GPUParticlesAttractor3D()
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Light3D
+// ---------------------------------------------------------------------------
 
 void Light3D::_create_light_rid()
 {

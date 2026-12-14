@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  core_image_string.cpp                                                 */
+/*  core_image_string.cc                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,10 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+// ---------------------------------------------------------------------------
+// Image
+// ---------------------------------------------------------------------------
 
 #ifndef DISABLE_DEPRECATED
 
@@ -2195,9 +2199,7 @@ int64_t Image::_get_dst_image_size(int p_width, int p_height, Format p_format, i
 	int pixsize = get_format_pixel_size(p_format);
 	int block = get_format_block_size(p_format);
 
-	// Technically, you can still compress up to 1 px no matter the format, so commenting this.
-	// int minw, minh;
-	// get_format_min_pixel_size(p_format, minw, minh);
+	// Compress down to 1x1 pixels regardless of block format.
 	int minw = 1, minh = 1;
 
 	while (true) {
@@ -2722,7 +2724,6 @@ void Image::initialize_data(const char** p_xpm)
 					uint8_t col_r = 0;
 					uint8_t col_g = 0;
 					uint8_t col_b = 0;
-					// uint8_t col_a=255;
 
 					for (int i = 0; i < 6; i++) {
 						char v = line_ptr[i];
@@ -3534,8 +3535,6 @@ void Image::blend_rect_mask(const Ref<Image>& p_src, const Ref<Image>& p_mask,
 			int src_y = src_rect.position.y + i;
 
 			// If the mask's pixel is transparent then we skip it
-			// Color c = msk->get_pixel(src_x, src_y);
-			// if (c.a == 0) continue;
 			if (msk->get_pixel(src_x, src_y).a != 0) {
 				int dst_x = dest_rect.position.x + j;
 				int dst_y = dest_rect.position.y + i;
@@ -4818,9 +4817,13 @@ void Image::copy_internals_from(const Ref<Image>& p_image)
 	data = p_image->data;
 }
 
+
+// ---------------------------------------------------------------------------
+// CVTT BPTC Texture Compression
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_CVTT_ENABLED)
 #include <ConvectionKernels.h>
-#include "servers/display/display_server.hh"
 
 void image_compress_cvtt(Image *p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format);
 void image_decompress_cvtt(Image *p_image);
@@ -5018,7 +5021,6 @@ void image_compress_cvtt(
 			memcpy(in_data.ptrw(), p_image->ptr() + src_mip_ofs, src_mip_size);
 		}
 
-		// const uint8_t *in_bytes = &rb[src_ofs];
 		uint8_t* out_bytes = &wb[dst_ofs];
 
 		for (int y_start = 0; y_start < height; y_start += 4) {
@@ -5171,6 +5173,9 @@ void uninitialize_cvtt_module(ModuleInitializationLevel p_level) {
 }
 #endif // defined(MODULE_CVTT_ENABLED)
 
+// ---------------------------------------------------------------------------
+// PListNode & PList
+// ---------------------------------------------------------------------------
 
 PList::PLNodeType PListNode::get_type() const { return data_type; }
 
@@ -5953,31 +5958,9 @@ String PList::save_text() const
 
 Ref<PListNode> PList::get_root() { return root; }
 
-// xml_parser.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// XMLParser
+// ---------------------------------------------------------------------------
 
 static inline bool _is_white_space(char p_char)
 {
@@ -6487,31 +6470,9 @@ XMLParser::~XMLParser()
 	}
 }
 
-// translation_loader_po.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// Translation Loader (PO & MO)
+// ---------------------------------------------------------------------------
 
 Ref<Resource> ResourceLoader::load_translation(Ref<FileAccess> r_file, Error *r_error) {
 	if (r_error) {
@@ -6846,6 +6807,11 @@ String _po_res_get_type(const String &p_path) {
 	}
 	return "";
 }
+
+// ---------------------------------------------------------------------------
+// EditorUI: 2D Image & Primitive Shape Composer
+// ---------------------------------------------------------------------------
+
 #ifdef TOOLS_ENABLED
 /* Single-line editable text input field state. */
 struct UITextField

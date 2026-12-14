@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_rd_storage.h                                                */
+/*  rendering_rd_storage.hh                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -692,7 +692,7 @@ public:
 		RID p_render_target, const Rect2i& p_region, const Color& p_color);
 	static void render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i& p_region);
 
-	// Render Target internal helpers implemented in texture_storage.cpp
+	// Render target internal helpers.
 	static void _clear_render_target(RenderTarget* rt);
 	static void _update_render_target(RenderTarget* rt);
 	static void _create_render_target_backbuffer(RenderTarget* rt);
@@ -4263,8 +4263,7 @@ using MFXSpatialContext = MTLFX::SpatialScalerBase;
 #endif
 
 /**
- * Plain C-style tagged spatial upscaler data type (replaces SpatialUpscaler / FSR /
- * MFXSpatialEffect virtual inheritance hierarchy).
+ * Tagged spatial upscaler supporting FidelityFX Super Resolution 1.0 and MetalFX.
  */
 class SpatialUpscaler final
 {
@@ -4287,7 +4286,7 @@ public:
 		FSR_UPSCALE_PASS_RCAS = 1
 	};
 
-	// Plain C-style data record for FidelityFX Super Resolution 1.0 shader state (KIND_FSR).
+	// FidelityFX Super Resolution 1.0 shader state (KIND_FSR).
 	struct FSRData
 	{
 		ShaderRD fsr_shader{FsrUpscaleShaderRD()};
@@ -4298,7 +4297,7 @@ public:
 #ifdef METAL_ENABLED
 	using CreateParams = Pair<Pair<Vector2i, Vector2i>, Pair<RDD::DataFormat, RDD::DataFormat>>;
 
-	// Plain C-style callback payload for MetalFX spatial upscaling command buffer dispatch.
+	// Callback payload for MetalFX spatial upscaling command buffer dispatch.
 	struct MetalFXCallbackArgs
 	{
 		SpatialUpscaler* upscaler = nullptr;
@@ -4307,7 +4306,7 @@ public:
 		RDD::TextureID dst_texture;
 	};
 
-	// Plain C-style data record for MetalFX spatial upscaler allocator state (KIND_METALFX).
+	// MetalFX spatial upscaler allocator state (KIND_METALFX).
 	struct MetalFXData
 	{
 		PagedAllocator<MetalFXCallbackArgs, true, 16> args_allocator;
@@ -7317,18 +7316,6 @@ public:
 
 	void uninit()
 	{
-		if (is_print_verbose_enabled()) {
-			// 			print_line("MultiUmaBuffer '"
-			// #ifdef DEBUG_ENABLED
-			// 					+ String(debug_name) +
-			// #else
-			// 					   "{DEBUG_ENABLED unavailable}"
-			// #endif
-			// 					"' used a total of " + itos(buffers.size()) +
-			// 					" buffers. A large number may indicate a waste of VRAM and can be brought
-			// down by tweaking MAX_EXTRA_BUFFERS for this buffer.");
-		}
-
 		for (RID buffer : buffers) {
 			if (buffer.is_valid()) {
 				RD::free_rid(buffer);
@@ -7344,21 +7331,6 @@ public:
 									 "being upload_and_advance again!");
 
 		uint32_t elem_count = buffers.size();
-
-		if (elem_count > max_extra_buffers) {
-			if (is_print_verbose_enabled()) {
-				// 				print_line("MultiUmaBuffer '"
-				// #ifdef DEBUG_ENABLED
-				// 						+ String(debug_name) +
-				// #else
-				// 						   "{DEBUG_ENABLED unavailable}"
-				// #endif
-				// 						"' peaked to " + itos(elem_count) + " elements and shrinking it to "
-				// + itos(max_extra_buffers) +
-				// 						". If you see this message often, then something is wrong with rendering
-				// or MAX_EXTRA_BUFFERS needs to be increased.");
-			}
-		}
 
 		while (elem_count > max_extra_buffers) {
 			--elem_count;

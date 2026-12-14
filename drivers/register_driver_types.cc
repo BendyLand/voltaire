@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  register_driver_types.cpp                                             */
+/*  register_driver_types.cc                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -61,10 +61,7 @@ static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img);
 #include <accesskit.h>
 #include "servers/display/display_server.hh"
 
-/**
- * Plain C-style AccessKit driver state record (replaces AccessibilityServerAccessKit :
- * AccessibilityServerDriver virtual subclass).
- */
+/* AccessKit accessibility server state. */
 struct AccessibilityServer::AccessibilityKitState
 {
 	static AccessibilityKitState* create_func(Error& r_error);
@@ -227,6 +224,10 @@ struct AccessibilityServer::AccessibilityKitState
 
 #endif // ACCESSKIT_ENABLED
 
+// ---------------------------------------------------------------------------
+// Driver Type Registration
+// ---------------------------------------------------------------------------
+
 static Ref<ImageFormatLoader> image_loader_png;
 static Ref<ResourceFormatSaver> resource_saver_png;
 
@@ -261,6 +262,10 @@ void register_driver_types() {
 
 void unregister_driver_types() {
 }
+
+// ---------------------------------------------------------------------------
+// AccessKit Accessibility Driver (AccessibilityServer)
+// ---------------------------------------------------------------------------
 
 #ifdef ACCESSKIT_ENABLED
 
@@ -2142,10 +2147,6 @@ AccessibilityServer::AccessibilityKitState::AccessibilityKitState()
 		ACCESSKIT_ACTION_HIDE_TOOLTIP;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SHOW_TOOLTIP] =
 		ACCESSKIT_ACTION_SHOW_TOOLTIP;
-	// action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_INVALIDATE_TREE] =
-	// ACCESSKIT_ACTION_INVALIDATE_TREE;
-	// action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_LOAD_INLINE_TEXT_BOXES] =
-	// ACCESSKIT_ACTION_LOAD_INLINE_TEXT_BOXES;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_TEXT_SELECTION] =
 		ACCESSKIT_ACTION_SET_TEXT_SELECTION;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_REPLACE_SELECTED_TEXT] =
@@ -2168,8 +2169,6 @@ AccessibilityServer::AccessibilityKitState::AccessibilityKitState()
 		ACCESSKIT_ACTION_SCROLL_TO_POINT;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SCROLL_OFFSET] =
 		ACCESSKIT_ACTION_SET_SCROLL_OFFSET;
-	// action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SEQUENTIAL_FOCUS_NAVIGATION_STARTING_POINT]
-	// = ACCESSKIT_ACTION_SET_SEQUENTIAL_FOCUS_NAVIGATION_STARTING_POINT;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE] =
 		ACCESSKIT_ACTION_SET_VALUE;
 	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SHOW_CONTEXT_MENU] =
@@ -2275,9 +2274,9 @@ void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Col
 #undef VLTR_AK_CALL
 #undef VLTR_AK_RET
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// EGL Context Manager (EGLManager)
+// ---------------------------------------------------------------------------
 
 #ifdef EGL_ENABLED
 
@@ -2793,7 +2792,9 @@ EGLManager::~EGLManager() {
 
 #endif // EGL_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// PulseAudio Driver (AudioDriverPulseAudio)
+// ---------------------------------------------------------------------------
 
 #ifdef PULSEAUDIO_ENABLED
 
@@ -3677,9 +3678,11 @@ AudioDriverPulseAudio::AudioDriverPulseAudio()
 
 #endif // PULSEAUDIO_ENABLED
 
-#ifdef WINDOWS_ENABLED
+// ---------------------------------------------------------------------------
+// Windows FileAccess (FileAccessWindows)
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+#ifdef WINDOWS_ENABLED
 
 #include <io.h>
 #include <share.h> // _SH_DENYNO
@@ -4362,11 +4365,11 @@ void FileAccessWindows::finalize() {
 #endif
 #endif
 
+// ---------------------------------------------------------------------------
+// Windows DirAccess (DirAccessWindows)
+// ---------------------------------------------------------------------------
+
 #if defined(WINDOWS_ENABLED)
-
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
 
 #include <windows.h>
 
@@ -4894,9 +4897,11 @@ DirAccessWindows::~DirAccessWindows() {
 #undef NT_FILE_CS_FLAG_CASE_SENSITIVE_DIR
 #endif
 
-#ifdef WINDOWS_ENABLED
+// ---------------------------------------------------------------------------
+// Windows Pipe Access (FileAccessPipe)
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+#ifdef WINDOWS_ENABLED
 
 #include <winbase.h>
 
@@ -5017,9 +5022,11 @@ FileAccessPipe::~FileAccessPipe() {
 
 #endif // WINDOWS_ENABLED
 
-#if defined(WINDOWS_ENABLED)
+// ---------------------------------------------------------------------------
+// Windows IP, Winsock NetSocket & Threading
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+#if defined(WINDOWS_ENABLED)
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -5772,9 +5779,11 @@ void init_thread_win() {
 
 #endif // WINDOWS_ENABLED
 
-#ifdef WINMIDI_ENABLED
+// ---------------------------------------------------------------------------
+// Windows MIDI Driver (MIDIDriverWinMidi)
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+#ifdef WINMIDI_ENABLED
 
 void MIDIDriverWinMidi::read(
 	HMIDIIN hMidiIn, UINT wMsg, DWORD_PTR dwInstance, DWORD_PTR dwParam1, DWORD_PTR dwParam2)
@@ -5853,57 +5862,9 @@ void MIDIDriverWinMidi::close()
 
 #endif // WINMIDI_ENABLED
 
-static Error _png_load_image(Ref<Image> p_image, Ref<FileAccess> f, uint32_t p_flags, float p_scale) {
-	const uint64_t buffer_size = f->get_length();
-	Vector<uint8_t> file_buffer;
-	Error err = file_buffer.resize(buffer_size);
-	if (err) {
-		return err;
-	}
-	{
-		uint8_t *writer = file_buffer.ptrw();
-		f->get_buffer(writer, buffer_size);
-	}
-	const uint8_t *reader = file_buffer.ptr();
-	return PNGDriverCommon::png_to_image(reader, buffer_size, p_flags & ImageFormatLoader::FLAG_FORCE_LINEAR, p_image);
-}
-
-static Ref<Image> _png_load_mem(const uint8_t *p_png, int p_size) {
-	Ref<Image> img;
-	img.instantiate();
-	Error err = PNGDriverCommon::png_to_image(p_png, p_size, false, img);
-	ERR_FAIL_COND_V(err, Ref<Image>());
-	return img;
-}
-
-static Ref<Image> _png_unpack_mem(const uint8_t *p_png, int p_size) {
-	ERR_FAIL_COND_V(p_size < 4, Ref<Image>());
-	ERR_FAIL_COND_V(p_png[0] != 'P' || p_png[1] != 'N' || p_png[2] != 'G' || p_png[3] != ' ', Ref<Image>());
-	return _png_load_mem(&p_png[4], p_size - 4);
-}
-
-static Ref<Image> _png_lossless_unpack(const Vector<uint8_t> &p_data) {
-	return _png_unpack_mem(p_data.ptr(), p_data.size());
-}
-
-static Vector<uint8_t> _png_lossless_pack(const Ref<Image> &p_image) {
-	Vector<uint8_t> out_buffer;
-	if (out_buffer.resize(4) != OK) {
-		ERR_FAIL_V(Vector<uint8_t>());
-	}
-	{
-		uint8_t *writer = out_buffer.ptrw();
-		memcpy(writer, "PNG ", 4);
-	}
-	Error err = PNGDriverCommon::image_to_png(p_image, out_buffer);
-	if (err) {
-		ERR_FAIL_V(Vector<uint8_t>());
-	}
-	return out_buffer;
-}
-
-#ifdef TOOLS_ENABLED
-#endif
+// ---------------------------------------------------------------------------
+// PNG Image Loader & Resource Saver (PNGDriverCommon)
+// ---------------------------------------------------------------------------
 
 #include <png.h>
 
@@ -5994,48 +5955,12 @@ Error png_to_image(const uint8_t* p_source, size_t p_size, bool p_force_linear, 
 	ERR_FAIL_COND_V_MSG(check_error(png_img), ERR_FILE_CORRUPT, png_img.message);
 	ERR_FAIL_COND_V(!success, ERR_FILE_CORRUPT);
 
-	// print_line("png width: "+itos(png_img.width)+" height: "+itos(png_img.height));
 	p_image->set_data(png_img.width, png_img.height, false, dest_format, buffer);
 
 	return OK;
 }
 
-} // namespace PNGDriverCommon
-
-#include "servers/display/display_server.hh"
-
-static Error _png_save_image(const String& p_path, const Ref<Image>& p_img)
-{
-	Vector<uint8_t> buffer;
-	Error err = PNGDriverCommon::image_to_png(p_img, buffer);
-	ERR_FAIL_COND_V_MSG(err, err, "Can't convert image to PNG.");
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(err, err, vformat("Can't save PNG at path: '%s'.", p_path));
-	file->store_buffer(buffer.ptr(), buffer.size());
-	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-	return OK;
-}
-
-static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img)
-{
-	Vector<uint8_t> buffer;
-	Error err = PNGDriverCommon::image_to_png(p_img, buffer);
-	ERR_FAIL_COND_V_MSG(err, Vector<uint8_t>(), "Can't convert image to PNG.");
-	return buffer;
-}
-
-static Error _png_save_resource(
-	const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags)
-{
-	Ref<ImageTexture> texture = p_resource;
-	ERR_FAIL_COND_V_MSG(texture.is_null(), ERR_INVALID_PARAMETER, "Can't save invalid texture as PNG.");
-	ERR_FAIL_COND_V_MSG(!texture->get_width(), ERR_INVALID_PARAMETER, "Can't save empty texture as PNG.");
-	return _png_save_image(p_path, texture->get_image());
-}
-
-Error PNGDriverCommon::image_to_png(const Ref<Image>& p_image, Vector<uint8_t>& p_buffer)
+Error image_to_png(const Ref<Image>& p_image, Vector<uint8_t>& p_buffer)
 {
 	ERR_FAIL_COND_V(p_image.is_null() || p_image->is_empty(), ERR_INVALID_PARAMETER);
 	Ref<Image> source_image = Image::create_from_data(p_image->get_width(), p_image->get_height(),
@@ -6098,6 +6023,92 @@ Error PNGDriverCommon::image_to_png(const Ref<Image>& p_image, Vector<uint8_t>& 
 	p_buffer.resize(begin_ofs + compressed_size);
 	return OK;
 }
+
+} // namespace PNGDriverCommon
+
+static Error _png_load_image(Ref<Image> p_image, Ref<FileAccess> f, uint32_t p_flags, float p_scale) {
+	const uint64_t buffer_size = f->get_length();
+	Vector<uint8_t> file_buffer;
+	Error err = file_buffer.resize(buffer_size);
+	if (err) {
+		return err;
+	}
+	{
+		uint8_t *writer = file_buffer.ptrw();
+		f->get_buffer(writer, buffer_size);
+	}
+	const uint8_t *reader = file_buffer.ptr();
+	return PNGDriverCommon::png_to_image(reader, buffer_size, p_flags & ImageFormatLoader::FLAG_FORCE_LINEAR, p_image);
+}
+
+static Ref<Image> _png_load_mem(const uint8_t *p_png, int p_size) {
+	Ref<Image> img;
+	img.instantiate();
+	Error err = PNGDriverCommon::png_to_image(p_png, p_size, false, img);
+	ERR_FAIL_COND_V(err, Ref<Image>());
+	return img;
+}
+
+static Ref<Image> _png_unpack_mem(const uint8_t *p_png, int p_size) {
+	ERR_FAIL_COND_V(p_size < 4, Ref<Image>());
+	ERR_FAIL_COND_V(p_png[0] != 'P' || p_png[1] != 'N' || p_png[2] != 'G' || p_png[3] != ' ', Ref<Image>());
+	return _png_load_mem(&p_png[4], p_size - 4);
+}
+
+static Ref<Image> _png_lossless_unpack(const Vector<uint8_t> &p_data) {
+	return _png_unpack_mem(p_data.ptr(), p_data.size());
+}
+
+static Vector<uint8_t> _png_lossless_pack(const Ref<Image> &p_image) {
+	Vector<uint8_t> out_buffer;
+	if (out_buffer.resize(4) != OK) {
+		ERR_FAIL_V(Vector<uint8_t>());
+	}
+	{
+		uint8_t *writer = out_buffer.ptrw();
+		memcpy(writer, "PNG ", 4);
+	}
+	Error err = PNGDriverCommon::image_to_png(p_image, out_buffer);
+	if (err) {
+		ERR_FAIL_V(Vector<uint8_t>());
+	}
+	return out_buffer;
+}
+
+static Error _png_save_image(const String& p_path, const Ref<Image>& p_img)
+{
+	Vector<uint8_t> buffer;
+	Error err = PNGDriverCommon::image_to_png(p_img, buffer);
+	ERR_FAIL_COND_V_MSG(err, err, "Can't convert image to PNG.");
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(err, err, vformat("Can't save PNG at path: '%s'.", p_path));
+	file->store_buffer(buffer.ptr(), buffer.size());
+	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
+		return ERR_CANT_CREATE;
+	}
+	return OK;
+}
+
+static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img)
+{
+	Vector<uint8_t> buffer;
+	Error err = PNGDriverCommon::image_to_png(p_img, buffer);
+	ERR_FAIL_COND_V_MSG(err, Vector<uint8_t>(), "Can't convert image to PNG.");
+	return buffer;
+}
+
+static Error _png_save_resource(
+	const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags)
+{
+	Ref<ImageTexture> texture = p_resource;
+	ERR_FAIL_COND_V_MSG(texture.is_null(), ERR_INVALID_PARAMETER, "Can't save invalid texture as PNG.");
+	ERR_FAIL_COND_V_MSG(!texture->get_width(), ERR_INVALID_PARAMETER, "Can't save empty texture as PNG.");
+	return _png_save_image(p_path, texture->get_image());
+}
+
+// ---------------------------------------------------------------------------
+// SDL3 Joypad Driver (JoypadSDL)
+// ---------------------------------------------------------------------------
 
 #if defined(SDL_ENABLED)
 
@@ -6458,21 +6469,18 @@ SDL_Gamepad* JoypadSDL::joypad_get_sdl_gamepad(const Joypad& p_joy)
 #endif // defined(SDL_ENABLED)
 
 
+// ---------------------------------------------------------------------------
+// Vulkan Context Driver (RenderingContextDriverVulkan)
+// ---------------------------------------------------------------------------
+
 #ifdef VULKAN_ENABLED
 #include <drivers/vulkan/godot_vulkan.h>
 #ifdef VULKAN_ENABLED
 
-#include "servers/display/display_server.hh"
-
-#ifndef DEV_ENABLED
-#endif
-
 #include <vk_enum_string_helper.h>
 
 #if defined(VK_TRACK_DRIVER_MEMORY)
-/*************************************************/
 // Driver memory tracking
-/*************************************************/
 // Total driver memory and allocation amount.
 SafeNumeric<size_t> driver_memory_total_memory;
 SafeNumeric<size_t> driver_memory_total_alloc_count;
@@ -6487,9 +6495,7 @@ SafeNumeric<uint32_t> driver_memory_allocation_count
 #endif
 
 #if defined(VK_TRACK_DEVICE_MEMORY)
-/*************************************************/
 // Device memory report
-/*************************************************/
 // Total device memory and allocation amount.
 HashMap<uint64_t, size_t> memory_report_table;
 // Total memory and allocation amount.
@@ -7727,10 +7733,11 @@ const RenderingContextDriverVulkan::Functions& RenderingContextDriverVulkan::fun
 #undef Below
 #endif
 
-#include <thirdparty/misc/smolv.h>
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// SPIR-V Shader Container (RenderingShaderContainer)
+// ---------------------------------------------------------------------------
 
-// RenderingShaderContainer default (Vulkan/SPIR-V) implementation
+#include <thirdparty/misc/smolv.h>
 
 uint32_t RenderingShaderContainer::_format() const { return 0x43565053; }
 
@@ -7835,7 +7842,9 @@ bool RenderingShaderContainer::_set_code_from_spirv(const ReflectShader& p_shade
 #undef Below
 #endif
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Vulkan Extension Hooks (VulkanHooks)
+// ---------------------------------------------------------------------------
 
 void VulkanHooks::reset()
 {

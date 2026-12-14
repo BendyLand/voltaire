@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_gui_controls.cpp                                                */
+/*  scene_gui_controls.cc                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,1178 +55,17 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-// --- item_list.cpp ---
-
-String ItemList::get_item_text(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), String());
-	return items[p_idx].text;
-}
-
-Control::TextDirection ItemList::get_item_text_direction(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), TEXT_DIRECTION_INHERITED);
-	return items[p_idx].text_direction;
-}
-
-String ItemList::get_item_language(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), "");
-	return items[p_idx].language;
-}
-
-Node::AutoTranslateMode ItemList::get_item_auto_translate_mode(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), AUTO_TRANSLATE_MODE_INHERIT);
-	return items[p_idx].auto_translate_mode;
-}
-
-void ItemList::set_item_tooltip_enabled(int p_idx, const bool p_enabled)
-{
-	if (p_idx < 0) {
-		p_idx += get_item_count();
-	}
-	ERR_FAIL_INDEX(p_idx, items.size());
-	if (items[p_idx].tooltip_enabled != p_enabled) {
-		items.write[p_idx].tooltip_enabled = p_enabled;
-		items.write[p_idx].accessibility_item_dirty = true;
-		queue_accessibility_update();
-	}
-}
-
-bool ItemList::is_item_tooltip_enabled(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
-	return items[p_idx].tooltip_enabled;
-}
-
-String ItemList::get_item_tooltip(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), String());
-	return items[p_idx].tooltip;
-}
-
-Ref<Texture2D> ItemList::get_item_icon(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Ref<Texture2D>());
-
-	return items[p_idx].icon;
-}
-
-bool ItemList::is_item_icon_transposed(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
-
-	return items[p_idx].icon_transposed;
-}
-
-Rect2 ItemList::get_item_icon_region(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Rect2());
-
-	return items[p_idx].icon_region;
-}
-
-Color ItemList::get_item_icon_modulate(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
-
-	return items[p_idx].icon_modulate;
-}
-
-Color ItemList::get_item_custom_bg_color(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
-
-	return items[p_idx].custom_bg;
-}
-
-Color ItemList::get_item_custom_fg_color(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
-
-	return items[p_idx].custom_fg;
-}
-
-Rect2 ItemList::get_item_rect(int p_idx, bool p_expand) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), Rect2());
-
-	Rect2 ret = items[p_idx].rect_cache;
-	if (p_expand && p_idx % current_columns == current_columns - 1) {
-		int width = get_size().width - tc_panel_style->get_minimum_size().width;
-		if (scroll_bar_v->is_visible()) {
-			width -=
-				scroll_bar_v->get_bound_minimum_size().width + tc_scroll_bar_h_separation;
-		}
-		ret.size.width = width - ret.position.x;
-	}
-	ret.position += tc_panel_style->get_offset();
-	return ret;
-}
-
-void ItemList::set_item_selectable(int p_idx, bool p_selectable)
-{
-	if (p_idx < 0) {
-		p_idx += get_item_count();
-	}
-	ERR_FAIL_INDEX(p_idx, items.size());
-
-	items.write[p_idx].selectable = p_selectable;
-	items.write[p_idx].accessibility_item_dirty = true;
-	queue_accessibility_update();
-}
-
-bool ItemList::is_item_selectable(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
-	return items[p_idx].selectable;
-}
-
-bool ItemList::is_item_disabled(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
-	return items[p_idx].disabled;
-}
-
-bool ItemList::is_selected(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
-
-	return items[p_idx].selected;
-}
-
-int ItemList::get_current() const { return current; }
-
-int ItemList::get_item_count() const { return items.size(); }
-
-int ItemList::get_fixed_column_width() const { return fixed_column_width; }
-
-bool ItemList::is_same_column_width() const { return same_column_width; }
-
-int ItemList::get_max_text_lines() const { return max_text_lines; }
-
-int ItemList::get_max_columns() const { return max_columns; }
-
-ItemList::SelectMode ItemList::get_select_mode() const { return select_mode; }
-
-ItemList::IconMode ItemList::get_icon_mode() const { return icon_mode; }
-
-Size2i ItemList::get_fixed_icon_size() const { return fixed_icon_size; }
-
-Size2 ItemList::Item::get_icon_size() const
-{
-	if (icon.is_null()) {
-		return Size2();
-	}
-
-	Size2 size_result = Size2(icon_region.size).abs();
-	if (icon_region.size.x == 0 || icon_region.size.y == 0) {
-		size_result = icon->get_size();
-	}
-
-	if (icon_transposed) {
-		Size2 size_tmp = size_result;
-		size_result.x = size_tmp.y;
-		size_result.y = size_tmp.x;
-	}
-
-	return size_result;
-}
-
-void ItemList::center_on_current(bool p_center_verically, bool p_center_horizontally)
-{
-	if (current < 0 || current >= items.size()) {
-		return;
-	}
-
-	ERR_FAIL_COND_MSG(!p_center_verically && !p_center_horizontally,
-		"At least one of the parameters must be true.");
-
-	Rect2 r = items[current].rect_cache;
-
-	if (p_center_verically) {
-		int from_v = scroll_bar_v->get_value();
-		int to_v = from_v + scroll_bar_v->get_page();
-		int item_center_y = r.position.y + r.size.y / 2;
-		int viewport_center_y = (from_v + to_v) / 2;
-
-		int offset_y = item_center_y - viewport_center_y;
-		scroll_bar_v->set_value(scroll_bar_v->get_value() + offset_y);
-	}
-
-	if (p_center_horizontally) {
-		int from_h = scroll_bar_h->get_value();
-		int to_h = from_h + scroll_bar_h->get_page();
-		int item_center_x = r.position.x + r.size.x / 2;
-		int viewport_center_x = (from_h + to_h) / 2;
-
-		int offset_x = item_center_x - viewport_center_x;
-		scroll_bar_h->set_value(scroll_bar_h->get_value() + offset_x);
-	}
-}
-
-static Rect2 _adjust_to_max_size(Size2 p_size, Size2 p_max_size)
-{
-	Size2 size = p_max_size;
-	int tex_width = p_size.width * size.height / p_size.height;
-	int tex_height = size.height;
-
-	if (tex_width > size.width) {
-		tex_width = size.width;
-		tex_height = p_size.height * tex_width / p_size.width;
-	}
-
-	int ofs_x = (size.width - tex_width) / 2;
-	int ofs_y = (size.height - tex_height) / 2;
-
-	return Rect2(ofs_x, ofs_y, tex_width, tex_height);
-}
-
-RID ItemList::get_focused_accessibility_element() const
-{
-	if (current == -1) {
-		return get_accessibility_element();
-	}
-	else {
-		const Item& item = items[current];
-		return item.accessibility_item_element;
-	}
-}
-
-int ItemList::get_item_at_position(const Point2& p_pos, bool p_exact) const
-{
-	Vector2 pos = p_pos;
-	pos -= tc_panel_style->get_offset();
-	pos.y += scroll_bar_v->get_value();
-	pos.x += scroll_bar_h->get_value();
-
-	if (is_layout_rtl()) {
-		pos.x = get_size().width - pos.x - scroll_bar_h->get_value() -
-				tc_panel_style->get_margin(SIDE_LEFT) -
-				tc_panel_style->get_margin(SIDE_RIGHT);
-	}
-
-	int closest = -1;
-	int closest_dist = 0x7FFFFFFF;
-
-	for (int i = 0; i < items.size(); i++) {
-		Rect2 rc = items[i].rect_cache;
-
-		if (i % current_columns ==
-			current_columns -
-				1) { // Make sure you can still select the last item when clicking past the column.
-			if (is_layout_rtl()) {
-				rc.size.width = get_size().width - scroll_bar_h->get_value() + rc.position.x;
-			}
-			else {
-				rc.size.width = get_size().width + scroll_bar_h->get_value() - rc.position.x;
-			}
-		}
-
-		if (rc.size.x < 0) {
-			continue; // Skip negative item sizes, because they are off screen.
-		}
-
-		if (rc.has_point(pos)) {
-			closest = i;
-
-			break;
-		}
-
-		float dist = rc.distance_to(pos);
-		if (!p_exact && dist < closest_dist) {
-			closest = i;
-			closest_dist = dist;
-		}
-	}
-
-	return closest;
-}
-
-bool ItemList::is_pos_at_end_of_items(const Point2& p_pos) const
-{
-	if (items.is_empty()) {
-		return true;
-	}
-
-	Vector2 pos = p_pos;
-	pos -= tc_panel_style->get_offset();
-	pos.y += scroll_bar_v->get_value();
-
-	if (is_layout_rtl()) {
-		pos.x = get_size().width - pos.x;
-	}
-
-	Rect2 endrect = items[items.size() - 1].rect_cache;
-	return (pos.y > endrect.position.y + endrect.size.y);
-}
-
-Node::AutoTranslateMode ItemList::get_tooltip_auto_translate_mode_at(const Point2& p_at) const
-{
-	int closest = get_item_at_position(p_at, true);
-	if (closest != -1) {
-		return items[closest].auto_translate_mode;
-	}
-	return Control::get_tooltip_auto_translate_mode_at(p_at);
-}
-
-void ItemList::set_allow_rmb_select(bool p_allow) { allow_rmb_select = p_allow; }
-
-bool ItemList::get_allow_rmb_select() const { return allow_rmb_select; }
-
-void ItemList::set_allow_reselect(bool p_allow) { allow_reselect = p_allow; }
-
-bool ItemList::get_allow_reselect() const { return allow_reselect; }
-
-void ItemList::set_allow_search(bool p_allow) { allow_search = p_allow; }
-
-bool ItemList::get_allow_search() const { return allow_search; }
-
-real_t ItemList::get_icon_scale() const { return icon_scale; }
-
-Vector<int> ItemList::get_selected_items()
-{
-	Vector<int> selected;
-	for (int i = 0; i < items.size(); i++) {
-		if (items[i].selected) {
-			selected.push_back(i);
-			if (select_mode == SELECT_SINGLE) {
-				break;
-			}
-		}
-	}
-	return selected;
-}
-
-bool ItemList::is_anything_selected()
-{
-	for (int i = 0; i < items.size(); i++) {
-		if (items[i].selected) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-Size2 ItemList::get_minimum_size() const
-{
-	Size2 min_size;
-	if (auto_width) {
-		min_size.x = auto_width_value;
-	}
-
-	if (auto_height) {
-		min_size.y = auto_height_value;
-	}
-	return min_size;
-}
-
-void ItemList::set_autoscroll_to_bottom(const bool p_enable) { do_autoscroll_to_bottom = p_enable; }
-
-bool ItemList::has_auto_width() const { return auto_width; }
-
-bool ItemList::has_auto_height() const { return auto_height; }
-
-TextServer::OverrunBehavior ItemList::get_text_overrun_behavior() const
-{
-	return text_overrun_behavior;
-}
-
-bool ItemList::has_wraparound_items() const { return wraparound_items; }
-
-ItemList::ScrollHintMode ItemList::get_scroll_hint_mode() const { return scroll_hint_mode; }
-
-bool ItemList::is_scroll_hint_tiled() { return tile_scroll_hint; }
-
-ItemList::~ItemList() {}
-
-void ItemList::set_item_icon(int p_idx, const Ref<Texture2D>& p_icon) {}
-
-void ItemList::deselect_all() {}
-
-void ItemList::set_scroll_hint_mode(ItemList::ScrollHintMode) {}
-
-void ItemList::set_fixed_column_width(int) {}
-
-void ItemList::set_fixed_icon_size(Vector2i const&) {}
-
-void ItemList::select(int, bool) {}
-
-void ItemList::set_current(int) {}
-
-void ItemList::ensure_current_is_visible() {}
-
-void ItemList::clear() {}
-
-int ItemList::add_item(String const&, Ref<Texture2D> const&, bool) {}
-
-void ItemList::set_icon_scale(float) {}
-
-ItemList::ItemList() {}
-
-// --- texture_rect.cpp ---
-
-Size2 TextureRect::get_minimum_size() const
-{
-	if (texture.is_valid()) {
-		switch (expand_mode) {
-		case EXPAND_KEEP_SIZE: {
-			return texture->get_size();
-		} break;
-		case EXPAND_IGNORE_SIZE: {
-			return Size2();
-		} break;
-		case EXPAND_FIT_WIDTH: {
-			return Size2(get_size().y, 0);
-		} break;
-		case EXPAND_FIT_WIDTH_PROPORTIONAL: {
-			real_t ratio = real_t(texture->get_width()) / texture->get_height();
-			return Size2(get_size().y * ratio, 0);
-		} break;
-		case EXPAND_FIT_HEIGHT: {
-			return Size2(0, get_size().x);
-		} break;
-		case EXPAND_FIT_HEIGHT_PROPORTIONAL: {
-			real_t ratio = real_t(texture->get_height()) / texture->get_width();
-			return Size2(0, get_size().x * ratio);
-		} break;
-		}
-	}
-	return Size2();
-}
-
-PackedStringArray TextureRect::get_configuration_warnings() const
-{
-	PackedStringArray warnings = Control::get_configuration_warnings();
-
-	if (stretch_mode == STRETCH_TILE) {
-		Ref<AtlasTexture> at = texture;
-		while (at.is_valid() && !at->is_animated()) {
-			if (at->get_margin() != Rect2()) {
-				warnings.push_back(vformat(RTR("STRETCH_TILE mode is not supported for an "
-											   "AtlasTexture with non-zero margin.")));
-				break;
-			}
-			at = at->get_atlas();
-		}
-	}
-
-	return warnings;
-}
-
-Ref<Texture2D> TextureRect::get_texture() const { return texture; }
-
-TextureRect::ExpandMode TextureRect::get_expand_mode() const { return expand_mode; }
-
-void TextureRect::set_expand_mode(ExpandMode p_mode) {}
-
-TextureRect::StretchMode TextureRect::get_stretch_mode() const { return stretch_mode; }
-
-bool TextureRect::is_flipped_h() const { return hflip; }
-
-bool TextureRect::is_flipped_v() const { return vflip; }
-
-TextureRect::TextureRect() { set_mouse_filter(MOUSE_FILTER_PASS); }
-
-TextureRect::~TextureRect() {}
-
-void TextureRect::set_texture(const Ref<Texture2D>& p_tex) {}
-
-void TextureRect::set_stretch_mode(StretchMode p_mode) {}
-
-// --- nine_patch_rect.cpp ---
-
-void NinePatchRect::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_DRAW: {
-		if (texture.is_null()) {
-			return;
-		}
-
-		Rect2 rect = Rect2(Point2(), get_size());
-		Rect2 src_rect = region_rect;
-
-		texture->get_rect_region(rect, src_rect, rect, src_rect);
-
-		RID ci = get_canvas_item();
-		Renderer::canvas_item_add_nine_patch(ci, rect, src_rect,
-			texture->get_scaled_rid(), Vector2(margin[SIDE_LEFT], margin[SIDE_TOP]),
-			Vector2(margin[SIDE_RIGHT], margin[SIDE_BOTTOM]), RSE::NinePatchAxisMode(axis_h),
-			RSE::NinePatchAxisMode(axis_v), draw_center);
-	} break;
-	}
-}
-
-Size2 NinePatchRect::get_minimum_size() const
-{
-	return Size2(margin[SIDE_LEFT] + margin[SIDE_RIGHT], margin[SIDE_TOP] + margin[SIDE_BOTTOM]);
-}
-
-Ref<Texture2D> NinePatchRect::get_texture() const { return texture; }
-
-int NinePatchRect::get_patch_margin(Side p_side) const
-{
-	ERR_FAIL_INDEX_V((int)p_side, 4, 0);
-	return margin[p_side];
-}
-
-void NinePatchRect::set_region_rect(const Rect2& p_region_rect)
-{
-	if (region_rect == p_region_rect) {
-		return;
-	}
-
-	region_rect = p_region_rect;
-
-	item_rect_changed();
-}
-
-Rect2 NinePatchRect::get_region_rect() const { return region_rect; }
-
-bool NinePatchRect::is_draw_center_enabled() const { return draw_center; }
-
-NinePatchRect::AxisStretchMode NinePatchRect::get_h_axis_stretch_mode() const { return axis_h; }
-
-NinePatchRect::AxisStretchMode NinePatchRect::get_v_axis_stretch_mode() const { return axis_v; }
-
-NinePatchRect::NinePatchRect() { set_mouse_filter(MOUSE_FILTER_IGNORE); }
-
-NinePatchRect::~NinePatchRect() {}
-
-// --- reference_rect.cpp ---
-
-void ReferenceRect::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_DRAW: {
-		if (!is_inside_tree()) {
-			return;
-		}
-		if (Engine::is_editor_hint() || !editor_only) {
-			draw_rect(Rect2(Point2(), get_size()), border_color, false, border_width);
-		}
-	} break;
-	}
-}
-
-Color ReferenceRect::get_border_color() const { return border_color; }
-
-float ReferenceRect::get_border_width() const { return border_width; }
-
-bool ReferenceRect::get_editor_only() const { return editor_only; }
-
-// --- video_stream_player.cpp ---
-
-class VideoStreamPlayer : public Control
-{
-	Ref<VideoStreamPlayback> playback;
-	Ref<VideoStream> stream;
-
-	int sp_get_channel_count() const;
-	bool mix(AudioFrame* p_buffer, int p_frames);
-
-	Ref<Texture2D> texture;
-	Size2 texture_size;
-	void texture_changed(const Ref<Texture2D>& p_texture);
-
-	AudioRBResampler resampler;
-	Vector<AudioFrame> mix_buffer;
-	int wait_resampler = 0;
-	int wait_resampler_limit = 2;
-
-	bool paused = false;
-	bool paused_from_tree = false;
-	bool autoplay = false;
-	float volume = 1.0;
-	float speed_scale = 1.0;
-	bool expand = false;
-	bool loop = false;
-	bool first_frame = false;
-	int buffering_ms = 500;
-	int audio_track = 0;
-	int bus_index = 0;
-
-	String bus;
-
-	void _mix_audio();
-	static int _audio_mix_callback(void* p_udata, const float* p_data, int p_frames);
-	static void _mix_audios(void* p_self);
-
-protected:
-	void _notification(int p_notification);
-	VOLTAIRE_NOTIFICATION(VideoStreamPlayer, Control)
-
-public:
-	Size2 get_minimum_size() const override;
-	void set_expand(bool p_expand);
-	bool has_expand() const;
-
-	Ref<Texture2D> get_video_texture() const;
-
-	void set_stream(const Ref<VideoStream>& p_stream);
-	Ref<VideoStream> get_stream() const;
-
-	void play();
-	void stop();
-	bool is_playing() const;
-
-	void set_loop(bool p_loop);
-	bool has_loop() const;
-
-	void set_paused(bool p_paused);
-	bool is_paused() const;
-
-	void set_volume(float p_vol);
-	float get_volume() const;
-
-	void set_volume_db(float p_db);
-	float get_volume_db() const;
-
-	void set_speed_scale(float p_speed_scale);
-	float get_speed_scale() const;
-
-	String get_stream_name() const;
-	double get_stream_length() const;
-	double get_stream_position() const;
-	void set_stream_position(double p_position);
-
-	void set_autoplay(bool p_enable);
-	bool has_autoplay() const;
-
-	void set_audio_track(int p_track);
-	int get_audio_track() const;
-
-	void set_buffering_msec(int p_msec);
-	int get_buffering_msec() const;
-
-	void set_bus(const String& p_bus);
-	String get_bus() const;
-
-	~VideoStreamPlayer();
-};
-
-class VirtualJoystick : public Control
-{
-public:
-	enum JoystickMode
-	{
-		JOYSTICK_FIXED,
-		JOYSTICK_DYNAMIC,
-		JOYSTICK_FOLLOWING,
-	};
-
-	enum VisibilityMode
-	{
-		VISIBILITY_ALWAYS,
-		VISIBILITY_WHEN_TOUCHED,
-	};
-
-private:
-	JoystickMode joystick_mode = JOYSTICK_FIXED;
-	float joystick_size = 100.0f;
-	float tip_size = 50.0f;
-	float deadzone_ratio = 0.0f;
-	float clampzone_ratio = 1.0f;
-	Vector2 initial_offset_ratio = Vector2(0.5, 0.5);
-	String action_left = "ui_left";
-	String action_right = "ui_right";
-	String action_up = "ui_up";
-	String action_down = "ui_down";
-	VisibilityMode visibility = VISIBILITY_ALWAYS;
-
-		Ref<StyleBox> tc_normal_joystick;
-		Ref<StyleBox> tc_normal_tip;
-		Ref<StyleBox> tc_pressed_joystick;
-		Ref<StyleBox> tc_pressed_tip;
-
-	bool is_pressed = false;
-	bool has_input = false;
-	bool has_moved = false;
-	Vector2 raw_input_vector;
-	Vector2 input_vector;
-	bool is_flick_canceled = false;
-	int touch_index = -1;
-
-	Vector2 joystick_pos;
-	Vector2 tip_pos;
-
-	void _update_joystick(const Vector2& p_pos);
-	void _handle_input_actions();
-	void _reset();
-
-protected:
-	virtual void gui_input(const InputEvent& p_event);
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(VirtualJoystick, Control)
-
-public:
-	Vector2 get_joystick_position() const;
-
-	void set_joystick_mode(JoystickMode p_mode);
-	JoystickMode get_joystick_mode() const;
-
-	void set_joystick_size(float p_size);
-	float get_joystick_size() const;
-
-	void set_tip_size(float p_size);
-	float get_tip_size() const;
-
-	void set_deadzone_ratio(float p_ratio);
-	float get_deadzone_ratio() const;
-
-	void set_clampzone_ratio(float p_ratio);
-	float get_clampzone_ratio() const;
-
-	void set_initial_offset_ratio(const Vector2& p_ratio);
-	Vector2 get_initial_offset_ratio() const;
-
-	void set_action_left(const String& p_action);
-	String get_action_left() const;
-	void set_action_right(const String& p_action);
-	String get_action_right() const;
-	void set_action_up(const String& p_action);
-	String get_action_up() const;
-	void set_action_down(const String& p_action);
-	String get_action_down() const;
-
-	void set_visibility_mode(VisibilityMode p_mode);
-	VisibilityMode get_visibility_mode() const;
-};
-
-int VideoStreamPlayer::sp_get_channel_count() const
-{
-	if (playback.is_null()) {
-		return 0;
-	}
-
-	return playback->get_channels();
-}
-
-bool VideoStreamPlayer::mix(AudioFrame* p_buffer, int p_frames)
-{
-	// Check the amount resampler can really handle.
-	// If it cannot, wait "wait_resampler_phase_limit" times.
-	// This mechanism contributes to smoother pause/unpause operation.
-	if (p_frames <= resampler.get_num_of_ready_frames() || wait_resampler_limit <= wait_resampler) {
-		wait_resampler = 0;
-		return resampler.mix(p_buffer, p_frames);
-	}
-	wait_resampler++;
-	return false;
-}
-
-// Called from main thread (e.g. VideoStreamPlayback::update).
-int VideoStreamPlayer::_audio_mix_callback(void* p_udata, const float* p_data, int p_frames)
-{
-	ERR_FAIL_NULL_V(p_udata, 0);
-	ERR_FAIL_NULL_V(p_data, 0);
-
-	VideoStreamPlayer* vp = static_cast<VideoStreamPlayer*>(p_udata);
-
-	int todo = MIN(vp->resampler.get_writer_space(), p_frames);
-
-	float* wb = vp->resampler.get_write_buffer();
-	int c = vp->resampler.get_channel_count();
-
-	for (int i = 0; i < todo * c; i++) {
-		wb[i] = p_data[i];
-	}
-	vp->resampler.write(todo);
-
-	return todo;
-}
-
-void VideoStreamPlayer::_mix_audios(void* p_self)
-{
-	ERR_FAIL_NULL(p_self);
-	static_cast<VideoStreamPlayer*>(p_self)->_mix_audio();
-}
-
-// Called from audio thread
-void VideoStreamPlayer::_mix_audio()
-{
-	if (stream.is_null()) {
-		return;
-	}
-	if (playback.is_null() || !playback->is_playing() || playback->is_paused()) {
-		return;
-	}
-
-	AudioFrame* buffer = mix_buffer.ptrw();
-	int buffer_size = mix_buffer.size();
-
-	// Resample
-	if (!mix(buffer, buffer_size)) {
-		return;
-	}
-
-	AudioFrame vol = AudioFrame(volume, volume);
-
-	int cc = AudioServer::get_channel_count();
-
-	if (cc == 1) {
-		AudioFrame* target =
-			AudioServer::thread_get_channel_mix_buffer(bus_index, 0);
-		ERR_FAIL_NULL(target);
-
-		for (int j = 0; j < buffer_size; j++) {
-			target[j] += buffer[j] * vol;
-		}
-
-	}
-	else {
-		AudioFrame* targets[4];
-
-		for (int k = 0; k < cc; k++) {
-			targets[k] = AudioServer::thread_get_channel_mix_buffer(bus_index, k);
-			ERR_FAIL_NULL(targets[k]);
-		}
-
-		for (int j = 0; j < buffer_size; j++) {
-			AudioFrame frame = buffer[j] * vol;
-			for (int k = 0; k < cc; k++) {
-				targets[k][j] += frame;
-			}
-		}
-	}
-}
-
-Size2 VideoStreamPlayer::get_minimum_size() const
-{
-	if (!expand && texture.is_valid()) {
-		return texture_size;
-	}
-	else {
-		return Size2();
-	}
-}
-
-bool VideoStreamPlayer::has_expand() const { return expand; }
-
-void VideoStreamPlayer::set_loop(bool p_loop) { loop = p_loop; }
-
-bool VideoStreamPlayer::has_loop() const { return loop; }
-
-Ref<VideoStream> VideoStreamPlayer::get_stream() const { return stream; }
-
-void VideoStreamPlayer::play()
-{
-	ERR_FAIL_COND(!is_inside_tree());
-	if (playback.is_null()) {
-		return;
-	}
-	playback->play();
-	set_process_internal(true);
-	first_frame = true;
-
-	if (!can_process()) {
-		_notification(NOTIFICATION_PAUSED);
-	}
-}
-
-void VideoStreamPlayer::stop()
-{
-	if (!is_inside_tree()) {
-		return;
-	}
-	if (playback.is_null()) {
-		return;
-	}
-
-	playback->stop();
-	resampler.flush();
-	set_process_internal(false);
-}
-
-bool VideoStreamPlayer::is_playing() const
-{
-	if (playback.is_null()) {
-		return false;
-	}
-
-	return playback->is_playing();
-}
-
-void VideoStreamPlayer::set_paused(bool p_paused)
-{
-	if (paused == p_paused) {
-		return;
-	}
-
-	paused = p_paused;
-	if (!p_paused && !can_process()) {
-		paused_from_tree = true;
-		return;
-	}
-	else if (p_paused && paused_from_tree) {
-		paused_from_tree = false;
-		return;
-	}
-
-	if (playback.is_valid()) {
-		playback->set_paused(p_paused);
-		set_process_internal(!p_paused);
-	}
-}
-
-bool VideoStreamPlayer::is_paused() const { return paused; }
-
-void VideoStreamPlayer::set_buffering_msec(int p_msec) { buffering_ms = p_msec; }
-
-int VideoStreamPlayer::get_buffering_msec() const { return buffering_ms; }
-
-void VideoStreamPlayer::set_audio_track(int p_track)
-{
-	audio_track = p_track;
-	if (stream.is_valid()) {
-		stream->set_audio_track(audio_track);
-	}
-	if (playback.is_valid()) {
-		playback->set_audio_track(audio_track);
-	}
-}
-
-int VideoStreamPlayer::get_audio_track() const { return audio_track; }
-
-void VideoStreamPlayer::set_volume(float p_vol) { volume = p_vol; }
-
-float VideoStreamPlayer::get_volume() const { return volume; }
-
-void VideoStreamPlayer::set_volume_db(float p_db)
-{
-	if (p_db < -79) {
-		set_volume(0);
-	}
-	else {
-		set_volume(Math::db_to_linear(p_db));
-	}
-}
-
-float VideoStreamPlayer::get_volume_db() const
-{
-	if (volume == 0) {
-		return -80;
-	}
-	else {
-		return Math::linear_to_db(volume);
-	}
-}
-
-void VideoStreamPlayer::set_speed_scale(float p_speed_scale)
-{
-	ERR_FAIL_COND(p_speed_scale < 0.0);
-	speed_scale = p_speed_scale;
-}
-
-float VideoStreamPlayer::get_speed_scale() const { return speed_scale; }
-
-String VideoStreamPlayer::get_stream_name() const
-{
-	if (stream.is_null()) {
-		return "<No Stream>";
-	}
-	return stream->get_name();
-}
-
-double VideoStreamPlayer::get_stream_length() const
-{
-	if (playback.is_null()) {
-		return 0;
-	}
-	return playback->get_length();
-}
-
-double VideoStreamPlayer::get_stream_position() const
-{
-	if (playback.is_null()) {
-		return 0;
-	}
-	return playback->get_playback_position();
-}
-
-void VideoStreamPlayer::set_stream_position(double p_position)
-{
-	if (playback.is_valid()) {
-		resampler.flush();
-		playback->seek(p_position);
-		first_frame = true;
-	}
-}
-
-Ref<Texture2D> VideoStreamPlayer::get_video_texture() const
-{
-	if (playback.is_valid()) {
-		return playback->get_texture();
-	}
-
-	return Ref<Texture2D>();
-}
-
-void VideoStreamPlayer::set_autoplay(bool p_enable) { autoplay = p_enable; }
-
-bool VideoStreamPlayer::has_autoplay() const { return autoplay; }
-
-void VideoStreamPlayer::set_bus(const String& p_bus)
-{
-	// If audio is active, must lock this.
-	AudioServer::lock();
-	bus = p_bus;
-	AudioServer::unlock();
-}
-
-String VideoStreamPlayer::get_bus() const
-{
-	for (int i = 0; i < AudioServer::get_bus_count(); i++) {
-		if (AudioServer::get_bus_name(i) == bus) {
-			return bus;
-		}
-	}
-	return SceneString(Master);
-}
-
-VideoStreamPlayer::~VideoStreamPlayer()
-{
-	// Not necessary here, but make in consistent with other "stream_player" classes.
-	resampler.clear();
-}
-
-void VideoStreamPlayer::_notification(int) {}
-
-// --- virtual_joystick.cpp ---
-
-void VirtualJoystick::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_DRAW: {
-		if (!Engine::is_editor_hint() && visibility == VISIBILITY_WHEN_TOUCHED &&
-			!is_pressed) {
-			return;
-		}
-
-		Rect2 rect_joystick = Rect2(joystick_pos - Vector2(0.5, 0.5) * joystick_size,
-			Vector2(joystick_size, joystick_size));
-		draw_style_box(
-			is_pressed ? tc_pressed_joystick.ptr() : tc_normal_joystick.ptr(),
-			rect_joystick);
-
-		Rect2 rect_tip = Rect2(tip_pos - Vector2(0.5, 0.5) * tip_size, Vector2(tip_size, tip_size));
-		draw_style_box(
-			is_pressed ? tc_pressed_tip.ptr() : tc_normal_tip.ptr(), rect_tip);
-	} break;
-
-	case NOTIFICATION_ENTER_TREE: {
-		joystick_pos = get_size() * initial_offset_ratio;
-		tip_pos = joystick_pos;
-	} break;
-
-	case NOTIFICATION_RESIZED: {
-		_reset();
-	} break;
-	}
-}
-
-void VirtualJoystick::_reset() {}
-
-void VirtualJoystick::_handle_input_actions()
-{
-	if (input_vector.x >= 0.0f && Input::is_action_pressed(action_left)) {
-		Input::action_release(action_left);
-	}
-	if (input_vector.x <= 0.0f && Input::is_action_pressed(action_right)) {
-		Input::action_release(action_right);
-	}
-	if (input_vector.y >= 0.0f && Input::is_action_pressed(action_up)) {
-		Input::action_release(action_up);
-	}
-	if (input_vector.y <= 0.0f && Input::is_action_pressed(action_down)) {
-		Input::action_release(action_down);
-	}
-
-	if (input_vector.x < 0.0f) {
-		Input::action_press(action_left, -input_vector.x);
-	}
-	else if (input_vector.x > 0.0f) {
-		Input::action_press(action_right, input_vector.x);
-	}
-	if (input_vector.y < 0.0f) {
-		Input::action_press(action_up, -input_vector.y);
-	}
-	else if (input_vector.y > 0.0f) {
-		Input::action_press(action_down, input_vector.y);
-	}
-}
-
-Vector2 VirtualJoystick::get_joystick_position() const { return joystick_pos; }
-
-void VirtualJoystick::set_joystick_size(float p_size)
-{
-	if (joystick_size == p_size) {
-		return;
-	}
-	joystick_size = p_size;
-	_reset();
-}
-
-float VirtualJoystick::get_joystick_size() const { return joystick_size; }
-
-void VirtualJoystick::set_tip_size(float p_size)
-{
-	if (tip_size == p_size) {
-		return;
-	}
-	tip_size = p_size;
-	_reset();
-}
-
-float VirtualJoystick::get_tip_size() const { return tip_size; }
-
-float VirtualJoystick::get_deadzone_ratio() const { return deadzone_ratio; }
-
-float VirtualJoystick::get_clampzone_ratio() const { return clampzone_ratio; }
-
-void VirtualJoystick::set_initial_offset_ratio(const Vector2& p_ratio)
-{
-	if (initial_offset_ratio == p_ratio) {
-		return;
-	}
-	initial_offset_ratio = p_ratio;
-	_reset();
-}
-
-Vector2 VirtualJoystick::get_initial_offset_ratio() const { return initial_offset_ratio; }
-
-void VirtualJoystick::set_joystick_mode(JoystickMode p_mode) { joystick_mode = p_mode; }
-
-VirtualJoystick::JoystickMode VirtualJoystick::get_joystick_mode() const { return joystick_mode; }
-
-void VirtualJoystick::set_action_left(const String& p_action) { action_left = p_action; }
-
-String VirtualJoystick::get_action_left() const { return action_left; }
-
-void VirtualJoystick::set_action_right(const String& p_action) { action_right = p_action; }
-
-String VirtualJoystick::get_action_right() const { return action_right; }
-
-void VirtualJoystick::set_action_up(const String& p_action) { action_up = p_action; }
-
-String VirtualJoystick::get_action_up() const { return action_up; }
-
-void VirtualJoystick::set_action_down(const String& p_action) { action_down = p_action; }
-
-String VirtualJoystick::get_action_down() const { return action_down; }
-
-void VirtualJoystick::set_visibility_mode(VisibilityMode p_mode) { visibility = p_mode; }
-
-VirtualJoystick::VisibilityMode VirtualJoystick::get_visibility_mode() const { return visibility; }
-
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Control
+// ---------------------------------------------------------------------------
+
+#define MAX_NEIGHBOR_SEARCH_COUNT 512
 
 #ifdef TOOLS_ENABLED
 void Control::_edit_set_position(const Point2& p_position)
@@ -2845,8 +1684,6 @@ NodePath Control::get_focus_previous() const
 	return data.focus_prev;
 }
 
-#define MAX_NEIGHBOR_SEARCH_COUNT 512
-
 Control* Control::find_valid_focus_neighbor(Side p_side) const
 {
 	return const_cast<Control*>(this)->_get_focus_neighbor(p_side);
@@ -3221,7 +2058,6 @@ String Control::accessibility_get_contextual_info() const
 	return ret;
 }
 
-
 void Control::_size_changed() {}
 
 void Control::_notify_theme_override_changed() {}
@@ -3414,8 +2250,6 @@ Vector<int> Control::get_allowed_size_flags_vertical() const
 	return {SIZE_FILL, SIZE_EXPAND, SIZE_SHRINK_BEGIN, SIZE_SHRINK_CENTER, SIZE_SHRINK_END};
 }
 
-// --- control.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 bool Control::_has_focus_bind_compat_110250() const { return has_focus(false); }
@@ -3431,6 +2265,10 @@ void Control::_bind_compatibility_methods() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Button
+// ---------------------------------------------------------------------------
 
 Button::DrawMode Button::get_draw_mode() const
 {
@@ -4177,6 +3015,10 @@ Button::~Button()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// ButtonGroup
+// ---------------------------------------------------------------------------
+
 void ButtonGroup::get_buttons(List<Button*>* r_buttons)
 {
 	for (Button* E : buttons) {
@@ -4196,7 +3038,9 @@ Button* ButtonGroup::get_pressed_button()
 
 ButtonGroup::ButtonGroup() { set_local_to_scene(true); }
 
-// --- menu_button.cpp ---
+// ---------------------------------------------------------------------------
+// MenuButton
+// ---------------------------------------------------------------------------
 
 void MenuButton::pressed()
 {
@@ -4245,7 +3089,9 @@ MenuButton::~MenuButton() {}
 
 void MenuButton::show_popup() {}
 
-// --- option_button.cpp ---
+// ---------------------------------------------------------------------------
+// OptionButton
+// ---------------------------------------------------------------------------
 
 static const int NONE_SELECTED = -1;
 
@@ -4558,7 +3404,9 @@ void OptionButton::_queue_update_size_cache() {}
 
 String OptionButton::_get_translated_text(const String& p_text) const { return p_text; }
 
-// --- menu_bar.cpp ---
+// ---------------------------------------------------------------------------
+// MenuBar
+// ---------------------------------------------------------------------------
 
 bool MenuBar::is_native_menu() const
 {
@@ -4906,136 +3754,590 @@ void MenuBar::remove_child_notify(Node* p_child) {}
 
 void MenuBar::move_child_notify(Node* p_child) {}
 
+// ---------------------------------------------------------------------------
+// ItemList
+// ---------------------------------------------------------------------------
+
+static Rect2 _adjust_to_max_size(Size2 p_size, Size2 p_max_size)
+{
+	Size2 size = p_max_size;
+	int tex_width = p_size.width * size.height / p_size.height;
+	int tex_height = size.height;
+
+	if (tex_width > size.width) {
+		tex_width = size.width;
+		tex_height = p_size.height * tex_width / p_size.width;
+	}
+
+	int ofs_x = (size.width - tex_width) / 2;
+	int ofs_y = (size.height - tex_height) / 2;
+
+	return Rect2(ofs_x, ofs_y, tex_width, tex_height);
+}
+
+String ItemList::get_item_text(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), String());
+	return items[p_idx].text;
+}
+
+Control::TextDirection ItemList::get_item_text_direction(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), TEXT_DIRECTION_INHERITED);
+	return items[p_idx].text_direction;
+}
+
+String ItemList::get_item_language(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), "");
+	return items[p_idx].language;
+}
+
+Node::AutoTranslateMode ItemList::get_item_auto_translate_mode(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), AUTO_TRANSLATE_MODE_INHERIT);
+	return items[p_idx].auto_translate_mode;
+}
+
+void ItemList::set_item_tooltip_enabled(int p_idx, const bool p_enabled)
+{
+	if (p_idx < 0) {
+		p_idx += get_item_count();
+	}
+	ERR_FAIL_INDEX(p_idx, items.size());
+	if (items[p_idx].tooltip_enabled != p_enabled) {
+		items.write[p_idx].tooltip_enabled = p_enabled;
+		items.write[p_idx].accessibility_item_dirty = true;
+		queue_accessibility_update();
+	}
+}
+
+bool ItemList::is_item_tooltip_enabled(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
+	return items[p_idx].tooltip_enabled;
+}
+
+String ItemList::get_item_tooltip(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), String());
+	return items[p_idx].tooltip;
+}
+
+Ref<Texture2D> ItemList::get_item_icon(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Ref<Texture2D>());
+
+	return items[p_idx].icon;
+}
+
+bool ItemList::is_item_icon_transposed(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
+
+	return items[p_idx].icon_transposed;
+}
+
+Rect2 ItemList::get_item_icon_region(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Rect2());
+
+	return items[p_idx].icon_region;
+}
+
+Color ItemList::get_item_icon_modulate(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
+
+	return items[p_idx].icon_modulate;
+}
+
+Color ItemList::get_item_custom_bg_color(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
+
+	return items[p_idx].custom_bg;
+}
+
+Color ItemList::get_item_custom_fg_color(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Color());
+
+	return items[p_idx].custom_fg;
+}
+
+Rect2 ItemList::get_item_rect(int p_idx, bool p_expand) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), Rect2());
+
+	Rect2 ret = items[p_idx].rect_cache;
+	if (p_expand && p_idx % current_columns == current_columns - 1) {
+		int width = get_size().width - tc_panel_style->get_minimum_size().width;
+		if (scroll_bar_v->is_visible()) {
+			width -=
+				scroll_bar_v->get_bound_minimum_size().width + tc_scroll_bar_h_separation;
+		}
+		ret.size.width = width - ret.position.x;
+	}
+	ret.position += tc_panel_style->get_offset();
+	return ret;
+}
+
+void ItemList::set_item_selectable(int p_idx, bool p_selectable)
+{
+	if (p_idx < 0) {
+		p_idx += get_item_count();
+	}
+	ERR_FAIL_INDEX(p_idx, items.size());
+
+	items.write[p_idx].selectable = p_selectable;
+	items.write[p_idx].accessibility_item_dirty = true;
+	queue_accessibility_update();
+}
+
+bool ItemList::is_item_selectable(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
+	return items[p_idx].selectable;
+}
+
+bool ItemList::is_item_disabled(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
+	return items[p_idx].disabled;
+}
+
+bool ItemList::is_selected(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, items.size(), false);
+
+	return items[p_idx].selected;
+}
+
+int ItemList::get_current() const { return current; }
+
+int ItemList::get_item_count() const { return items.size(); }
+
+int ItemList::get_fixed_column_width() const { return fixed_column_width; }
+
+bool ItemList::is_same_column_width() const { return same_column_width; }
+
+int ItemList::get_max_text_lines() const { return max_text_lines; }
+
+int ItemList::get_max_columns() const { return max_columns; }
+
+ItemList::SelectMode ItemList::get_select_mode() const { return select_mode; }
+
+ItemList::IconMode ItemList::get_icon_mode() const { return icon_mode; }
+
+Size2i ItemList::get_fixed_icon_size() const { return fixed_icon_size; }
+
+Size2 ItemList::Item::get_icon_size() const
+{
+	if (icon.is_null()) {
+		return Size2();
+	}
+
+	Size2 size_result = Size2(icon_region.size).abs();
+	if (icon_region.size.x == 0 || icon_region.size.y == 0) {
+		size_result = icon->get_size();
+	}
+
+	if (icon_transposed) {
+		Size2 size_tmp = size_result;
+		size_result.x = size_tmp.y;
+		size_result.y = size_tmp.x;
+	}
+
+	return size_result;
+}
+
+void ItemList::center_on_current(bool p_center_verically, bool p_center_horizontally)
+{
+	if (current < 0 || current >= items.size()) {
+		return;
+	}
+
+	ERR_FAIL_COND_MSG(!p_center_verically && !p_center_horizontally,
+		"At least one of the parameters must be true.");
+
+	Rect2 r = items[current].rect_cache;
+
+	if (p_center_verically) {
+		int from_v = scroll_bar_v->get_value();
+		int to_v = from_v + scroll_bar_v->get_page();
+		int item_center_y = r.position.y + r.size.y / 2;
+		int viewport_center_y = (from_v + to_v) / 2;
+
+		int offset_y = item_center_y - viewport_center_y;
+		scroll_bar_v->set_value(scroll_bar_v->get_value() + offset_y);
+	}
+
+	if (p_center_horizontally) {
+		int from_h = scroll_bar_h->get_value();
+		int to_h = from_h + scroll_bar_h->get_page();
+		int item_center_x = r.position.x + r.size.x / 2;
+		int viewport_center_x = (from_h + to_h) / 2;
+
+		int offset_x = item_center_x - viewport_center_x;
+		scroll_bar_h->set_value(scroll_bar_h->get_value() + offset_x);
+	}
+}
+
+RID ItemList::get_focused_accessibility_element() const
+{
+	if (current == -1) {
+		return get_accessibility_element();
+	}
+	else {
+		const Item& item = items[current];
+		return item.accessibility_item_element;
+	}
+}
+
+int ItemList::get_item_at_position(const Point2& p_pos, bool p_exact) const
+{
+	Vector2 pos = p_pos;
+	pos -= tc_panel_style->get_offset();
+	pos.y += scroll_bar_v->get_value();
+	pos.x += scroll_bar_h->get_value();
+
+	if (is_layout_rtl()) {
+		pos.x = get_size().width - pos.x - scroll_bar_h->get_value() -
+				tc_panel_style->get_margin(SIDE_LEFT) -
+				tc_panel_style->get_margin(SIDE_RIGHT);
+	}
+
+	int closest = -1;
+	int closest_dist = 0x7FFFFFFF;
+
+	for (int i = 0; i < items.size(); i++) {
+		Rect2 rc = items[i].rect_cache;
+
+		if (i % current_columns ==
+			current_columns -
+				1) { // Make sure you can still select the last item when clicking past the column.
+			if (is_layout_rtl()) {
+				rc.size.width = get_size().width - scroll_bar_h->get_value() + rc.position.x;
+			}
+			else {
+				rc.size.width = get_size().width + scroll_bar_h->get_value() - rc.position.x;
+			}
+		}
+
+		if (rc.size.x < 0) {
+			continue; // Skip negative item sizes, because they are off screen.
+		}
+
+		if (rc.has_point(pos)) {
+			closest = i;
+
+			break;
+		}
+
+		float dist = rc.distance_to(pos);
+		if (!p_exact && dist < closest_dist) {
+			closest = i;
+			closest_dist = dist;
+		}
+	}
+
+	return closest;
+}
+
+bool ItemList::is_pos_at_end_of_items(const Point2& p_pos) const
+{
+	if (items.is_empty()) {
+		return true;
+	}
+
+	Vector2 pos = p_pos;
+	pos -= tc_panel_style->get_offset();
+	pos.y += scroll_bar_v->get_value();
+
+	if (is_layout_rtl()) {
+		pos.x = get_size().width - pos.x;
+	}
+
+	Rect2 endrect = items[items.size() - 1].rect_cache;
+	return (pos.y > endrect.position.y + endrect.size.y);
+}
+
+Node::AutoTranslateMode ItemList::get_tooltip_auto_translate_mode_at(const Point2& p_at) const
+{
+	int closest = get_item_at_position(p_at, true);
+	if (closest != -1) {
+		return items[closest].auto_translate_mode;
+	}
+	return Control::get_tooltip_auto_translate_mode_at(p_at);
+}
+
+void ItemList::set_allow_rmb_select(bool p_allow) { allow_rmb_select = p_allow; }
+
+bool ItemList::get_allow_rmb_select() const { return allow_rmb_select; }
+
+void ItemList::set_allow_reselect(bool p_allow) { allow_reselect = p_allow; }
+
+bool ItemList::get_allow_reselect() const { return allow_reselect; }
+
+void ItemList::set_allow_search(bool p_allow) { allow_search = p_allow; }
+
+bool ItemList::get_allow_search() const { return allow_search; }
+
+real_t ItemList::get_icon_scale() const { return icon_scale; }
+
+Vector<int> ItemList::get_selected_items()
+{
+	Vector<int> selected;
+	for (int i = 0; i < items.size(); i++) {
+		if (items[i].selected) {
+			selected.push_back(i);
+			if (select_mode == SELECT_SINGLE) {
+				break;
+			}
+		}
+	}
+	return selected;
+}
+
+bool ItemList::is_anything_selected()
+{
+	for (int i = 0; i < items.size(); i++) {
+		if (items[i].selected) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+Size2 ItemList::get_minimum_size() const
+{
+	Size2 min_size;
+	if (auto_width) {
+		min_size.x = auto_width_value;
+	}
+
+	if (auto_height) {
+		min_size.y = auto_height_value;
+	}
+	return min_size;
+}
+
+void ItemList::set_autoscroll_to_bottom(const bool p_enable) { do_autoscroll_to_bottom = p_enable; }
+
+bool ItemList::has_auto_width() const { return auto_width; }
+
+bool ItemList::has_auto_height() const { return auto_height; }
+
+TextServer::OverrunBehavior ItemList::get_text_overrun_behavior() const
+{
+	return text_overrun_behavior;
+}
+
+bool ItemList::has_wraparound_items() const { return wraparound_items; }
+
+ItemList::ScrollHintMode ItemList::get_scroll_hint_mode() const { return scroll_hint_mode; }
+
+bool ItemList::is_scroll_hint_tiled() { return tile_scroll_hint; }
+
+ItemList::~ItemList() {}
+
+void ItemList::set_item_icon(int p_idx, const Ref<Texture2D>& p_icon) {}
+
+void ItemList::deselect_all() {}
+
+void ItemList::set_scroll_hint_mode(ItemList::ScrollHintMode) {}
+
+void ItemList::set_fixed_column_width(int) {}
+
+void ItemList::set_fixed_icon_size(Vector2i const&) {}
+
+void ItemList::select(int, bool) {}
+
+void ItemList::set_current(int) {}
+
+void ItemList::ensure_current_is_visible() {}
+
+void ItemList::clear() {}
+
+int ItemList::add_item(String const&, Ref<Texture2D> const&, bool) {}
+
+void ItemList::set_icon_scale(float) {}
+
+ItemList::ItemList() {}
+
+// ---------------------------------------------------------------------------
+// TextureRect
+// ---------------------------------------------------------------------------
+
+Size2 TextureRect::get_minimum_size() const
+{
+	if (texture.is_valid()) {
+		switch (expand_mode) {
+		case EXPAND_KEEP_SIZE: {
+			return texture->get_size();
+		} break;
+		case EXPAND_IGNORE_SIZE: {
+			return Size2();
+		} break;
+		case EXPAND_FIT_WIDTH: {
+			return Size2(get_size().y, 0);
+		} break;
+		case EXPAND_FIT_WIDTH_PROPORTIONAL: {
+			real_t ratio = real_t(texture->get_width()) / texture->get_height();
+			return Size2(get_size().y * ratio, 0);
+		} break;
+		case EXPAND_FIT_HEIGHT: {
+			return Size2(0, get_size().x);
+		} break;
+		case EXPAND_FIT_HEIGHT_PROPORTIONAL: {
+			real_t ratio = real_t(texture->get_height()) / texture->get_width();
+			return Size2(0, get_size().x * ratio);
+		} break;
+		}
+	}
+	return Size2();
+}
+
+PackedStringArray TextureRect::get_configuration_warnings() const
+{
+	PackedStringArray warnings = Control::get_configuration_warnings();
+
+	if (stretch_mode == STRETCH_TILE) {
+		Ref<AtlasTexture> at = texture;
+		while (at.is_valid() && !at->is_animated()) {
+			if (at->get_margin() != Rect2()) {
+				warnings.push_back(vformat(RTR("STRETCH_TILE mode is not supported for an "
+											   "AtlasTexture with non-zero margin.")));
+				break;
+			}
+			at = at->get_atlas();
+		}
+	}
+
+	return warnings;
+}
+
+Ref<Texture2D> TextureRect::get_texture() const { return texture; }
+
+TextureRect::ExpandMode TextureRect::get_expand_mode() const { return expand_mode; }
+
+void TextureRect::set_expand_mode(ExpandMode p_mode) {}
+
+TextureRect::StretchMode TextureRect::get_stretch_mode() const { return stretch_mode; }
+
+bool TextureRect::is_flipped_h() const { return hflip; }
+
+bool TextureRect::is_flipped_v() const { return vflip; }
+
+TextureRect::TextureRect() { set_mouse_filter(MOUSE_FILTER_PASS); }
+
+TextureRect::~TextureRect() {}
+
+void TextureRect::set_texture(const Ref<Texture2D>& p_tex) {}
+
+void TextureRect::set_stretch_mode(StretchMode p_mode) {}
+
+// ---------------------------------------------------------------------------
+// NinePatchRect
+// ---------------------------------------------------------------------------
+
+void NinePatchRect::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_DRAW: {
+		if (texture.is_null()) {
+			return;
+		}
+
+		Rect2 rect = Rect2(Point2(), get_size());
+		Rect2 src_rect = region_rect;
+
+		texture->get_rect_region(rect, src_rect, rect, src_rect);
+
+		RID ci = get_canvas_item();
+		Renderer::canvas_item_add_nine_patch(ci, rect, src_rect,
+			texture->get_scaled_rid(), Vector2(margin[SIDE_LEFT], margin[SIDE_TOP]),
+			Vector2(margin[SIDE_RIGHT], margin[SIDE_BOTTOM]), RSE::NinePatchAxisMode(axis_h),
+			RSE::NinePatchAxisMode(axis_v), draw_center);
+	} break;
+	}
+}
+
+Size2 NinePatchRect::get_minimum_size() const
+{
+	return Size2(margin[SIDE_LEFT] + margin[SIDE_RIGHT], margin[SIDE_TOP] + margin[SIDE_BOTTOM]);
+}
+
+Ref<Texture2D> NinePatchRect::get_texture() const { return texture; }
+
+int NinePatchRect::get_patch_margin(Side p_side) const
+{
+	ERR_FAIL_INDEX_V((int)p_side, 4, 0);
+	return margin[p_side];
+}
+
+void NinePatchRect::set_region_rect(const Rect2& p_region_rect)
+{
+	if (region_rect == p_region_rect) {
+		return;
+	}
+
+	region_rect = p_region_rect;
+
+	item_rect_changed();
+}
+
+Rect2 NinePatchRect::get_region_rect() const { return region_rect; }
+
+bool NinePatchRect::is_draw_center_enabled() const { return draw_center; }
+
+NinePatchRect::AxisStretchMode NinePatchRect::get_h_axis_stretch_mode() const { return axis_h; }
+
+NinePatchRect::AxisStretchMode NinePatchRect::get_v_axis_stretch_mode() const { return axis_v; }
+
+NinePatchRect::NinePatchRect() { set_mouse_filter(MOUSE_FILTER_IGNORE); }
+
+NinePatchRect::~NinePatchRect() {}
+
+// ---------------------------------------------------------------------------
+// ReferenceRect
+// ---------------------------------------------------------------------------
+
+void ReferenceRect::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_DRAW: {
+		if (!is_inside_tree()) {
+			return;
+		}
+		if (Engine::is_editor_hint() || !editor_only) {
+			draw_rect(Rect2(Point2(), get_size()), border_color, false, border_width);
+		}
+	} break;
+	}
+}
+
+Color ReferenceRect::get_border_color() const { return border_color; }
+
+float ReferenceRect::get_border_width() const { return border_width; }
+
+bool ReferenceRect::get_editor_only() const { return editor_only; }
+
 #include <cmath>
 #include <thirdparty/misc/r128.h>
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
-
-class ProgressBar : public Control
-{
-	bool show_percentage = true;
-	bool indeterminate = false;
-	bool editor_preview_indeterminate = false;
-
-		Ref<StyleBox> tc_background_style;
-		Ref<StyleBox> tc_fill_style;
-
-		Ref<Font> tc_font;
-		int tc_font_size = 0;
-		Color tc_font_color;
-		int tc_font_outline_size = 0;
-		Color tc_font_outline_color;
-
-protected:
-
-	double indeterminate_min_speed = 200.0;
-
-public:
-	enum FillMode
-	{
-		FILL_BEGIN_TO_END,
-		FILL_END_TO_BEGIN,
-		FILL_TOP_TO_BOTTOM,
-		FILL_BOTTOM_TO_TOP,
-		FILL_MODE_MAX
-	};
-
-	NumericRange range = make_numeric_range();
-
-	double get_value() const { return std::get<0>(range); }
-	double get_min() const { return std::get<1>(range); }
-	double get_max() const { return std::get<2>(range); }
-	double get_step() const { return std::get<3>(range); }
-	double get_page() const { return std::get<4>(range); }
-	double get_as_ratio() const { return num_range_get_as_ratio(range); }
-
-	void set_value(double p_val)
-	{
-		if (num_range_set_value(range, p_val)) {
-			queue_redraw();
-		}
-		queue_accessibility_update();
-	}
-
-	void set_value_no_signal(double p_val)
-	{
-		if (num_range_set_value(range, p_val)) {
-			queue_redraw();
-		}
-	}
-
-	void set_min(double p_min)
-	{
-		if (num_range_set_min(range, p_min)) {
-			queue_redraw();
-			queue_accessibility_update();
-		}
-	}
-
-	void set_max(double p_max)
-	{
-		if (num_range_set_max(range, p_max)) {
-			queue_redraw();
-			queue_accessibility_update();
-		}
-	}
-
-	void set_step(double p_step)
-	{
-		if (num_range_set_step(range, p_step)) {
-			queue_accessibility_update();
-		}
-	}
-
-	void set_page(double p_page)
-	{
-		if (num_range_set_page(range, p_page)) {
-			queue_redraw();
-			queue_accessibility_update();
-		}
-	}
-
-	void set_as_ratio(double p_value)
-	{
-		if (num_range_set_as_ratio(range, p_value)) {
-			queue_redraw();
-		}
-		queue_accessibility_update();
-	}
-
-	void set_fill_mode(int p_fill);
-	int get_fill_mode();
-
-	void set_show_percentage(bool p_visible);
-	bool is_percentage_shown() const;
-
-	void set_indeterminate(bool p_indeterminate);
-	bool is_indeterminate() const;
-
-	void set_editor_preview_indeterminate(bool p_indeterminate_preview);
-	bool is_editor_preview_indeterminate_enabled() const;
-
-	Size2 get_minimum_size() const override;
-	PackedStringArray get_configuration_warnings() const override
-	{
-		PackedStringArray warnings = Control::get_configuration_warnings();
-		num_range_append_configuration_warnings(range, warnings);
-		return warnings;
-	}
-
-	ProgressBar();
-
-private:
-	float _indeterminate_fill_progress = 0;
-
-	FillMode mode = FILL_BEGIN_TO_END;
-};
-
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// NumericRange
+// ---------------------------------------------------------------------------
 
 double num_range_snapped_r128(double p_value, double p_step)
 {
@@ -5196,7 +4498,129 @@ void num_range_append_configuration_warnings(const NumericRange& r_r, PackedStri
 	}
 }
 
-// --- progress_bar.cpp ---
+// ---------------------------------------------------------------------------
+// ProgressBar
+// ---------------------------------------------------------------------------
+
+class ProgressBar : public Control
+{
+	bool show_percentage = true;
+	bool indeterminate = false;
+	bool editor_preview_indeterminate = false;
+
+		Ref<StyleBox> tc_background_style;
+		Ref<StyleBox> tc_fill_style;
+
+		Ref<Font> tc_font;
+		int tc_font_size = 0;
+		Color tc_font_color;
+		int tc_font_outline_size = 0;
+		Color tc_font_outline_color;
+
+protected:
+
+	double indeterminate_min_speed = 200.0;
+
+public:
+	enum FillMode
+	{
+		FILL_BEGIN_TO_END,
+		FILL_END_TO_BEGIN,
+		FILL_TOP_TO_BOTTOM,
+		FILL_BOTTOM_TO_TOP,
+		FILL_MODE_MAX
+	};
+
+	NumericRange range = make_numeric_range();
+
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
+
+	void set_value(double p_val)
+	{
+		if (num_range_set_value(range, p_val)) {
+			queue_redraw();
+		}
+		queue_accessibility_update();
+	}
+
+	void set_value_no_signal(double p_val)
+	{
+		if (num_range_set_value(range, p_val)) {
+			queue_redraw();
+		}
+	}
+
+	void set_min(double p_min)
+	{
+		if (num_range_set_min(range, p_min)) {
+			queue_redraw();
+			queue_accessibility_update();
+		}
+	}
+
+	void set_max(double p_max)
+	{
+		if (num_range_set_max(range, p_max)) {
+			queue_redraw();
+			queue_accessibility_update();
+		}
+	}
+
+	void set_step(double p_step)
+	{
+		if (num_range_set_step(range, p_step)) {
+			queue_accessibility_update();
+		}
+	}
+
+	void set_page(double p_page)
+	{
+		if (num_range_set_page(range, p_page)) {
+			queue_redraw();
+			queue_accessibility_update();
+		}
+	}
+
+	void set_as_ratio(double p_value)
+	{
+		if (num_range_set_as_ratio(range, p_value)) {
+			queue_redraw();
+		}
+		queue_accessibility_update();
+	}
+
+	void set_fill_mode(int p_fill);
+	int get_fill_mode();
+
+	void set_show_percentage(bool p_visible);
+	bool is_percentage_shown() const;
+
+	void set_indeterminate(bool p_indeterminate);
+	bool is_indeterminate() const;
+
+	void set_editor_preview_indeterminate(bool p_indeterminate_preview);
+	bool is_editor_preview_indeterminate_enabled() const;
+
+	Size2 get_minimum_size() const override;
+	PackedStringArray get_configuration_warnings() const override
+	{
+		PackedStringArray warnings = Control::get_configuration_warnings();
+		num_range_append_configuration_warnings(range, warnings);
+		return warnings;
+	}
+
+	ProgressBar();
+
+private:
+	float _indeterminate_fill_progress = 0;
+
+	FillMode mode = FILL_BEGIN_TO_END;
+};
 
 Size2 ProgressBar::get_minimum_size() const
 {
@@ -5231,11 +4655,627 @@ ProgressBar::ProgressBar()
 	set_step(0.01);
 }
 
+// ---------------------------------------------------------------------------
+// VideoStreamPlayer
+// ---------------------------------------------------------------------------
+
+class VideoStreamPlayer : public Control
+{
+	Ref<VideoStreamPlayback> playback;
+	Ref<VideoStream> stream;
+
+	int sp_get_channel_count() const;
+	bool mix(AudioFrame* p_buffer, int p_frames);
+
+	Ref<Texture2D> texture;
+	Size2 texture_size;
+	void texture_changed(const Ref<Texture2D>& p_texture);
+
+	AudioRBResampler resampler;
+	Vector<AudioFrame> mix_buffer;
+	int wait_resampler = 0;
+	int wait_resampler_limit = 2;
+
+	bool paused = false;
+	bool paused_from_tree = false;
+	bool autoplay = false;
+	float volume = 1.0;
+	float speed_scale = 1.0;
+	bool expand = false;
+	bool loop = false;
+	bool first_frame = false;
+	int buffering_ms = 500;
+	int audio_track = 0;
+	int bus_index = 0;
+
+	String bus;
+
+	void _mix_audio();
+	static int _audio_mix_callback(void* p_udata, const float* p_data, int p_frames);
+	static void _mix_audios(void* p_self);
+
+protected:
+	void _notification(int p_notification);
+	VOLTAIRE_NOTIFICATION(VideoStreamPlayer, Control)
+
+public:
+	Size2 get_minimum_size() const override;
+	void set_expand(bool p_expand);
+	bool has_expand() const;
+
+	Ref<Texture2D> get_video_texture() const;
+
+	void set_stream(const Ref<VideoStream>& p_stream);
+	Ref<VideoStream> get_stream() const;
+
+	void play();
+	void stop();
+	bool is_playing() const;
+
+	void set_loop(bool p_loop);
+	bool has_loop() const;
+
+	void set_paused(bool p_paused);
+	bool is_paused() const;
+
+	void set_volume(float p_vol);
+	float get_volume() const;
+
+	void set_volume_db(float p_db);
+	float get_volume_db() const;
+
+	void set_speed_scale(float p_speed_scale);
+	float get_speed_scale() const;
+
+	String get_stream_name() const;
+	double get_stream_length() const;
+	double get_stream_position() const;
+	void set_stream_position(double p_position);
+
+	void set_autoplay(bool p_enable);
+	bool has_autoplay() const;
+
+	void set_audio_track(int p_track);
+	int get_audio_track() const;
+
+	void set_buffering_msec(int p_msec);
+	int get_buffering_msec() const;
+
+	void set_bus(const String& p_bus);
+	String get_bus() const;
+
+	~VideoStreamPlayer();
+};
+
+int VideoStreamPlayer::sp_get_channel_count() const
+{
+	if (playback.is_null()) {
+		return 0;
+	}
+
+	return playback->get_channels();
+}
+
+bool VideoStreamPlayer::mix(AudioFrame* p_buffer, int p_frames)
+{
+	// Check the amount resampler can really handle.
+	// If it cannot, wait "wait_resampler_phase_limit" times.
+	// This mechanism contributes to smoother pause/unpause operation.
+	if (p_frames <= resampler.get_num_of_ready_frames() || wait_resampler_limit <= wait_resampler) {
+		wait_resampler = 0;
+		return resampler.mix(p_buffer, p_frames);
+	}
+	wait_resampler++;
+	return false;
+}
+
+// Called from main thread (e.g. VideoStreamPlayback::update).
+int VideoStreamPlayer::_audio_mix_callback(void* p_udata, const float* p_data, int p_frames)
+{
+	ERR_FAIL_NULL_V(p_udata, 0);
+	ERR_FAIL_NULL_V(p_data, 0);
+
+	VideoStreamPlayer* vp = static_cast<VideoStreamPlayer*>(p_udata);
+
+	int todo = MIN(vp->resampler.get_writer_space(), p_frames);
+
+	float* wb = vp->resampler.get_write_buffer();
+	int c = vp->resampler.get_channel_count();
+
+	for (int i = 0; i < todo * c; i++) {
+		wb[i] = p_data[i];
+	}
+	vp->resampler.write(todo);
+
+	return todo;
+}
+
+void VideoStreamPlayer::_mix_audios(void* p_self)
+{
+	ERR_FAIL_NULL(p_self);
+	static_cast<VideoStreamPlayer*>(p_self)->_mix_audio();
+}
+
+// Called from audio thread
+void VideoStreamPlayer::_mix_audio()
+{
+	if (stream.is_null()) {
+		return;
+	}
+	if (playback.is_null() || !playback->is_playing() || playback->is_paused()) {
+		return;
+	}
+
+	AudioFrame* buffer = mix_buffer.ptrw();
+	int buffer_size = mix_buffer.size();
+
+	// Resample
+	if (!mix(buffer, buffer_size)) {
+		return;
+	}
+
+	AudioFrame vol = AudioFrame(volume, volume);
+
+	int cc = AudioServer::get_channel_count();
+
+	if (cc == 1) {
+		AudioFrame* target =
+			AudioServer::thread_get_channel_mix_buffer(bus_index, 0);
+		ERR_FAIL_NULL(target);
+
+		for (int j = 0; j < buffer_size; j++) {
+			target[j] += buffer[j] * vol;
+		}
+
+	}
+	else {
+		AudioFrame* targets[4];
+
+		for (int k = 0; k < cc; k++) {
+			targets[k] = AudioServer::thread_get_channel_mix_buffer(bus_index, k);
+			ERR_FAIL_NULL(targets[k]);
+		}
+
+		for (int j = 0; j < buffer_size; j++) {
+			AudioFrame frame = buffer[j] * vol;
+			for (int k = 0; k < cc; k++) {
+				targets[k][j] += frame;
+			}
+		}
+	}
+}
+
+Size2 VideoStreamPlayer::get_minimum_size() const
+{
+	if (!expand && texture.is_valid()) {
+		return texture_size;
+	}
+	else {
+		return Size2();
+	}
+}
+
+bool VideoStreamPlayer::has_expand() const { return expand; }
+
+void VideoStreamPlayer::set_loop(bool p_loop) { loop = p_loop; }
+
+bool VideoStreamPlayer::has_loop() const { return loop; }
+
+Ref<VideoStream> VideoStreamPlayer::get_stream() const { return stream; }
+
+void VideoStreamPlayer::play()
+{
+	ERR_FAIL_COND(!is_inside_tree());
+	if (playback.is_null()) {
+		return;
+	}
+	playback->play();
+	set_process_internal(true);
+	first_frame = true;
+
+	if (!can_process()) {
+		_notification(NOTIFICATION_PAUSED);
+	}
+}
+
+void VideoStreamPlayer::stop()
+{
+	if (!is_inside_tree()) {
+		return;
+	}
+	if (playback.is_null()) {
+		return;
+	}
+
+	playback->stop();
+	resampler.flush();
+	set_process_internal(false);
+}
+
+bool VideoStreamPlayer::is_playing() const
+{
+	if (playback.is_null()) {
+		return false;
+	}
+
+	return playback->is_playing();
+}
+
+void VideoStreamPlayer::set_paused(bool p_paused)
+{
+	if (paused == p_paused) {
+		return;
+	}
+
+	paused = p_paused;
+	if (!p_paused && !can_process()) {
+		paused_from_tree = true;
+		return;
+	}
+	else if (p_paused && paused_from_tree) {
+		paused_from_tree = false;
+		return;
+	}
+
+	if (playback.is_valid()) {
+		playback->set_paused(p_paused);
+		set_process_internal(!p_paused);
+	}
+}
+
+bool VideoStreamPlayer::is_paused() const { return paused; }
+
+void VideoStreamPlayer::set_buffering_msec(int p_msec) { buffering_ms = p_msec; }
+
+int VideoStreamPlayer::get_buffering_msec() const { return buffering_ms; }
+
+void VideoStreamPlayer::set_audio_track(int p_track)
+{
+	audio_track = p_track;
+	if (stream.is_valid()) {
+		stream->set_audio_track(audio_track);
+	}
+	if (playback.is_valid()) {
+		playback->set_audio_track(audio_track);
+	}
+}
+
+int VideoStreamPlayer::get_audio_track() const { return audio_track; }
+
+void VideoStreamPlayer::set_volume(float p_vol) { volume = p_vol; }
+
+float VideoStreamPlayer::get_volume() const { return volume; }
+
+void VideoStreamPlayer::set_volume_db(float p_db)
+{
+	if (p_db < -79) {
+		set_volume(0);
+	}
+	else {
+		set_volume(Math::db_to_linear(p_db));
+	}
+}
+
+float VideoStreamPlayer::get_volume_db() const
+{
+	if (volume == 0) {
+		return -80;
+	}
+	else {
+		return Math::linear_to_db(volume);
+	}
+}
+
+void VideoStreamPlayer::set_speed_scale(float p_speed_scale)
+{
+	ERR_FAIL_COND(p_speed_scale < 0.0);
+	speed_scale = p_speed_scale;
+}
+
+float VideoStreamPlayer::get_speed_scale() const { return speed_scale; }
+
+String VideoStreamPlayer::get_stream_name() const
+{
+	if (stream.is_null()) {
+		return "<No Stream>";
+	}
+	return stream->get_name();
+}
+
+double VideoStreamPlayer::get_stream_length() const
+{
+	if (playback.is_null()) {
+		return 0;
+	}
+	return playback->get_length();
+}
+
+double VideoStreamPlayer::get_stream_position() const
+{
+	if (playback.is_null()) {
+		return 0;
+	}
+	return playback->get_playback_position();
+}
+
+void VideoStreamPlayer::set_stream_position(double p_position)
+{
+	if (playback.is_valid()) {
+		resampler.flush();
+		playback->seek(p_position);
+		first_frame = true;
+	}
+}
+
+Ref<Texture2D> VideoStreamPlayer::get_video_texture() const
+{
+	if (playback.is_valid()) {
+		return playback->get_texture();
+	}
+
+	return Ref<Texture2D>();
+}
+
+void VideoStreamPlayer::set_autoplay(bool p_enable) { autoplay = p_enable; }
+
+bool VideoStreamPlayer::has_autoplay() const { return autoplay; }
+
+void VideoStreamPlayer::set_bus(const String& p_bus)
+{
+	// If audio is active, must lock this.
+	AudioServer::lock();
+	bus = p_bus;
+	AudioServer::unlock();
+}
+
+String VideoStreamPlayer::get_bus() const
+{
+	for (int i = 0; i < AudioServer::get_bus_count(); i++) {
+		if (AudioServer::get_bus_name(i) == bus) {
+			return bus;
+		}
+	}
+	return SceneString(Master);
+}
+
+VideoStreamPlayer::~VideoStreamPlayer()
+{
+	// Not necessary here, but make in consistent with other "stream_player" classes.
+	resampler.clear();
+}
+
+void VideoStreamPlayer::_notification(int) {}
+
+// ---------------------------------------------------------------------------
+// VirtualJoystick
+// ---------------------------------------------------------------------------
+
+class VirtualJoystick : public Control
+{
+public:
+	enum JoystickMode
+	{
+		JOYSTICK_FIXED,
+		JOYSTICK_DYNAMIC,
+		JOYSTICK_FOLLOWING,
+	};
+
+	enum VisibilityMode
+	{
+		VISIBILITY_ALWAYS,
+		VISIBILITY_WHEN_TOUCHED,
+	};
+
+private:
+	JoystickMode joystick_mode = JOYSTICK_FIXED;
+	float joystick_size = 100.0f;
+	float tip_size = 50.0f;
+	float deadzone_ratio = 0.0f;
+	float clampzone_ratio = 1.0f;
+	Vector2 initial_offset_ratio = Vector2(0.5, 0.5);
+	String action_left = "ui_left";
+	String action_right = "ui_right";
+	String action_up = "ui_up";
+	String action_down = "ui_down";
+	VisibilityMode visibility = VISIBILITY_ALWAYS;
+
+		Ref<StyleBox> tc_normal_joystick;
+		Ref<StyleBox> tc_normal_tip;
+		Ref<StyleBox> tc_pressed_joystick;
+		Ref<StyleBox> tc_pressed_tip;
+
+	bool is_pressed = false;
+	bool has_input = false;
+	bool has_moved = false;
+	Vector2 raw_input_vector;
+	Vector2 input_vector;
+	bool is_flick_canceled = false;
+	int touch_index = -1;
+
+	Vector2 joystick_pos;
+	Vector2 tip_pos;
+
+	void _update_joystick(const Vector2& p_pos);
+	void _handle_input_actions();
+	void _reset();
+
+protected:
+	virtual void gui_input(const InputEvent& p_event);
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VirtualJoystick, Control)
+
+public:
+	Vector2 get_joystick_position() const;
+
+	void set_joystick_mode(JoystickMode p_mode);
+	JoystickMode get_joystick_mode() const;
+
+	void set_joystick_size(float p_size);
+	float get_joystick_size() const;
+
+	void set_tip_size(float p_size);
+	float get_tip_size() const;
+
+	void set_deadzone_ratio(float p_ratio);
+	float get_deadzone_ratio() const;
+
+	void set_clampzone_ratio(float p_ratio);
+	float get_clampzone_ratio() const;
+
+	void set_initial_offset_ratio(const Vector2& p_ratio);
+	Vector2 get_initial_offset_ratio() const;
+
+	void set_action_left(const String& p_action);
+	String get_action_left() const;
+	void set_action_right(const String& p_action);
+	String get_action_right() const;
+	void set_action_up(const String& p_action);
+	String get_action_up() const;
+	void set_action_down(const String& p_action);
+	String get_action_down() const;
+
+	void set_visibility_mode(VisibilityMode p_mode);
+	VisibilityMode get_visibility_mode() const;
+};
+
+void VirtualJoystick::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_DRAW: {
+		if (!Engine::is_editor_hint() && visibility == VISIBILITY_WHEN_TOUCHED &&
+			!is_pressed) {
+			return;
+		}
+
+		Rect2 rect_joystick = Rect2(joystick_pos - Vector2(0.5, 0.5) * joystick_size,
+			Vector2(joystick_size, joystick_size));
+		draw_style_box(
+			is_pressed ? tc_pressed_joystick.ptr() : tc_normal_joystick.ptr(),
+			rect_joystick);
+
+		Rect2 rect_tip = Rect2(tip_pos - Vector2(0.5, 0.5) * tip_size, Vector2(tip_size, tip_size));
+		draw_style_box(
+			is_pressed ? tc_pressed_tip.ptr() : tc_normal_tip.ptr(), rect_tip);
+	} break;
+
+	case NOTIFICATION_ENTER_TREE: {
+		joystick_pos = get_size() * initial_offset_ratio;
+		tip_pos = joystick_pos;
+	} break;
+
+	case NOTIFICATION_RESIZED: {
+		_reset();
+	} break;
+	}
+}
+
+void VirtualJoystick::_reset() {}
+
+void VirtualJoystick::_handle_input_actions()
+{
+	if (input_vector.x >= 0.0f && Input::is_action_pressed(action_left)) {
+		Input::action_release(action_left);
+	}
+	if (input_vector.x <= 0.0f && Input::is_action_pressed(action_right)) {
+		Input::action_release(action_right);
+	}
+	if (input_vector.y >= 0.0f && Input::is_action_pressed(action_up)) {
+		Input::action_release(action_up);
+	}
+	if (input_vector.y <= 0.0f && Input::is_action_pressed(action_down)) {
+		Input::action_release(action_down);
+	}
+
+	if (input_vector.x < 0.0f) {
+		Input::action_press(action_left, -input_vector.x);
+	}
+	else if (input_vector.x > 0.0f) {
+		Input::action_press(action_right, input_vector.x);
+	}
+	if (input_vector.y < 0.0f) {
+		Input::action_press(action_up, -input_vector.y);
+	}
+	else if (input_vector.y > 0.0f) {
+		Input::action_press(action_down, input_vector.y);
+	}
+}
+
+Vector2 VirtualJoystick::get_joystick_position() const { return joystick_pos; }
+
+void VirtualJoystick::set_joystick_size(float p_size)
+{
+	if (joystick_size == p_size) {
+		return;
+	}
+	joystick_size = p_size;
+	_reset();
+}
+
+float VirtualJoystick::get_joystick_size() const { return joystick_size; }
+
+void VirtualJoystick::set_tip_size(float p_size)
+{
+	if (tip_size == p_size) {
+		return;
+	}
+	tip_size = p_size;
+	_reset();
+}
+
+float VirtualJoystick::get_tip_size() const { return tip_size; }
+
+float VirtualJoystick::get_deadzone_ratio() const { return deadzone_ratio; }
+
+float VirtualJoystick::get_clampzone_ratio() const { return clampzone_ratio; }
+
+void VirtualJoystick::set_initial_offset_ratio(const Vector2& p_ratio)
+{
+	if (initial_offset_ratio == p_ratio) {
+		return;
+	}
+	initial_offset_ratio = p_ratio;
+	_reset();
+}
+
+Vector2 VirtualJoystick::get_initial_offset_ratio() const { return initial_offset_ratio; }
+
+void VirtualJoystick::set_joystick_mode(JoystickMode p_mode) { joystick_mode = p_mode; }
+
+VirtualJoystick::JoystickMode VirtualJoystick::get_joystick_mode() const { return joystick_mode; }
+
+void VirtualJoystick::set_action_left(const String& p_action) { action_left = p_action; }
+
+String VirtualJoystick::get_action_left() const { return action_left; }
+
+void VirtualJoystick::set_action_right(const String& p_action) { action_right = p_action; }
+
+String VirtualJoystick::get_action_right() const { return action_right; }
+
+void VirtualJoystick::set_action_up(const String& p_action) { action_up = p_action; }
+
+String VirtualJoystick::get_action_up() const { return action_up; }
+
+void VirtualJoystick::set_action_down(const String& p_action) { action_down = p_action; }
+
+String VirtualJoystick::get_action_down() const { return action_down; }
+
+void VirtualJoystick::set_visibility_mode(VisibilityMode p_mode) { visibility = p_mode; }
+
+VirtualJoystick::VisibilityMode VirtualJoystick::get_visibility_mode() const { return visibility; }
 
 #include <climits>
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// TreeItem
+// ---------------------------------------------------------------------------
 
 Size2 TreeItem::Cell::get_icon_size() const
 {
@@ -6579,7 +6619,29 @@ TreeItem::~TreeItem()
 	clear_children();
 }
 
-/*************************** END of TreeItem ***************************/
+void TreeItem::propagate_check(int p_column, bool p_emit_signal) {}
+
+void TreeItem::_change_tree(Tree*) {}
+
+void TreeItem::set_as_cursor(int) {}
+
+void TreeItem::move_before(TreeItem*) {}
+
+void TreeItem::move_after(TreeItem*) {}
+
+TreeItem* TreeItem::create_child(int) {}
+
+#ifndef DISABLE_DEPRECATED
+
+void TreeItem::_select_bind_compat_119367(int p_column) { select(p_column, true); }
+
+void TreeItem::_bind_compatibility_methods() {}
+
+#endif // DISABLE_DEPRECATED
+
+// ---------------------------------------------------------------------------
+// Tree
+// ---------------------------------------------------------------------------
 
 void Tree::_update_theme_item_cache()
 {
@@ -8524,8 +8586,6 @@ Tree::~Tree()
 	Renderer::free_rid(last_sticky_ci);
 }
 
-void TreeItem::propagate_check(int p_column, bool p_emit_signal) {}
-
 void Tree::set_scroll_hint_mode(ScrollHintMode p_mode) {}
 
 void Tree::update_item_cell(TreeItem* p_item, int p_col) const {}
@@ -8535,8 +8595,6 @@ void Tree::clear() {}
 void Tree::set_column_title(int, String const&) {}
 
 void Tree::item_selected(int, TreeItem*, bool) {}
-
-void TreeItem::_change_tree(Tree*) {}
 
 void Tree::deselect_all() {}
 
@@ -8558,28 +8616,4 @@ void Tree::select_single_item(TreeItem*, TreeItem*, int, TreeItem*, bool*, bool)
 
 void Tree::_line_editor_submit(String) {}
 
-void TreeItem::set_as_cursor(int) {}
-
-void TreeItem::move_before(TreeItem*) {}
-
-void TreeItem::move_after(TreeItem*) {}
-
-TreeItem* TreeItem::create_child(int) {}
-
 void Tree::_determine_hovered_item() {}
-
-// --- tree.compat.inc ---
-
-#ifndef DISABLE_DEPRECATED
-
-void TreeItem::_select_bind_compat_119367(int p_column) { select(p_column, true); }
-
-void TreeItem::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"

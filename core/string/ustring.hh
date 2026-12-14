@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  ustring.h                                                             */
+/*  ustring.hh                                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -31,10 +31,25 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#include "core/math/vector2.hh"
+#include "core/os/memory.hh"
 #include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// Unicode & Character Classification
+// ---------------------------------------------------------------------------
 
 static constexpr char hex_char_table_upper[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' };
 static constexpr char hex_char_table_lower[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' };
@@ -153,16 +168,9 @@ constexpr bool is_hyphen(char32_t p_char) {
 	return (p_char == '-') || (p_char == 0x2010) || (p_char == 0x2011);
 }
 
-/**
- * @class Vector
- * Vector container. Simple copy-on-write container.
- *
- * LocalVector is an alternative available for internal use when COW is not
- * required.
- */
-
-#include <initializer_list>
-#include "core/os/memory.hh"
+// ---------------------------------------------------------------------------
+// Span & FixedVector
+// ---------------------------------------------------------------------------
 
 template <typename LHS, typename RHS>
 bool are_spans_equal(const LHS *p_lhs, const RHS *p_rhs, size_t p_size) {
@@ -551,16 +559,9 @@ public:
 
 VLTR_GCC_WARNING_POP
 
-#include <cstddef>
-#include <cstdint>
-#include <iomanip>
-#include <iostream>
-#include <sstream>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <utility>
+// ---------------------------------------------------------------------------
+// Print Handlers & Debug Formatting
+// ---------------------------------------------------------------------------
 
 class String;
 
@@ -1121,8 +1122,9 @@ public:
 	}
 };
 
-#include <initializer_list>
-#include <type_traits>
+// ---------------------------------------------------------------------------
+// CowData, Vector & VSet
+// ---------------------------------------------------------------------------
 
 #ifdef ASAN_ENABLED
 #include <sanitizer/asan_interface.h>
@@ -2115,7 +2117,10 @@ public:
 	_FORCE_INLINE_ VSet(std::initializer_list<T> p_init) :
 			_data(p_init) {}
 };
-#include "core/math/vector2.hh"
+
+// ---------------------------------------------------------------------------
+// CharString & String
+// ---------------------------------------------------------------------------
 
 #define UNIQUE_NODE_PREFIX "%"
 
@@ -3166,8 +3171,9 @@ inline constexpr char32_t alt_code_cp1252[256] = {
 	0x00f0, 0x00f1, 0x00f2, 0x00f3, 0x00f4, 0x00f5, 0x00f6, 0x00f7, 0x00f8, 0x00f9, 0x00fa, 0x00fb, 0x00fc, 0x00fd, 0x00fe, 0x00ff
 };
 
-#include <initializer_list>
-#include <type_traits>
+// ---------------------------------------------------------------------------
+// LocalVector
+// ---------------------------------------------------------------------------
 
 // If tight, it grows strictly as much as needed.
 // Otherwise, it grows exponentially (the default and what you want in most cases).

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  register_server_types.cpp                                             */
+/*  register_server_types.cc                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -79,6 +79,11 @@ void uninitialize_enet_module(ModuleInitializationLevel p_level)
 	}
 }
 #endif // defined(MODULE_ENET_ENABLED)
+
+
+// ---------------------------------------------------------------------------
+// MbedTLS Crypto, TLS & DTLS
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_MBEDTLS_ENABLED)
 extern "C" {
@@ -243,7 +248,542 @@ int godot_mbedtls_random_compat(void* p_rng, unsigned char* r_output, size_t p_o
 
 static Ref<X509Certificate> default_certs;
 
-/// CryptoKey
+
+namespace MbedTLSModule
+{
+
+void initialize_crypto() {}
+
+void finalize_crypto()
+{
+	default_certs = nullptr;
+}
+
+Ref<X509Certificate> get_default_certificates()
+{
+	return default_certs;
+}
+
+psa_algorithm_t psa_alg_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
+{
+	switch (p_hash_type) {
+	case HashingContext::HASH_MD5:
+		r_size = 16;
+		return PSA_ALG_MD5;
+	case HashingContext::HASH_SHA1:
+		r_size = 20;
+		return PSA_ALG_SHA_1;
+	case HashingContext::HASH_SHA256:
+		r_size = 32;
+		return PSA_ALG_SHA_256;
+	default:
+		r_size = 0;
+		ERR_FAIL_V_MSG(PSA_ALG_NONE, "Invalid hash type.");
+	}
+}
+
+mbedtls_md_type_t md_type_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
+{
+	switch (p_hash_type) {
+	case HashingContext::HASH_MD5:
+		r_size = 16;
+		return MBEDTLS_MD_MD5;
+	case HashingContext::HASH_SHA1:
+		r_size = 20;
+		return MBEDTLS_MD_SHA1;
+	case HashingContext::HASH_SHA256:
+		r_size = 32;
+		return MBEDTLS_MD_SHA256;
+	default:
+		r_size = 0;
+		ERR_FAIL_V_MSG(MBEDTLS_MD_NONE, "Invalid hash type.");
+	}
+}
+
+} // namespace MbedTLSModule
+
+static void my_debug(void* ctx, int level, const char* file, int line, const char* str)
+{
+	printf("%s:%04d: %s", file, line, str);
+	fflush(stdout);
+}
+
+void TLSContextMbedTLS::print_mbedtls_error(int p_ret)
+{
+	printf("mbedtls error: returned -0x%x\n\n", -p_ret);
+	fflush(stdout);
+}
+
+Error TLSContextMbedTLS::setup_cookies()
+{
+	ERR_FAIL_COND_V_MSG(cookie_inited, ERR_ALREADY_IN_USE, "This cookie context is already in use");
+
+	mbedtls_ssl_cookie_init(&cookie_ctx);
+	cookie_inited = true;
+
+	int ret = mbedtls_ssl_cookie_setup(GODOT_MBEDTLS_COMPAT_ARGS(&cookie_ctx));
+	if (ret != 0) {
+		clear_cookies();
+		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_cookie_setup returned an error " + itos(ret));
+	}
+	return OK;
+}
+
+void TLSContextMbedTLS::clear_cookies()
+{
+	if (!cookie_inited) {
+		return;
+	}
+	mbedtls_ssl_cookie_free(&cookie_ctx);
+	cookie_inited = false;
+}
+
+Error TLSContextMbedTLS::_setup(int p_endpoint, int p_transport, int p_authmode)
+{
+	ERR_FAIL_COND_V_MSG(inited, ERR_ALREADY_IN_USE, "This SSL context is already active");
+
+	mbedtls_ssl_init(&tls);
+	mbedtls_ssl_config_init(&conf);
+	mbedtls_pk_init(&pk);
+	inited = true;
+
+	int ret =
+		mbedtls_ssl_config_defaults(&conf, p_endpoint, p_transport, MBEDTLS_SSL_PRESET_DEFAULT);
+	if (ret != 0) {
+		clear();
+		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_config_defaults returned an error" + itos(ret));
+	}
+	mbedtls_ssl_conf_authmode(&conf, p_authmode);
+	GODOT_MBEDTLS_COMPAT_SSL_CONF;
+	mbedtls_ssl_conf_dbg(&conf, my_debug, stdout);
+	return OK;
+}
+
+Error TLSContextMbedTLS::init_server(
+	int p_transport, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
+{
+	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
+
+	// Check key and certificate(s)
+	Ref<CryptoKey> pkey = p_options->get_private_key();
+	certs = p_options->get_own_certificate();
+	ERR_FAIL_COND_V(pkey.is_null() || certs.is_null(), ERR_INVALID_PARAMETER);
+
+	Error err =
+		_setup(MBEDTLS_SSL_IS_SERVER, p_transport, MBEDTLS_SSL_VERIFY_NONE); // TODO client auth.
+	ERR_FAIL_COND_V(err != OK, err);
+
+	// Locking key and certificate(s)
+	certs->get_data()->lock();
+
+	// Adding key and certificate
+	int ret = mbedtls_pk_copy_from_psa(pkey->get_data()->pk_slot, &pk);
+	if (ret != 0) {
+		clear();
+		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Failed to import key " + itos(ret));
+	}
+	ret = mbedtls_ssl_conf_own_cert(&conf, &certs->get_data()->cert, &pk);
+	if (ret != 0) {
+		clear();
+		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Invalid cert/key combination " + itos(ret));
+	}
+	// Adding CA chain if available.
+	if (certs->get_data()->cert.next) {
+		mbedtls_ssl_conf_ca_chain(&conf, certs->get_data()->cert.next, nullptr);
+	}
+	// DTLS Cookies
+	if (p_transport == MBEDTLS_SSL_TRANSPORT_DATAGRAM) {
+		if (p_cookies.is_null() || !p_cookies->cookie_inited) {
+			clear();
+			ERR_FAIL_V(ERR_BUG);
+		}
+		cookies = p_cookies;
+		mbedtls_ssl_conf_dtls_cookies(
+			&conf, mbedtls_ssl_cookie_write, mbedtls_ssl_cookie_check, &(cookies->cookie_ctx));
+	}
+
+	mbedtls_ssl_setup(&tls, &conf);
+	return OK;
+}
+
+Error TLSContextMbedTLS::init_client(
+	int p_transport, const String& p_hostname, Ref<TLSOptions> p_options)
+{
+	ERR_FAIL_COND_V(p_options.is_null() || p_options->is_server(), ERR_INVALID_PARAMETER);
+
+	int authmode = MBEDTLS_SSL_VERIFY_REQUIRED;
+	bool unsafe = p_options->is_unsafe_client();
+	if (unsafe && p_options->get_trusted_ca_chain().is_null()) {
+		authmode = MBEDTLS_SSL_VERIFY_NONE;
+	}
+
+	Error err = _setup(MBEDTLS_SSL_IS_CLIENT, p_transport, authmode);
+	ERR_FAIL_COND_V(err != OK, err);
+
+	if (unsafe) {
+		// No hostname verification for unsafe clients.
+		mbedtls_ssl_set_hostname(&tls, nullptr);
+	}
+	else {
+		String cn = p_options->get_common_name_override();
+		if (cn.is_empty()) {
+			cn = p_hostname;
+		}
+		mbedtls_ssl_set_hostname(&tls, cn.utf8().get_data());
+	}
+
+	Ref<X509Certificate> cas;
+
+	if (p_options->get_trusted_ca_chain().is_valid()) {
+		// Locking CA certificates
+		certs = p_options->get_trusted_ca_chain();
+		certs->get_data()->lock();
+		cas = certs;
+	}
+	else {
+		// Fall back to default certificates (no need to lock those).
+		cas = MbedTLSModule::get_default_certificates();
+		if (cas.is_null()) {
+			clear();
+			ERR_FAIL_V_MSG(ERR_UNCONFIGURED, "SSL module failed to initialize!");
+		}
+	}
+
+	// Set valid CAs
+	mbedtls_ssl_conf_ca_chain(&conf, &cas->get_data()->cert, nullptr);
+	mbedtls_ssl_setup(&tls, &conf);
+	return OK;
+}
+
+void TLSContextMbedTLS::clear()
+{
+	if (!inited) {
+		return;
+	}
+	mbedtls_ssl_free(&tls);
+	mbedtls_ssl_config_free(&conf);
+	mbedtls_pk_free(&pk);
+	// Unlock certificates
+	if (certs.is_valid()) {
+		certs->get_data()->unlock();
+	}
+	certs = Ref<X509Certificate>();
+	cookies = Ref<TLSContextMbedTLS>();
+	inited = false;
+}
+
+mbedtls_ssl_context* TLSContextMbedTLS::get_context()
+{
+	ERR_FAIL_COND_V(!inited, nullptr);
+	return &tls;
+}
+
+TLSContextMbedTLS::TLSContextMbedTLS() {}
+
+TLSContextMbedTLS::~TLSContextMbedTLS() { clear(); clear_cookies(); }
+
+Ref<CryptoKey> MbedTLSState::generate(psa_key_type_t p_type, size_t p_size)
+{
+	psa_key_id_t slot = PSA_KEY_ID_NULL;
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_set_key_type(&attr, p_type);
+	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
+	psa_set_key_bits(&attr, p_size);
+	int ret = psa_generate_key(&attr, &slot);
+	ERR_FAIL_COND_V(ret != 0, nullptr);
+	Ref<CryptoKey> out;
+	out.instantiate();
+	out->get_data()->public_only = false;
+	out->get_data()->pk_slot = slot;
+	out->get_data()->pk_type = p_type;
+	out->get_data()->pk_size = p_size;
+	return out;
+}
+
+psa_key_id_t MbedTLSState::reimport(psa_key_usage_t p_usage, psa_algorithm_t p_alg)
+{
+	ERR_FAIL_COND_V(pk_slot == PSA_KEY_ID_NULL, PSA_KEY_ID_NULL);
+
+	// We can't copy the key, as we are not allowed to change the usage/algorithm.
+	// We will need to export and reimport the key.
+	psa_key_id_t slot = PSA_KEY_ID_NULL;
+	int size = PSA_EXPORT_KEY_OUTPUT_SIZE(pk_type, pk_size);
+	uint8_t* buf = (uint8_t*)alloca(size);
+	size_t out_size = 0;
+	int ret = psa_export_key(pk_slot, buf, size, &out_size);
+	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to export the key: " + itos(ret));
+
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_set_key_type(&attr, pk_type);
+	psa_set_key_bits(&attr, pk_size);
+	psa_set_key_usage_flags(&attr, p_usage);
+	psa_set_key_algorithm(&attr, p_alg);
+	ret = psa_import_key(&attr, buf, out_size, &slot);
+	mbedtls_platform_zeroize(buf, size);
+
+	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to re-import key: " + itos(ret));
+	return slot;
+}
+
+void MbedTLSState::clear_key()
+{
+	psa_destroy_key(pk_slot);
+	pk_slot = PSA_KEY_ID_NULL;
+	pk_type = PSA_KEY_TYPE_NONE;
+	pk_size = 0;
+}
+
+int MbedTLSState::parse_key(const uint8_t* p_buf, int p_size, bool p_public_only)
+{
+	clear_key();
+
+	// Not yet fully supported via PSA
+	// See: https://github.com/ARM-software/psa-api/issues/50
+	psa_key_usage_t flags = PSA_KEY_USAGE_VERIFY_HASH;
+	mbedtls_pk_context ctx;
+	mbedtls_pk_init(&ctx);
+	int ret = -1;
+	if (p_public_only) {
+		ret = mbedtls_pk_parse_public_key(&ctx, p_buf, p_size);
+	}
+	else {
+		flags = PSA_KEY_USAGE_SIGN_HASH;
+		ret = mbedtls_pk_parse_key(&ctx, p_buf, p_size, nullptr, GODOT_MBEDTLS_COMPAT_ARGS(0));
+	}
+	if (ret) {
+		mbedtls_pk_free(&ctx);
+		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to parse key " + itos(ret));
+	}
+	psa_key_attributes_t import_attr = PSA_KEY_ATTRIBUTES_INIT;
+	ret = mbedtls_pk_get_psa_attributes(&ctx, flags, &import_attr);
+	if (ret) {
+		mbedtls_pk_free(&ctx);
+		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to get key attributes " + itos(ret));
+	}
+	pk_type = psa_get_key_type(&import_attr);
+	pk_size = psa_get_key_bits(&import_attr);
+	psa_reset_key_attributes(&import_attr);
+
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_set_key_type(&attr, pk_type);
+	psa_set_key_bits(&attr, pk_size);
+	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
+	ret = mbedtls_pk_import_into_psa(&ctx, &attr, &pk_slot);
+	mbedtls_pk_free(&ctx);
+	if (ret != PSA_SUCCESS) {
+		clear_key();
+	}
+	return ret;
+}
+
+bool MbedTLSState::is_hash_type_allowed(HashingContext::HashType p_hash_type)
+{
+	switch (p_hash_type) {
+	case HashingContext::HASH_SHA1:
+	case HashingContext::HASH_SHA256:
+		return true;
+	default:
+		return false;
+	}
+}
+
+void MbedTLSState::clear_hmac()
+{
+	if (key_slot == PSA_KEY_ID_NULL) {
+		return;
+	}
+	hash_len = 0;
+	psa_mac_abort(&mac_op);
+	mac_op = PSA_MAC_OPERATION_INIT;
+	psa_destroy_key(key_slot);
+	key_slot = PSA_KEY_ID_NULL;
+}
+
+int MbedTLSState::tls_bio_send(void* ctx, const unsigned char* buf, size_t len)
+{
+	if (buf == nullptr || len == 0) {
+		return 0;
+	}
+
+	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
+
+	ERR_FAIL_NULL_V(sp, 0);
+
+	int sent;
+	Error err = sp->tls_base->put_partial_data((const uint8_t*)buf, len, sent);
+	if (err != OK) {
+		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+	}
+	if (sent == 0) {
+		return MBEDTLS_ERR_SSL_WANT_WRITE;
+	}
+	return sent;
+}
+
+int MbedTLSState::tls_bio_recv(void* ctx, unsigned char* buf, size_t len)
+{
+	if (buf == nullptr || len == 0) {
+		return 0;
+	}
+
+	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
+
+	ERR_FAIL_NULL_V(sp, 0);
+
+	int got;
+	Error err = sp->tls_base->get_partial_data((uint8_t*)buf, len, got);
+	if (err != OK) {
+		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+	}
+	if (got == 0) {
+		return MBEDTLS_ERR_SSL_WANT_READ;
+	}
+	return got;
+}
+
+void MbedTLSState::tls_cleanup()
+{
+	tls_ctx->clear();
+	tls_base = Ref<StreamPeer>();
+	status = StreamPeer::TLS_STATUS_DISCONNECTED;
+}
+
+Error MbedTLSState::tls_do_handshake(StreamPeer* p_owner)
+{
+	int ret = mbedtls_ssl_handshake(tls_ctx->get_context());
+	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+		return OK;
+	}
+	else if (ret != 0) {
+		ERR_PRINT("TLS handshake error: " + itos(ret));
+		TLSContextMbedTLS::print_mbedtls_error(ret);
+		p_owner->disconnect_from_stream();
+		status = StreamPeer::TLS_STATUS_ERROR;
+		return FAILED;
+	}
+
+	status = StreamPeer::TLS_STATUS_CONNECTED;
+	return OK;
+}
+
+int MbedTLSState::dtls_bio_send(void* ctx, const unsigned char* buf, size_t len)
+{
+	if (buf == nullptr || len == 0) {
+		return 0;
+	}
+
+	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
+
+	ERR_FAIL_NULL_V(sp, 0);
+
+	Error err = sp->dtls_base->put_packet((const uint8_t*)buf, len);
+	if (err == ERR_BUSY) {
+		return MBEDTLS_ERR_SSL_WANT_WRITE;
+	}
+	else if (err != OK) {
+		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
+	}
+	return len;
+}
+
+int MbedTLSState::dtls_bio_recv(void* ctx, unsigned char* buf, size_t len)
+{
+	if (buf == nullptr || len == 0) {
+		return 0;
+	}
+
+	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
+
+	ERR_FAIL_NULL_V(sp, 0);
+
+	int pc = sp->dtls_base->get_available_packet_count();
+	if (pc == 0) {
+		return MBEDTLS_ERR_SSL_WANT_READ;
+	}
+	else if (pc < 0) {
+		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
+	}
+
+	const uint8_t* buffer;
+	int buffer_size = 0;
+	Error err = sp->dtls_base->get_packet(&buffer, buffer_size);
+	if (err != OK) {
+		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+	}
+	memcpy(buf, buffer, buffer_size);
+	return buffer_size;
+}
+
+void MbedTLSState::dtls_cleanup()
+{
+	tls_ctx->clear();
+	dtls_base = Ref<PacketPeer>();
+	status = PacketPeer::STATUS_DISCONNECTED;
+}
+
+int MbedTLSState::dtls_set_cookie()
+{
+	uint8_t client_id[18];
+	IPAddress addr = dtls_base->get_packet_address();
+	uint16_t port = dtls_base->get_packet_port();
+	memcpy(client_id, addr.get_ipv6(), 16);
+	memcpy(&client_id[16], (uint8_t*)&port, 2);
+	return mbedtls_ssl_set_client_transport_id(tls_ctx->get_context(), client_id, 18);
+}
+
+Error MbedTLSState::dtls_do_handshake()
+{
+	int ret = 0;
+	while ((ret = mbedtls_ssl_handshake(tls_ctx->get_context())) != 0) {
+		if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+			if (ret != MBEDTLS_ERR_SSL_HELLO_VERIFY_REQUIRED) {
+				ERR_PRINT("TLS handshake error: " + itos(ret));
+				TLSContextMbedTLS::print_mbedtls_error(ret);
+			}
+			dtls_cleanup();
+			status = PacketPeer::STATUS_ERROR;
+			return FAILED;
+		}
+		return OK;
+	}
+
+	status = PacketPeer::STATUS_CONNECTED;
+	return OK;
+}
+
+Error MbedTLSState::accept_peer(
+	Ref<PacketPeer> p_base, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
+{
+	ERR_FAIL_COND_V(p_base.is_null() || p_base->get_kind() != PacketPeer::KIND_UDP ||
+		!p_base->is_socket_connected(), ERR_INVALID_PARAMETER);
+
+	Error err = tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_DATAGRAM, p_options, p_cookies);
+	ERR_FAIL_COND_V(err != OK, err);
+
+	dtls_base = p_base;
+	dtls_base->set_blocking_mode(false);
+
+	mbedtls_ssl_session_reset(tls_ctx->get_context());
+
+	int ret = dtls_set_cookie();
+	if (ret != 0) {
+		dtls_cleanup();
+		ERR_FAIL_V_MSG(FAILED, "Error setting DTLS client cookie");
+	}
+
+	mbedtls_ssl_set_bio(tls_ctx->get_context(), this, dtls_bio_send, dtls_bio_recv, nullptr);
+	mbedtls_ssl_set_timer_cb(
+		tls_ctx->get_context(), &timer, mbedtls_timing_set_delay, mbedtls_timing_get_delay);
+
+	status = PacketPeer::STATUS_HANDSHAKING;
+
+	if (dtls_do_handshake() != OK) {
+		status = PacketPeer::STATUS_ERROR;
+		return FAILED;
+	}
+
+	return OK;
+}
 
 CryptoKey::CryptoKey()
 {
@@ -272,24 +812,6 @@ bool CryptoKey::is_available()
 bool CryptoKey::is_public_only() const
 {
 	return data->public_only;
-}
-
-Ref<CryptoKey> MbedTLSState::generate(psa_key_type_t p_type, size_t p_size)
-{
-	psa_key_id_t slot = PSA_KEY_ID_NULL;
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, p_type);
-	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
-	psa_set_key_bits(&attr, p_size);
-	int ret = psa_generate_key(&attr, &slot);
-	ERR_FAIL_COND_V(ret != 0, nullptr);
-	Ref<CryptoKey> out;
-	out.instantiate();
-	out->get_data()->public_only = false;
-	out->get_data()->pk_slot = slot;
-	out->get_data()->pk_type = p_type;
-	out->get_data()->pk_size = p_size;
-	return out;
 }
 
 Error CryptoKey::load(const String& p_path, bool p_public_only)
@@ -402,84 +924,6 @@ String CryptoKey::save_to_string(bool p_public_only)
 	mbedtls_platform_zeroize(w, sizeof(w));
 	return s;
 }
-
-psa_key_id_t MbedTLSState::reimport(psa_key_usage_t p_usage, psa_algorithm_t p_alg)
-{
-	ERR_FAIL_COND_V(pk_slot == PSA_KEY_ID_NULL, PSA_KEY_ID_NULL);
-
-	// We can't copy the key, as we are not allowed to change the usage/algorithm.
-	// We will need to export and reimport the key.
-	psa_key_id_t slot = PSA_KEY_ID_NULL;
-	int size = PSA_EXPORT_KEY_OUTPUT_SIZE(pk_type, pk_size);
-	uint8_t* buf = (uint8_t*)alloca(size);
-	size_t out_size = 0;
-	int ret = psa_export_key(pk_slot, buf, size, &out_size);
-	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to export the key: " + itos(ret));
-
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, pk_type);
-	psa_set_key_bits(&attr, pk_size);
-	psa_set_key_usage_flags(&attr, p_usage);
-	psa_set_key_algorithm(&attr, p_alg);
-	ret = psa_import_key(&attr, buf, out_size, &slot);
-	mbedtls_platform_zeroize(buf, size);
-
-	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to re-import key: " + itos(ret));
-	return slot;
-}
-
-void MbedTLSState::clear_key()
-{
-	psa_destroy_key(pk_slot);
-	pk_slot = PSA_KEY_ID_NULL;
-	pk_type = PSA_KEY_TYPE_NONE;
-	pk_size = 0;
-}
-
-int MbedTLSState::parse_key(const uint8_t* p_buf, int p_size, bool p_public_only)
-{
-	clear_key();
-
-	// Not yet fully supported via PSA
-	// See: https://github.com/ARM-software/psa-api/issues/50
-	psa_key_usage_t flags = PSA_KEY_USAGE_VERIFY_HASH;
-	mbedtls_pk_context ctx;
-	mbedtls_pk_init(&ctx);
-	int ret = -1;
-	if (p_public_only) {
-		ret = mbedtls_pk_parse_public_key(&ctx, p_buf, p_size);
-	}
-	else {
-		flags = PSA_KEY_USAGE_SIGN_HASH;
-		ret = mbedtls_pk_parse_key(&ctx, p_buf, p_size, nullptr, GODOT_MBEDTLS_COMPAT_ARGS(0));
-	}
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to parse key " + itos(ret));
-	}
-	psa_key_attributes_t import_attr = PSA_KEY_ATTRIBUTES_INIT;
-	ret = mbedtls_pk_get_psa_attributes(&ctx, flags, &import_attr);
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to get key attributes " + itos(ret));
-	}
-	pk_type = psa_get_key_type(&import_attr);
-	pk_size = psa_get_key_bits(&import_attr);
-	psa_reset_key_attributes(&import_attr);
-
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, pk_type);
-	psa_set_key_bits(&attr, pk_size);
-	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
-	ret = mbedtls_pk_import_into_psa(&ctx, &attr, &pk_slot);
-	mbedtls_pk_free(&ctx);
-	if (ret != PSA_SUCCESS) {
-		clear_key();
-	}
-	return ret;
-}
-
-/// X509Certificate
 
 X509Certificate::X509Certificate()
 {
@@ -607,19 +1051,6 @@ Error X509Certificate::load_from_string(const String& p_string_key)
 	return OK;
 }
 
-/// HMACContext
-
-bool MbedTLSState::is_hash_type_allowed(HashingContext::HashType p_hash_type)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_SHA1:
-	case HashingContext::HASH_SHA256:
-		return true;
-	default:
-		return false;
-	}
-}
-
 HMACContext::HMACContext()
 {
 	data = memnew(MbedTLSState);
@@ -699,73 +1130,6 @@ PackedByteArray HMACContext::finish()
 	ERR_FAIL_COND_V(mac_length != (size_t)out.size(), PackedByteArray()); // Bug?
 	return out;
 }
-
-void MbedTLSState::clear_hmac()
-{
-	if (key_slot == PSA_KEY_ID_NULL) {
-		return;
-	}
-	hash_len = 0;
-	psa_mac_abort(&mac_op);
-	mac_op = PSA_MAC_OPERATION_INIT;
-	psa_destroy_key(key_slot);
-	key_slot = PSA_KEY_ID_NULL;
-}
-
-/// Crypto & MbedTLSModule
-
-namespace MbedTLSModule
-{
-
-void initialize_crypto() {}
-
-void finalize_crypto()
-{
-	default_certs = nullptr;
-}
-
-Ref<X509Certificate> get_default_certificates()
-{
-	return default_certs;
-}
-
-psa_algorithm_t psa_alg_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_MD5:
-		r_size = 16;
-		return PSA_ALG_MD5;
-	case HashingContext::HASH_SHA1:
-		r_size = 20;
-		return PSA_ALG_SHA_1;
-	case HashingContext::HASH_SHA256:
-		r_size = 32;
-		return PSA_ALG_SHA_256;
-	default:
-		r_size = 0;
-		ERR_FAIL_V_MSG(PSA_ALG_NONE, "Invalid hash type.");
-	}
-}
-
-mbedtls_md_type_t md_type_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_MD5:
-		r_size = 16;
-		return MBEDTLS_MD_MD5;
-	case HashingContext::HASH_SHA1:
-		r_size = 20;
-		return MBEDTLS_MD_SHA1;
-	case HashingContext::HASH_SHA256:
-		r_size = 32;
-		return MBEDTLS_MD_SHA256;
-	default:
-		r_size = 0;
-		ERR_FAIL_V_MSG(MBEDTLS_MD_NONE, "Invalid hash type.");
-	}
-}
-
-} // namespace MbedTLSModule
 
 Crypto* Crypto::create(bool p_notify_postinitialize)
 {
@@ -997,257 +1361,6 @@ Vector<uint8_t> Crypto::decrypt(Ref<CryptoKey> p_key, const Vector<uint8_t>& p_c
 	out.resize(size);
 	memcpy(out.ptrw(), buf, size);
 	return out;
-}
-
-/// TLSContextMbedTLS
-
-static void my_debug(void* ctx, int level, const char* file, int line, const char* str)
-{
-	printf("%s:%04d: %s", file, line, str);
-	fflush(stdout);
-}
-
-void TLSContextMbedTLS::print_mbedtls_error(int p_ret)
-{
-	printf("mbedtls error: returned -0x%x\n\n", -p_ret);
-	fflush(stdout);
-}
-
-Error TLSContextMbedTLS::setup_cookies()
-{
-	ERR_FAIL_COND_V_MSG(cookie_inited, ERR_ALREADY_IN_USE, "This cookie context is already in use");
-
-	mbedtls_ssl_cookie_init(&cookie_ctx);
-	cookie_inited = true;
-
-	int ret = mbedtls_ssl_cookie_setup(GODOT_MBEDTLS_COMPAT_ARGS(&cookie_ctx));
-	if (ret != 0) {
-		clear_cookies();
-		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_cookie_setup returned an error " + itos(ret));
-	}
-	return OK;
-}
-
-void TLSContextMbedTLS::clear_cookies()
-{
-	if (!cookie_inited) {
-		return;
-	}
-	mbedtls_ssl_cookie_free(&cookie_ctx);
-	cookie_inited = false;
-}
-
-Error TLSContextMbedTLS::_setup(int p_endpoint, int p_transport, int p_authmode)
-{
-	ERR_FAIL_COND_V_MSG(inited, ERR_ALREADY_IN_USE, "This SSL context is already active");
-
-	mbedtls_ssl_init(&tls);
-	mbedtls_ssl_config_init(&conf);
-	mbedtls_pk_init(&pk);
-	inited = true;
-
-	int ret =
-		mbedtls_ssl_config_defaults(&conf, p_endpoint, p_transport, MBEDTLS_SSL_PRESET_DEFAULT);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_config_defaults returned an error" + itos(ret));
-	}
-	mbedtls_ssl_conf_authmode(&conf, p_authmode);
-	GODOT_MBEDTLS_COMPAT_SSL_CONF;
-	mbedtls_ssl_conf_dbg(&conf, my_debug, stdout);
-	return OK;
-}
-
-Error TLSContextMbedTLS::init_server(
-	int p_transport, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
-{
-	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
-
-	// Check key and certificate(s)
-	Ref<CryptoKey> pkey = p_options->get_private_key();
-	certs = p_options->get_own_certificate();
-	ERR_FAIL_COND_V(pkey.is_null() || certs.is_null(), ERR_INVALID_PARAMETER);
-
-	Error err =
-		_setup(MBEDTLS_SSL_IS_SERVER, p_transport, MBEDTLS_SSL_VERIFY_NONE); // TODO client auth.
-	ERR_FAIL_COND_V(err != OK, err);
-
-	// Locking key and certificate(s)
-	certs->get_data()->lock();
-
-	// Adding key and certificate
-	int ret = mbedtls_pk_copy_from_psa(pkey->get_data()->pk_slot, &pk);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Failed to import key " + itos(ret));
-	}
-	ret = mbedtls_ssl_conf_own_cert(&conf, &certs->get_data()->cert, &pk);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Invalid cert/key combination " + itos(ret));
-	}
-	// Adding CA chain if available.
-	if (certs->get_data()->cert.next) {
-		mbedtls_ssl_conf_ca_chain(&conf, certs->get_data()->cert.next, nullptr);
-	}
-	// DTLS Cookies
-	if (p_transport == MBEDTLS_SSL_TRANSPORT_DATAGRAM) {
-		if (p_cookies.is_null() || !p_cookies->cookie_inited) {
-			clear();
-			ERR_FAIL_V(ERR_BUG);
-		}
-		cookies = p_cookies;
-		mbedtls_ssl_conf_dtls_cookies(
-			&conf, mbedtls_ssl_cookie_write, mbedtls_ssl_cookie_check, &(cookies->cookie_ctx));
-	}
-
-	mbedtls_ssl_setup(&tls, &conf);
-	return OK;
-}
-
-Error TLSContextMbedTLS::init_client(
-	int p_transport, const String& p_hostname, Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(p_options.is_null() || p_options->is_server(), ERR_INVALID_PARAMETER);
-
-	int authmode = MBEDTLS_SSL_VERIFY_REQUIRED;
-	bool unsafe = p_options->is_unsafe_client();
-	if (unsafe && p_options->get_trusted_ca_chain().is_null()) {
-		authmode = MBEDTLS_SSL_VERIFY_NONE;
-	}
-
-	Error err = _setup(MBEDTLS_SSL_IS_CLIENT, p_transport, authmode);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	if (unsafe) {
-		// No hostname verification for unsafe clients.
-		mbedtls_ssl_set_hostname(&tls, nullptr);
-	}
-	else {
-		String cn = p_options->get_common_name_override();
-		if (cn.is_empty()) {
-			cn = p_hostname;
-		}
-		mbedtls_ssl_set_hostname(&tls, cn.utf8().get_data());
-	}
-
-	Ref<X509Certificate> cas;
-
-	if (p_options->get_trusted_ca_chain().is_valid()) {
-		// Locking CA certificates
-		certs = p_options->get_trusted_ca_chain();
-		certs->get_data()->lock();
-		cas = certs;
-	}
-	else {
-		// Fall back to default certificates (no need to lock those).
-		cas = MbedTLSModule::get_default_certificates();
-		if (cas.is_null()) {
-			clear();
-			ERR_FAIL_V_MSG(ERR_UNCONFIGURED, "SSL module failed to initialize!");
-		}
-	}
-
-	// Set valid CAs
-	mbedtls_ssl_conf_ca_chain(&conf, &cas->get_data()->cert, nullptr);
-	mbedtls_ssl_setup(&tls, &conf);
-	return OK;
-}
-
-void TLSContextMbedTLS::clear()
-{
-	if (!inited) {
-		return;
-	}
-	mbedtls_ssl_free(&tls);
-	mbedtls_ssl_config_free(&conf);
-	mbedtls_pk_free(&pk);
-	// Unlock certificates
-	if (certs.is_valid()) {
-		certs->get_data()->unlock();
-	}
-	certs = Ref<X509Certificate>();
-	cookies = Ref<TLSContextMbedTLS>();
-	inited = false;
-}
-
-mbedtls_ssl_context* TLSContextMbedTLS::get_context()
-{
-	ERR_FAIL_COND_V(!inited, nullptr);
-	return &tls;
-}
-
-TLSContextMbedTLS::TLSContextMbedTLS() {}
-
-TLSContextMbedTLS::~TLSContextMbedTLS() { clear(); clear_cookies(); }
-
-/// StreamPeerTLS
-
-int MbedTLSState::tls_bio_send(void* ctx, const unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int sent;
-	Error err = sp->tls_base->put_partial_data((const uint8_t*)buf, len, sent);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	if (sent == 0) {
-		return MBEDTLS_ERR_SSL_WANT_WRITE;
-	}
-	return sent;
-}
-
-int MbedTLSState::tls_bio_recv(void* ctx, unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int got;
-	Error err = sp->tls_base->get_partial_data((uint8_t*)buf, len, got);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	if (got == 0) {
-		return MBEDTLS_ERR_SSL_WANT_READ;
-	}
-	return got;
-}
-
-void MbedTLSState::tls_cleanup()
-{
-	tls_ctx->clear();
-	tls_base = Ref<StreamPeer>();
-	status = StreamPeer::TLS_STATUS_DISCONNECTED;
-}
-
-Error MbedTLSState::tls_do_handshake(StreamPeer* p_owner)
-{
-	int ret = mbedtls_ssl_handshake(tls_ctx->get_context());
-	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		return OK;
-	}
-	else if (ret != 0) {
-		ERR_PRINT("TLS handshake error: " + itos(ret));
-		TLSContextMbedTLS::print_mbedtls_error(ret);
-		p_owner->disconnect_from_stream();
-		status = StreamPeer::TLS_STATUS_ERROR;
-		return FAILED;
-	}
-
-	status = StreamPeer::TLS_STATUS_CONNECTED;
-	return OK;
 }
 
 Error StreamPeer::connect_to_stream(
@@ -1490,93 +1603,6 @@ bool StreamPeer::is_tls_available()
 	return true;
 }
 
-/// PacketPeerDTLS
-
-int MbedTLSState::dtls_bio_send(void* ctx, const unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	Error err = sp->dtls_base->put_packet((const uint8_t*)buf, len);
-	if (err == ERR_BUSY) {
-		return MBEDTLS_ERR_SSL_WANT_WRITE;
-	}
-	else if (err != OK) {
-		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
-	}
-	return len;
-}
-
-int MbedTLSState::dtls_bio_recv(void* ctx, unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int pc = sp->dtls_base->get_available_packet_count();
-	if (pc == 0) {
-		return MBEDTLS_ERR_SSL_WANT_READ;
-	}
-	else if (pc < 0) {
-		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
-	}
-
-	const uint8_t* buffer;
-	int buffer_size = 0;
-	Error err = sp->dtls_base->get_packet(&buffer, buffer_size);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	memcpy(buf, buffer, buffer_size);
-	return buffer_size;
-}
-
-void MbedTLSState::dtls_cleanup()
-{
-	tls_ctx->clear();
-	dtls_base = Ref<PacketPeer>();
-	status = PacketPeer::STATUS_DISCONNECTED;
-}
-
-int MbedTLSState::dtls_set_cookie()
-{
-	uint8_t client_id[18];
-	IPAddress addr = dtls_base->get_packet_address();
-	uint16_t port = dtls_base->get_packet_port();
-	memcpy(client_id, addr.get_ipv6(), 16);
-	memcpy(&client_id[16], (uint8_t*)&port, 2);
-	return mbedtls_ssl_set_client_transport_id(tls_ctx->get_context(), client_id, 18);
-}
-
-Error MbedTLSState::dtls_do_handshake()
-{
-	int ret = 0;
-	while ((ret = mbedtls_ssl_handshake(tls_ctx->get_context())) != 0) {
-		if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-			if (ret != MBEDTLS_ERR_SSL_HELLO_VERIFY_REQUIRED) {
-				ERR_PRINT("TLS handshake error: " + itos(ret));
-				TLSContextMbedTLS::print_mbedtls_error(ret);
-			}
-			dtls_cleanup();
-			status = PacketPeer::STATUS_ERROR;
-			return FAILED;
-		}
-		return OK;
-	}
-
-	status = PacketPeer::STATUS_CONNECTED;
-	return OK;
-}
-
 Error PacketPeer::connect_to_peer(
 	Ref<PacketPeer> p_base, const String& p_hostname, Ref<TLSOptions> p_options)
 {
@@ -1598,40 +1624,6 @@ Error PacketPeer::connect_to_peer(
 
 	if (dtls_data->dtls_do_handshake() != OK) {
 		dtls_data->status = STATUS_ERROR_HOSTNAME_MISMATCH;
-		return FAILED;
-	}
-
-	return OK;
-}
-
-Error MbedTLSState::accept_peer(
-	Ref<PacketPeer> p_base, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
-{
-	ERR_FAIL_COND_V(p_base.is_null() || p_base->get_kind() != PacketPeer::KIND_UDP ||
-		!p_base->is_socket_connected(), ERR_INVALID_PARAMETER);
-
-	Error err = tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_DATAGRAM, p_options, p_cookies);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	dtls_base = p_base;
-	dtls_base->set_blocking_mode(false);
-
-	mbedtls_ssl_session_reset(tls_ctx->get_context());
-
-	int ret = dtls_set_cookie();
-	if (ret != 0) {
-		dtls_cleanup();
-		ERR_FAIL_V_MSG(FAILED, "Error setting DTLS client cookie");
-	}
-
-	mbedtls_ssl_set_bio(tls_ctx->get_context(), this, dtls_bio_send, dtls_bio_recv, nullptr);
-	mbedtls_ssl_set_timer_cb(
-		tls_ctx->get_context(), &timer, mbedtls_timing_set_delay, mbedtls_timing_get_delay);
-
-	status = PacketPeer::STATUS_HANDSHAKING;
-
-	if (dtls_do_handshake() != OK) {
-		status = PacketPeer::STATUS_ERROR;
 		return FAILED;
 	}
 
@@ -1871,6 +1863,10 @@ int godot_mbedtls_ecdsa_der_to_raw(size_t bits, const unsigned char *der, size_t
 }
 #endif // defined(MODULE_MBEDTLS_ENABLED)
 
+// ---------------------------------------------------------------------------
+// Network Modules & Server Type Registration
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_UPNP_ENABLED)
 
 // Module registration
@@ -2011,6 +2007,10 @@ void register_server_types()
 #include "servers/display/display_server.hh"
 #endif
 
+// ---------------------------------------------------------------------------
+// DisplayServerDriver
+// ---------------------------------------------------------------------------
+
 bool DisplayServer::window_early_clear_override_enabled = false;
 Color DisplayServer::window_early_clear_override_color = Color(0, 0, 0, 0);
 
@@ -2080,12 +2080,6 @@ bool DisplayServerDriver::_get_window_early_clear_override(Color& r_color)
 	else {
 		return false;
 	}
-}
-
-void DisplayServer::set_early_window_clear_color_override(bool p_enabled, Color p_color)
-{
-	window_early_clear_override_enabled = p_enabled;
-	window_early_clear_override_color = p_color;
 }
 
 void DisplayServerDriver::mouse_set_mode(DisplayServerEnums::MouseMode p_mode)
@@ -3072,6 +3066,16 @@ Ref<Image> DisplayServerDriver::_get_cursor_image_from_resource(
 }
 
 uint32_t DisplayServerDriver::mouse_get_button_state() const { return 0; }
+
+// ---------------------------------------------------------------------------
+// DisplayServer
+// ---------------------------------------------------------------------------
+
+void DisplayServer::set_early_window_clear_color_override(bool p_enabled, Color p_color)
+{
+	window_early_clear_override_enabled = p_enabled;
+	window_early_clear_override_color = p_color;
+}
 
 void DisplayServer::_bind_driver(DisplayServerDriver* p_driver)
 {
@@ -4717,8 +4721,9 @@ void DisplayServer::accessibility_update_set_foreground_color(const RID& p_id, c
 }
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AccessibilityServer, Headless Display & NativeMenu
+// ---------------------------------------------------------------------------
 
 bool AccessibilityServer::create(int p_index, Error& r_error)
 {
@@ -5536,6 +5541,10 @@ void NativeMenu::clear(const RID& p_rid)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// GLSLang & SVG Modules
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_GLSLANG_ENABLED)
 #include "servers/display/display_server.hh"
 
@@ -5870,10 +5879,10 @@ void uninitialize_svg_module(ModuleInitializationLevel p_level) {
 	tvg::Initializer::term();
 }
 #endif // defined(MODULE_SVG_ENABLED)
-#include "servers/display/display_server.hh"
 
-////////////////////////////////////////////////////////
-// CameraServer
+// ---------------------------------------------------------------------------
+// CameraServer & CameraFeed
+// ---------------------------------------------------------------------------
 
 void CameraServer::initialize()
 {
@@ -6016,100 +6025,6 @@ RID CameraServer::feed_texture(int p_id, CameraServer::FeedImage p_texture)
 
 	return feed->get_texture(p_texture);
 }
-
-#include "servers/display/display_server.hh"
-
-int CameraFeed::get_id() const { return id; }
-
-bool CameraFeed::is_active() const { return active; }
-
-void CameraFeed::set_active(bool p_is_active)
-{
-	if (p_is_active == active) {
-		// all good
-	}
-	else if (p_is_active) {
-		// attempt to activate this feed
-		if (activate_feed()) {
-			active = true;
-		}
-	}
-	else {
-		// just deactivate it
-		deactivate_feed();
-		active = false;
-	}
-}
-
-String CameraFeed::get_name() const { return name; }
-
-void CameraFeed::set_name(String p_name) { name = p_name; }
-
-int CameraFeed::get_base_width() const { return base_width; }
-
-int CameraFeed::get_base_height() const { return base_height; }
-
-CameraFeed::FeedDataType CameraFeed::get_datatype() const { return datatype; }
-
-CameraFeed::FeedPosition CameraFeed::get_position() const { return position; }
-
-void CameraFeed::set_position(CameraFeed::FeedPosition p_position) { position = p_position; }
-
-Transform2D CameraFeed::get_transform() const { return transform; }
-
-void CameraFeed::set_transform(const Transform2D& p_transform) { transform = p_transform; }
-
-RID CameraFeed::get_texture(CameraServer::FeedImage p_which) { return texture[p_which]; }
-
-uint64_t CameraFeed::get_texture_tex_id(CameraServer::FeedImage p_which)
-{
-	return Renderer::texture_get_native_handle(texture[p_which]);
-}
-
-CameraFeed::CameraFeed()
-{
-	// initialize our feed
-	id = CameraServer::get_free_id();
-	base_width = 0;
-	base_height = 0;
-	name = "???";
-	active = false;
-	datatype = CameraFeed::FEED_RGB;
-	position = CameraFeed::FEED_UNSPECIFIED;
-	transform = Transform2D(1.0, 0.0, 0.0, -1.0, 0.0, 1.0);
-	texture[CameraServer::FEED_Y_IMAGE] =
-		Renderer::texture_2d_placeholder_create();
-	texture[CameraServer::FEED_CBCR_IMAGE] =
-		Renderer::texture_2d_placeholder_create();
-}
-
-CameraFeed::CameraFeed(String p_name, FeedPosition p_position)
-{
-	// initialize our feed
-	id = CameraServer::get_free_id();
-	base_width = 0;
-	base_height = 0;
-	name = p_name;
-	active = false;
-	datatype = CameraFeed::FEED_NOIMAGE;
-	position = p_position;
-	transform = Transform2D(1.0, 0.0, 0.0, -1.0, 0.0, 1.0);
-	texture[CameraServer::FEED_Y_IMAGE] =
-		Renderer::texture_2d_placeholder_create();
-	texture[CameraServer::FEED_CBCR_IMAGE] =
-		Renderer::texture_2d_placeholder_create();
-}
-
-CameraFeed::FeedFormat CameraFeed::get_format() const
-{
-	return (selected_format >= 0 && selected_format < formats.size()) ? formats[selected_format] : FeedFormat{};
-}
-
-void CameraFeed::set_rgb_image(Ref<Image> const&) {}
-
-void CameraFeed::set_ycbcr_images(Ref<Image> const&, Ref<Image> const&) {}
-
-#include "core/version_generated.gen.h"
 
 #if defined(MODULE_CAMERA_ENABLED)
 #include "servers/display/display_server.hh"
@@ -6774,27 +6689,6 @@ String GetFormatName(const int32_t &format) {
 }
 
 //////////////////////////////////////////////////////////////////////////
-void CameraFeed::init_android(void *p_manager, void *p_metadata, const char *p_id, FeedPosition p_position, int32_t p_orientation) {
-	name = p_id;
-	position = p_position;
-	impl = memnew(PlatformData);
-	impl->owner = this;
-	impl->manager = static_cast<ACameraManager *>(p_manager);
-	impl->metadata = static_cast<ACameraMetadata *>(p_metadata);
-	impl->camera_id = p_id;
-	impl->orientation = p_orientation;
-	impl->_set_rotation();
-	impl->_add_formats();
-	impl->device_callbacks.context = impl;
-	impl->device_callbacks.onDisconnected = PlatformData::onDisconnected;
-	impl->device_callbacks.onError = PlatformData::onError;
-	impl->image_listener.context = impl;
-	impl->image_listener.onImageAvailable = PlatformData::onImage;
-	impl->session_callbacks.context = impl;
-	impl->session_callbacks.onReady = PlatformData::onSessionReady;
-	impl->session_callbacks.onActive = PlatformData::onSessionActive;
-	impl->session_callbacks.onClosed = PlatformData::onSessionClosed;
-}
 
 CameraFeed::PlatformData::~PlatformData() {
 	if (owner && owner->is_active()) {
@@ -6803,24 +6697,6 @@ CameraFeed::PlatformData::~PlatformData() {
 	if (metadata != nullptr) {
 		ACameraMetadata_free(metadata);
 		metadata = nullptr;
-	}
-}
-
-void CameraFeed::handle_pause() {
-	if (impl) {
-		impl->handle_pause();
-	}
-}
-
-void CameraFeed::handle_resume() {
-	if (impl) {
-		impl->handle_resume();
-	}
-}
-
-void CameraFeed::handle_rotation_change() {
-	if (impl) {
-		impl->handle_rotation_change();
 	}
 }
 
@@ -7414,8 +7290,90 @@ void CameraFeed::PlatformData::onDisconnected(void *context, ACameraDevice *p_de
 	feed->call_deferred("set_active", false);
 }
 
-//////////////////////////////////////////////////////////////////////////
-// CameraAndroid - Subclass for our camera server on Android
+bool CameraFeed::PlatformData::calculate_rotation(const CameraRotationParams &p_params, int *r_rotation) {
+	if (p_params.first < 0 || p_params.first > 270 || p_params.first % 90 != 0) {
+		return false;
+	}
+
+	int rotation_angle = p_params.first - p_params.second;
+	if (r_rotation) {
+		*r_rotation = normalize_angle(rotation_angle);
+	}
+	return true;
+}
+
+int CameraFeed::PlatformData::normalize_angle(int p_angle) {
+	while (p_angle < 0) {
+		p_angle += 360;
+	}
+	return p_angle % 360;
+}
+
+int CameraFeed::PlatformData::get_display_rotation() {
+	return DisplayServer::driver_as<DisplayServerAndroid>()->get_display_rotation();
+}
+
+int CameraFeed::PlatformData::get_app_orientation() {
+	GodotIOJavaWrapper *godot_io_java = OS_Android::get_godot_io_java();
+	ERR_FAIL_NULL_V(godot_io_java, 0);
+
+	int orientation = godot_io_java->get_screen_orientation();
+	switch (orientation) {
+		case 0: // SCREEN_LANDSCAPE
+			return 90;
+		case 1: // SCREEN_PORTRAIT
+			return 0;
+		case 2: // SCREEN_REVERSE_LANDSCAPE
+			return 270;
+		case 3: // SCREEN_REVERSE_PORTRAIT
+			return 180;
+		case 4: // SCREEN_SENSOR_LANDSCAPE
+		case 5: // SCREEN_SENSOR_PORTRAIT
+		case 6: // SCREEN_SENSOR
+		default:
+			return get_display_rotation();
+	}
+}
+
+void CameraFeed::init_android(void *p_manager, void *p_metadata, const char *p_id, FeedPosition p_position, int32_t p_orientation) {
+	name = p_id;
+	position = p_position;
+	impl = memnew(PlatformData);
+	impl->owner = this;
+	impl->manager = static_cast<ACameraManager *>(p_manager);
+	impl->metadata = static_cast<ACameraMetadata *>(p_metadata);
+	impl->camera_id = p_id;
+	impl->orientation = p_orientation;
+	impl->_set_rotation();
+	impl->_add_formats();
+	impl->device_callbacks.context = impl;
+	impl->device_callbacks.onDisconnected = PlatformData::onDisconnected;
+	impl->device_callbacks.onError = PlatformData::onError;
+	impl->image_listener.context = impl;
+	impl->image_listener.onImageAvailable = PlatformData::onImage;
+	impl->session_callbacks.context = impl;
+	impl->session_callbacks.onReady = PlatformData::onSessionReady;
+	impl->session_callbacks.onActive = PlatformData::onSessionActive;
+	impl->session_callbacks.onClosed = PlatformData::onSessionClosed;
+}
+
+void CameraFeed::handle_pause() {
+	if (impl) {
+		impl->handle_pause();
+	}
+}
+
+void CameraFeed::handle_resume() {
+	if (impl) {
+		impl->handle_resume();
+	}
+}
+
+void CameraFeed::handle_rotation_change() {
+	if (impl) {
+		impl->handle_rotation_change();
+	}
+}
 
 void CameraAndroid::initialize() {}
 
@@ -7564,53 +7522,98 @@ void CameraAndroid::handle_display_rotation_change(int) {
 		}
 	}
 }
-
-bool CameraFeed::PlatformData::calculate_rotation(const CameraRotationParams &p_params, int *r_rotation) {
-	if (p_params.first < 0 || p_params.first > 270 || p_params.first % 90 != 0) {
-		return false;
-	}
-
-	int rotation_angle = p_params.first - p_params.second;
-	if (r_rotation) {
-		*r_rotation = normalize_angle(rotation_angle);
-	}
-	return true;
-}
-
-int CameraFeed::PlatformData::normalize_angle(int p_angle) {
-	while (p_angle < 0) {
-		p_angle += 360;
-	}
-	return p_angle % 360;
-}
-
-int CameraFeed::PlatformData::get_display_rotation() {
-	return DisplayServer::driver_as<DisplayServerAndroid>()->get_display_rotation();
-}
-
-int CameraFeed::PlatformData::get_app_orientation() {
-	GodotIOJavaWrapper *godot_io_java = OS_Android::get_godot_io_java();
-	ERR_FAIL_NULL_V(godot_io_java, 0);
-
-	int orientation = godot_io_java->get_screen_orientation();
-	switch (orientation) {
-		case 0: // SCREEN_LANDSCAPE
-			return 90;
-		case 1: // SCREEN_PORTRAIT
-			return 0;
-		case 2: // SCREEN_REVERSE_LANDSCAPE
-			return 270;
-		case 3: // SCREEN_REVERSE_PORTRAIT
-			return 180;
-		case 4: // SCREEN_SENSOR_LANDSCAPE
-		case 5: // SCREEN_SENSOR_PORTRAIT
-		case 6: // SCREEN_SENSOR
-		default:
-			return get_display_rotation();
-	}
-}
 #endif // defined(ANDROID_ENABLED)
 #endif // defined(MODULE_CAMERA_ENABLED)
+
+int CameraFeed::get_id() const { return id; }
+
+bool CameraFeed::is_active() const { return active; }
+
+void CameraFeed::set_active(bool p_is_active)
+{
+	if (p_is_active == active) {
+		// all good
+	}
+	else if (p_is_active) {
+		// attempt to activate this feed
+		if (activate_feed()) {
+			active = true;
+		}
+	}
+	else {
+		// just deactivate it
+		deactivate_feed();
+		active = false;
+	}
+}
+
+String CameraFeed::get_name() const { return name; }
+
+void CameraFeed::set_name(String p_name) { name = p_name; }
+
+int CameraFeed::get_base_width() const { return base_width; }
+
+int CameraFeed::get_base_height() const { return base_height; }
+
+CameraFeed::FeedDataType CameraFeed::get_datatype() const { return datatype; }
+
+CameraFeed::FeedPosition CameraFeed::get_position() const { return position; }
+
+void CameraFeed::set_position(CameraFeed::FeedPosition p_position) { position = p_position; }
+
+Transform2D CameraFeed::get_transform() const { return transform; }
+
+void CameraFeed::set_transform(const Transform2D& p_transform) { transform = p_transform; }
+
+RID CameraFeed::get_texture(CameraServer::FeedImage p_which) { return texture[p_which]; }
+
+uint64_t CameraFeed::get_texture_tex_id(CameraServer::FeedImage p_which)
+{
+	return Renderer::texture_get_native_handle(texture[p_which]);
+}
+
+CameraFeed::CameraFeed()
+{
+	// initialize our feed
+	id = CameraServer::get_free_id();
+	base_width = 0;
+	base_height = 0;
+	name = "???";
+	active = false;
+	datatype = CameraFeed::FEED_RGB;
+	position = CameraFeed::FEED_UNSPECIFIED;
+	transform = Transform2D(1.0, 0.0, 0.0, -1.0, 0.0, 1.0);
+	texture[CameraServer::FEED_Y_IMAGE] =
+		Renderer::texture_2d_placeholder_create();
+	texture[CameraServer::FEED_CBCR_IMAGE] =
+		Renderer::texture_2d_placeholder_create();
+}
+
+CameraFeed::CameraFeed(String p_name, FeedPosition p_position)
+{
+	// initialize our feed
+	id = CameraServer::get_free_id();
+	base_width = 0;
+	base_height = 0;
+	name = p_name;
+	active = false;
+	datatype = CameraFeed::FEED_NOIMAGE;
+	position = p_position;
+	transform = Transform2D(1.0, 0.0, 0.0, -1.0, 0.0, 1.0);
+	texture[CameraServer::FEED_Y_IMAGE] =
+		Renderer::texture_2d_placeholder_create();
+	texture[CameraServer::FEED_CBCR_IMAGE] =
+		Renderer::texture_2d_placeholder_create();
+}
+
+CameraFeed::FeedFormat CameraFeed::get_format() const
+{
+	return (selected_format >= 0 && selected_format < formats.size()) ? formats[selected_format] : FeedFormat{};
+}
+
+void CameraFeed::set_rgb_image(Ref<Image> const&) {}
+
+void CameraFeed::set_ycbcr_images(Ref<Image> const&, Ref<Image> const&) {}
 
 CameraFeed::~CameraFeed()
 {
@@ -7657,6 +7660,10 @@ void CameraFeed::deactivate_feed()
 	}
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// RegEx & ZIP Modules
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_REGEX_ENABLED)
 #include "servers/display/display_server.hh"

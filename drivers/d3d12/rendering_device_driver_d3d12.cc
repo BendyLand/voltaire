@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_device_driver_d3d12.cpp                                     */
+/*  rendering_device_driver_d3d12.cc                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -34,7 +34,9 @@
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
 
-// --- Inlined/Folded from drivers/d3d12/godot_nir.h ---
+// ---------------------------------------------------------------------------
+// NIR / DXIL Compiler Headers
+// ---------------------------------------------------------------------------
 #include "core/typedefs.hh"
 
 VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Wmissing-field-initializers")
@@ -6193,15 +6195,11 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 	}
 
 	if (format_capabilities_relaxed_casting_supported) {
-#if 0
-		print_verbose("- Relaxed casting supported");
-#else
 		// Certain configurations (Windows 11 with an updated NVIDIA driver) crash when using relaxed casting.
 		// Therefore, we disable it temporarily until we can assure that it's reliable.
 		// There are fallbacks in place that work in every case, if less efficient.
 		format_capabilities_relaxed_casting_supported = false;
 		print_verbose("- Relaxed casting supported (but disabled for now)");
-#endif
 	} else {
 		print_verbose("- Relaxed casting not supported");
 	}
@@ -6361,7 +6359,9 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
 }
 
 
-// --- Merged from drivers/d3d12/d3d12_hooks.cpp ---
+// ---------------------------------------------------------------------------
+// D3D12 Hooks
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 void D3D12Hooks::reset()
@@ -6375,7 +6375,9 @@ void D3D12Hooks::reset()
 }
 
 
-// --- Merged from drivers/d3d12/dxil_hash.cpp ---
+// ---------------------------------------------------------------------------
+// DXIL Validator Hashing
+// ---------------------------------------------------------------------------
 // Based on the patched public domain implementation released by Microsoft here:
 // https://github.com/microsoft/hlsl-specs/blob/main/proposals/infra/INF-0004-validator-hashing.md
 
@@ -6557,7 +6559,9 @@ void compute_dxil_hash(const BYTE *pData, UINT byteCount, BYTE *pOutHash) {
 }
 
 
-// --- Merged from drivers/d3d12/rendering_context_driver_d3d12.cpp ---
+// ---------------------------------------------------------------------------
+// RenderingContextDriverD3D12
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -6920,7 +6924,9 @@ bool RenderingContextDriverD3D12::get_tearing_supported() const {
 }
 
 
-// --- Merged from drivers/d3d12/rendering_shader_container_d3d12.cpp ---
+// ---------------------------------------------------------------------------
+// RenderingShaderContainerD3D12
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 #include "core/string/ustring.hh"
@@ -7866,38 +7872,11 @@ RenderingShaderContainerD3D12::ShaderReflectionD3D12 RenderingShaderContainerD3D
 }
 
 
-// === Merged from modules/openxr/extensions/platform/openxr_d3d12_extension.cpp ===
+// ---------------------------------------------------------------------------
+// OpenXRD3D12Extension
+// ---------------------------------------------------------------------------
 #include "core/version_generated.gen.h"
 #if defined(MODULE_OPENXR_ENABLED) && defined(D3D12_ENABLED)
-/*  openxr_d3d12_extension.cpp                                            */
-/**************************************************************************/
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
 
 #define WANT_OPENXR_PLATFORM_INC
 #include "servers/display/display_server.hh"

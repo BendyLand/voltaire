@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  display_server_x11.cpp                                                */
+/*  display_server_x11.cc                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -150,6 +150,10 @@ static String get_atom_name(Display* p_disp, Atom p_atom)
 	XFree(name);
 	return ret;
 }
+
+// ---------------------------------------------------------------------------
+// Features, TTS, System Theme & Mouse Input
+// ---------------------------------------------------------------------------
 
 bool DisplayServerX11::has_feature(DisplayServerEnums::Feature p_feature) const
 {
@@ -656,6 +660,10 @@ Point2i DisplayServerX11::mouse_get_position() const
 	}
 	return Vector2i();
 }
+
+// ---------------------------------------------------------------------------
+// Clipboard & Selection Ownership
+// ---------------------------------------------------------------------------
 
 void DisplayServerX11::clipboard_set(const String& p_text)
 {
@@ -1180,6 +1188,10 @@ void DisplayServerX11::_clipboard_transfer_ownership(Atom p_source, Window x11_w
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Screen & Monitor Management
+// ---------------------------------------------------------------------------
 
 int DisplayServerX11::get_screen_count() const
 {
@@ -2008,6 +2020,10 @@ void DisplayServerX11::screen_set_keep_on(bool p_enable)
 bool DisplayServerX11::screen_is_kept_on() const { return keep_screen_on; }
 #endif
 
+// ---------------------------------------------------------------------------
+// Window Management & WM Hints
+// ---------------------------------------------------------------------------
+
 Vector<DisplayServerEnums::WindowID> DisplayServerX11::get_window_list() const
 {
 	_THREAD_SAFE_METHOD_
@@ -2136,12 +2152,6 @@ void DisplayServerX11::show_window(DisplayServerEnums::WindowID p_id)
 #if defined(RD_ENABLED)
 			if (rendering_context) {
 				rendering_context->window_set_size(p_id, sz.width, sz.height);
-				// Error err = RenderingDevice::initialize(
-				// 	rendering_context, rendering_context->device_get(0));
-				// if (err != OK) {
-				// 	ERR_PRINT("Failed to initialize RenderingDevice.");
-				// 	return;
-				// }
 			}
 #endif
 #if defined(GLES3_ENABLED)
@@ -3532,6 +3542,10 @@ bool DisplayServerX11::can_any_window_draw() const
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// Input, XKB Keyboard Layouts, XIM/IME & Cursor
+// ---------------------------------------------------------------------------
+
 void DisplayServerX11::window_set_ime_active(
 	const bool p_active, DisplayServerEnums::WindowID p_window)
 {
@@ -4134,13 +4148,6 @@ void DisplayServerX11::_handle_key_event(DisplayServerEnums::WindowID p_window, 
 
 	/* Phase 5, determine modifier mask */
 
-	// No problems here, except I had no way to
-	// know Mod1 was ALT and Mod4 was META (applekey/winkey)
-	// just tried Mods until i found them.
-
-	// print_verbose("mod1: "+itos(xkeyevent->state&Mod1Mask)+" mod 5:
-	// "+itos(xkeyevent->state&Mod5Mask));
-
 	InputEvent k = InputEvent::make_key();
 	k.window_id = p_window;
 
@@ -4432,6 +4439,10 @@ void DisplayServerX11::_set_input_focus(Window p_window, int p_revert_to)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Event Polling & Popup Management
+// ---------------------------------------------------------------------------
+
 void DisplayServerX11::_poll_events_thread(void* ud)
 {
 	DisplayServerX11* display_server = static_cast<DisplayServerX11*>(ud);
@@ -4699,6 +4710,10 @@ bool DisplayServerX11::_window_focus_check()
 
 	return has_focus;
 }
+
+// ---------------------------------------------------------------------------
+// OpenGL/Vulkan Contexts, VSync & Interactive Move/Resize
+// ---------------------------------------------------------------------------
 
 void DisplayServerX11::release_rendering_thread()
 {
@@ -5049,6 +5064,10 @@ void DisplayServerX11::_set_window_taskbar_pager_enabled(Window p_window, bool p
 		SubstructureRedirectMask | SubstructureNotifyMask, (XEvent*)&xev);
 }
 
+// ---------------------------------------------------------------------------
+// Process Embedding
+// ---------------------------------------------------------------------------
+
 Error DisplayServerX11::embed_process(DisplayServerEnums::WindowID p_window, ProcessID p_pid,
 	const Rect2i& p_rect, bool p_visible, bool p_grab_focus)
 {
@@ -5276,6 +5295,10 @@ ProcessID DisplayServerX11::get_focused_process_id()
 
 	return get_window_pid(x11_display, focused_window);
 }
+
+// ---------------------------------------------------------------------------
+// Window Creation, XIM Callbacks & Server Lifecycle
+// ---------------------------------------------------------------------------
 
 Vector<String> DisplayServerX11::get_rendering_drivers_func()
 {
@@ -5674,11 +5697,9 @@ DisplayServerEnums::WindowID DisplayServerX11::_create_window(DisplayServerEnums
 		window_set_vsync_mode(p_vsync_mode, id);
 #endif
 
-		// set_class_hint(x11_display, wd.x11_window);
 		XFlush(x11_display);
 
 		XSync(x11_display, False);
-		// XSetErrorHandler(oldHandler);
 	}
 
 	window_set_mode(p_mode, id);

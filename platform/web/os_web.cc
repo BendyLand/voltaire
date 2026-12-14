@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  os_web.cpp                                                            */
+/*  os_web.cc                                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -30,21 +30,9 @@
 /**************************************************************************/
 
 #include "servers/display/display_server.hh"
-
-// --- Inlined from platform/web/ip_web.h ---
 #include "core/io/ip.hh"
-
-
-
-// --- End platform/web/ip_web.h ---
-// --- Inlined from platform/web/net_socket_web.h ---
 #include "core/io/net_socket.hh"
-
 #include <sys/socket.h>
-
-
-// --- End platform/web/net_socket_web.h ---
-
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
@@ -449,9 +437,11 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 #endif
 
 
-// --- Merged from platform/web/audio_driver_web.cpp ---
+// ---------------------------------------------------------------------------
+// AudioDriverWeb
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
-// --- Inlined from platform/web/godot_audio.h ---
 #include <cstdint>
 
 #ifdef __cplusplus
@@ -505,8 +495,6 @@ extern void godot_audio_script_start(float *p_in_buf, int p_in_size, float *p_ou
 #ifdef __cplusplus
 }
 #endif
-
-// --- End platform/web/godot_audio.h ---
 
 #include "core/os/os.hh"
 #include "core/io/ip.hh"
@@ -971,9 +959,11 @@ void AudioDriverWeb::finish_driver() {
 #endif
 }
 
-// --- Merged from platform/web/webmidi_driver.cpp ---
+// ---------------------------------------------------------------------------
+// MIDIDriverWebMidi
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
-// --- Inlined from platform/web/godot_midi.h ---
 #include <cstdint>
 
 #ifdef __cplusplus
@@ -991,8 +981,6 @@ extern void godot_js_webmidi_close_midi_inputs();
 #ifdef __cplusplus
 }
 #endif
-
-// --- End platform/web/godot_midi.h ---
 
 #ifdef PROXY_TO_PTHREAD_ENABLED
 #endif
@@ -1066,8 +1054,10 @@ void MIDIDriverWebMidi::_on_midi_message(int p_device_index, int p_status, const
 }
 
 
-// --- Merged from platform/web/http_client_web.cpp ---
-// --- Inlined/Folded from platform/web/http_client_web.h ---
+// ---------------------------------------------------------------------------
+// HTTPClientWeb
+// ---------------------------------------------------------------------------
+
 #include "core/io/net_socket.hh"
 
 #ifdef __cplusplus
@@ -1396,7 +1386,10 @@ HTTPClientWeb::~HTTPClientWeb() {
 }
 
 
-// --- Merged from platform/web/javascript_bridge_singleton.cpp ---
+// ---------------------------------------------------------------------------
+// JavaScriptBridge
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 
@@ -1781,7 +1774,10 @@ void JavaScriptBridge::force_fs_sync() {
 void register_web_api() {}
 
 
-// --- Merged from platform/web/web_main.cpp ---
+// ---------------------------------------------------------------------------
+// Web Main & Runtime Entry Points
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -1928,41 +1924,15 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 }
 
 
-// --- Merged from platform/web/web_runtime.cpp ---
 extern int godot_web_main(int argc, char *argv[]);
 
 int main(int argc, char *argv[]) {
 	return godot_web_main(argc, argv);
 }
 
-// === Merged from platform/web/display_server_web.cpp ===
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// DisplayServerWeb
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 

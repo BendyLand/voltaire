@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_shader_language.cpp                                         */
+/*  rendering_shader_language.cc                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,10 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+// ---------------------------------------------------------------------------
+// ShaderLanguage
+// ---------------------------------------------------------------------------
 
 #define HAS_WARNING(flag) (warning_flags & flag)
 

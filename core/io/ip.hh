@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  ip.h                                                                  */
+/*  ip.hh                                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,9 +32,25 @@
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <climits>
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
 
-// --- Inlined/Folded from core/io/ip_address.h ---
+#include "core/math/vector2.hh"
+#include "core/os/memory.hh"
+#include "core/os/mutex.hh"
 #include "core/string/ustring.hh"
+#include "core/templates/list.hh"
+#include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// IPAddress
+// ---------------------------------------------------------------------------
 
 struct [[nodiscard]] _WARN_UNUSED_ IPAddress {
 private:
@@ -57,7 +73,6 @@ protected:
 	static bool _parse_ipv4(const String &p_string, int p_start, uint8_t *r_dest);
 
 public:
-	//operator Variant() const;
 	bool operator==(const IPAddress &p_ip) const {
 		if (p_ip.valid != valid) {
 			return false;
@@ -112,18 +127,12 @@ inline constexpr bool is_zero_constructible_v<IPAddress> = true;
 #ifndef TYPES_H
 #define TYPES_H
 
-// Core definitions & memory management
-#include "core/os/memory.hh"
-#include "core/typedefs.hh"
-#include "core/os/mutex.hh"
+// ---------------------------------------------------------------------------
+// RefCounted & Ref
+// ---------------------------------------------------------------------------
+
 #ifndef REF_H
 #define REF_H
-
-#include <atomic>
-#include <type_traits>
-#include <utility>
-#include "core/os/memory.hh"
-#include "core/typedefs.hh"
 
 class RefCounted
 {
@@ -317,11 +326,11 @@ template <typename T, typename... Args> _FORCE_INLINE_ Ref<T> memnew_ref(Args&&.
 
 #endif // REF_H
 
-// Math primitives
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// Math Primitives & Transforms
+// ---------------------------------------------------------------------------
 
 struct Basis;
-struct Vector2;
 struct Vector3i;
 
 struct [[nodiscard]] Vector3 {
@@ -890,12 +899,6 @@ Vector3 Vector3::reflect(const Vector3 &p_normal) const {
 template <>
 inline constexpr bool is_zero_constructible_v<Vector3> = true;
 
-#include "core/typedefs.hh"
-#include "core/math/vector2.hh"
-
-class String;
-struct Vector3;
-
 struct [[nodiscard]] Vector3i
 {
 	static const Vector3i LEFT;
@@ -1367,7 +1370,6 @@ constexpr bool Plane::operator!=(const Plane& p_plane) const
 }
 
 template <> inline constexpr bool is_zero_constructible_v<Plane> = true;
-#include "core/math/vector2.hh"
 
 /**
  * AABB (Axis Aligned Bounding Box)
@@ -1843,7 +1845,6 @@ AABB AABB::quantized(real_t p_unit) const {
 
 template <>
 inline constexpr bool is_zero_constructible_v<AABB> = true;
-#include "core/typedefs.hh"
 
 struct [[nodiscard]] Quaternion {
 	real_t x = 0.0f;
@@ -2656,8 +2657,6 @@ _FORCE_INLINE_ Plane Transform3D::xform_inv_fast(const Plane &p_plane, const Tra
 	real_t d = normal.dot(point);
 	return Plane(normal, d);
 }
-#include "core/math/vector2.hh"
-#include "core/typedefs.hh"
 
 struct [[nodiscard]] Face3 {
 	enum Side {
@@ -2824,7 +2823,6 @@ bool Face3::intersects_aabb2(const AABB &p_aabb) const {
 			if (axis.length_squared() < 0.0001f) {
 				continue; // coplanar
 			}
-			//axis.normalize();
 
 			Vector3 sup2 = Vector3(
 					(axis.x > 0) ? -half_extents.x : half_extents.x,
@@ -2860,10 +2858,7 @@ bool Face3::intersects_aabb2(const AABB &p_aabb) const {
 
 template <>
 inline constexpr bool is_zero_constructible_v<Face3> = true;
-#include "core/typedefs.hh"
-#include "core/math/vector2.hh"
 
-class String;
 struct Rect2i;
 struct Transform2D;
 
@@ -3268,12 +3263,6 @@ struct [[nodiscard]] Rect2
 
 template <> inline constexpr bool is_zero_constructible_v<Rect2> = true;
 
-#include "core/typedefs.hh"
-#include "core/math/vector2.hh"
-
-class String;
-struct Rect2;
-
 struct [[nodiscard]] Rect2i
 {
 	Point2i position;
@@ -3503,11 +3492,6 @@ struct [[nodiscard]] Rect2i
 };
 
 template <> inline constexpr bool is_zero_constructible_v<Rect2i> = true;
-#include "core/typedefs.hh"
-
-#include "core/math/vector2.hh"
-
-class String;
 
 struct [[nodiscard]] Transform2D {
 	// WARNING: The basis of Transform2D is stored differently from Basis.
@@ -3768,13 +3752,6 @@ Vector<Vector2> Transform2D::xform_inv(const Vector<Vector2> &p_array) const {
 	return array;
 }
 
-#include "core/math/vector2.hh"
-
-#include "core/typedefs.hh"
-#include "core/math/vector2.hh"
-#include "core/typedefs.hh"
-
-class String;
 struct Vector4i;
 
 struct [[nodiscard]] Vector4 {
@@ -4057,12 +4034,6 @@ constexpr Vector4 operator*(int64_t p_scalar, const Vector4 &p_vec) {
 
 template <>
 inline constexpr bool is_zero_constructible_v<Vector4> = true;
-
-#include "core/typedefs.hh"
-#include "core/math/vector2.hh"
-
-class String;
-struct Vector4;
 
 struct [[nodiscard]] Vector4i {
 	static constexpr int AXIS_COUNT = 4;
@@ -4559,8 +4530,9 @@ Vector3 Projection::xform(const Vector3 &p_vec3) const {
 	return ret / w;
 }
 
-// Strings & Paths
-#include <climits>
+// ---------------------------------------------------------------------------
+// NodePath
+// ---------------------------------------------------------------------------
 
 // Represents a path to a node or property in a hierarchy of nodes
 // Note that NodePath is (effectively) const: If you hold a NodePath,
@@ -4637,15 +4609,9 @@ public:
 // Zero-constructing NodePath initializes data to nullptr (and thus empty).
 template <> inline constexpr bool is_zero_constructible_v<NodePath> = true;
 
-// Core Identifiers & Handles
-#include "core/math/vector2.hh"
-
-// Native Container Templates
-#include <initializer_list>
-#include "core/os/memory.hh"
-#include "core/string/ustring.hh" // IWYU pragma: keep. `WARN_VERBOSE` macro.
-#include "core/math/vector2.hh"
-#include "core/templates/list.hh"
+// ---------------------------------------------------------------------------
+// Associative Containers & Caches
+// ---------------------------------------------------------------------------
 
 /**
  * A HashMap implementation that uses open addressing with Robin Hood hashing.
@@ -5343,8 +5309,6 @@ public:
 	}
 };
 
-#include "core/templates/list.hh"
-
 template <typename TKey, typename TData, typename Hasher = HashMapHasherDefault, typename Comparator = HashMapComparatorDefault<TKey>, void (*BeforeEvict)(TKey &, TData &) = nullptr>
 class _WARN_UNUSED_ LRUCache {
 public:
@@ -5451,12 +5415,6 @@ public:
 		capacity = p_capacity;
 	}
 };
-
-#include "core/typedefs.hh"
-#include "core/os/memory.hh"
-#include "core/math/vector2.hh"
-
-#include <initializer_list>
 
 // based on the very nice implementation of rb-trees by:
 // https://web.archive.org/web/20120507164830/https://web.mit.edu/~emin/www/source_code/red_black_tree/index.html
@@ -5567,12 +5525,6 @@ public:
 		return Iterator(nullptr);
 	}
 
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ Iterator find(const K &p_key) {
-		return Iterator(find(p_key));
-	}
-#endif
 	_FORCE_INLINE_ void remove(const Iterator &p_iter) {
 		return erase(p_iter.E);
 	}
@@ -5584,12 +5536,6 @@ public:
 		return ConstIterator(nullptr);
 	}
 
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ ConstIterator find(const K &p_key) const {
-		return ConstIterator(find(p_key));
-	}
-#endif
 private:
 	Element *_root = nullptr;
 #ifdef GLOBALNIL_DISABLED
@@ -5834,8 +5780,6 @@ private:
 		new_node->parent = new_parent;
 		new_node->right = _nil;
 		new_node->left = _nil;
-
-		//new_node->data=_data;
 
 		if (new_parent == _root || less(p_key, new_parent->_data.key)) {
 			new_parent->left = new_node;
@@ -6225,9 +6169,6 @@ public:
 #endif
 	}
 };
-#include "core/os/memory.hh"
-#include "core/string/ustring.hh" // IWYU pragma: keep. `WARN_VERBOSE` macro.
-#include "core/math/vector2.hh"
 
 /**
  * Implementation of Set using a bidi indexed hash map.
@@ -6726,12 +6667,13 @@ public:
 		}
 	}
 };
-#include "core/templates/list.hh"
-#include <type_traits>
-#include <typeinfo> // IWYU pragma: keep // Used in macro.
+
+// ---------------------------------------------------------------------------
+// CoreGlobals & Bitwise Math
+// ---------------------------------------------------------------------------
+
 // Home for state needed from global functions
 // that cannot be stored in Engine or OS due to e.g. circular includes
-
 namespace CoreGlobals
 {
 	inline bool leak_reporting_enabled = true;
@@ -6739,7 +6681,6 @@ namespace CoreGlobals
 	inline bool print_error_enabled = true;
 	inline bool print_ready = false;
 } // namespace CoreGlobals
-#include "core/typedefs.hh"
 
 namespace Math {
 
@@ -6895,9 +6836,10 @@ constexpr T get_num_bits(T p_x) {
 }
 
 } //namespace Math
-#include "core/os/memory.hh"
-#include "core/os/mutex.hh"
-#include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// Paged Allocators, RingBuffer & Expression
+// ---------------------------------------------------------------------------
 
 template <typename T, bool thread_safe = false, uint32_t DEFAULT_PAGE_SIZE = 4096>
 class PagedAllocator
@@ -7044,16 +6986,8 @@ public:
 	}
 };
 
-#include "core/os/memory.hh"
-#include "core/os/mutex.hh"
-#include "core/typedefs.hh"
-
-#include <type_traits>
-
 // PagedArray is used mainly for filling a very large array from multiple threads efficiently and without causing major fragmentation
-
 // PageArrayPool manages central page allocation in a thread safe matter
-
 template <typename T>
 class PagedArrayPool {
 	T **page_pool = nullptr;
@@ -7727,11 +7661,11 @@ public:
 #include "thirdparty/openxr/include/openxr/openxr.h"
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// RandomPCG & RandomNumberGenerator
+// ---------------------------------------------------------------------------
 
 #include <thirdparty/misc/pcg.h>
-
-#include <cmath> // ldexp
 
 #if defined(__GNUC__)
 #define CLZ32(m_x) __builtin_clz(m_x)
@@ -7878,8 +7812,9 @@ public:
 
 #endif // TYPES_H
 
-#include "core/typedefs.hh"
-#include "core/templates/list.hh"
+// ---------------------------------------------------------------------------
+// SelfList & AHashMap
+// ---------------------------------------------------------------------------
 
 template <typename T> class _WARN_UNUSED_ SelfList
 {
@@ -8034,14 +7969,6 @@ public:
 		}
 	}
 };
-
-#include <initializer_list>
-
-#include "core/os/memory.hh"
-#include "core/math/vector2.hh"
-
-class String;
-class String;
 
 /**
  * An array-based implementation of a hash map. It is very efficient in terms of performance and
@@ -8755,11 +8682,10 @@ public:
 extern template class AHashMap<int, int>;
 extern template class AHashMap<String, int>;
 extern template class AHashMap<String, String>;
-extern template class AHashMap<String, int>;
 
-#include <cstdio>
-#include <typeinfo> // IWYU pragma: keep // Used in macro.
-#include "core/os/mutex.hh"
+// ---------------------------------------------------------------------------
+// RID_Alloc & RID_Owner
+// ---------------------------------------------------------------------------
 
 #ifdef TSAN_ENABLED
 #include <sanitizer/tsan_interface.h>
@@ -9253,6 +9179,10 @@ public:
 	}
 };
 
+// ---------------------------------------------------------------------------
+// ResourceUID, Resource & ResourceCache
+// ---------------------------------------------------------------------------
+
 class FileAccess;
 
 typedef void (*ResourceUIDScanForUIDOnStartup)();
@@ -9488,6 +9418,10 @@ public:
 
 	void clear();
 };
+
+// ---------------------------------------------------------------------------
+// IP Resolver
+// ---------------------------------------------------------------------------
 
 namespace IP
 {

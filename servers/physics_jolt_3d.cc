@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  physics_jolt_3d.cpp                                                   */
+/*  physics_jolt_3d.cc                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -415,7 +415,7 @@ protected:
 
 	Vector3 scale = Vector3(1, 1, 1);
 
-	// Plain C child collision shape slot with unscaled transform, decomposed scale, and disabled flag.
+	// Child collision shape slot with unscaled transform, decomposed scale, and disabled flag.
 	struct ShapeInstance {
 		JoltShape3D *shape = nullptr;
 		Transform3D transform;
@@ -738,7 +738,7 @@ class JoltBody3D final : public JoltObject3D {
 public:
 	typedef PS3DE::BodyDampMode DampMode;
 
-	// Plain C recorded body collision contact snapshot exposed via PhysicsDirectBodyState3D.
+	// Recorded body collision contact snapshot exposed via PhysicsDirectBodyState3D.
 	struct Contact {
 		Vector3 normal;
 		Vector3 position;
@@ -1384,7 +1384,7 @@ class JoltContactListener3D final : public JPH::ContactListener, public JPH::Sof
 		}
 	};
 
-	// Plain C per-body manifold contact point queued by the worker thread contact listener.
+	// Per-body manifold contact point queued by the worker thread contact listener.
 	struct Contact {
 		Vector3 point_self;
 		Vector3 point_other;
@@ -1612,6 +1612,10 @@ float _jolt_space_get_last_step(const JoltSpace3D *p_space) { return p_space->ge
 void _jolt_space_add_joint(JoltSpace3D *p_space, JoltJoint3D *p_joint) { p_space->add_joint(p_joint); }
 void _jolt_space_remove_joint(JoltSpace3D *p_space, JoltJoint3D *p_joint) { p_space->remove_joint(p_joint); }
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// JoltPhysicsServer3D
+// ---------------------------------------------------------------------------
 
 JoltPhysicsServer3D::JoltPhysicsServer3D(bool p_on_separate_thread)
 	: on_separate_thread(p_on_separate_thread)
@@ -3013,6 +3017,10 @@ void initialize_jolt_physics_module(ModuleInitializationLevel p_level) {}
 
 #include <cstdarg>
 
+// ---------------------------------------------------------------------------
+// JoltMath, JoltGroupFilter & JoltObject3D
+// ---------------------------------------------------------------------------
+
 void JoltMath::decompose(Basis &p_basis, Vector3 &r_scale) {
 	Vector3 x = p_basis.get_column(Vector3::AXIS_X);
 	Vector3 y = p_basis.get_column(Vector3::AXIS_Y);
@@ -3651,6 +3659,10 @@ int JoltObject3D::find_shape_index(unsigned int p_shape_instance_id) const {
 }
 
 // JoltArea3D
+
+// ---------------------------------------------------------------------------
+// JoltArea3D, JoltBody3D, JoltSoftBody3D & PhysicsDirectBodyState3D
+// ---------------------------------------------------------------------------
 
 JPH::BroadPhaseLayer JoltArea3D::_get_broad_phase_layer() const {
 	return monitorable ? JoltBroadPhaseLayer::AREA_DETECTABLE : JoltBroadPhaseLayer::AREA_UNDETECTABLE;
@@ -5578,6 +5590,10 @@ constexpr TValue align_up(TValue p_value, TAlignment p_alignment) {
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// JoltTempAllocator & JoltJobSystem
+// ---------------------------------------------------------------------------
+
 JoltTempAllocator::JoltTempAllocator() :
 		capacity(8ULL * 1024ULL * 1024ULL),
 		base(static_cast<uint8_t *>(JPH::Allocate(8ULL * 1024ULL * 1024ULL))) {}
@@ -5682,6 +5698,13 @@ JoltJobSystem::Job *JoltJobSystem::Job::pop_completed() {
 	return prev_head;
 }
 
+void JoltJobSystem::Job::queue() {
+	AddRef();
+	_execute(this);
+}
+
+JoltJobSystem::Job::~Job() {}
+
 int JoltJobSystem::GetMaxConcurrency() const { return thread_count; }
 
 JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_color, const JPH::JobSystem::JobFunction &p_job_function, JPH::uint32 p_dependency_count) {
@@ -5731,20 +5754,21 @@ void JoltJobSystem::_reclaim_jobs() {
 }
 
 void JoltJobSystem::post_step() { _reclaim_jobs(); }
-void JoltJobSystem::Job::queue() {
-	AddRef();
-	_execute(this);
-}
+
 void JoltJobSystem::pre_step() {}
 JoltJobSystem::JoltJobSystem() {
 	thread_count = 1;
 	Init(JPH::cMaxPhysicsBarriers);
 	jobs.Init(2048, 2048);
 }
-JoltJobSystem::Job::~Job() {}
+
 #ifdef DEBUG_ENABLED
 void JoltJobSystem::flush_timings() {}
 #endif
+
+// ---------------------------------------------------------------------------
+// JoltLayers, Listeners, JoltSpace3D & PhysicsDirectSpaceState3D
+// ---------------------------------------------------------------------------
 
 // JoltLayers
 
@@ -7504,6 +7528,10 @@ constexpr float DEFAULT_SOLVER_BIAS = 0.0f;
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// JoltShape3D & Custom Jolt Shapes
+// ---------------------------------------------------------------------------
+
 String JoltShape3D::_owners_to_string() const {
 	const int owner_count = ref_counts_by_owner.size();
 
@@ -8108,7 +8136,7 @@ bool JoltShape3D::is_scale_valid(const Vector3 &p_scale, const Vector3 &p_valid_
 
 namespace {
 
-// --- JoltCustomDecoratedShape (user data) helpers ---
+// JoltCustomDecoratedShape (user data) helpers
 
 JPH::Shape *construct_override_user_data() {
 	return new JoltCustomDecoratedShape(JoltCustomShapeSubType::OVERRIDE_USER_DATA);
@@ -8147,7 +8175,7 @@ void cast_shape_vs_override_user_data(const JPH::ShapeCast &p_shape_cast, const 
 	JPH::CollisionDispatch::sCastShapeVsShapeLocalSpace(p_shape_cast, p_shape_cast_settings, shape->GetInnerShape(), p_scale, p_shape_filter, p_center_of_mass_transform2, p_sub_shape_id_creator1, p_sub_shape_id_creator2, p_collector);
 }
 
-// --- JoltCustomDecoratedShape (double sided) helpers ---
+// JoltCustomDecoratedShape (double sided) helpers
 
 JPH::Shape *construct_double_sided() {
 	return new JoltCustomDecoratedShape(JoltCustomShapeSubType::DOUBLE_SIDED);
@@ -8192,7 +8220,7 @@ void cast_shape_vs_double_sided(const JPH::ShapeCast &p_shape_cast, const JPH::S
 	JPH::CollisionDispatch::sCastShapeVsShapeLocalSpace(p_shape_cast, new_shape_cast_settings, shape->GetInnerShape(), p_scale, p_shape_filter, p_center_of_mass_transform2, p_sub_shape_id_creator1, p_sub_shape_id_creator2, p_collector);
 }
 
-// --- JoltCustomRayShape helpers ---
+// JoltCustomRayShape helpers
 
 class JoltCustomConvexSupport final : public JPH::ConvexShape::Support {
 public:
@@ -8308,13 +8336,11 @@ void collide_noop(const JPH::Shape *p_shape1, const JPH::Shape *p_shape2, JPH::V
 void cast_noop(const JPH::ShapeCast &p_shape_cast, const JPH::ShapeCastSettings &p_shape_cast_settings, const JPH::Shape *p_shape, JPH::Vec3Arg p_scale, const JPH::ShapeFilter &p_shape_filter, JPH::Mat44Arg p_center_of_mass_transform2, const JPH::SubShapeIDCreator &p_sub_shape_id_creator1, const JPH::SubShapeIDCreator &p_sub_shape_id_creator2, JPH::CastShapeCollector &p_collector) {
 }
 
-// --- JoltCustomMotionShape helpers ---
-
-
-
 } // namespace
 
-// --- JoltCustomDecoratedShape ---
+// ---------------------------------------------------------------------------
+// JoltCustomDecoratedShape & JoltCustomConvexShape
+// ---------------------------------------------------------------------------
 
 void JoltCustomDecoratedShape::register_types() {
 	{
@@ -8351,7 +8377,7 @@ void JoltCustomDecoratedShape::CastRay(const JPH::RayCast &p_ray, const JPH::Ray
 	return mInnerShape->CastRay(p_ray, p_ray_cast_settings, p_sub_shape_id_creator, p_collector, p_shape_filter);
 }
 
-// --- JoltCustomRayShape ---
+// JoltCustomConvexShape (ray)
 
 void JoltCustomConvexShape::register_type() {
 	JPH::ShapeFunctions &shape_functions = JPH::ShapeFunctions::sGet(JoltCustomShapeSubType::RAY);

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  display_server.h                                                      */
+/*  display_server.hh                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -455,7 +455,7 @@ enum AccessibilityScrollHint
 
 } // namespace DisplayServerEnums
 
-// Plain C buffered keyboard event shared by macOS and Web DisplayServer drivers.
+// Buffered keyboard event shared by macOS and Web DisplayServer drivers.
 struct DisplayServerKeyEvent
 {
 	DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
@@ -485,7 +485,7 @@ enum MouseMode : int;
 enum CursorShape : int;
 } // namespace InputClassEnums
 
-// Plain C queued text-to-speech utterance request shared across platform TTS drivers.
+// Queued text-to-speech utterance request shared across platform TTS drivers.
 struct TTSUtterance
 {
 	String text;
@@ -2077,8 +2077,7 @@ enum AccessibilityScrollHint {
 }; // namespace AccessibilityServerEnums
 
 /**
- * Plain C-style accessibility server state & API (replaces AccessibilityServerDriver /
- * AccessibilityServerAccessKit 77-method virtual inheritance hierarchy).
+ * Accessibility server state and API.
  */
 namespace AccessibilityServer
 {
@@ -2944,7 +2943,7 @@ public:
 
 private:
 
-	// Plain C stereo channel buffer and effect instance state for an AudioServer mix bus.
+	// Stereo channel buffer and effect instance state for an AudioServer mix bus.
 	struct BusChannel
 	{
 		bool used = false;
@@ -2955,7 +2954,7 @@ private:
 		uint64_t last_mix_with_audio = 0;
 	};
 
-	// Plain C audio effect slot attached to an AudioServer mix bus.
+	// Audio effect slot attached to an AudioServer mix bus.
 	struct BusEffect
 	{
 		Ref<AudioEffect> effect;
@@ -2963,7 +2962,7 @@ private:
 		uint64_t prof_time = 0;
 	};
 
-	// Plain C mix bus state (routing, solo/mute/bypass flags, channels, and effect chain).
+	// Mix bus state (routing, solo/mute/bypass flags, channels, and effect chain).
 	struct Bus
 	{
 		String name;
@@ -3481,10 +3480,9 @@ public:
 
 class OggPacketSequence;
 
-/*
- * Plain C-style tagged audio stream resource data type (replaces AudioStream /
- * AudioStreamGenerator / AudioStreamPolyphonic / AudioStreamWAV / AudioStreamMP3 /
- * AudioStreamOggVorbis / AudioStreamInteractive virtual inheritance hierarchy).
+/**
+ * Tagged audio stream resource supporting generator, polyphonic, WAV, MP3, Ogg Vorbis, and
+ * interactive streams.
  */
 class AudioStream final : public Resource
 {
@@ -3918,11 +3916,8 @@ public:
 	~AudioStream();
 };
 
-/*
- * Plain C-style tagged audio stream playback state (replaces AudioStreamPlayback /
- * AudioStreamPlaybackResampled / AudioStreamGeneratorPlayback / AudioStreamPlaybackPolyphonic /
- * AudioStreamPlaybackWAV / AudioStreamPlaybackCompressed / AudioStreamPlaybackInteractive
- * virtual inheritance hierarchy).
+/**
+ * Tagged audio stream playback state for active stream instances.
  */
 class AudioStreamPlayback final : public RefCounted
 {
@@ -5805,8 +5800,7 @@ public:
 };
 
 /**
- * Plain C-style tagged layered texture resource data type (replaces TextureLayered /
- * ImageTextureLayered / CompressedTextureLayered virtual inheritance hierarchy).
+ * Tagged layered texture resource supporting placeholder, runtime image, and compressed data.
  */
 class TextureLayered final : public Resource
 {
@@ -5844,7 +5838,7 @@ public:
 		FORMAT_BIT_HAS_MIPMAPS = 1 << 23,
 	};
 
-	// Plain C-style data record for placeholder layered textures (KIND_PLACEHOLDER).
+	// Placeholder layered texture state (KIND_PLACEHOLDER).
 	struct PlaceholderData
 	{
 		Size2i size = Size2i(1, 1);
@@ -5852,7 +5846,7 @@ public:
 		bool is_placeholder = false;
 	};
 
-	// Plain C-style data record for runtime image layered textures (KIND_IMAGE).
+	// Runtime image layered texture state (KIND_IMAGE).
 	struct ImageData
 	{
 		Image::Format format = Image::FORMAT_L8;
@@ -5862,7 +5856,7 @@ public:
 		bool mipmaps = false;
 	};
 
-	// Plain C-style data record for stream/file compressed layered textures (KIND_COMPRESSED).
+	// Stream/file compressed layered texture state (KIND_COMPRESSED).
 	struct CompressedData
 	{
 		String path_to_file;
@@ -5923,8 +5917,8 @@ class FastNoiseLite;
 class Gradient;
 
 /**
- * Plain C-style tagged 3D texture resource data type (replaces Texture3D / ImageTexture3D /
- * CompressedTexture3D / NoiseTexture3D virtual inheritance hierarchy).
+ * Tagged 3D texture resource supporting placeholder, runtime image, compressed, and procedural
+ * noise data.
  */
 class Texture3D final : public Resource
 {
@@ -5956,14 +5950,14 @@ public:
 		FORMAT_BIT_HAS_MIPMAPS = 1 << 23,
 	};
 
-	// Plain C-style data record for placeholder 3D textures (KIND_PLACEHOLDER).
+	// Placeholder 3D texture state (KIND_PLACEHOLDER).
 	struct PlaceholderData
 	{
 		Vector3i size = Vector3i(1, 1, 1);
 		bool is_placeholder = false;
 	};
 
-	// Plain C-style data record for runtime image 3D textures (KIND_IMAGE).
+	// Runtime image 3D texture state (KIND_IMAGE).
 	struct ImageData
 	{
 		Image::Format format = Image::FORMAT_L8;
@@ -5974,7 +5968,7 @@ public:
 		bool images_stored = false;
 	};
 
-	// Plain C-style data record for stream/file compressed 3D textures (KIND_COMPRESSED).
+	// Stream/file compressed 3D texture state (KIND_COMPRESSED).
 	struct CompressedData
 	{
 		String path_to_file;
@@ -5985,8 +5979,7 @@ public:
 		bool mipmaps = false;
 	};
 
-	// Plain C-style data record for procedural 3D noise textures (KIND_NOISE; defined in
-	// servers/media_image_modules.cpp).
+	// Procedural 3D noise texture state (KIND_NOISE; defined in servers/media_image_modules.cc).
 	struct NoiseData;
 
 private:
@@ -6071,8 +6064,7 @@ struct Glyph;
 			   (((uint32_t)(m_c3)&0xff) << 8) | ((uint32_t)(m_c4)&0xff)))
 
 /**
- * Plain C-style tagged text server data type (replaces TextServer : RefCounted /
- * TextServerAdvanced 225-method virtual inheritance hierarchy).
+ * Tagged text server supporting dummy and ICU/HarfBuzz/FreeType shaping backends.
  */
 struct TextServer
 {
@@ -6660,7 +6652,7 @@ using CaretInfo = TextServer::CaretInfo;
 
 namespace TextServerManager
 {
-// Plain C-style text server registry state.
+// Text server registry state.
 struct Data
 {
 	TextServer* primary = nullptr;
@@ -6698,8 +6690,7 @@ class TextLine;
 class TextParagraph;
 
 /**
- * Plain C-style tagged font resource data type (replaces Font / FontFile / FontVariation /
- * SystemFont 198-method virtual inheritance hierarchy).
+ * Tagged font resource supporting font files, variations, and OS system font lookups.
  */
 class Font final : public Resource
 {
@@ -6711,7 +6702,7 @@ public:
 		KIND_SYSTEM = 2,
 	};
 
-	// Plain C-style data record for raw / dynamic / bitmap font files (KIND_FILE & shared settings).
+	// Font file data and rendering settings (KIND_FILE & shared settings).
 	struct FileData
 	{
 		const uint8_t* data_ptr = nullptr;
@@ -6744,7 +6735,7 @@ public:
 		mutable Vector<RID> rids;
 	};
 
-	// Plain C-style data record for font variations (KIND_VARIATION).
+	// Font variation parameters (KIND_VARIATION).
 	struct VariationData
 	{
 		mutable Ref<Font> theme_font;
@@ -6758,7 +6749,7 @@ public:
 		Vector<Color> custom_colors;
 	};
 
-	// Plain C-style data record for OS system font lookups (KIND_SYSTEM).
+	// OS system font lookup state (KIND_SYSTEM).
 	struct SystemData
 	{
 		PackedStringArray names;

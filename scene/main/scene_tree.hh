@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_tree.h                                                          */
+/*  scene_tree.hh                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -1544,7 +1544,7 @@ public:
 #include "core/io/net_socket.hh"
 #include "core/io/ip.hh"
 
-/* Plain C-style text resource reader state. */
+// Text resource parser and loader state.
 struct ResourceLoaderText
 {
 	enum
@@ -2690,7 +2690,7 @@ public:
 		MAX_BLEND_POINTS = 64
 	};
 
-	// Plain C-style data record for leaf / operator blend nodes (KIND_BLEND_NODE).
+	// Leaf and operator blend node state (KIND_BLEND_NODE).
 	struct BlendNodeData
 	{
 		NodeType node_type = NODE_ANIMATION;
@@ -2743,7 +2743,7 @@ public:
 		bool pending_update = false;
 	};
 
-	// Plain C-style data record for blend tree graphs (KIND_BLEND_TREE).
+	// Blend tree graph state (KIND_BLEND_TREE).
 	struct BlendTreeData
 	{
 		struct TreeNodeEntry
@@ -2757,7 +2757,7 @@ public:
 		Vector2 graph_offset;
 	};
 
-	// Plain C-style data record for 1D and 2D blend spaces (KIND_BLEND_SPACE_1D, KIND_BLEND_SPACE_2D).
+	// 1D and 2D blend space state (KIND_BLEND_SPACE_1D, KIND_BLEND_SPACE_2D).
 	struct BlendSpaceData
 	{
 		struct BlendPoint
@@ -2789,7 +2789,7 @@ public:
 		bool is_contain_invalid_point = false;
 	};
 
-	// Plain C-style data record for animation state machines (KIND_STATE_MACHINE).
+	// Animation state machine graph and transition state (KIND_STATE_MACHINE).
 	struct StateMachineData
 	{
 		struct StateEntry
@@ -3180,9 +3180,8 @@ struct AnimationNodeInstance
 	// Multiple AnimationNodeInstances can share the same resource btw.
 	Ref<AnimationNode> resource;
 
-	// TODO: these fields are like only used during initialization, or editor, or already slow
-	// paths. Consider moving them out of this struct.
-	// AnimationNodeInstance *parent = nullptr;
+	// TODO: these fields are only used during initialization, editor, or slow paths;
+	// consider moving them out of this struct.
 	String path; // e.g. "parameters/node_name/sub_node_name/"
 
 #ifdef ENABLE_ACTIVITY_TRACKING
@@ -7085,7 +7084,7 @@ public:
 		SHAPE_CROSS,
 	};
 
-	// Plain C-style data record for multi-surface vertex-array meshes (KIND_ARRAY).
+	// Multi-surface vertex-array mesh state (KIND_ARRAY).
 	struct ArrayData
 	{
 		struct Surface
@@ -7110,14 +7109,14 @@ public:
 		bool surface_index_0 = false;
 	};
 
-	// Plain C-style data record for lightweight placeholder meshes (KIND_PLACEHOLDER).
+	// Lightweight placeholder mesh state (KIND_PLACEHOLDER).
 	struct PlaceholderData
 	{
 		RID rid;
 		AABB aabb;
 	};
 
-	// Plain C-style data record for immediate-mode dynamic geometry meshes (KIND_IMMEDIATE).
+	// Immediate-mode dynamic geometry mesh state (KIND_IMMEDIATE).
 	struct ImmediateData
 	{
 		struct Surface
@@ -7158,7 +7157,7 @@ public:
 		Vector<uint8_t> surface_attribute_create_cache;
 	};
 
-	// Plain C-style data record for 3D extruded text state (optional sub-state of KIND_PRIMITIVE MESH_TEXT).
+	// 3D extruded text state for KIND_PRIMITIVE (MESH_TEXT).
 	struct TextMeshState
 	{
 		RID text_rid;
@@ -7190,7 +7189,7 @@ public:
 		bool dirty_cache = true;
 	};
 
-	// Plain C-style data record for parameterized procedural primitive meshes (KIND_PRIMITIVE).
+	// Parameterized procedural primitive mesh state (KIND_PRIMITIVE).
 	struct PrimitiveData
 	{
 		MeshType mesh_type = MESH_BOX;

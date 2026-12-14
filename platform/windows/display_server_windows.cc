@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  display_server_windows.cpp                                            */
+/*  display_server_windows.cc                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -63,34 +63,9 @@ extern "C" {
 #define WM_POINTERUPDATE 0x0245
 #endif
 
-// === Merged from platform/windows/display_server_windows.cpp ===
-/*                         This file is part of:                          */
-/*                            VOLTAIRE ENGINE                             */
-/*                https://github.com/BendyLand/Voltaire                   */
-/**************************************************************************/
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// DisplayServerWindows
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 
@@ -402,6 +377,10 @@ void DisplayServerWindows::_register_raw_input_devices(DisplayServerEnums::Windo
 		use_raw_input = false;
 	}
 }
+
+// ---------------------------------------------------------------------------
+// TTS & Native File Dialogs
+// ---------------------------------------------------------------------------
 
 void DisplayServerWindows::initialize_tts() const {
 	TTS_Windows::initialize();
@@ -976,6 +955,10 @@ void DisplayServerWindows::beep() const {
 	MessageBeep(MB_OK);
 }
 
+// ---------------------------------------------------------------------------
+// Mouse & Pointer Mode
+// ---------------------------------------------------------------------------
+
 void DisplayServerWindows::_mouse_update_mode() {
 	_THREAD_SAFE_METHOD_
 
@@ -1080,6 +1063,10 @@ uint32_t DisplayServerWindows::mouse_get_button_state() const {
 
 	return last_button_state;
 }
+
+// ---------------------------------------------------------------------------
+// Clipboard
+// ---------------------------------------------------------------------------
 
 void DisplayServerWindows::clipboard_set(const String &p_text) {
 	_THREAD_SAFE_METHOD_
@@ -1245,6 +1232,10 @@ bool DisplayServerWindows::clipboard_has_image() const {
 	UINT png_format = RegisterClipboardFormatA("PNG");
 	return ((png_format && IsClipboardFormatAvailable(png_format)) || IsClipboardFormatAvailable(CF_DIB));
 }
+
+// ---------------------------------------------------------------------------
+// Screen & Monitor Management
+// ---------------------------------------------------------------------------
 
 using MonitorEnumData = std::tuple<int, int, HMONITOR, Point2, Size2, Rect2i, Vector<DISPLAYCONFIG_PATH_INFO>, Vector<DISPLAYCONFIG_MODE_INFO>, float, int>;
 static inline MonitorEnumData make_monitor_enum_data() {
@@ -1796,6 +1787,10 @@ void DisplayServerWindows::screen_set_keep_on(bool p_enable) {
 bool DisplayServerWindows::screen_is_kept_on() const {
 	return keep_screen_on;
 }
+
+// ---------------------------------------------------------------------------
+// Window Management
+// ---------------------------------------------------------------------------
 
 Vector<DisplayServerEnums::WindowID> DisplayServerWindows::get_window_list() const {
 	_THREAD_SAFE_METHOD_
@@ -3125,6 +3120,10 @@ bool DisplayServerWindows::can_any_window_draw() const {
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// Accessibility, IME, Cursors & Process Embedding
+// ---------------------------------------------------------------------------
+
 int DisplayServerWindows::accessibility_should_increase_contrast() const {
 	HIGHCONTRASTA hc;
 	hc.cbSize = sizeof(HIGHCONTRAST);
@@ -3981,6 +3980,10 @@ Error DisplayServerWindows::dialog_input_text(String p_title, String p_descripti
 	}
 	return result;
 }
+
+// ---------------------------------------------------------------------------
+// Keyboard Layouts, Event Pumping, Icons, Status Indicators & HDR
+// ---------------------------------------------------------------------------
 
 int DisplayServerWindows::keyboard_get_layout_count() const {
 	return GetKeyboardLayoutList(0, nullptr);
@@ -5286,6 +5289,10 @@ uint32_t DisplayServerWindows::_get_mods() const {
 
 	return mask;
 }
+
+// ---------------------------------------------------------------------------
+// Win32 WndProc, Input Processing & OpenGL/Vulkan Window Contexts
+// ---------------------------------------------------------------------------
 
 LRESULT DisplayServerWindows::MouseProc(int code, WPARAM wParam, LPARAM lParam) {
 	_THREAD_SAFE_METHOD_
@@ -8222,6 +8229,10 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 	Input::set_event_dispatch_function(_dispatch_input_events);
 }
 
+// ---------------------------------------------------------------------------
+// Display Server Creation & Registration
+// ---------------------------------------------------------------------------
+
 Vector<String> DisplayServerWindows::get_rendering_drivers_func() {
 	Vector<String> drivers;
 
@@ -8400,7 +8411,10 @@ DisplayServerWindows::~DisplayServerWindows() {
 }
 
 
-// --- Merged from platform/windows/gl_manager_windows_native.cpp ---
+// ---------------------------------------------------------------------------
+// OpenGL Context Management (GLManagerNative_Windows & WGL Detection)
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
@@ -8945,7 +8959,6 @@ GLManagerNative_Windows::~GLManagerNative_Windows() {
 #endif
 
 
-// --- Merged from platform/windows/wgl_detect_version.cpp ---
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
 
 #include "servers/display/display_server.hh"
@@ -9110,7 +9123,10 @@ Dictionary detect_wgl() {
 #endif // WINDOWS_ENABLED && GLES3_ENABLED
 
 
-// --- Merged from platform/windows/rendering_context_driver_vulkan_windows.cpp ---
+// ---------------------------------------------------------------------------
+// Vulkan Context (RenderingContextDriverVulkanWindows)
+// ---------------------------------------------------------------------------
+
 #if defined(WINDOWS_ENABLED) && defined(VULKAN_ENABLED)
 
 #include "servers/display/display_server.hh"
@@ -9142,7 +9158,10 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 #endif // WINDOWS_ENABLED && VULKAN_ENABLED
 
 
-// --- Merged from platform/windows/drop_target_windows.cpp ---
+// ---------------------------------------------------------------------------
+// Clipboard & Drag-and-Drop (DropTargetWindows)
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 
 #include "core/io/net_socket.hh"
@@ -9491,7 +9510,10 @@ HRESULT STDMETHODCALLTYPE DropTargetWindows::Drop(IDataObject *pDataObj, DWORD g
 }
 
 
-// --- Merged from platform/windows/gl_manager_windows_angle.cpp ---
+// ---------------------------------------------------------------------------
+// ANGLE OpenGL Context (GLManagerANGLE_Windows)
+// ---------------------------------------------------------------------------
+
 #if defined(ANGLE_ENABLED)
 #include "servers/display/display_server.hh"
 

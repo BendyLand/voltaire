@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_rd_storage.cpp                                              */
+/*  rendering_rd_storage.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -56,6 +56,10 @@
 #include "scene/main/scene_tree.hh"
 
 #define ENABLE_SHADER_CACHE 1
+
+// ---------------------------------------------------------------------------
+// ShaderRD
+// ---------------------------------------------------------------------------
 
 void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 {
@@ -1239,6 +1243,10 @@ void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
 #define ERR_RENDER_THREAD_GUARD_V(m_ret)                                                           \
 	ERR_FAIL_COND_V_MSG(                                                                           \
 		data->render_thread_id != Thread::get_caller_id(), (m_ret), ERR_RENDER_THREAD_MSG);
+
+// ---------------------------------------------------------------------------
+// RenderingDevice
+// ---------------------------------------------------------------------------
 
 static String _get_device_vendor_name(const RenderingContextDriver::Device& p_device)
 {
@@ -4343,7 +4351,7 @@ RID RenderingDevice::index_array_create(
 	return id;
 }
 
-// Keep the values in sync with the `UniformType` enum (file rendering_device_commons.h).
+// Keep the values in sync with the `RenderingDeviceCommons::UniformType` enum.
 static const char* SHADER_UNIFORM_NAMES[RDC::UNIFORM_TYPE_MAX] = {
 	"Sampler",
 	"CombinedSampler", // UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
@@ -5530,21 +5538,6 @@ void RenderingDevice::compute_list_bind_uniform_set(
 	data->compute_list.st_set_bound[p_index] = false; // Needs rebind.
 	data->compute_list.st_set_uniform_set_format[p_index] = std::get<0>(*uniform_set);
 	data->compute_list.st_set_uniform_set[p_index] = p_uniform_set;
-
-#if 0
-	{ // Validate that textures bound are not attached as framebuffer bindings.
-		uint32_t attachable_count = std::get<4>(*uniform_set).size();
-		const RID *attachable_ptr = std::get<4>(*uniform_set).ptr();
-		uint32_t bound_count = draw_list_bound_textures.size();
-		const RID *bound_ptr = draw_list_bound_textures.ptr();
-		for (uint32_t i = 0; i < attachable_count; i++) {
-			for (uint32_t j = 0; j < bound_count; j++) {
-				ERR_FAIL_COND_MSG(attachable_ptr[i] == bound_ptr[j],
-						"Attempted to use the same texture in framebuffer attachment and a uniform set, this is not allowed.");
-			}
-		}
-	}
-#endif
 }
 
 void RenderingDevice::compute_list_set_push_constant(

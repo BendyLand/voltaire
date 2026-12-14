@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  file_access.h                                                         */
+/*  file_access.hh                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -31,11 +31,17 @@
 
 #pragma once
 
-// --- Folded from core/io/compression.h ---
+#include "core/io/ip.hh"
+#include "core/os/memory.hh"
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
 
+#include <cstdint>
 #include <zlib.h>
+
+// ---------------------------------------------------------------------------
+// Compression
+// ---------------------------------------------------------------------------
 
 namespace Compression
 {
@@ -60,37 +66,18 @@ namespace Compression
 	int decompress_dynamic(Vector<uint8_t> *p_dst_vect, int64_t p_max_dst_size, const uint8_t *p_src, int64_t p_src_size, Mode p_mode);
 } // namespace Compression
 
-// --- Folded from core/io/delta_encoding.h ---
-#include "core/string/ustring.hh"
-
-#include <cstdint>
-
-template <typename T>
-class Vector;
+// ---------------------------------------------------------------------------
+// DeltaEncoding
+// ---------------------------------------------------------------------------
 
 namespace DeltaEncoding {
 Error encode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_new_data, Vector<uint8_t> &r_delta, int p_compression_level = 19);
 Error decode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_delta, Vector<uint8_t> &r_new_data);
 } // namespace DeltaEncoding
 
-// --- End core/io/delta_encoding.h ---
-
-
-// --- Folded from core/io/pck_packer.h ---
-#include "core/io/ip.hh"
-
-class FileAccess;
-
-
-
-
-// --- End core/io/pck_packer.h ---
-// --- End core/io/compression.h ---
-#include "core/typedefs.hh"
-#include "core/os/memory.hh"
-#include "core/string/ustring.hh"
-#include "core/typedefs.hh"
-#include "core/io/ip.hh"
+// ---------------------------------------------------------------------------
+// FileAccess
+// ---------------------------------------------------------------------------
 
 /**
  * Multi-Platform abstraction for accessing to files.
@@ -394,8 +381,10 @@ public:
 	virtual ~FileAccess();
 };
 
-// --- Folded from core/io/zip_io.h ---
-// This file serves as the Godot interface to minizip.
+// ---------------------------------------------------------------------------
+// Zip I/O (minizip Bridge)
+// ---------------------------------------------------------------------------
+
 #include <thirdparty/minizip/unzip.h> // IWYU pragma: export
 #include <thirdparty/minizip/zip.h> // IWYU pragma: export
 
@@ -403,8 +392,6 @@ public:
 int godot_unzip_get_current_file_info(unzFile p_zip_file, unz_file_info64 &r_file_info, String &r_filepath);
 // Try to locate the file in the archive specified by the filepath (works with large paths and Unicode).
 int godot_unzip_locate_file(unzFile p_zip_file, const String &p_filepath, bool p_case_sensitive = true);
-
-//
 
 void *zipio_open(voidpf p_opaque, const char *p_fname, int p_mode);
 uLong zipio_read(voidpf p_opaque, voidpf p_stream, void *p_buf, uLong p_size);

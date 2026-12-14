@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  linuxbsd_display_drivers.h                                            */
+/*  linuxbsd_display_drivers.hh                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -4320,7 +4320,9 @@ int initialize_xrender(int verbose);
 #endif // VOLTAIRE_LINUXBSD_X11_HEADERS
 
 #ifdef VOLTAIRE_LINUXBSD_WAYLAND_HEADERS
-// --- Inlined from platform/linuxbsd/wayland/display_server_wayland.h ---
+// ---------------------------------------------------------------------------
+// DisplayServerWayland
+// ---------------------------------------------------------------------------
 #ifdef WAYLAND_ENABLED
 
 #include "core/os/os.hh"

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  typedefs.h                                                            */
+/*  typedefs.hh                                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -53,7 +53,11 @@ static_assert(__cplusplus >= 201703L, "Minimum of C++17 required.");
 #include <memory>
 #include <type_traits>
 #include <utility>
-// --- Inlined/Folded from core/error/error_list.h ---
+
+// ---------------------------------------------------------------------------
+// Error Codes
+// ---------------------------------------------------------------------------
+
 /** Error List. Please never compare an error against FAILED
  * Either do result != OK , or !result. This way, Error fail
  * values can be more detailed in the future.
@@ -437,8 +441,9 @@ inline constexpr bool is_fully_defined_v<T, std::void_t<decltype(sizeof(T))>> = 
 #define _VLTR_VARNAME_CONCAT_(m_a, m_b, m_c) _VLTR_VARNAME_CONCAT_A_(m_a, m_b, m_c)
 #define VLTR_UNIQUE_NAME(m_name) _VLTR_VARNAME_CONCAT_(m_name, _, __COUNTER__)
 
-// --- Folded from core/error/error_macros.h ---
-
+// ---------------------------------------------------------------------------
+// Error Reporting & Assertion Macros
+// ---------------------------------------------------------------------------
 
 class String;
 
@@ -508,12 +513,7 @@ _NO_INLINE_ void _err_print_index_error(const char* p_function, const char* p_fi
 	const String& p_message, bool p_editor_notify = false, bool p_fatal = false);
 _NO_INLINE_ void _err_flush_stdout();
 
-#ifdef __GNUC__
-// #define FUNCTION_STR __PRETTY_FUNCTION__ - too annoying
 #define FUNCTION_STR __FUNCTION__
-#else
-#define FUNCTION_STR __FUNCTION__
-#endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
 /**
@@ -1377,11 +1377,12 @@ _NO_INLINE_ void _err_flush_stdout();
 
 #define PHYSICS_INTERPOLATION_WARNING(m_string)                                                    \
 	_physics_interpolation_warning(FUNCTION_STR, __FILE__, __LINE__, ObjectID(UINT64_MAX), m_string)
-// --- End core/error/error_macros.h ---
 
-// --- Folded from core/math/math_defs.h ---
+// ---------------------------------------------------------------------------
+// Math Constants & Layout Enums
+// ---------------------------------------------------------------------------
+
 #include <limits>
-
 
 namespace Math
 {
@@ -1518,12 +1519,10 @@ using int_alt_t = std::conditional_t<std::is_same_v<int64_t, long>, long long, l
 using uint_alt_t =
 	std::conditional_t<std::is_same_v<uint64_t, unsigned long>, unsigned long long, unsigned long>;
 } // namespace Math
-// --- End core/math/math_defs.h ---
 
-// --- Folded from core/math/math_funcs.h ---
-
-
-
+// ---------------------------------------------------------------------------
+// Scalar Math Functions
+// ---------------------------------------------------------------------------
 
 #include <cmath>
 
@@ -2298,12 +2297,13 @@ _ALWAYS_INLINE_ float snap_scalar_separation(float p_offset, float p_step, float
 }
 
 }; // namespace Math
-// --- End core/math/math_funcs.h ---
 
-// --- Folded from core/version.h ---
+// ---------------------------------------------------------------------------
+// Engine Version Macros
+// ---------------------------------------------------------------------------
+
 #include "core/version_generated.gen.h" // IWYU pragma: export
 
-// Copied from typedefs.h to stay lean.
 #ifndef _STR
 #define _STR(m_x) #m_x
 #define _MKSTR(m_x) _STR(m_x)
@@ -2378,4 +2378,3 @@ extern const unsigned long long VLTR_VERSION_TIMESTAMP;
 #define VERSION_HASH VLTR_VERSION_HASH
 #define VERSION_TIMESTAMP VLTR_VERSION_TIMESTAMP
 #endif // DISABLE_DEPRECATED
-// --- End core/version.h ---

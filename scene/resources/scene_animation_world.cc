@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_animation_world.cpp                                           */
+/*  scene_animation_world.cc                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,7 +55,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Animation
+// ---------------------------------------------------------------------------
 
 void Animation::reset_state() { clear(); }
 
@@ -2008,10 +2010,6 @@ void Animation::optimize(
 
 #define print_animc(m_str)
 
-// #define print_animc(m_str) print_line(m_str);
-
-
-
 Vector3i Animation::_compress_key(
 	uint32_t p_track, const AABB& p_bounds, int32_t p_key, float p_time)
 {
@@ -2618,8 +2616,6 @@ void Animation::compress(uint32_t p_page_size, uint32_t p_fps, float p_split_tol
 
 real_t Animation::track_get_key_transition(int p_track, int p_key_idx) const { return 0.0; }
 
-// --- animation.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 Vector3 Animation::_position_track_interpolate_bind_compat_86629(int p_track, double p_time) const
 {
@@ -2654,9 +2650,9 @@ int Animation::_track_find_key_bind_compat_92861(
 #undef print_animc
 #endif
 
-// --- animation_library.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// AnimationLibrary
+// ---------------------------------------------------------------------------
 
 bool AnimationLibrary::is_valid_animation_name(const String& p_name)
 {
@@ -2712,9 +2708,9 @@ void AnimationLibrary::get_argument_options(
 {
 }
 
-// --- bone_map.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// BoneMap
+// ---------------------------------------------------------------------------
 
 Ref<SkeletonProfile> BoneMap::get_profile() const { return profile; }
 
@@ -2798,9 +2794,9 @@ BoneMap::~BoneMap() {}
 
 void BoneMap::set_skeleton_bone_name(String const&, String const&) {}
 
-// --- skeleton_profile.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// SkeletonProfile
+// ---------------------------------------------------------------------------
 
 String SkeletonProfile::get_root_bone() { return root_bone; }
 
@@ -3312,8 +3308,6 @@ SkeletonProfile::SkeletonProfile(bool p_humanoid)
 
 SkeletonProfile::~SkeletonProfile() {}
 
-//////////////////////////////////////
-
 void SkeletonProfile::set_reference_pose(int, Transform3D const&) {}
 
 void SkeletonProfile::set_handle_offset(int, Vector2 const&) {}
@@ -3326,774 +3320,12 @@ void SkeletonProfile::set_bone_parent(int, String const&) {}
 
 void SkeletonProfile::set_bone_name(int, String const&) {}
 
-#include "servers/display/display_server.hh"
-
-Mutex Material::sky_shader_mutex;
-RID Material::procedural_shader_cache[4];
-RID Material::panorama_shader_cache[2];
-RID Material::physical_shader_cache[4];
-RID Material::fog_shader;
-
-void Material::set_mode(Mode p_mode)
-{
-	if (!sky_state || sky_state->mode == p_mode) {
-		return;
-	}
-	sky_state->mode = p_mode;
-	if (sky_state->shader_set && _get_material().is_valid() && Renderer::data) {
-		sky_state->shader_set = false;
-		Renderer::material_set_shader(_get_material(), get_shader_rid());
-		sky_state->shader_set = true;
-	}
-}
-
-// Procedural sky
-
-void Material::set_sky_top_color(const Color& p_sky_top)
-{
-	if (sky_state) {
-		sky_state->sky_top_color = p_sky_top;
-	}
-}
-
-Color Material::get_sky_top_color() const
-{
-	return sky_state ? sky_state->sky_top_color : Color(0.385, 0.454, 0.55);
-}
-
-void Material::set_sky_horizon_color(const Color& p_sky_horizon)
-{
-	if (sky_state) {
-		sky_state->sky_horizon_color = p_sky_horizon;
-	}
-}
-
-Color Material::get_sky_horizon_color() const
-{
-	return sky_state ? sky_state->sky_horizon_color : Color(0.6463, 0.6558, 0.6708);
-}
-
-void Material::set_sky_curve(float p_curve)
-{
-	if (sky_state) {
-		sky_state->sky_curve = p_curve;
-	}
-}
-
-float Material::get_sky_curve() const { return sky_state ? sky_state->sky_curve : 0.15f; }
-
-void Material::set_sky_energy_multiplier(float p_multiplier)
-{
-	if (sky_state) {
-		sky_state->sky_energy_multiplier = p_multiplier;
-	}
-}
-
-float Material::get_sky_energy_multiplier() const
-{
-	return sky_state ? sky_state->sky_energy_multiplier : 1.0f;
-}
-
-void Material::set_sky_cover(const Ref<Texture2D>& p_sky_cover)
-{
-	if (!sky_state) {
-		return;
-	}
-	sky_state->sky_cover = p_sky_cover;
-	if (sky_state->mode == MODE_PROCEDURAL && Renderer::data) {
-		_update_procedural_shader(sky_state->use_debanding, sky_state->sky_cover.is_valid());
-		if (sky_state->shader_set && _get_material().is_valid()) {
-			Renderer::material_set_shader(_get_material(), _get_procedural_shader_cache());
-		}
-	}
-}
-
-Ref<Texture2D> Material::get_sky_cover() const
-{
-	return sky_state ? sky_state->sky_cover : Ref<Texture2D>();
-}
-
-void Material::set_sky_cover_modulate(const Color& p_sky_cover_modulate)
-{
-	if (sky_state) {
-		sky_state->sky_cover_modulate = p_sky_cover_modulate;
-	}
-}
-
-Color Material::get_sky_cover_modulate() const
-{
-	return sky_state ? sky_state->sky_cover_modulate : Color(1, 1, 1);
-}
-
-void Material::set_ground_bottom_color(const Color& p_ground_bottom)
-{
-	if (sky_state) {
-		sky_state->ground_bottom_color = p_ground_bottom;
-	}
-}
-
-Color Material::get_ground_bottom_color() const
-{
-	return sky_state ? sky_state->ground_bottom_color : Color(0.2, 0.169, 0.133);
-}
-
-void Material::set_ground_horizon_color(const Color& p_ground_horizon)
-{
-	if (sky_state) {
-		sky_state->ground_horizon_color = p_ground_horizon;
-	}
-}
-
-Color Material::get_ground_horizon_color() const
-{
-	return sky_state ? sky_state->ground_horizon_color : Color(0.6463, 0.6558, 0.6708);
-}
-
-void Material::set_ground_curve(float p_curve)
-{
-	if (sky_state) {
-		sky_state->ground_curve = p_curve;
-	}
-}
-
-float Material::get_ground_curve() const { return sky_state ? sky_state->ground_curve : 0.02f; }
-
-void Material::set_ground_energy_multiplier(float p_energy)
-{
-	if (sky_state) {
-		sky_state->ground_energy_multiplier = p_energy;
-	}
-}
-
-float Material::get_ground_energy_multiplier() const
-{
-	return sky_state ? sky_state->ground_energy_multiplier : 1.0f;
-}
-
-void Material::set_sun_angle_max(float p_angle)
-{
-	if (sky_state) {
-		sky_state->sun_angle_max = p_angle;
-	}
-}
-
-float Material::get_sun_angle_max() const { return sky_state ? sky_state->sun_angle_max : 30.0f; }
-
-void Material::set_sun_curve(float p_curve)
-{
-	if (sky_state) {
-		sky_state->sun_curve = p_curve;
-	}
-}
-
-float Material::get_sun_curve() const { return sky_state ? sky_state->sun_curve : 0.15f; }
-
-// Shared sky
-
-void Material::set_use_debanding(bool p_use_debanding)
-{
-	if (!sky_state) {
-		return;
-	}
-	sky_state->use_debanding = p_use_debanding;
-	if (!Renderer::data) {
-		return;
-	}
-	if (sky_state->mode == MODE_PROCEDURAL) {
-		_update_procedural_shader(sky_state->use_debanding, sky_state->sky_cover.is_valid());
-		if (sky_state->shader_set && _get_material().is_valid()) {
-			Renderer::material_set_shader(_get_material(), _get_procedural_shader_cache());
-		}
-	}
-	else if (sky_state->mode == MODE_PHYSICAL) {
-		_update_physical_shader(sky_state->use_debanding, sky_state->night_sky.is_valid());
-		if (sky_state->shader_set && _get_material().is_valid()) {
-			Renderer::material_set_shader(_get_material(), _get_physical_shader_cache());
-		}
-	}
-}
-
-bool Material::get_use_debanding() const { return sky_state ? sky_state->use_debanding : true; }
-
-void Material::set_energy_multiplier(float p_multiplier)
-{
-	if (sky_state) {
-		sky_state->energy_multiplier = p_multiplier;
-	}
-}
-
-float Material::get_energy_multiplier() const
-{
-	return sky_state ? sky_state->energy_multiplier : 1.0f;
-}
-
-void Material::set_exposure_value(float p_exposure)
-{
-	set_energy_multiplier(Math::pow(2.0f, p_exposure));
-}
-
-float Material::get_exposure_value() const
-{
-	return Math::log(get_energy_multiplier()) / Math::log(2.0f);
-}
-
-// Panorama sky
-
-void Material::set_panorama(const Ref<Texture2D>& p_panorama)
-{
-	if (sky_state) {
-		sky_state->panorama = p_panorama;
-	}
-}
-
-Ref<Texture2D> Material::get_panorama() const
-{
-	return sky_state ? sky_state->panorama : Ref<Texture2D>();
-}
-
-void Material::set_filtering_enabled(bool p_enabled)
-{
-	if (!sky_state) {
-		return;
-	}
-	sky_state->filter = p_enabled;
-	if (sky_state->mode == MODE_PANORAMA && Renderer::data) {
-		_update_panorama_shader(sky_state->filter);
-		if (sky_state->shader_set && _get_material().is_valid()) {
-			Renderer::material_set_shader(
-				_get_material(), panorama_shader_cache[int(sky_state->filter)]);
-		}
-	}
-}
-
-bool Material::is_filtering_enabled() const { return sky_state ? sky_state->filter : true; }
-
-// Physical sky
-
-void Material::set_rayleigh_coefficient(float p_rayleigh)
-{
-	if (sky_state) {
-		sky_state->rayleigh = p_rayleigh;
-	}
-}
-
-float Material::get_rayleigh_coefficient() const { return sky_state ? sky_state->rayleigh : 2.0f; }
-
-void Material::set_rayleigh_color(Color p_rayleigh_color)
-{
-	if (sky_state) {
-		sky_state->rayleigh_color = p_rayleigh_color;
-	}
-}
-
-Color Material::get_rayleigh_color() const
-{
-	return sky_state ? sky_state->rayleigh_color : Color(0.3, 0.405, 0.6);
-}
-
-void Material::set_turbidity(float p_turbidity)
-{
-	if (sky_state) {
-		sky_state->turbidity = p_turbidity;
-	}
-}
-
-float Material::get_turbidity() const { return sky_state ? sky_state->turbidity : 10.0f; }
-
-void Material::set_mie_coefficient(float p_mie)
-{
-	if (sky_state) {
-		sky_state->mie = p_mie;
-	}
-}
-
-float Material::get_mie_coefficient() const { return sky_state ? sky_state->mie : 0.005f; }
-
-void Material::set_mie_eccentricity(float p_eccentricity)
-{
-	if (sky_state) {
-		sky_state->mie_eccentricity = p_eccentricity;
-	}
-}
-
-float Material::get_mie_eccentricity() const
-{
-	return sky_state ? sky_state->mie_eccentricity : 0.8f;
-}
-
-void Material::set_mie_color(Color p_mie_color)
-{
-	if (sky_state) {
-		sky_state->mie_color = p_mie_color;
-	}
-}
-
-Color Material::get_mie_color() const
-{
-	return sky_state ? sky_state->mie_color : Color(0.69, 0.729, 0.812);
-}
-
-void Material::set_sun_disk_scale(float p_sun_disk_scale)
-{
-	if (sky_state) {
-		sky_state->sun_disk_scale = p_sun_disk_scale;
-	}
-}
-
-float Material::get_sun_disk_scale() const { return sky_state ? sky_state->sun_disk_scale : 1.0f; }
-
-void Material::set_ground_color(Color p_ground_color)
-{
-	if (sky_state) {
-		sky_state->ground_color = p_ground_color;
-	}
-}
-
-Color Material::get_ground_color() const
-{
-	return sky_state ? sky_state->ground_color : Color(0.1, 0.07, 0.034);
-}
-
-void Material::set_night_sky(const Ref<Texture2D>& p_night_sky)
-{
-	if (!sky_state) {
-		return;
-	}
-	sky_state->night_sky = p_night_sky;
-	if (sky_state->mode == MODE_PHYSICAL && Renderer::data) {
-		_update_physical_shader(sky_state->use_debanding, sky_state->night_sky.is_valid());
-		if (sky_state->shader_set && _get_material().is_valid()) {
-			Renderer::material_set_shader(_get_material(), _get_physical_shader_cache());
-		}
-	}
-}
-
-Ref<Texture2D> Material::get_night_sky() const
-{
-	return sky_state ? sky_state->night_sky : Ref<Texture2D>();
-}
-
-// Fog
-
-void Material::set_density(float p_density)
-{
-	if (sky_state) {
-		sky_state->density = p_density;
-	}
-}
-
-float Material::get_density() const { return sky_state ? sky_state->density : 1.0f; }
-
-void Material::set_height_falloff(float p_falloff)
-{
-	if (sky_state) {
-		sky_state->height_falloff = p_falloff;
-	}
-}
-
-float Material::get_height_falloff() const { return sky_state ? sky_state->height_falloff : 0.0f; }
-
-void Material::set_edge_fade(float p_edge_fade)
-{
-	if (sky_state) {
-		sky_state->edge_fade = p_edge_fade;
-	}
-}
-
-float Material::get_edge_fade() const { return sky_state ? sky_state->edge_fade : 0.1f; }
-
-void Material::set_density_texture(const Ref<Texture3D>& p_texture)
-{
-	if (sky_state) {
-		sky_state->density_texture = p_texture;
-	}
-}
-
-Ref<Texture3D> Material::get_density_texture() const
-{
-	return sky_state ? sky_state->density_texture : Ref<Texture3D>();
-}
-
-// Shader management
-
-RID Material::_get_procedural_shader_cache() const
-{
-	if (!sky_state) {
-		return RID();
-	}
-	return procedural_shader_cache[int(sky_state->use_debanding) +
-								   (sky_state->sky_cover.is_valid() ? 2 : 0)];
-}
-
-RID Material::_get_physical_shader_cache() const
-{
-	if (!sky_state) {
-		return RID();
-	}
-	return physical_shader_cache[int(sky_state->use_debanding) +
-								 (sky_state->night_sky.is_valid() ? 2 : 0)];
-}
-
-void Material::cleanup_shader()
-{
-	for (int i = 0; i < 4; i++) {
-		if (procedural_shader_cache[i].is_valid()) {
-			if (Renderer::data) {
-				Renderer::free_rid(procedural_shader_cache[i]);
-			}
-			procedural_shader_cache[i] = RID();
-		}
-	}
-	for (int i = 0; i < 2; i++) {
-		if (panorama_shader_cache[i].is_valid()) {
-			if (Renderer::data) {
-				Renderer::free_rid(panorama_shader_cache[i]);
-			}
-			panorama_shader_cache[i] = RID();
-		}
-	}
-	for (int i = 0; i < 4; i++) {
-		if (physical_shader_cache[i].is_valid()) {
-			if (Renderer::data) {
-				Renderer::free_rid(physical_shader_cache[i]);
-			}
-			physical_shader_cache[i] = RID();
-		}
-	}
-	if (fog_shader.is_valid()) {
-		if (Renderer::data) {
-			Renderer::free_rid(fog_shader);
-		}
-		fog_shader = RID();
-	}
-}
-
-void Material::_update_procedural_shader(bool p_use_debanding, bool p_use_sky_cover)
-{
-	if (!Renderer::data) {
-		return;
-	}
-	MutexLock shader_lock(sky_shader_mutex);
-	int index = int(p_use_debanding) + int(p_use_sky_cover) * 2;
-	if (procedural_shader_cache[index].is_null()) {
-		procedural_shader_cache[index] = Renderer::shader_create();
-
-		Renderer::shader_set_code(procedural_shader_cache[index],
-			vformat(R"(
-// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
-					R"('s SkyMaterial (Procedural).
-
-shader_type sky;
-%s
-
-uniform vec4 sky_top_color : source_color = vec4(0.385, 0.454, 0.55, 1.0);
-uniform vec4 sky_horizon_color : source_color = vec4(0.646, 0.656, 0.67, 1.0);
-uniform float inv_sky_curve : hint_range(1, 100) = 4.0;
-uniform vec4 ground_bottom_color : source_color = vec4(0.2, 0.169, 0.133, 1.0);
-uniform vec4 ground_horizon_color : source_color = vec4(0.646, 0.656, 0.67, 1.0);
-uniform float inv_ground_curve : hint_range(1, 100) = 30.0;
-uniform float sun_angle_max = 0.877;
-uniform float inv_sun_curve : hint_range(1, 100) = 22.78;
-uniform float exposure : hint_range(0, 128) = 1.0;
-
-uniform sampler2D sky_cover : filter_linear, source_color, hint_default_black;
-uniform vec4 sky_cover_modulate : source_color = vec4(1.0, 1.0, 1.0, 1.0);
-
-void sky() {
-	float v_angle = clamp(EYEDIR.y, -1.0, 1.0);
-	vec3 sky = mix(sky_top_color.rgb, sky_horizon_color.rgb, clamp(pow(1.0 - v_angle, inv_sky_curve), 0.0, 1.0));
-
-	if (LIGHT0_ENABLED) {
-		float sun_angle = dot(LIGHT0_DIRECTION, EYEDIR);
-		float sun_size = cos(LIGHT0_SIZE);
-		if (sun_angle > sun_size) {
-			sky = LIGHT0_COLOR * LIGHT0_ENERGY;
-		}
-		else if (sun_angle > sun_angle_max) {
-			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
-			sky = mix(sky, LIGHT0_COLOR * LIGHT0_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
-		}
-	}
-
-	if (LIGHT1_ENABLED) {
-		float sun_angle = dot(LIGHT1_DIRECTION, EYEDIR);
-		float sun_size = cos(LIGHT1_SIZE);
-		if (sun_angle > sun_size) {
-			sky = LIGHT1_COLOR * LIGHT1_ENERGY;
-		}
-		else if (sun_angle > sun_angle_max) {
-			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
-			sky = mix(sky, LIGHT1_COLOR * LIGHT1_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
-		}
-	}
-
-	if (LIGHT2_ENABLED) {
-		float sun_angle = dot(LIGHT2_DIRECTION, EYEDIR);
-		float sun_size = cos(LIGHT2_SIZE);
-		if (sun_angle > sun_size) {
-			sky = LIGHT2_COLOR * LIGHT2_ENERGY;
-		}
-		else if (sun_angle > sun_angle_max) {
-			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
-			sky = mix(sky, LIGHT2_COLOR * LIGHT2_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
-		}
-	}
-
-	if (LIGHT3_ENABLED) {
-		float sun_angle = dot(LIGHT3_DIRECTION, EYEDIR);
-		float sun_size = cos(LIGHT3_SIZE);
-		if (sun_angle > sun_size) {
-			sky = LIGHT3_COLOR * LIGHT3_ENERGY;
-		}
-		else if (sun_angle > sun_angle_max) {
-			float c2 = (sun_size - sun_angle) / (sun_size - sun_angle_max);
-			sky = mix(sky, LIGHT3_COLOR * LIGHT3_ENERGY, clamp(pow(1.0 - c2, inv_sun_curve), 0.0, 1.0));
-		}
-	}
-
-	%s
-	%s
-	vec3 ground = mix(ground_bottom_color.rgb, ground_horizon_color.rgb, clamp(pow(1.0 + v_angle, inv_ground_curve), 0.0, 1.0));
-
-	COLOR = mix(ground, sky, step(0.0, EYEDIR.y)) * exposure;
-}
-)",
-				p_use_debanding ? "render_mode use_debanding;" : "",
-				p_use_sky_cover ? "vec4 sky_cover_texture = texture(sky_cover, SKY_COORDS);" : "",
-				p_use_sky_cover ? "sky += (sky_cover_texture.rgb * sky_cover_modulate.rgb) * "
-								  "sky_cover_texture.a * sky_cover_modulate.a;"
-								: ""));
-	}
-}
-
-void Material::_update_panorama_shader(bool p_filter)
-{
-	if (!Renderer::data) {
-		return;
-	}
-	MutexLock shader_lock(sky_shader_mutex);
-	int index = int(p_filter);
-	if (panorama_shader_cache[index].is_null()) {
-		panorama_shader_cache[index] = Renderer::shader_create();
-
-		Renderer::shader_set_code(
-			panorama_shader_cache[index], vformat(R"(
-// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
-												  R"('s SkyMaterial (Panorama).
-
-shader_type sky;
-
-uniform sampler2D source_panorama : %s, source_color, hint_default_black;
-uniform float exposure : hint_range(0, 128) = 1.0;
-
-void sky() {
-	COLOR = texture(source_panorama, SKY_COORDS).rgb * exposure;
-}
-)",
-											  p_filter ? "filter_linear" : "filter_nearest"));
-	}
-}
-
-void Material::_update_physical_shader(bool p_use_debanding, bool p_use_night_sky)
-{
-	if (!Renderer::data) {
-		return;
-	}
-	MutexLock shader_lock(sky_shader_mutex);
-	int index = int(p_use_debanding) + int(p_use_night_sky) * 2;
-	if (physical_shader_cache[index].is_null()) {
-		physical_shader_cache[index] = Renderer::shader_create();
-
-		Renderer::shader_set_code(physical_shader_cache[index],
-			vformat(R"(
-// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
-					R"('s SkyMaterial (Physical).
-
-shader_type sky;
-%s
-
-uniform float rayleigh : hint_range(0, 64) = 2.0;
-uniform vec4 rayleigh_color : source_color = vec4(0.3, 0.405, 0.6, 1.0);
-uniform float mie : hint_range(0, 1) = 0.005;
-uniform float mie_eccentricity : hint_range(-1, 1) = 0.8;
-uniform vec4 mie_color : source_color = vec4(0.69, 0.729, 0.812, 1.0);
-
-uniform float turbidity : hint_range(0, 1000) = 10.0;
-uniform float sun_disk_scale : hint_range(0, 360) = 1.0;
-uniform vec4 ground_color : source_color = vec4(0.1, 0.07, 0.034, 1.0);
-uniform float exposure : hint_range(0, 128) = 1.0;
-
-uniform sampler2D night_sky : filter_linear, source_color, hint_default_black;
-
-const vec3 UP = vec3( 0.0, 1.0, 0.0 );
-
-// Optical length at zenith for molecules.
-const float rayleigh_zenith_size = 8.4e3;
-const float mie_zenith_size = 1.25e3;
-
-float henyey_greenstein(float cos_theta, float g) {
-	const float k = 0.0795774715459;
-	return k * (1.0 - g * g) / (pow(1.0 + g * g - 2.0 * g * cos_theta, 1.5));
-}
-
-void sky() {
-	if (LIGHT0_ENABLED) {
-		float zenith_angle = clamp( dot(UP, normalize(LIGHT0_DIRECTION)), -1.0, 1.0 );
-		float sun_energy = max(0.0, 0.757 * zenith_angle) * LIGHT0_ENERGY;
-		float sun_fade = 1.0 - clamp(1.0 - exp(LIGHT0_DIRECTION.y), 0.0, 1.0);
-
-		// Rayleigh coefficients.
-		float rayleigh_coefficient = rayleigh - ( 1.0 * ( 1.0 - sun_fade ) );
-		vec3 rayleigh_beta = rayleigh_coefficient * rayleigh_color.rgb * 0.0001;
-		// mie coefficients from Preetham
-		vec3 mie_beta = turbidity * mie * mie_color.rgb * 0.000434;
-
-		// Optical length.
-		float zenith = max(0.0, dot(UP, EYEDIR));
-		float optical_mass = 1.0 / (zenith + 0.15 * pow(3.885 + 54.5 * zenith, -1.253));
-		float rayleigh_scatter = rayleigh_zenith_size * optical_mass;
-		float mie_scatter = mie_zenith_size * optical_mass;
-
-		// Light extinction based on thickness of atmosphere.
-		vec3 extinction = exp(-(rayleigh_beta * rayleigh_scatter + mie_beta * mie_scatter));
-
-		// In scattering.
-		float cos_theta = dot(EYEDIR, normalize(LIGHT0_DIRECTION));
-
-		float rayleigh_phase = (3.0 / (16.0 * PI)) * (1.0 + pow(cos_theta * 0.5 + 0.5, 2.0));
-		vec3 betaRTheta = rayleigh_beta * rayleigh_phase;
-
-		float mie_phase = henyey_greenstein(cos_theta, mie_eccentricity);
-		vec3 betaMTheta = mie_beta * mie_phase;
-
-		vec3 Lin = pow(sun_energy * ((betaRTheta + betaMTheta) / (rayleigh_beta + mie_beta)) * (1.0 - extinction), vec3(1.5));
-		// Hack from https://github.com/mrdoob/three.js/blob/master/examples/jsm/objects/Sky.js
-		Lin *= mix(vec3(1.0), pow(sun_energy * ((betaRTheta + betaMTheta) / (rayleigh_beta + mie_beta)) * extinction, vec3(0.5)), clamp(pow(1.0 - zenith_angle, 5.0), 0.0, 1.0));
-
-		// Hack in the ground color.
-		Lin  *= mix(ground_color.rgb, vec3(1.0), smoothstep(-0.1, 0.1, dot(UP, EYEDIR)));
-
-		// Solar disk and out-scattering.
-		float sunAngularDiameterCos = cos(LIGHT0_SIZE * sun_disk_scale);
-		float sunAngularDiameterCos2 = cos(LIGHT0_SIZE * sun_disk_scale * 0.5);
-		float sundisk = smoothstep(sunAngularDiameterCos, sunAngularDiameterCos2, cos_theta);
-		vec3 L0 = (sun_energy * extinction) * sundisk * LIGHT0_COLOR;
-		%s
-
-		vec3 color = Lin + L0;
-		COLOR = pow(color, vec3(1.0 / (1.2 + (1.2 * sun_fade))));
-		COLOR *= exposure;
-	}
-	else {
-		// There is no sun, so display night_sky and nothing else.
-		%s
-		COLOR *= exposure;
-	}
-}
-)",
-				p_use_debanding ? "render_mode use_debanding;" : "",
-				p_use_night_sky ? "L0 += texture(night_sky, SKY_COORDS).xyz * extinction;" : "",
-				p_use_night_sky ? "COLOR = texture(night_sky, SKY_COORDS).xyz;" : ""));
-	}
-}
-
-void Material::_update_fog_shader()
-{
-	if (!Renderer::data) {
-		return;
-	}
-	MutexLock shader_lock(sky_shader_mutex);
-	if (fog_shader.is_null()) {
-		fog_shader = Renderer::shader_create();
-
-		Renderer::shader_set_code(fog_shader, R"(
-// NOTE: Shader automatically converted from )" VLTR_VERSION_NAME " " VLTR_VERSION_FULL_CONFIG
-											  R"('s SkyMaterial (Fog).
-
-shader_type fog;
-
-uniform float density : hint_range(0, 1, 0.0001) = 1.0;
-uniform vec4 albedo : source_color = vec4(1.0);
-uniform vec4 emission : source_color = vec4(0, 0, 0, 1);
-uniform float height_falloff = 0.0;
-uniform float edge_fade = 0.1;
-uniform sampler3D density_texture: hint_default_white;
-
-void fog() {
-    DENSITY = density * clamp(exp2(-height_falloff * (WORLD_POSITION.y - OBJECT_POSITION.y)), 0.0, 1.0);
-    DENSITY *= texture(density_texture, UVW).r;
-    DENSITY *= pow(clamp(-2.0 * SDF / min(min(SIZE.x, SIZE.y), SIZE.z), 0.0, 1.0), edge_fade);
-    ALBEDO = albedo.rgb;
-    EMISSION = emission.rgb;
-}
-)");
-	}
-}
-
-void Material::_init_sky_state(Mode p_mode)
-{
-	sky_state = memnew(SkyState);
-	sky_state->mode = p_mode;
-	if (Renderer::data) {
-		_set_material(Renderer::material_create());
-	}
-
-	set_sky_top_color(Color(0.385, 0.454, 0.55));
-	set_sky_horizon_color(Color(0.6463, 0.6558, 0.6708));
-	set_sky_curve(0.15f);
-	set_sky_energy_multiplier(1.0f);
-	set_sky_cover_modulate(Color(1, 1, 1));
-
-	set_ground_bottom_color(Color(0.2, 0.169, 0.133));
-	set_ground_horizon_color(Color(0.6463, 0.6558, 0.6708));
-	set_ground_curve(0.02f);
-	set_ground_energy_multiplier(1.0f);
-
-	set_sun_angle_max(30.0f);
-	set_sun_curve(0.15f);
-
-	set_rayleigh_coefficient(2.0f);
-	set_rayleigh_color(Color(0.3, 0.405, 0.6));
-	set_mie_coefficient(0.005f);
-	set_mie_eccentricity(0.8f);
-	set_mie_color(Color(0.69, 0.729, 0.812));
-	set_turbidity(10.0f);
-	set_sun_disk_scale(1.0f);
-	set_ground_color(Color(0.1, 0.07, 0.034));
-
-	set_density(1.0f);
-	set_albedo(Color(1, 1, 1, 1));
-	set_emission(Color(0, 0, 0, 1));
-	set_height_falloff(0.0f);
-	set_edge_fade(0.1f);
-
-	set_energy_multiplier(1.0f);
-	if (sky_state->mode == MODE_PROCEDURAL || sky_state->mode == MODE_PHYSICAL) {
-		set_use_debanding(true);
-	}
-}
-
-void Material::_free_sky_state()
-{
-	if (!sky_state) {
-		return;
-	}
-	if (Renderer::data && sky_state->mode == MODE_FOG && _get_material().is_valid()) {
-		Renderer::material_set_shader(_get_material(), RID());
-	}
-	memdelete(sky_state);
-	sky_state = nullptr;
-}
+// ---------------------------------------------------------------------------
+// World3D
+// ---------------------------------------------------------------------------
 
 #if !defined(_3D_DISABLED)
-// --- world_3d.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_3D_DISABLED
 
 void World3D::_register_camera(Camera3D* p_camera) { cameras.insert(p_camera); }
@@ -4220,9 +3452,9 @@ RID World3D::get_space() const
 }
 #endif // !defined(_3D_DISABLED)
 
-
-#include <cfloat> // FLT_EPSILON
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Curve
+// ---------------------------------------------------------------------------
 
 const char* Curve::SIGNAL_RANGE_CHANGED = "range_changed";
 const char* Curve::SIGNAL_DOMAIN_CHANGED = "domain_changed";
@@ -4657,6 +3889,12 @@ void Curve::ensure_default_setup(real_t p_min, real_t p_max)
 		set_max_value(p_max);
 	}
 }
+
+void Curve::remove_point(int) {}
+
+// ---------------------------------------------------------------------------
+// Curve2D
+// ---------------------------------------------------------------------------
 
 int Curve2D::get_point_count() const { return points.size(); }
 
@@ -5259,6 +4497,18 @@ PackedVector2Array Curve2D::tessellate_even_length(int p_max_stages, real_t p_le
 
 	return tess;
 }
+
+void Curve2D::add_point(Vector2 const&, Vector2 const&, Vector2 const&, int) {}
+
+void Curve2D::remove_point(int) {}
+
+void Curve2D::clear_points() {}
+
+Curve2D::Curve2D() {}
+
+// ---------------------------------------------------------------------------
+// Curve3D
+// ---------------------------------------------------------------------------
 
 int Curve3D::get_point_count() const { return points.size(); }
 
@@ -6202,21 +5452,11 @@ PackedVector3Array Curve3D::tessellate_even_length(int p_max_stages, real_t p_le
 	return tess;
 }
 
-void Curve2D::add_point(Vector2 const&, Vector2 const&, Vector2 const&, int) {}
-
-void Curve::remove_point(int) {}
-
 void Curve3D::clear_points() {}
-
-void Curve2D::remove_point(int) {}
-
-void Curve2D::clear_points() {}
 
 void Curve3D::set_closed(bool) {}
 
 void Curve3D::add_point(Vector3 const&, Vector3 const&, Vector3 const&, int) {}
-
-Curve2D::Curve2D() {}
 
 #ifdef MIN_X_RANGE
 #undef MIN_X_RANGE
@@ -6225,9 +5465,9 @@ Curve2D::Curve2D() {}
 #undef MIN_Y_RANGE
 #endif
 
-// --- gradient.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Gradient
+// ---------------------------------------------------------------------------
 
 Gradient::Gradient()
 {
@@ -6360,11 +5600,9 @@ Color Gradient::get_color(int pos)
 
 int Gradient::get_point_count() const { return points.size(); }
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Environment
+// ---------------------------------------------------------------------------
 
 RID Environment::get_rid() const { return environment; }
 
@@ -7304,10 +6542,9 @@ void Environment::set_tonemapper(Environment::ToneMapper p_tone_mapper)
 	}
 }
 
-// --- camera_attributes.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// CameraAttributes
+// ---------------------------------------------------------------------------
 
 void CameraAttributes::set_exposure_multiplier(float p_multiplier)
 {
@@ -7583,9 +6820,9 @@ void CameraAttributes::set_auto_exposure_max_exposure_value(float p_max)
 
 float CameraAttributes::get_auto_exposure_max_exposure_value() const { return auto_exposure_max; }
 
-// --- compositor.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// CompositorEffect
+// ---------------------------------------------------------------------------
 
 void CompositorEffect::set_enabled(bool p_enabled)
 {
@@ -7675,7 +6912,14 @@ CompositorEffect::~CompositorEffect()
 	}
 }
 
-/* Compositor */
+void CompositorEffect::_call_render_callback(
+	int p_effect_callback_type, const RenderDataRD* p_render_data)
+{
+}
+
+// ---------------------------------------------------------------------------
+// Compositor
+// ---------------------------------------------------------------------------
 
 Compositor::Compositor()
 {
@@ -7691,14 +6935,9 @@ Compositor::~Compositor()
 	}
 }
 
-void CompositorEffect::_call_render_callback(
-	int p_effect_callback_type, const RenderDataRD* p_render_data)
-{
-}
-
-// --- sky.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Sky
+// ---------------------------------------------------------------------------
 
 void Sky::set_radiance_size(RadianceSize p_size)
 {
@@ -7741,14 +6980,11 @@ Sky::~Sky()
 	Renderer::free_rid(sky);
 }
 
-// --- world_2d.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// World2D
+// ---------------------------------------------------------------------------
 
 #ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_2D_DISABLED
 
 RID World2D::get_canvas() const { return canvas; }
@@ -7805,6 +7041,3 @@ RID World2D::get_space() const
 	return RID();
 #endif
 }
-
-
-/* ========================================================================== */

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_tree.cpp                                                        */
+/*  scene_tree.cc                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -50,6 +50,10 @@
 #include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
+// ---------------------------------------------------------------------------
+// SceneTreeTimer
+// ---------------------------------------------------------------------------
+
 void SceneTreeTimer::set_time_left(double p_time) { time_left = p_time; }
 
 double SceneTreeTimer::get_time_left() const { return MAX(time_left, 0.0); }
@@ -71,6 +75,12 @@ bool SceneTreeTimer::is_process_in_physics() { return process_in_physics; }
 void SceneTreeTimer::set_ignore_time_scale(bool p_ignore) { ignore_time_scale = p_ignore; }
 
 bool SceneTreeTimer::is_ignoring_time_scale() { return ignore_time_scale; }
+
+void SceneTreeTimer::release_connections() {}
+
+// ---------------------------------------------------------------------------
+// SceneTree
+// ---------------------------------------------------------------------------
 
 #ifndef _3D_DISABLED
 void SceneTree::_client_physics_interpolation_process()
@@ -662,7 +672,6 @@ void SceneTree::_process_groups_thread(uint32_t p_index, bool p_physics)
 	Node::current_process_thread_group = nullptr;
 }
 
-
 void SceneTree::_remove_process_group(Node* p_node)
 {
 	_THREAD_SAFE_METHOD_
@@ -1031,8 +1040,6 @@ void SceneTree::node_removed(Node* p_node)
 }
 
 void SceneTree::node_renamed(Node* p_node) { (void)p_node; }
-
-void SceneTreeTimer::release_connections() {}
 
 void SceneTree::_dispatch_input_event(const InputEvent& p_event)
 {
@@ -1609,6 +1616,10 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 #include <dlfcn.h>
 #endif
 
+// ---------------------------------------------------------------------------
+// GameModule
+// ---------------------------------------------------------------------------
+
 // Exported marker used to detect whether the engine executable was linked with
 // dynamic symbol export (`-rdynamic` / `--export-all-symbols` / `-export_dynamic`).
 #if defined(_MSC_VER)
@@ -1850,15 +1861,13 @@ void unload()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// SceneTreeFTI
+// ---------------------------------------------------------------------------
 
 #ifdef DEV_ENABLED
 
-// Uncomment this to enable some slow extra DEV_ENABLED
-// checks to ensure there aren't more than one object added to the lists.
-// #define GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-
-// Uncomment this to regularly print the tree that is being interpolated.
-// #define GODOT_SCENE_TREE_FTI_PRINT_TREE
+// Optional DEV_ENABLED list-integrity check macro: GODOT_SCENE_TREE_FTI_EXTRA_CHECKS.
 
 #endif
 
@@ -2254,12 +2263,15 @@ void SceneTreeFTI::_reset_flags(Node*) {}
 
 #ifndef _3D_DISABLED
 
-
 #endif // ndef _3D_DISABLED
 
 #include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
+
+// ---------------------------------------------------------------------------
+// MultiplayerAPI
+// ---------------------------------------------------------------------------
 
 String MultiplayerAPI::default_interface;
 
@@ -2350,12 +2362,14 @@ int MultiplayerAPI::get_max_delta_packet_size() const { return 0; }
 
 #include "servers/display/display_server.hh"
 
-/*************/
-
 #include "core/io/file_access.hh"
 #include "core/os/mutex.hh"
 #include "core/os/memory.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// HTTPRequest
+// ---------------------------------------------------------------------------
 
 class Thread;
 class Timer;
@@ -3109,6 +3123,10 @@ void HTTPRequest::_defer_done(int p_status, int p_code, const PackedStringArray&
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Node
+// ---------------------------------------------------------------------------
+
 #ifdef DEBUG_ENABLED
 #endif
 
@@ -3183,17 +3201,14 @@ void Node::_propagate_groups_dirty()
 
 void Node::add_child_notify(Node* p_child)
 {
-	// to be used when not wanted
 }
 
 void Node::remove_child_notify(Node* p_child)
 {
-	// to be used when not wanted
 }
 
 void Node::move_child_notify(Node* p_child)
 {
-	// to be used when not wanted
 }
 
 void Node::owner_changed_notify() {}
@@ -5815,6 +5830,10 @@ void Node::_add_child_nocheck(Node* p_child, const String& p_name, InternalMode 
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// InstancePlaceholder
+// ---------------------------------------------------------------------------
+
 void InstancePlaceholder::set_instance_path(const String& p_name) { path = p_name; }
 
 String InstancePlaceholder::get_instance_path() const { return path; }
@@ -5838,6 +5857,10 @@ InstancePlaceholder::InstancePlaceholder() {}
 
 #include "core/templates/rb_set.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ResourcePreloader
+// ---------------------------------------------------------------------------
 
 class ResourcePreloader : public Node
 {
@@ -5909,6 +5932,10 @@ void ResourcePreloader::add_resource(String const&, Ref<Resource> const&) {}
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Timer
+// ---------------------------------------------------------------------------
 
 void Timer::set_wait_time(double p_time)
 {
@@ -6076,6 +6103,10 @@ PackedStringArray Timer::get_configuration_warnings() const
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// StatusIndicator
+// ---------------------------------------------------------------------------
+
 class StatusIndicator : public Node {
 
 	Ref<Texture2D> icon;
@@ -6145,7 +6176,6 @@ Rect2 StatusIndicator::get_rect() const
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
-// 2D.
 #include "servers/display/display_server.hh"
 
 #ifndef _3D_DISABLED
@@ -6159,6 +6189,10 @@ Rect2 StatusIndicator::get_rect() const
 #ifndef XR_DISABLED
 #include "servers/display/display_server.hh"
 #endif // XR_DISABLED
+
+// ---------------------------------------------------------------------------
+// ViewportTexture
+// ---------------------------------------------------------------------------
 
 void ViewportTexture::reset_local_to_scene()
 {
@@ -6279,6 +6313,12 @@ ViewportTexture::~ViewportTexture()
 		Renderer::free_rid(proxy);
 	}
 }
+
+void ViewportTexture::setup_local_to_scene() {}
+
+// ---------------------------------------------------------------------------
+// Viewport
+// ---------------------------------------------------------------------------
 
 void Viewport::_sub_window_update_order()
 {
@@ -7943,7 +7983,6 @@ Rect2i Viewport::subwindow_get_popup_safe_rect(Window* p_window) const
 	if (index == -1) {
 		return Rect2i();
 	}
-	// ERR_FAIL_COND_V(index == -1, Rect2i());
 
 	return gui_sub_windows[index].second.first;
 }
@@ -8435,111 +8474,6 @@ Viewport::~Viewport()
 	Renderer::free_rid(viewport);
 }
 
-void SubViewport::set_size(const Size2i& p_size)
-{
-	ERR_MAIN_THREAD_GUARD;
-	_internal_set_size(p_size, _get_view_count());
-}
-
-void SubViewport::set_size_force(const Size2i& p_size)
-{
-	ERR_MAIN_THREAD_GUARD;
-	// Use only for setting the size from the parent SubViewportContainer with enabled stretch mode.
-	// Don't expose function to scripting.
-	_internal_set_size(p_size, _get_view_count(), true);
-}
-
-Size2i SubViewport::get_size() const
-{
-	ERR_READ_THREAD_GUARD_V(Size2());
-	return _get_size();
-}
-
-void SubViewport::set_view_count(const int p_view_count)
-{
-	ERR_MAIN_THREAD_GUARD;
-
-	// Q: add `, _get_size_2d_override(), true` ?
-	_internal_set_size(_get_size(), p_view_count);
-}
-
-int SubViewport::get_view_count() const
-{
-	ERR_READ_THREAD_GUARD_V(1);
-
-	return _get_view_count();
-}
-
-void SubViewport::set_size_2d_override(const Size2i& p_size)
-{
-	ERR_MAIN_THREAD_GUARD;
-	_set_size(_get_size(), _get_view_count(), p_size, true);
-}
-
-Size2i SubViewport::get_size_2d_override() const
-{
-	ERR_READ_THREAD_GUARD_V(Size2i());
-	// Rounding will cause offset issues with the
-	// exact positioning of subwindows, but changing the
-	// type of size_2d_override would break compatibility.
-	return Size2i((_get_size_2d_override() + Size2(0.5, 0.5)).floor());
-}
-
-void SubViewport::set_size_2d_override_stretch(bool p_enable)
-{
-	ERR_MAIN_THREAD_GUARD;
-	if (p_enable == size_2d_override_stretch) {
-		return;
-	}
-
-	size_2d_override_stretch = p_enable;
-	_set_size(_get_size(), _get_view_count(), _get_size_2d_override(), true);
-}
-
-bool SubViewport::is_size_2d_override_stretch_enabled() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return size_2d_override_stretch;
-}
-
-void SubViewport::set_update_mode(UpdateMode p_mode)
-{
-	ERR_MAIN_THREAD_GUARD;
-	update_mode = p_mode;
-	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::ViewportUpdateMode(p_mode));
-}
-
-SubViewport::UpdateMode SubViewport::get_update_mode() const
-{
-	ERR_READ_THREAD_GUARD_V(UPDATE_DISABLED);
-	return update_mode;
-}
-
-void SubViewport::set_clear_mode(ClearMode p_mode)
-{
-	ERR_MAIN_THREAD_GUARD;
-	clear_mode = p_mode;
-	Renderer::viewport_set_clear_mode(get_viewport_rid(), RSE::ViewportClearMode(p_mode));
-}
-
-SubViewport::ClearMode SubViewport::get_clear_mode() const
-{
-	ERR_READ_THREAD_GUARD_V(CLEAR_MODE_ALWAYS);
-	return clear_mode;
-}
-
-DisplayServerEnums::WindowID SubViewport::get_window_id() const
-{
-	ERR_READ_THREAD_GUARD_V(DisplayServerEnums::INVALID_WINDOW_ID);
-	return DisplayServerEnums::INVALID_WINDOW_ID;
-}
-
-SubViewport::SubViewport()
-{
-	Renderer::viewport_set_size(
-		get_viewport_rid(), get_size().width, get_size().height, get_view_count());
-}
-
 void Viewport::_sub_window_grab_focus(Window* p_window) {}
 
 bool Viewport::_set_size(
@@ -8604,20 +8538,6 @@ Window* Viewport::get_base_window()
 		v = v->get_parent_viewport();
 	}
 	return nullptr;
-}
-
-void SubViewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool p_force)
-{
-	_set_size(p_size, p_view_count, _get_size_2d_override(), p_force);
-}
-
-void SubViewport::_notification(int p_what)
-{
-	if (p_what == NOTIFICATION_ENTER_TREE) {
-		Renderer::viewport_set_active(get_viewport_rid(), update_mode != UPDATE_DISABLED);
-	} else if (p_what == NOTIFICATION_EXIT_TREE) {
-		Renderer::viewport_set_active(get_viewport_rid(), false);
-	}
 }
 
 void Viewport::_notification(int p_what)
@@ -8738,7 +8658,140 @@ Control* Viewport::_gui_find_control_at_pos(CanvasItem*, Vector2 const&, Transfo
 
 void Viewport::_gui_control_grab_focus(Control*, bool) {}
 
-void ViewportTexture::setup_local_to_scene() {}
+#ifndef DISABLE_DEPRECATED
+
+#include "servers/display/display_server.hh"
+
+#ifndef XR_DISABLED
+bool Viewport::_is_using_xr_115799() { return is_using_xr(); }
+#endif
+
+void Viewport::_bind_compatibility_methods() {}
+
+#endif // DISABLE_DEPRECATED
+
+// ---------------------------------------------------------------------------
+// SubViewport
+// ---------------------------------------------------------------------------
+
+void SubViewport::set_size(const Size2i& p_size)
+{
+	ERR_MAIN_THREAD_GUARD;
+	_internal_set_size(p_size, _get_view_count());
+}
+
+void SubViewport::set_size_force(const Size2i& p_size)
+{
+	ERR_MAIN_THREAD_GUARD;
+	// Use only for setting the size from the parent SubViewportContainer with enabled stretch mode.
+	// Don't expose function to scripting.
+	_internal_set_size(p_size, _get_view_count(), true);
+}
+
+Size2i SubViewport::get_size() const
+{
+	ERR_READ_THREAD_GUARD_V(Size2());
+	return _get_size();
+}
+
+void SubViewport::set_view_count(const int p_view_count)
+{
+	ERR_MAIN_THREAD_GUARD;
+
+	// Q: add `, _get_size_2d_override(), true` ?
+	_internal_set_size(_get_size(), p_view_count);
+}
+
+int SubViewport::get_view_count() const
+{
+	ERR_READ_THREAD_GUARD_V(1);
+
+	return _get_view_count();
+}
+
+void SubViewport::set_size_2d_override(const Size2i& p_size)
+{
+	ERR_MAIN_THREAD_GUARD;
+	_set_size(_get_size(), _get_view_count(), p_size, true);
+}
+
+Size2i SubViewport::get_size_2d_override() const
+{
+	ERR_READ_THREAD_GUARD_V(Size2i());
+	// Rounding will cause offset issues with the
+	// exact positioning of subwindows, but changing the
+	// type of size_2d_override would break compatibility.
+	return Size2i((_get_size_2d_override() + Size2(0.5, 0.5)).floor());
+}
+
+void SubViewport::set_size_2d_override_stretch(bool p_enable)
+{
+	ERR_MAIN_THREAD_GUARD;
+	if (p_enable == size_2d_override_stretch) {
+		return;
+	}
+
+	size_2d_override_stretch = p_enable;
+	_set_size(_get_size(), _get_view_count(), _get_size_2d_override(), true);
+}
+
+bool SubViewport::is_size_2d_override_stretch_enabled() const
+{
+	ERR_READ_THREAD_GUARD_V(false);
+	return size_2d_override_stretch;
+}
+
+void SubViewport::set_update_mode(UpdateMode p_mode)
+{
+	ERR_MAIN_THREAD_GUARD;
+	update_mode = p_mode;
+	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::ViewportUpdateMode(p_mode));
+}
+
+SubViewport::UpdateMode SubViewport::get_update_mode() const
+{
+	ERR_READ_THREAD_GUARD_V(UPDATE_DISABLED);
+	return update_mode;
+}
+
+void SubViewport::set_clear_mode(ClearMode p_mode)
+{
+	ERR_MAIN_THREAD_GUARD;
+	clear_mode = p_mode;
+	Renderer::viewport_set_clear_mode(get_viewport_rid(), RSE::ViewportClearMode(p_mode));
+}
+
+SubViewport::ClearMode SubViewport::get_clear_mode() const
+{
+	ERR_READ_THREAD_GUARD_V(CLEAR_MODE_ALWAYS);
+	return clear_mode;
+}
+
+DisplayServerEnums::WindowID SubViewport::get_window_id() const
+{
+	ERR_READ_THREAD_GUARD_V(DisplayServerEnums::INVALID_WINDOW_ID);
+	return DisplayServerEnums::INVALID_WINDOW_ID;
+}
+
+SubViewport::SubViewport()
+{
+	Renderer::viewport_set_size(
+		get_viewport_rid(), get_size().width, get_size().height, get_view_count());
+}
+
+void SubViewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool p_force)
+{
+	_set_size(p_size, p_view_count, _get_size_2d_override(), p_force);
+}
+
+void SubViewport::_notification(int p_what)
+{
+	if (p_what == NOTIFICATION_ENTER_TREE) {
+		Renderer::viewport_set_active(get_viewport_rid(), update_mode != UPDATE_DISABLED);
+	} else if (p_what == NOTIFICATION_EXIT_TREE) {
+		Renderer::viewport_set_active(get_viewport_rid(), false);
+	}
+}
 
 Transform2D SubViewport::get_screen_transform_internal(bool p_include_canvas_transform) const
 {
@@ -8751,24 +8804,15 @@ Viewport* SubViewport::get_section_root_viewport() const { return nullptr; }
 
 bool SubViewport::is_attached_in_viewport() const { return false; }
 
-// --- viewport.compat.inc ---
-
-#ifndef DISABLE_DEPRECATED
-
-#include "servers/display/display_server.hh"
-
-#ifndef XR_DISABLED
-bool Viewport::_is_using_xr_115799() { return is_using_xr(); }
-#endif
-
-void Viewport::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Scene Type Registration
+// ---------------------------------------------------------------------------
 
 static Ref<ResourceFormatSaver> resource_saver_text;
 static Ref<ResourceFormatLoader> resource_loader_text;
@@ -8781,10 +8825,14 @@ void register_scene_singletons() {}
 
 #include "servers/display/display_server.hh"
 
-HashMap<String, Vector<PropertyListHelper*>> PropertyListHelper::base_helpers; // static
+// ---------------------------------------------------------------------------
+// PropertyListHelper
+// ---------------------------------------------------------------------------
+
+HashMap<String, Vector<PropertyListHelper*>> PropertyListHelper::base_helpers;
 
 void PropertyListHelper::clear_base_helpers()
-{ // static
+{
 	for (KeyValue<String, Vector<PropertyListHelper*>>& E : base_helpers) {
 		for (PropertyListHelper* helper : E.value) {
 			helper->clear();
@@ -8795,7 +8843,7 @@ void PropertyListHelper::clear_base_helpers()
 
 void PropertyListHelper::register_base_helper(
 	const String& p_class_name, PropertyListHelper* p_helper)
-{ // static
+{
 	base_helpers[p_class_name].push_back(p_helper);
 }
 

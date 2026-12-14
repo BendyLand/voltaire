@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_physics_nav_2d.cpp                                            */
+/*  scene_physics_nav_2d.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -57,6 +57,10 @@
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// TileMap
+// ---------------------------------------------------------------------------
 
 class Control;
 #ifndef NAVIGATION_2D_DISABLED
@@ -301,6 +305,612 @@ public:
 	TileMap();
 };
 
+#ifndef DISABLE_DEPRECATED
+
+Rect2i TileMap::_get_used_rect_bind_compat_78328() { return get_used_rect(); }
+
+void TileMap::_set_quadrant_size_bind_compat_81070(int p_quadrant_size)
+{
+	set_rendering_quadrant_size(p_quadrant_size);
+}
+
+int TileMap::_get_quadrant_size_bind_compat_81070() const { return get_rendering_quadrant_size(); }
+
+TileMap::VisibilityMode TileMap::_get_collision_visibility_mode_bind_compat_87115()
+{
+	return get_collision_visibility_mode();
+}
+
+#ifndef NAVIGATION_2D_DISABLED
+TileMap::VisibilityMode TileMap::_get_navigation_visibility_mode_bind_compat_87115()
+{
+	return get_navigation_visibility_mode();
+}
+#endif // NAVIGATION_2D_DISABLED
+
+void TileMap::_bind_compatibility_methods() {}
+
+#endif // DISABLE_DEPRECATED
+
+#ifndef NAVIGATION_2D_DISABLED
+#include "servers/display/display_server.hh"
+#endif // NAVIGATION_2D_DISABLED
+
+#define TILEMAP_CALL_FOR_LAYER(layer, function, ...)                                               \
+	if (layer < 0) {                                                                               \
+		layer = layers.size() + layer;                                                             \
+	};                                                                                             \
+	ERR_FAIL_INDEX(layer, (int)layers.size());                                                     \
+	layers[layer]->function(__VA_ARGS__);
+
+#define TILEMAP_CALL_FOR_LAYER_V(layer, err_value, function, ...)                                  \
+	if (layer < 0) {                                                                               \
+		layer = layers.size() + layer;                                                             \
+	};                                                                                             \
+	ERR_FAIL_INDEX_V(layer, (int)layers.size(), err_value);                                        \
+	return layers[layer]->function(__VA_ARGS__);
+
+#ifndef NAVIGATION_2D_DISABLED
+RID TileMap::_navmesh_source_geometry_parser;
+#endif // NAVIGATION_2D_DISABLED
+
+Vector<int> TileMap::_get_tile_map_data_using_compatibility_format(int p_layer) const
+{
+	ERR_FAIL_INDEX_V(p_layer, (int)layers.size(), Vector<int>());
+
+	// Export tile data to raw format.
+	const HashMap<Vector2i, CellData> tile_map_layer_data(
+		layers[p_layer]->get_tile_map_layer_data());
+	Vector<int> tile_data;
+	tile_data.resize(tile_map_layer_data.size() * 3);
+	int* w = tile_data.ptrw();
+
+	// Save in highest format.
+
+	int idx = 0;
+	for (const KeyValue<Vector2i, CellData>& E : tile_map_layer_data) {
+		uint8_t* ptr = (uint8_t*)&w[idx];
+		encode_uint16((int16_t)(E.key.x), &ptr[0]);
+		encode_uint16((int16_t)(E.key.y), &ptr[2]);
+		encode_uint16(E.value.cell._i16[0], &ptr[4]);
+		encode_uint16(E.value.cell._i16[1], &ptr[6]);
+		encode_uint16(E.value.cell._i16[2], &ptr[8]);
+		encode_uint16(E.value.cell._i16[3], &ptr[10]);
+		idx += 3;
+	}
+
+	return tile_data;
+}
+
+void TileMap::_set_layer_tile_data(int p_layer, const PackedInt32Array& p_data)
+{
+	_set_tile_map_data_using_compatibility_format(p_layer, format, p_data);
+}
+
+void TileMap::_notification(int p_what)
+{
+	switch (p_what) {
+	case TileMap::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+		// This is only executed when collision_animatable is enabled.
+
+		bool in_editor = false;
+#ifdef TOOLS_ENABLED
+		in_editor = Engine::is_editor_hint();
+#endif // TOOLS_ENABLED
+		if (is_inside_tree() && collision_animatable && !in_editor) {
+			// Update transform on the physics tick when in animatable mode.
+			last_valid_transform = new_transform;
+			set_notify_local_transform(false);
+			set_global_transform(new_transform);
+			set_notify_local_transform(true);
+		}
+	} break;
+
+	case TileMap::NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
+		// This is only executed when collision_animatable is enabled.
+
+		bool in_editor = false;
+#ifdef TOOLS_ENABLED
+		in_editor = Engine::is_editor_hint();
+#endif // TOOLS_ENABLED
+
+		if (is_inside_tree() && collision_animatable && !in_editor) {
+			// Store last valid transform.
+			new_transform = get_global_transform();
+
+			// ... but then revert changes.
+			set_notify_local_transform(false);
+			set_global_transform(last_valid_transform);
+			set_notify_local_transform(true);
+		}
+	} break;
+	}
+}
+
+#ifndef DISABLE_DEPRECATED
+void TileMap::force_update(int p_layer)
+{
+	notify_runtime_tile_data_update(p_layer);
+	update_internals();
+}
+#endif // DISABLE_DEPRECATED
+
+void TileMap::set_rendering_quadrant_size(int p_size)
+{
+	ERR_FAIL_COND_MSG(p_size < 1, "TileMapQuadrant size cannot be smaller than 1.");
+
+	rendering_quadrant_size = p_size;
+	for (TileMapLayer* layer : layers) {
+		layer->set_rendering_quadrant_size(p_size);
+	}
+	_emit_changed();
+}
+
+int TileMap::get_rendering_quadrant_size() const { return rendering_quadrant_size; }
+
+Ref<TileSet> TileMap::get_tileset() const { return tile_set; }
+
+int TileMap::get_layers_count() const { return layers.size(); }
+
+void TileMap::set_layer_name(int p_layer, String p_name)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_name, p_name);
+}
+
+String TileMap::get_layer_name(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, "", get_name);
+}
+
+void TileMap::set_layer_enabled(int p_layer, bool p_enabled)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_enabled, p_enabled);
+}
+
+bool TileMap::is_layer_enabled(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_enabled);
+}
+
+void TileMap::set_layer_modulate(int p_layer, Color p_modulate)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_modulate, p_modulate);
+}
+
+Color TileMap::get_layer_modulate(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, Color(), get_modulate);
+}
+
+bool TileMap::is_layer_y_sort_enabled(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_y_sort_enabled);
+}
+
+int TileMap::get_layer_y_sort_origin(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, 0, get_y_sort_origin);
+}
+
+void TileMap::set_layer_z_index(int p_layer, int p_z_index)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_z_index, p_z_index);
+}
+
+int TileMap::get_layer_z_index(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, 0, get_z_index);
+}
+
+#ifndef NAVIGATION_2D_DISABLED
+void TileMap::set_layer_navigation_enabled(int p_layer, bool p_enabled)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_navigation_enabled, p_enabled);
+}
+
+bool TileMap::is_layer_navigation_enabled(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_navigation_enabled);
+}
+
+void TileMap::set_layer_navigation_map(int p_layer, RID p_map)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_navigation_map, p_map);
+}
+
+RID TileMap::get_layer_navigation_map(int p_layer) const
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, RID(), get_navigation_map);
+}
+#endif // NAVIGATION_2D_DISABLED
+
+void TileMap::set_collision_animatable(bool p_collision_animatable)
+{
+	if (collision_animatable == p_collision_animatable) {
+		return;
+	}
+	collision_animatable = p_collision_animatable;
+	set_notify_local_transform(p_collision_animatable);
+	set_physics_process_internal(p_collision_animatable);
+	for (TileMapLayer* layer : layers) {
+		layer->set_use_kinematic_bodies(layer);
+	}
+}
+
+bool TileMap::is_collision_animatable() const { return collision_animatable; }
+
+void TileMap::set_collision_visibility_mode(TileMap::VisibilityMode p_show_collision)
+{
+	if (collision_visibility_mode == p_show_collision) {
+		return;
+	}
+	collision_visibility_mode = p_show_collision;
+	for (TileMapLayer* layer : layers) {
+		layer->set_collision_visibility_mode(TileMapLayer::DebugVisibilityMode(p_show_collision));
+	}
+	_emit_changed();
+}
+
+TileMap::VisibilityMode TileMap::get_collision_visibility_mode() const
+{
+	return collision_visibility_mode;
+}
+
+#ifndef NAVIGATION_2D_DISABLED
+void TileMap::set_navigation_visibility_mode(TileMap::VisibilityMode p_show_navigation)
+{
+	if (navigation_visibility_mode == p_show_navigation) {
+		return;
+	}
+	navigation_visibility_mode = p_show_navigation;
+	for (TileMapLayer* layer : layers) {
+		layer->set_navigation_visibility_mode(TileMapLayer::DebugVisibilityMode(p_show_navigation));
+	}
+	_emit_changed();
+}
+
+TileMap::VisibilityMode TileMap::get_navigation_visibility_mode() const
+{
+	return navigation_visibility_mode;
+}
+#endif // NAVIGATION_2D_DISABLED
+
+void TileMap::set_cell(int p_layer, const Vector2i& p_coords, int p_source_id,
+	const Vector2i p_atlas_coords, int p_alternative_tile)
+{
+	TILEMAP_CALL_FOR_LAYER(
+		p_layer, set_cell, p_coords, p_source_id, p_atlas_coords, p_alternative_tile);
+}
+
+void TileMap::erase_cell(int p_layer, const Vector2i& p_coords)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_cell, p_coords, TileSet::INVALID_SOURCE,
+		TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
+}
+
+bool TileMap::is_cell_flipped_h(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
+{
+	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
+		   TileSetAtlasSource::TRANSFORM_FLIP_H;
+}
+
+bool TileMap::is_cell_flipped_v(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
+{
+	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
+		   TileSetAtlasSource::TRANSFORM_FLIP_V;
+}
+
+bool TileMap::is_cell_transposed(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
+{
+	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
+		   TileSetAtlasSource::TRANSFORM_TRANSPOSE;
+}
+
+Vector2i TileMap::map_pattern(const Vector2i& p_position_in_tilemap,
+	const Vector2i& p_coords_in_pattern, Ref<TileMapPattern> p_pattern)
+{
+	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
+	return tile_set->map_pattern(p_position_in_tilemap, p_coords_in_pattern, p_pattern);
+}
+
+void TileMap::set_pattern(
+	int p_layer, const Vector2i& p_position, const Ref<TileMapPattern> p_pattern)
+{
+	TILEMAP_CALL_FOR_LAYER(p_layer, set_pattern, p_position, p_pattern);
+}
+
+HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_constraints(int p_layer,
+	const Vector<Vector2i>& p_to_replace, int p_terrain_set,
+	const RBSet<TerrainConstraint>& p_constraints)
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
+		terrain_fill_constraints, p_to_replace, p_terrain_set, p_constraints);
+}
+
+HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_connect(int p_layer,
+	const Vector<Vector2i>& p_coords_array, int p_terrain_set, int p_terrain,
+	bool p_ignore_empty_terrains)
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
+		terrain_fill_connect, p_coords_array, p_terrain_set, p_terrain, p_ignore_empty_terrains);
+}
+
+HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_path(int p_layer,
+	const Vector<Vector2i>& p_coords_array, int p_terrain_set, int p_terrain,
+	bool p_ignore_empty_terrains)
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
+		terrain_fill_path, p_coords_array, p_terrain_set, p_terrain, p_ignore_empty_terrains);
+}
+
+HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_pattern(int p_layer,
+	const Vector<Vector2i>& p_coords_array, int p_terrain_set,
+	TileSet::TerrainsPattern p_terrains_pattern, bool p_ignore_empty_terrains)
+{
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
+		terrain_fill_pattern, p_coords_array, p_terrain_set, p_terrains_pattern,
+		p_ignore_empty_terrains);
+}
+
+TileMapCell TileMap::get_cell(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
+{
+	if (p_use_proxies) {
+		WARN_DEPRECATED_MSG("use_proxies is deprecated.");
+	}
+	TILEMAP_CALL_FOR_LAYER_V(p_layer, TileMapCell(), get_cell, p_coords);
+}
+
+#ifndef PHYSICS_2D_DISABLED
+Vector2i TileMap::get_coords_for_body_rid(RID p_physics_body)
+{
+	for (const TileMapLayer* layer : layers) {
+		if (layer->has_body_rid(p_physics_body)) {
+			return layer->get_coords_for_body_rid(p_physics_body);
+		}
+	}
+	ERR_FAIL_V_MSG(
+		Vector2i(), vformat("No tiles for the given body RID %d.", p_physics_body.get_id()));
+}
+
+int TileMap::get_layer_for_body_rid(RID p_physics_body)
+{
+	for (uint32_t i = 0; i < layers.size(); i++) {
+		if (layers[i]->has_body_rid(p_physics_body)) {
+			return i;
+		}
+	}
+	ERR_FAIL_V_MSG(-1, vformat("No tiles for the given body RID %d.", p_physics_body.get_id()));
+}
+#endif // PHYSICS_2D_DISABLED
+
+void TileMap::fix_invalid_tiles()
+{
+	for (TileMapLayer* layer : layers) {
+		layer->fix_invalid_tiles();
+	}
+}
+
+void TileMap::clear_layer(int p_layer) { TILEMAP_CALL_FOR_LAYER(p_layer, clear) }
+
+void TileMap::clear()
+{
+	for (TileMapLayer* layer : layers) {
+		layer->clear();
+	}
+}
+
+void TileMap::update_internals()
+{
+	for (TileMapLayer* layer : layers) {
+		layer->update_internals();
+	}
+}
+
+void TileMap::notify_runtime_tile_data_update(int p_layer)
+{
+	if (p_layer >= 0) {
+		TILEMAP_CALL_FOR_LAYER(p_layer, notify_runtime_tile_data_update);
+	}
+	else {
+		for (TileMapLayer* layer : layers) {
+			layer->notify_runtime_tile_data_update();
+		}
+	}
+}
+
+#ifdef DEBUG_ENABLED
+Rect2 TileMap::_edit_get_rect() const
+{
+	// Return the visible rect of the tilemap.
+	if (layers.is_empty()) {
+		return Rect2();
+	}
+
+	bool any_changed = false;
+	bool changed = false;
+	Rect2 rect = layers[0]->get_rect(changed);
+	any_changed |= changed;
+	for (uint32_t i = 1; i < layers.size(); i++) {
+		rect = rect.merge(layers[i]->get_rect(changed));
+		any_changed |= changed;
+	}
+	const_cast<TileMap*>(this)->item_rect_changed(any_changed);
+	return rect;
+}
+#endif // DEBUG_ENABLED
+
+Vector2 TileMap::map_to_local(const Vector2i& p_pos) const
+{
+	ERR_FAIL_COND_V(tile_set.is_null(), Vector2());
+	return tile_set->map_to_local(p_pos);
+}
+
+Vector2i TileMap::local_to_map(const Vector2& p_pos) const
+{
+	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
+	return tile_set->local_to_map(p_pos);
+}
+
+bool TileMap::is_existing_neighbor(TileSet::CellNeighbor p_cell_neighbor) const
+{
+	ERR_FAIL_COND_V(tile_set.is_null(), false);
+	return tile_set->is_existing_neighbor(p_cell_neighbor);
+}
+
+Vector2i TileMap::get_neighbor_cell(
+	const Vector2i& p_coords, TileSet::CellNeighbor p_cell_neighbor) const
+{
+	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
+	return tile_set->get_neighbor_cell(p_coords, p_cell_neighbor);
+}
+
+Rect2i TileMap::get_used_rect() const
+{
+	// Return the visible rect of the tilemap.
+	bool first = true;
+	Rect2i rect = Rect2i();
+	for (const TileMapLayer* layer : layers) {
+		Rect2i layer_rect = layer->get_used_rect();
+		if (layer_rect == Rect2i()) {
+			continue;
+		}
+		if (first) {
+			rect = layer_rect;
+			first = false;
+		}
+		else {
+			rect = rect.merge(layer_rect);
+		}
+	}
+	return rect;
+}
+
+// CanvasItem overrides forwarded to quadrant items.
+
+void TileMap::set_light_mask(int p_light_mask)
+{
+	// Set light mask for occlusion and applies it to all layers too.
+	CanvasItem::set_light_mask(p_light_mask);
+	for (TileMapLayer* layer : layers) {
+		layer->set_light_mask(p_light_mask);
+	}
+}
+
+void TileMap::set_self_modulate(const Color& p_self_modulate)
+{
+	// Set self_modulation and applies it to all layers too.
+	CanvasItem::set_self_modulate(p_self_modulate);
+	for (TileMapLayer* layer : layers) {
+		layer->set_self_modulate(p_self_modulate);
+	}
+}
+
+void TileMap::set_texture_filter(TextureFilter p_texture_filter)
+{
+	// Set a default texture filter and applies it to all layers too.
+	CanvasItem::set_texture_filter(p_texture_filter);
+	for (TileMapLayer* layer : layers) {
+		layer->set_texture_filter(p_texture_filter);
+	}
+}
+
+void TileMap::set_texture_repeat(CanvasItem::TextureRepeat p_texture_repeat)
+{
+	// Set a default texture repeat and applies it to all layers too.
+	CanvasItem::set_texture_repeat(p_texture_repeat);
+	for (TileMapLayer* layer : layers) {
+		layer->set_texture_repeat(p_texture_repeat);
+	}
+}
+
+PackedStringArray TileMap::get_configuration_warnings() const
+{
+	PackedStringArray warnings = Node2D::get_configuration_warnings();
+
+	warnings.push_back(
+		RTR("The TileMap node is deprecated as it is superseded by the use of multiple "
+			"TileMapLayer nodes.\nTo convert a TileMap to a set of TileMapLayer nodes, open the "
+			"TileMap bottom panel with this node selected, click the toolbox icon in the top-right "
+			"corner and choose \"Extract TileMap layers as individual TileMapLayer nodes\"."));
+
+	// Retrieve the set of Z index values with a Y-sorted layer.
+	RBSet<int> y_sorted_z_index;
+	for (const TileMapLayer* layer : layers) {
+		if (layer->is_y_sort_enabled()) {
+			y_sorted_z_index.insert(layer->get_z_index());
+		}
+	}
+
+	// Check if we have a non-sorted layer in a Z-index with a Y-sorted layer.
+	for (const TileMapLayer* layer : layers) {
+		if (!layer->is_y_sort_enabled() && y_sorted_z_index.has(layer->get_z_index())) {
+			warnings.push_back(
+				RTR("A Y-sorted layer has the same Z-index value as a not Y-sorted layer.\nThis "
+					"may lead to unwanted behaviors, as a layer that is not Y-sorted will be "
+					"Y-sorted as a whole with tiles from Y-sorted layers."));
+			break;
+		}
+	}
+
+	if (!is_y_sort_enabled()) {
+		// Check if Y-sort is enabled on a layer but not on the node.
+		for (const TileMapLayer* layer : layers) {
+			if (layer->is_y_sort_enabled()) {
+				warnings.push_back(RTR("A TileMap layer is set as Y-sorted, but Y-sort is not "
+									   "enabled on the TileMap node itself."));
+				break;
+			}
+		}
+	}
+	else {
+		// Check if Y-sort is enabled on the node, but not on any of the layers.
+		bool need_warning = true;
+		for (const TileMapLayer* layer : layers) {
+			if (layer->is_y_sort_enabled()) {
+				need_warning = false;
+				break;
+			}
+		}
+		if (need_warning) {
+			warnings.push_back(
+				RTR("The TileMap node is set as Y-sorted, but Y-sort is not enabled on any of the "
+					"TileMap's layers.\nThis may lead to unwanted behaviors, as a layer that is "
+					"not Y-sorted will be Y-sorted as a whole."));
+		}
+	}
+
+	// Check if we are in isometric mode without Y-sort enabled.
+	if (tile_set.is_valid() && tile_set->get_tile_shape() == TileSet::TILE_SHAPE_ISOMETRIC) {
+		bool warn = !is_y_sort_enabled();
+		if (!warn) {
+			for (const TileMapLayer* layer : layers) {
+				if (!layer->is_y_sort_enabled()) {
+					warn = true;
+					break;
+				}
+			}
+		}
+		if (warn) {
+			warnings.push_back(RTR("Isometric TileSet will likely not look as intended without "
+								   "Y-sort enabled for the TileMap and all of its layers."));
+		}
+	}
+	return warnings;
+}
+
+#undef TILEMAP_CALL_FOR_LAYER
+#undef TILEMAP_CALL_FOR_LAYER_V
+
+int TileMap::get_cell_alternative_tile(int, Vector2i const&, bool) const {}
+
+void TileMap::_emit_changed() {}
+
+void TileMap::_set_tile_map_data_using_compatibility_format(int, TileMapDataFormat, Vector<int> const&) {}
+
+// ---------------------------------------------------------------------------
+// TileMapLayer
+// ---------------------------------------------------------------------------
+
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -403,10 +1013,8 @@ void TileMapLayer::_navigation_update(bool p_force_cleanup)
 		return;
 	}
 
-	// ----------- Layer level processing -----------
-	// All this processing is kept for compatibility with the TileMap node.
-	// Otherwise, layers shall use the World2D navigation map or define a custom one with
-	// set_navigation_map(...).
+	// Layer-level processing (kept for compatibility with the TileMap node; otherwise, layers
+	// use the World2D navigation map or define a custom one with set_navigation_map(...)).
 	if (tile_map_node) {
 		if (forced_cleanup) {
 			if (navigation_map_override.is_valid()) {
@@ -430,7 +1038,7 @@ void TileMapLayer::_navigation_update(bool p_force_cleanup)
 		}
 	}
 
-	// ----------- Navigation regions processing -----------
+	// Navigation regions processing.
 	if (forced_cleanup) {
 		// Clean everything.
 		for (KeyValue<Vector2i, CellData>& kv : tile_map_layer_data) {
@@ -456,7 +1064,6 @@ void TileMapLayer::_navigation_update(bool p_force_cleanup)
 		}
 	}
 
-	// -----------
 	// Mark the navigation state as up to date.
 	_navigation_was_cleaned_up = forced_cleanup;
 }
@@ -534,7 +1141,6 @@ void TileMapLayer::_scenes_update(bool p_force_cleanup)
 		}
 	}
 
-	// -----------
 	// Mark the scenes state as up to date.
 	_scenes_was_cleaned_up = forced_cleanup;
 }
@@ -581,8 +1187,6 @@ void TileMapLayer::_set_scene_transform_with_alternative(
 	p_scene->set_transform(xform * p_scene->get_transform());
 }
 
-/////////////////////////////////////////////////////////////////////
-
 void TileMapLayer::_build_runtime_update_tile_data(bool p_force_cleanup)
 {
 	// Check if we should cleanup everything.
@@ -609,7 +1213,6 @@ void TileMapLayer::_build_runtime_update_tile_data(bool p_force_cleanup)
 		}
 	}
 
-	// -----------
 	// Mark the tile data state as up to date.
 	_runtime_update_tile_data_was_cleaned_up = forced_cleanup;
 }
@@ -1665,6 +2268,67 @@ TileMapLayer::~TileMapLayer()
 	_internal_update(true);
 }
 
+void TileMapLayer::_build_runtime_update_tile_data_for_cell(CellData&, bool, bool) {}
+
+void TileMapLayer::_scenes_update_cell(CellData&) {}
+
+void TileMapLayer::_queue_internal_update() {}
+
+void TileMapLayer::notify_runtime_tile_data_update() {}
+
+void TileMapLayer::_navigation_update_cell(CellData&) {}
+
+void TileMapLayer::draw_tile(
+	RID, Vector2 const&, Ref<TileSet>, int, Vector2i const&, int, int, TileData const*, float)
+{
+}
+
+void TileMapLayer::_update_cells_callback(bool) {}
+
+void TileMapLayer::set_use_kinematic_bodies(bool) {}
+
+void TileMapLayer::set_rendering_quadrant_size(int) {}
+
+void TileMapLayer::set_pattern(Vector2i const&, Ref<TileMapPattern>) {}
+
+void TileMapLayer::set_navigation_visibility_mode(TileMapLayer::DebugVisibilityMode) {}
+
+void TileMapLayer::set_navigation_map(RID) {}
+
+void TileMapLayer::set_navigation_enabled(bool) {}
+
+void TileMapLayer::set_enabled(bool) {}
+
+void TileMapLayer::set_collision_visibility_mode(TileMapLayer::DebugVisibilityMode) {}
+
+void TileMapLayer::_scenes_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
+
+void TileMapLayer::_rendering_update(bool) {}
+
+void TileMapLayer::_rendering_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
+
+void TileMapLayer::_physics_update(bool) {}
+
+void TileMapLayer::_navigation_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
+
+void TileMapLayer::fix_invalid_tiles() {}
+
+void TileMapLayer::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) {}
+
+void TileMapLayer::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {}
+
+void TileMapLayer::set_z_index(int p_z_index) {}
+
+void TileMapLayer::set_y_sort_enabled(bool p_y_sort_enabled) {}
+
+void TileMapLayer::set_self_modulate(const Color& p_self_modulate) {}
+
+void TileMapLayer::set_light_mask(int p_light_mask) {}
+
+// ---------------------------------------------------------------------------
+// TerrainConstraint
+// ---------------------------------------------------------------------------
+
 HashMap<Vector2i, TileSet::CellNeighbor>
 TerrainConstraint::get_overlapping_coords_and_peering_bits() const
 {
@@ -2046,671 +2710,13 @@ TerrainConstraint::TerrainConstraint(Ref<TileSet> p_tile_set, const Vector2i& p_
 	terrain = p_terrain;
 }
 
-void TileMapLayer::_build_runtime_update_tile_data_for_cell(CellData&, bool, bool) {}
-
-void TileMapLayer::_scenes_update_cell(CellData&) {}
-
-void TileMapLayer::_queue_internal_update() {}
-
-void TileMapLayer::notify_runtime_tile_data_update() {}
-
-void TileMapLayer::_navigation_update_cell(CellData&) {}
-
-void TileMapLayer::draw_tile(
-	RID, Vector2 const&, Ref<TileSet>, int, Vector2i const&, int, int, TileData const*, float)
-{
-}
-
-void TileMapLayer::_update_cells_callback(bool) {}
-
-void TileMapLayer::set_use_kinematic_bodies(bool) {}
-
-void TileMapLayer::set_rendering_quadrant_size(int) {}
-
-void TileMapLayer::set_pattern(Vector2i const&, Ref<TileMapPattern>) {}
-
-void TileMapLayer::set_navigation_visibility_mode(TileMapLayer::DebugVisibilityMode) {}
-
-void TileMapLayer::set_navigation_map(RID) {}
-
-void TileMapLayer::set_navigation_enabled(bool) {}
-
-void TileMapLayer::set_enabled(bool) {}
-
-void TileMapLayer::set_collision_visibility_mode(TileMapLayer::DebugVisibilityMode) {}
-
-void TileMapLayer::_scenes_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
-
-void TileMapLayer::_rendering_update(bool) {}
-
-void TileMapLayer::_rendering_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
-
-void TileMapLayer::_physics_update(bool) {}
-
-void TileMapLayer::_navigation_draw_cell_debug(RID const&, Vector2 const&, CellData const&) {}
-
-void TileMapLayer::fix_invalid_tiles() {}
-
-void TileMapLayer::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) {}
-
-void TileMapLayer::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {}
-
-void TileMapLayer::set_z_index(int p_z_index) {}
-
-void TileMapLayer::set_y_sort_enabled(bool p_y_sort_enabled) {}
-
-void TileMapLayer::set_self_modulate(const Color& p_self_modulate) {}
-
-void TileMapLayer::set_light_mask(int p_light_mask) {}
-
-// --- tile_map.compat.inc ---
-#ifndef DISABLE_DEPRECATED
-
-Rect2i TileMap::_get_used_rect_bind_compat_78328() { return get_used_rect(); }
-
-void TileMap::_set_quadrant_size_bind_compat_81070(int p_quadrant_size)
-{
-	set_rendering_quadrant_size(p_quadrant_size);
-}
-
-int TileMap::_get_quadrant_size_bind_compat_81070() const { return get_rendering_quadrant_size(); }
-
-TileMap::VisibilityMode TileMap::_get_collision_visibility_mode_bind_compat_87115()
-{
-	return get_collision_visibility_mode();
-}
-
-#ifndef NAVIGATION_2D_DISABLED
-TileMap::VisibilityMode TileMap::_get_navigation_visibility_mode_bind_compat_87115()
-{
-	return get_navigation_visibility_mode();
-}
-#endif // NAVIGATION_2D_DISABLED
-
-void TileMap::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-#ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // NAVIGATION_2D_DISABLED
-
-#define TILEMAP_CALL_FOR_LAYER(layer, function, ...)                                               \
-	if (layer < 0) {                                                                               \
-		layer = layers.size() + layer;                                                             \
-	};                                                                                             \
-	ERR_FAIL_INDEX(layer, (int)layers.size());                                                     \
-	layers[layer]->function(__VA_ARGS__);
-
-#define TILEMAP_CALL_FOR_LAYER_V(layer, err_value, function, ...)                                  \
-	if (layer < 0) {                                                                               \
-		layer = layers.size() + layer;                                                             \
-	};                                                                                             \
-	ERR_FAIL_INDEX_V(layer, (int)layers.size(), err_value);                                        \
-	return layers[layer]->function(__VA_ARGS__);
-
-#ifndef NAVIGATION_2D_DISABLED
-RID TileMap::_navmesh_source_geometry_parser;
-#endif // NAVIGATION_2D_DISABLED
-
-Vector<int> TileMap::_get_tile_map_data_using_compatibility_format(int p_layer) const
-{
-	ERR_FAIL_INDEX_V(p_layer, (int)layers.size(), Vector<int>());
-
-	// Export tile data to raw format.
-	const HashMap<Vector2i, CellData> tile_map_layer_data(
-		layers[p_layer]->get_tile_map_layer_data());
-	Vector<int> tile_data;
-	tile_data.resize(tile_map_layer_data.size() * 3);
-	int* w = tile_data.ptrw();
-
-	// Save in highest format.
-
-	int idx = 0;
-	for (const KeyValue<Vector2i, CellData>& E : tile_map_layer_data) {
-		uint8_t* ptr = (uint8_t*)&w[idx];
-		encode_uint16((int16_t)(E.key.x), &ptr[0]);
-		encode_uint16((int16_t)(E.key.y), &ptr[2]);
-		encode_uint16(E.value.cell._i16[0], &ptr[4]);
-		encode_uint16(E.value.cell._i16[1], &ptr[6]);
-		encode_uint16(E.value.cell._i16[2], &ptr[8]);
-		encode_uint16(E.value.cell._i16[3], &ptr[10]);
-		idx += 3;
-	}
-
-	return tile_data;
-}
-
-void TileMap::_set_layer_tile_data(int p_layer, const PackedInt32Array& p_data)
-{
-	_set_tile_map_data_using_compatibility_format(p_layer, format, p_data);
-}
-
-void TileMap::_notification(int p_what)
-{
-	switch (p_what) {
-	case TileMap::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-		// This is only executed when collision_animatable is enabled.
-
-		bool in_editor = false;
-#ifdef TOOLS_ENABLED
-		in_editor = Engine::is_editor_hint();
-#endif // TOOLS_ENABLED
-		if (is_inside_tree() && collision_animatable && !in_editor) {
-			// Update transform on the physics tick when in animatable mode.
-			last_valid_transform = new_transform;
-			set_notify_local_transform(false);
-			set_global_transform(new_transform);
-			set_notify_local_transform(true);
-		}
-	} break;
-
-	case TileMap::NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
-		// This is only executed when collision_animatable is enabled.
-
-		bool in_editor = false;
-#ifdef TOOLS_ENABLED
-		in_editor = Engine::is_editor_hint();
-#endif // TOOLS_ENABLED
-
-		if (is_inside_tree() && collision_animatable && !in_editor) {
-			// Store last valid transform.
-			new_transform = get_global_transform();
-
-			// ... but then revert changes.
-			set_notify_local_transform(false);
-			set_global_transform(last_valid_transform);
-			set_notify_local_transform(true);
-		}
-	} break;
-	}
-}
-
-#ifndef DISABLE_DEPRECATED
-// Deprecated methods.
-void TileMap::force_update(int p_layer)
-{
-	notify_runtime_tile_data_update(p_layer);
-	update_internals();
-}
-#endif // DISABLE_DEPRECATED
-
-void TileMap::set_rendering_quadrant_size(int p_size)
-{
-	ERR_FAIL_COND_MSG(p_size < 1, "TileMapQuadrant size cannot be smaller than 1.");
-
-	rendering_quadrant_size = p_size;
-	for (TileMapLayer* layer : layers) {
-		layer->set_rendering_quadrant_size(p_size);
-	}
-	_emit_changed();
-}
-
-int TileMap::get_rendering_quadrant_size() const { return rendering_quadrant_size; }
-
-Ref<TileSet> TileMap::get_tileset() const { return tile_set; }
-
-int TileMap::get_layers_count() const { return layers.size(); }
-
-void TileMap::set_layer_name(int p_layer, String p_name)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_name, p_name);
-}
-
-String TileMap::get_layer_name(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, "", get_name);
-}
-
-void TileMap::set_layer_enabled(int p_layer, bool p_enabled)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_enabled, p_enabled);
-}
-
-bool TileMap::is_layer_enabled(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_enabled);
-}
-
-void TileMap::set_layer_modulate(int p_layer, Color p_modulate)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_modulate, p_modulate);
-}
-
-Color TileMap::get_layer_modulate(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, Color(), get_modulate);
-}
-
-bool TileMap::is_layer_y_sort_enabled(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_y_sort_enabled);
-}
-
-int TileMap::get_layer_y_sort_origin(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, 0, get_y_sort_origin);
-}
-
-void TileMap::set_layer_z_index(int p_layer, int p_z_index)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_z_index, p_z_index);
-}
-
-int TileMap::get_layer_z_index(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, 0, get_z_index);
-}
-
-#ifndef NAVIGATION_2D_DISABLED
-void TileMap::set_layer_navigation_enabled(int p_layer, bool p_enabled)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_navigation_enabled, p_enabled);
-}
-
-bool TileMap::is_layer_navigation_enabled(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, false, is_navigation_enabled);
-}
-
-void TileMap::set_layer_navigation_map(int p_layer, RID p_map)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_navigation_map, p_map);
-}
-
-RID TileMap::get_layer_navigation_map(int p_layer) const
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, RID(), get_navigation_map);
-}
-#endif // NAVIGATION_2D_DISABLED
-
-void TileMap::set_collision_animatable(bool p_collision_animatable)
-{
-	if (collision_animatable == p_collision_animatable) {
-		return;
-	}
-	collision_animatable = p_collision_animatable;
-	set_notify_local_transform(p_collision_animatable);
-	set_physics_process_internal(p_collision_animatable);
-	for (TileMapLayer* layer : layers) {
-		layer->set_use_kinematic_bodies(layer);
-	}
-}
-
-bool TileMap::is_collision_animatable() const { return collision_animatable; }
-
-void TileMap::set_collision_visibility_mode(TileMap::VisibilityMode p_show_collision)
-{
-	if (collision_visibility_mode == p_show_collision) {
-		return;
-	}
-	collision_visibility_mode = p_show_collision;
-	for (TileMapLayer* layer : layers) {
-		layer->set_collision_visibility_mode(TileMapLayer::DebugVisibilityMode(p_show_collision));
-	}
-	_emit_changed();
-}
-
-TileMap::VisibilityMode TileMap::get_collision_visibility_mode() const
-{
-	return collision_visibility_mode;
-}
-
-#ifndef NAVIGATION_2D_DISABLED
-void TileMap::set_navigation_visibility_mode(TileMap::VisibilityMode p_show_navigation)
-{
-	if (navigation_visibility_mode == p_show_navigation) {
-		return;
-	}
-	navigation_visibility_mode = p_show_navigation;
-	for (TileMapLayer* layer : layers) {
-		layer->set_navigation_visibility_mode(TileMapLayer::DebugVisibilityMode(p_show_navigation));
-	}
-	_emit_changed();
-}
-
-TileMap::VisibilityMode TileMap::get_navigation_visibility_mode() const
-{
-	return navigation_visibility_mode;
-}
-#endif // NAVIGATION_2D_DISABLED
-
-void TileMap::set_cell(int p_layer, const Vector2i& p_coords, int p_source_id,
-	const Vector2i p_atlas_coords, int p_alternative_tile)
-{
-	TILEMAP_CALL_FOR_LAYER(
-		p_layer, set_cell, p_coords, p_source_id, p_atlas_coords, p_alternative_tile);
-}
-
-void TileMap::erase_cell(int p_layer, const Vector2i& p_coords)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_cell, p_coords, TileSet::INVALID_SOURCE,
-		TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
-}
-
-bool TileMap::is_cell_flipped_h(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
-{
-	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
-		   TileSetAtlasSource::TRANSFORM_FLIP_H;
-}
-
-bool TileMap::is_cell_flipped_v(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
-{
-	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
-		   TileSetAtlasSource::TRANSFORM_FLIP_V;
-}
-
-bool TileMap::is_cell_transposed(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
-{
-	return get_cell_alternative_tile(p_layer, p_coords, p_use_proxies) &
-		   TileSetAtlasSource::TRANSFORM_TRANSPOSE;
-}
-
-Vector2i TileMap::map_pattern(const Vector2i& p_position_in_tilemap,
-	const Vector2i& p_coords_in_pattern, Ref<TileMapPattern> p_pattern)
-{
-	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
-	return tile_set->map_pattern(p_position_in_tilemap, p_coords_in_pattern, p_pattern);
-}
-
-void TileMap::set_pattern(
-	int p_layer, const Vector2i& p_position, const Ref<TileMapPattern> p_pattern)
-{
-	TILEMAP_CALL_FOR_LAYER(p_layer, set_pattern, p_position, p_pattern);
-}
-
-HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_constraints(int p_layer,
-	const Vector<Vector2i>& p_to_replace, int p_terrain_set,
-	const RBSet<TerrainConstraint>& p_constraints)
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
-		terrain_fill_constraints, p_to_replace, p_terrain_set, p_constraints);
-}
-
-HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_connect(int p_layer,
-	const Vector<Vector2i>& p_coords_array, int p_terrain_set, int p_terrain,
-	bool p_ignore_empty_terrains)
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
-		terrain_fill_connect, p_coords_array, p_terrain_set, p_terrain, p_ignore_empty_terrains);
-}
-
-HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_path(int p_layer,
-	const Vector<Vector2i>& p_coords_array, int p_terrain_set, int p_terrain,
-	bool p_ignore_empty_terrains)
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
-		terrain_fill_path, p_coords_array, p_terrain_set, p_terrain, p_ignore_empty_terrains);
-}
-
-HashMap<Vector2i, TileSet::TerrainsPattern> TileMap::terrain_fill_pattern(int p_layer,
-	const Vector<Vector2i>& p_coords_array, int p_terrain_set,
-	TileSet::TerrainsPattern p_terrains_pattern, bool p_ignore_empty_terrains)
-{
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, (HashMap<Vector2i, TileSet::TerrainsPattern>()),
-		terrain_fill_pattern, p_coords_array, p_terrain_set, p_terrains_pattern,
-		p_ignore_empty_terrains);
-}
-
-TileMapCell TileMap::get_cell(int p_layer, const Vector2i& p_coords, bool p_use_proxies) const
-{
-	if (p_use_proxies) {
-		WARN_DEPRECATED_MSG("use_proxies is deprecated.");
-	}
-	TILEMAP_CALL_FOR_LAYER_V(p_layer, TileMapCell(), get_cell, p_coords);
-}
-
-#ifndef PHYSICS_2D_DISABLED
-Vector2i TileMap::get_coords_for_body_rid(RID p_physics_body)
-{
-	for (const TileMapLayer* layer : layers) {
-		if (layer->has_body_rid(p_physics_body)) {
-			return layer->get_coords_for_body_rid(p_physics_body);
-		}
-	}
-	ERR_FAIL_V_MSG(
-		Vector2i(), vformat("No tiles for the given body RID %d.", p_physics_body.get_id()));
-}
-
-int TileMap::get_layer_for_body_rid(RID p_physics_body)
-{
-	for (uint32_t i = 0; i < layers.size(); i++) {
-		if (layers[i]->has_body_rid(p_physics_body)) {
-			return i;
-		}
-	}
-	ERR_FAIL_V_MSG(-1, vformat("No tiles for the given body RID %d.", p_physics_body.get_id()));
-}
-#endif // PHYSICS_2D_DISABLED
-
-void TileMap::fix_invalid_tiles()
-{
-	for (TileMapLayer* layer : layers) {
-		layer->fix_invalid_tiles();
-	}
-}
-
-void TileMap::clear_layer(int p_layer) { TILEMAP_CALL_FOR_LAYER(p_layer, clear) }
-
-void TileMap::clear()
-{
-	for (TileMapLayer* layer : layers) {
-		layer->clear();
-	}
-}
-
-void TileMap::update_internals()
-{
-	for (TileMapLayer* layer : layers) {
-		layer->update_internals();
-	}
-}
-
-void TileMap::notify_runtime_tile_data_update(int p_layer)
-{
-	if (p_layer >= 0) {
-		TILEMAP_CALL_FOR_LAYER(p_layer, notify_runtime_tile_data_update);
-	}
-	else {
-		for (TileMapLayer* layer : layers) {
-			layer->notify_runtime_tile_data_update();
-		}
-	}
-}
-
-#ifdef DEBUG_ENABLED
-Rect2 TileMap::_edit_get_rect() const
-{
-	// Return the visible rect of the tilemap.
-	if (layers.is_empty()) {
-		return Rect2();
-	}
-
-	bool any_changed = false;
-	bool changed = false;
-	Rect2 rect = layers[0]->get_rect(changed);
-	any_changed |= changed;
-	for (uint32_t i = 1; i < layers.size(); i++) {
-		rect = rect.merge(layers[i]->get_rect(changed));
-		any_changed |= changed;
-	}
-	const_cast<TileMap*>(this)->item_rect_changed(any_changed);
-	return rect;
-}
-#endif // DEBUG_ENABLED
-
-Vector2 TileMap::map_to_local(const Vector2i& p_pos) const
-{
-	ERR_FAIL_COND_V(tile_set.is_null(), Vector2());
-	return tile_set->map_to_local(p_pos);
-}
-
-Vector2i TileMap::local_to_map(const Vector2& p_pos) const
-{
-	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
-	return tile_set->local_to_map(p_pos);
-}
-
-bool TileMap::is_existing_neighbor(TileSet::CellNeighbor p_cell_neighbor) const
-{
-	ERR_FAIL_COND_V(tile_set.is_null(), false);
-	return tile_set->is_existing_neighbor(p_cell_neighbor);
-}
-
-Vector2i TileMap::get_neighbor_cell(
-	const Vector2i& p_coords, TileSet::CellNeighbor p_cell_neighbor) const
-{
-	ERR_FAIL_COND_V(tile_set.is_null(), Vector2i());
-	return tile_set->get_neighbor_cell(p_coords, p_cell_neighbor);
-}
-
-Rect2i TileMap::get_used_rect() const
-{
-	// Return the visible rect of the tilemap.
-	bool first = true;
-	Rect2i rect = Rect2i();
-	for (const TileMapLayer* layer : layers) {
-		Rect2i layer_rect = layer->get_used_rect();
-		if (layer_rect == Rect2i()) {
-			continue;
-		}
-		if (first) {
-			rect = layer_rect;
-			first = false;
-		}
-		else {
-			rect = rect.merge(layer_rect);
-		}
-	}
-	return rect;
-}
-
-// --- Override some methods of the CanvasItem class to pass the changes to the quadrants
-// CanvasItems ---
-
-void TileMap::set_light_mask(int p_light_mask)
-{
-	// Set light mask for occlusion and applies it to all layers too.
-	CanvasItem::set_light_mask(p_light_mask);
-	for (TileMapLayer* layer : layers) {
-		layer->set_light_mask(p_light_mask);
-	}
-}
-
-void TileMap::set_self_modulate(const Color& p_self_modulate)
-{
-	// Set self_modulation and applies it to all layers too.
-	CanvasItem::set_self_modulate(p_self_modulate);
-	for (TileMapLayer* layer : layers) {
-		layer->set_self_modulate(p_self_modulate);
-	}
-}
-
-void TileMap::set_texture_filter(TextureFilter p_texture_filter)
-{
-	// Set a default texture filter and applies it to all layers too.
-	CanvasItem::set_texture_filter(p_texture_filter);
-	for (TileMapLayer* layer : layers) {
-		layer->set_texture_filter(p_texture_filter);
-	}
-}
-
-void TileMap::set_texture_repeat(CanvasItem::TextureRepeat p_texture_repeat)
-{
-	// Set a default texture repeat and applies it to all layers too.
-	CanvasItem::set_texture_repeat(p_texture_repeat);
-	for (TileMapLayer* layer : layers) {
-		layer->set_texture_repeat(p_texture_repeat);
-	}
-}
-
-PackedStringArray TileMap::get_configuration_warnings() const
-{
-	PackedStringArray warnings = Node2D::get_configuration_warnings();
-
-	warnings.push_back(
-		RTR("The TileMap node is deprecated as it is superseded by the use of multiple "
-			"TileMapLayer nodes.\nTo convert a TileMap to a set of TileMapLayer nodes, open the "
-			"TileMap bottom panel with this node selected, click the toolbox icon in the top-right "
-			"corner and choose \"Extract TileMap layers as individual TileMapLayer nodes\"."));
-
-	// Retrieve the set of Z index values with a Y-sorted layer.
-	RBSet<int> y_sorted_z_index;
-	for (const TileMapLayer* layer : layers) {
-		if (layer->is_y_sort_enabled()) {
-			y_sorted_z_index.insert(layer->get_z_index());
-		}
-	}
-
-	// Check if we have a non-sorted layer in a Z-index with a Y-sorted layer.
-	for (const TileMapLayer* layer : layers) {
-		if (!layer->is_y_sort_enabled() && y_sorted_z_index.has(layer->get_z_index())) {
-			warnings.push_back(
-				RTR("A Y-sorted layer has the same Z-index value as a not Y-sorted layer.\nThis "
-					"may lead to unwanted behaviors, as a layer that is not Y-sorted will be "
-					"Y-sorted as a whole with tiles from Y-sorted layers."));
-			break;
-		}
-	}
-
-	if (!is_y_sort_enabled()) {
-		// Check if Y-sort is enabled on a layer but not on the node.
-		for (const TileMapLayer* layer : layers) {
-			if (layer->is_y_sort_enabled()) {
-				warnings.push_back(RTR("A TileMap layer is set as Y-sorted, but Y-sort is not "
-									   "enabled on the TileMap node itself."));
-				break;
-			}
-		}
-	}
-	else {
-		// Check if Y-sort is enabled on the node, but not on any of the layers.
-		bool need_warning = true;
-		for (const TileMapLayer* layer : layers) {
-			if (layer->is_y_sort_enabled()) {
-				need_warning = false;
-				break;
-			}
-		}
-		if (need_warning) {
-			warnings.push_back(
-				RTR("The TileMap node is set as Y-sorted, but Y-sort is not enabled on any of the "
-					"TileMap's layers.\nThis may lead to unwanted behaviors, as a layer that is "
-					"not Y-sorted will be Y-sorted as a whole."));
-		}
-	}
-
-	// Check if we are in isometric mode without Y-sort enabled.
-	if (tile_set.is_valid() && tile_set->get_tile_shape() == TileSet::TILE_SHAPE_ISOMETRIC) {
-		bool warn = !is_y_sort_enabled();
-		if (!warn) {
-			for (const TileMapLayer* layer : layers) {
-				if (!layer->is_y_sort_enabled()) {
-					warn = true;
-					break;
-				}
-			}
-		}
-		if (warn) {
-			warnings.push_back(RTR("Isometric TileSet will likely not look as intended without "
-								   "Y-sort enabled for the TileMap and all of its layers."));
-		}
-	}
-	return warnings;
-}
-
-#undef TILEMAP_CALL_FOR_LAYER
-#undef TILEMAP_CALL_FOR_LAYER_V
-
-int TileMap::get_cell_alternative_tile(int, Vector2i const&, bool) const {}
-
-void TileMap::_emit_changed() {}
-
-void TileMap::_set_tile_map_data_using_compatibility_format(int, TileMapDataFormat, Vector<int> const&) {}
-
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Joint2D
+// ---------------------------------------------------------------------------
 
 class PhysicsBody2D;
 
@@ -2809,6 +2815,293 @@ public:
 };
 
 #include "servers/display/display_server.hh"
+
+Joint2D::Joint2D(JointType p_type) :
+		joint_type(p_type) {
+	joint = PhysicsServer2D::joint_create();
+	set_hide_clip_children(true);
+}
+
+Joint2D::~Joint2D() {
+	ERR_FAIL_COND(!PhysicsServer2D::is_initialized());
+	PhysicsServer2D::free_rid(joint);
+}
+
+void Joint2D::set_joint_type(JointType p_type) {
+	if (joint_type == p_type) {
+		return;
+	}
+	if (is_configured()) {
+		_disconnect_signals();
+	}
+	_update_joint(true);
+	joint_type = p_type;
+	_update_joint();
+	queue_redraw();
+}
+
+void Joint2D::set_node_a(const NodePath &p_node_a) {
+	if (a == p_node_a) {
+		return;
+	}
+	if (is_configured()) {
+		_disconnect_signals();
+	}
+	a = p_node_a;
+	_update_joint();
+}
+
+NodePath Joint2D::get_node_a() const {
+	return a;
+}
+
+void Joint2D::set_node_b(const NodePath &p_node_b) {
+	if (b == p_node_b) {
+		return;
+	}
+	if (is_configured()) {
+		_disconnect_signals();
+	}
+	b = p_node_b;
+	_update_joint();
+}
+
+NodePath Joint2D::get_node_b() const {
+	return b;
+}
+
+void Joint2D::_disconnect_signals() {}
+
+void Joint2D::_update_joint(bool p_only_free) {
+	warning = String();
+	if (ba.is_valid() && bb.is_valid() && exclude_from_collision) {
+		PhysicsServer2D::body_remove_collision_exception(ba, bb);
+	}
+	ba = RID();
+	bb = RID();
+	configured = false;
+
+	if (p_only_free || !is_inside_tree()) {
+		PhysicsServer2D::joint_clear(joint);
+		update_configuration_warnings();
+		return;
+	}
+
+	Node *node_a = a.is_empty() ? nullptr : get_node_or_null(a);
+	Node *node_b = b.is_empty() ? nullptr : get_node_or_null(b);
+
+	PhysicsBody2D *body_a = node_as_physics_body_2d(node_a);
+	PhysicsBody2D *body_b = node_as_physics_body_2d(node_b);
+
+	if (!body_a && body_b) {
+		SWAP(body_a, body_b);
+	}
+
+	if (!body_a || (joint_type != JOINT_PIN && !body_b)) {
+		PhysicsServer2D::joint_clear(joint);
+		update_configuration_warnings();
+		return;
+	}
+
+	_configure_joint(joint, body_a, body_b);
+	PhysicsServer2D::joint_set_param(joint, PS2DE::JOINT_PARAM_BIAS, bias);
+
+	ba = body_a->get_rid();
+	bb = body_b ? body_b->get_rid() : RID();
+	if (ba.is_valid() && bb.is_valid() && exclude_from_collision) {
+		PhysicsServer2D::body_add_collision_exception(ba, bb);
+	}
+	configured = true;
+	update_configuration_warnings();
+}
+
+void Joint2D::_configure_joint(RID p_joint, PhysicsBody2D *body_a, PhysicsBody2D *body_b) {
+	switch (joint_type) {
+		case JOINT_PIN: {
+			PhysicsServer2D::joint_make_pin(p_joint, get_global_position(), body_a->get_rid(), body_b ? body_b->get_rid() : RID());
+			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_SOFTNESS, softness);
+			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_LIMIT_UPPER, angular_limit_upper);
+			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_LIMIT_LOWER, angular_limit_lower);
+			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY, motor_target_velocity);
+			PhysicsServer2D::pin_joint_set_flag(p_joint, PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED, motor_enabled);
+			PhysicsServer2D::pin_joint_set_flag(p_joint, PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED, angular_limit_enabled);
+		} break;
+		case JOINT_GROOVE: {
+			Transform2D gt = get_global_transform();
+			Vector2 groove_A1 = gt.get_origin();
+			Vector2 groove_A2 = gt.xform(Vector2(0, length));
+			Vector2 anchor_B = gt.xform(Vector2(0, initial_offset));
+			PhysicsServer2D::joint_make_groove(p_joint, groove_A1, groove_A2, anchor_B, body_a->get_rid(), body_b->get_rid());
+		} break;
+		case JOINT_DAMPED_SPRING: {
+			Transform2D gt = get_global_transform();
+			Vector2 anchor_A = gt.get_origin();
+			Vector2 anchor_B = gt.xform(Vector2(0, length));
+			PhysicsServer2D::joint_make_damped_spring(p_joint, anchor_A, anchor_B, body_a->get_rid(), body_b->get_rid());
+			if (rest_length) {
+				PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_REST_LENGTH, rest_length);
+			}
+			PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_STIFFNESS, stiffness);
+			PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_DAMPING, damping);
+		} break;
+	}
+}
+
+void Joint2D::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_POST_ENTER_TREE: {
+			if (is_configured()) {
+				_disconnect_signals();
+			}
+			_update_joint();
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			if (is_configured()) {
+				_disconnect_signals();
+			}
+			_update_joint(true);
+		} break;
+		case NOTIFICATION_DRAW: {
+			if (!is_inside_tree()) {
+				break;
+			}
+			if (!Engine::is_editor_hint() && !SceneTree::is_debugging_collisions_hint()) {
+				break;
+			}
+			if (joint_type == JOINT_PIN) {
+				draw_line(Point2(-10, 0), Point2(+10, 0), Color(0.7, 0.6, 0.0, 0.5), 3);
+				draw_line(Point2(0, -10), Point2(0, +10), Color(0.7, 0.6, 0.0, 0.5), 3);
+			} else {
+				draw_line(Point2(-10, 0), Point2(+10, 0), Color(0.7, 0.6, 0.0, 0.5), 3);
+				draw_line(Point2(-10, length), Point2(+10, length), Color(0.7, 0.6, 0.0, 0.5), 3);
+				draw_line(Point2(0, 0), Point2(0, length), Color(0.7, 0.6, 0.0, 0.5), 3);
+				if (joint_type == JOINT_GROOVE) {
+					draw_line(Point2(-10, initial_offset), Point2(+10, initial_offset), Color(0.8, 0.8, 0.9, 0.5), 5);
+				}
+			}
+		} break;
+	}
+}
+
+void Joint2D::set_bias(real_t p_bias) {
+	bias = p_bias;
+	if (joint.is_valid()) {
+		PhysicsServer2D::joint_set_param(joint, PS2DE::JOINT_PARAM_BIAS, bias);
+	}
+}
+
+real_t Joint2D::get_bias() const {
+	return bias;
+}
+
+void Joint2D::set_exclude_nodes_from_collision(bool p_enable) {
+	if (exclude_from_collision == p_enable) {
+		return;
+	}
+	if (is_configured()) {
+		_disconnect_signals();
+	}
+	_update_joint(true);
+	exclude_from_collision = p_enable;
+	_update_joint();
+}
+
+bool Joint2D::get_exclude_nodes_from_collision() const {
+	return exclude_from_collision;
+}
+
+void Joint2D::set_softness(real_t p_softness) {
+	softness = p_softness;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_SOFTNESS, p_softness);
+	}
+}
+
+void Joint2D::set_angular_limit_lower(real_t p_angular_limit_lower) {
+	angular_limit_lower = p_angular_limit_lower;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_LIMIT_LOWER, p_angular_limit_lower);
+	}
+}
+
+void Joint2D::set_angular_limit_upper(real_t p_angular_limit_upper) {
+	angular_limit_upper = p_angular_limit_upper;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_LIMIT_UPPER, p_angular_limit_upper);
+	}
+}
+
+void Joint2D::set_motor_target_velocity(real_t p_motor_target_velocity) {
+	motor_target_velocity = p_motor_target_velocity;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY, p_motor_target_velocity);
+	}
+}
+
+void Joint2D::set_motor_enabled(bool p_motor_enabled) {
+	motor_enabled = p_motor_enabled;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_flag(joint, PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED, p_motor_enabled);
+	}
+}
+
+void Joint2D::set_angular_limit_enabled(bool p_angular_limit_enabled) {
+	angular_limit_enabled = p_angular_limit_enabled;
+	if (is_configured() && joint_type == JOINT_PIN) {
+		PhysicsServer2D::pin_joint_set_flag(joint, PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED, p_angular_limit_enabled);
+	}
+}
+
+void Joint2D::set_length(real_t p_length) {
+	length = p_length;
+	queue_redraw();
+	if (is_configured() && joint_type != JOINT_PIN) {
+		_update_joint();
+	}
+}
+
+void Joint2D::set_initial_offset(real_t p_initial_offset) {
+	initial_offset = p_initial_offset;
+	queue_redraw();
+	if (is_configured() && joint_type == JOINT_GROOVE) {
+		_update_joint();
+	}
+}
+
+void Joint2D::set_rest_length(real_t p_rest_length) {
+	rest_length = p_rest_length;
+	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
+		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_REST_LENGTH, p_rest_length ? p_rest_length : length);
+	}
+}
+
+void Joint2D::set_stiffness(real_t p_stiffness) {
+	stiffness = p_stiffness;
+	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
+		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_STIFFNESS, p_stiffness);
+	}
+}
+
+void Joint2D::set_damping(real_t p_damping) {
+	damping = p_damping;
+	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
+		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_DAMPING, p_damping);
+	}
+}
+
+PackedStringArray Joint2D::get_configuration_warnings() const {
+	PackedStringArray warnings = Node2D::get_configuration_warnings();
+	if (!warning.is_empty()) {
+		warnings.push_back(warning);
+	}
+	return warnings;
+}
+
+#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// PhysicsBody2D
+// ---------------------------------------------------------------------------
 
 PhysicsBody2D::PhysicsBody2D(BodyMode p_mode) :
 		mode(p_mode) {
@@ -3355,6 +3648,10 @@ PackedStringArray PhysicsBody2D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CollisionState2D
+// ---------------------------------------------------------------------------
+
 void CollisionState2D::init(bool p_area, PS2DE::BodyMode p_mode) {
 	area = p_area;
 	body_mode = p_mode;
@@ -3843,6 +4140,10 @@ uint32_t CollisionState2D::shape_find_owner(int p_shape_index) const {
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Area2D
+// ---------------------------------------------------------------------------
+
 Area2D::Area2D() {
 	collision_state.init(true);
 	set_notify_transform(true);
@@ -4028,6 +4329,10 @@ PackedStringArray Area2D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CollisionShape2D
+// ---------------------------------------------------------------------------
+
 void CollisionShape2D::_update_in_shape_owner(bool p_xform_only) {
 	if (!collision_state) {
 		return;
@@ -4183,6 +4488,10 @@ PackedStringArray CollisionShape2D::get_configuration_warnings() const {
 }
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// CollisionPolygon2D
+// ---------------------------------------------------------------------------
 
 class CollisionPolygon2D : public Node2D {
 public:
@@ -4421,6 +4730,10 @@ PackedStringArray CollisionPolygon2D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// RayCast2D
+// ---------------------------------------------------------------------------
+
 class RayCast2D : public Node2D
 {
 	bool enabled = true;
@@ -4610,6 +4923,10 @@ void RayCast2D::_update_raycast_state() {}
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ShapeCast2D
+// ---------------------------------------------------------------------------
 
 class ShapeCast2D : public Node2D
 {
@@ -4824,6 +5141,10 @@ void ShapeCast2D::_update_shapecast_state() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// TouchScreenButton
+// ---------------------------------------------------------------------------
+
 class TouchScreenButton : public Node2D
 {
 public:
@@ -4996,292 +5317,13 @@ void TouchScreenButton::input(const InputEvent& p_event) {}
 
 #include "servers/display/display_server.hh"
 
-Joint2D::Joint2D(JointType p_type) :
-		joint_type(p_type) {
-	joint = PhysicsServer2D::joint_create();
-	set_hide_clip_children(true);
-}
-
-Joint2D::~Joint2D() {
-	ERR_FAIL_COND(!PhysicsServer2D::is_initialized());
-	PhysicsServer2D::free_rid(joint);
-}
-
-void Joint2D::set_joint_type(JointType p_type) {
-	if (joint_type == p_type) {
-		return;
-	}
-	if (is_configured()) {
-		_disconnect_signals();
-	}
-	_update_joint(true);
-	joint_type = p_type;
-	_update_joint();
-	queue_redraw();
-}
-
-void Joint2D::set_node_a(const NodePath &p_node_a) {
-	if (a == p_node_a) {
-		return;
-	}
-	if (is_configured()) {
-		_disconnect_signals();
-	}
-	a = p_node_a;
-	_update_joint();
-}
-
-NodePath Joint2D::get_node_a() const {
-	return a;
-}
-
-void Joint2D::set_node_b(const NodePath &p_node_b) {
-	if (b == p_node_b) {
-		return;
-	}
-	if (is_configured()) {
-		_disconnect_signals();
-	}
-	b = p_node_b;
-	_update_joint();
-}
-
-NodePath Joint2D::get_node_b() const {
-	return b;
-}
-
-void Joint2D::_disconnect_signals() {}
-
-void Joint2D::_update_joint(bool p_only_free) {
-	warning = String();
-	if (ba.is_valid() && bb.is_valid() && exclude_from_collision) {
-		PhysicsServer2D::body_remove_collision_exception(ba, bb);
-	}
-	ba = RID();
-	bb = RID();
-	configured = false;
-
-	if (p_only_free || !is_inside_tree()) {
-		PhysicsServer2D::joint_clear(joint);
-		update_configuration_warnings();
-		return;
-	}
-
-	Node *node_a = a.is_empty() ? nullptr : get_node_or_null(a);
-	Node *node_b = b.is_empty() ? nullptr : get_node_or_null(b);
-
-	PhysicsBody2D *body_a = node_as_physics_body_2d(node_a);
-	PhysicsBody2D *body_b = node_as_physics_body_2d(node_b);
-
-	if (!body_a && body_b) {
-		SWAP(body_a, body_b);
-	}
-
-	if (!body_a || (joint_type != JOINT_PIN && !body_b)) {
-		PhysicsServer2D::joint_clear(joint);
-		update_configuration_warnings();
-		return;
-	}
-
-	_configure_joint(joint, body_a, body_b);
-	PhysicsServer2D::joint_set_param(joint, PS2DE::JOINT_PARAM_BIAS, bias);
-
-	ba = body_a->get_rid();
-	bb = body_b ? body_b->get_rid() : RID();
-	if (ba.is_valid() && bb.is_valid() && exclude_from_collision) {
-		PhysicsServer2D::body_add_collision_exception(ba, bb);
-	}
-	configured = true;
-	update_configuration_warnings();
-}
-
-void Joint2D::_configure_joint(RID p_joint, PhysicsBody2D *body_a, PhysicsBody2D *body_b) {
-	switch (joint_type) {
-		case JOINT_PIN: {
-			PhysicsServer2D::joint_make_pin(p_joint, get_global_position(), body_a->get_rid(), body_b ? body_b->get_rid() : RID());
-			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_SOFTNESS, softness);
-			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_LIMIT_UPPER, angular_limit_upper);
-			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_LIMIT_LOWER, angular_limit_lower);
-			PhysicsServer2D::pin_joint_set_param(p_joint, PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY, motor_target_velocity);
-			PhysicsServer2D::pin_joint_set_flag(p_joint, PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED, motor_enabled);
-			PhysicsServer2D::pin_joint_set_flag(p_joint, PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED, angular_limit_enabled);
-		} break;
-		case JOINT_GROOVE: {
-			Transform2D gt = get_global_transform();
-			Vector2 groove_A1 = gt.get_origin();
-			Vector2 groove_A2 = gt.xform(Vector2(0, length));
-			Vector2 anchor_B = gt.xform(Vector2(0, initial_offset));
-			PhysicsServer2D::joint_make_groove(p_joint, groove_A1, groove_A2, anchor_B, body_a->get_rid(), body_b->get_rid());
-		} break;
-		case JOINT_DAMPED_SPRING: {
-			Transform2D gt = get_global_transform();
-			Vector2 anchor_A = gt.get_origin();
-			Vector2 anchor_B = gt.xform(Vector2(0, length));
-			PhysicsServer2D::joint_make_damped_spring(p_joint, anchor_A, anchor_B, body_a->get_rid(), body_b->get_rid());
-			if (rest_length) {
-				PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_REST_LENGTH, rest_length);
-			}
-			PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_STIFFNESS, stiffness);
-			PhysicsServer2D::damped_spring_joint_set_param(p_joint, PS2DE::DAMPED_SPRING_DAMPING, damping);
-		} break;
-	}
-}
-
-void Joint2D::_notification(int p_what) {
-	switch (p_what) {
-		case NOTIFICATION_POST_ENTER_TREE: {
-			if (is_configured()) {
-				_disconnect_signals();
-			}
-			_update_joint();
-		} break;
-		case NOTIFICATION_EXIT_TREE: {
-			if (is_configured()) {
-				_disconnect_signals();
-			}
-			_update_joint(true);
-		} break;
-		case NOTIFICATION_DRAW: {
-			if (!is_inside_tree()) {
-				break;
-			}
-			if (!Engine::is_editor_hint() && !SceneTree::is_debugging_collisions_hint()) {
-				break;
-			}
-			if (joint_type == JOINT_PIN) {
-				draw_line(Point2(-10, 0), Point2(+10, 0), Color(0.7, 0.6, 0.0, 0.5), 3);
-				draw_line(Point2(0, -10), Point2(0, +10), Color(0.7, 0.6, 0.0, 0.5), 3);
-			} else {
-				draw_line(Point2(-10, 0), Point2(+10, 0), Color(0.7, 0.6, 0.0, 0.5), 3);
-				draw_line(Point2(-10, length), Point2(+10, length), Color(0.7, 0.6, 0.0, 0.5), 3);
-				draw_line(Point2(0, 0), Point2(0, length), Color(0.7, 0.6, 0.0, 0.5), 3);
-				if (joint_type == JOINT_GROOVE) {
-					draw_line(Point2(-10, initial_offset), Point2(+10, initial_offset), Color(0.8, 0.8, 0.9, 0.5), 5);
-				}
-			}
-		} break;
-	}
-}
-
-void Joint2D::set_bias(real_t p_bias) {
-	bias = p_bias;
-	if (joint.is_valid()) {
-		PhysicsServer2D::joint_set_param(joint, PS2DE::JOINT_PARAM_BIAS, bias);
-	}
-}
-
-real_t Joint2D::get_bias() const {
-	return bias;
-}
-
-void Joint2D::set_exclude_nodes_from_collision(bool p_enable) {
-	if (exclude_from_collision == p_enable) {
-		return;
-	}
-	if (is_configured()) {
-		_disconnect_signals();
-	}
-	_update_joint(true);
-	exclude_from_collision = p_enable;
-	_update_joint();
-}
-
-bool Joint2D::get_exclude_nodes_from_collision() const {
-	return exclude_from_collision;
-}
-
-void Joint2D::set_softness(real_t p_softness) {
-	softness = p_softness;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_SOFTNESS, p_softness);
-	}
-}
-
-void Joint2D::set_angular_limit_lower(real_t p_angular_limit_lower) {
-	angular_limit_lower = p_angular_limit_lower;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_LIMIT_LOWER, p_angular_limit_lower);
-	}
-}
-
-void Joint2D::set_angular_limit_upper(real_t p_angular_limit_upper) {
-	angular_limit_upper = p_angular_limit_upper;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_LIMIT_UPPER, p_angular_limit_upper);
-	}
-}
-
-void Joint2D::set_motor_target_velocity(real_t p_motor_target_velocity) {
-	motor_target_velocity = p_motor_target_velocity;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_param(joint, PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY, p_motor_target_velocity);
-	}
-}
-
-void Joint2D::set_motor_enabled(bool p_motor_enabled) {
-	motor_enabled = p_motor_enabled;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_flag(joint, PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED, p_motor_enabled);
-	}
-}
-
-void Joint2D::set_angular_limit_enabled(bool p_angular_limit_enabled) {
-	angular_limit_enabled = p_angular_limit_enabled;
-	if (is_configured() && joint_type == JOINT_PIN) {
-		PhysicsServer2D::pin_joint_set_flag(joint, PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED, p_angular_limit_enabled);
-	}
-}
-
-void Joint2D::set_length(real_t p_length) {
-	length = p_length;
-	queue_redraw();
-	if (is_configured() && joint_type != JOINT_PIN) {
-		_update_joint();
-	}
-}
-
-void Joint2D::set_initial_offset(real_t p_initial_offset) {
-	initial_offset = p_initial_offset;
-	queue_redraw();
-	if (is_configured() && joint_type == JOINT_GROOVE) {
-		_update_joint();
-	}
-}
-
-void Joint2D::set_rest_length(real_t p_rest_length) {
-	rest_length = p_rest_length;
-	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
-		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_REST_LENGTH, p_rest_length ? p_rest_length : length);
-	}
-}
-
-void Joint2D::set_stiffness(real_t p_stiffness) {
-	stiffness = p_stiffness;
-	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
-		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_STIFFNESS, p_stiffness);
-	}
-}
-
-void Joint2D::set_damping(real_t p_damping) {
-	damping = p_damping;
-	if (is_configured() && joint_type == JOINT_DAMPED_SPRING) {
-		PhysicsServer2D::damped_spring_joint_set_param(joint, PS2DE::DAMPED_SPRING_DAMPING, p_damping);
-	}
-}
-
-PackedStringArray Joint2D::get_configuration_warnings() const {
-	PackedStringArray warnings = Node2D::get_configuration_warnings();
-	if (!warning.is_empty()) {
-		warnings.push_back(warning);
-	}
-	return warnings;
-}
-
-#include "servers/display/display_server.hh"
-
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Shape2D
+// ---------------------------------------------------------------------------
 
 RID Shape2D::_create_shape_rid(ShapeType p_type)
 {
@@ -5920,6 +5962,10 @@ Shape2D::~Shape2D()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// NavigationAgent2D
+// ---------------------------------------------------------------------------
+
 void NavigationAgent2D::_notification(int p_what)
 {
 	switch (p_what) {
@@ -6488,8 +6534,6 @@ void NavigationAgent2D::set_avoidance_priority(real_t p_priority)
 
 real_t NavigationAgent2D::get_avoidance_priority() const { return avoidance_priority; }
 
-////////DEBUG////////////////////////////////////////////////////////////
-
 void NavigationAgent2D::set_debug_enabled(bool p_enabled)
 {
 #ifdef DEBUG_ENABLED
@@ -6645,6 +6689,14 @@ void NavigationAgent2D::_update_navigation() {}
 void NavigationAgent2D::set_agent_parent(Node*) {}
 
 void NavigationAgent2D::_trigger_waypoint_reached() {}
+
+NavigationAgent2D::NavigationAgent2D() {}
+NavigationAgent2D::~NavigationAgent2D() {}
+PackedStringArray NavigationAgent2D::get_configuration_warnings() const { return PackedStringArray(); }
+
+// ---------------------------------------------------------------------------
+// NavigationLink2D
+// ---------------------------------------------------------------------------
 
 void NavigationLink2D::_notification(int p_what)
 {
@@ -6917,6 +6969,10 @@ void NavigationLink2D::set_end_position(Vector2) {}
 void NavigationLink2D::_link_update_transform() {}
 
 void NavigationLink2D::_link_enter_navigation_map() {}
+
+// ---------------------------------------------------------------------------
+// NavigationObstacle2D
+// ---------------------------------------------------------------------------
 
 RID NavigationObstacle2D::_navmesh_source_geometry_parser;
 
@@ -7195,6 +7251,10 @@ void NavigationObstacle2D::_update_transform() {}
 #ifdef DEBUG_ENABLED
 void NavigationObstacle2D::_update_static_obstacle_debug() {}
 #endif // DEBUG_ENABLED
+
+// ---------------------------------------------------------------------------
+// NavigationRegion2D
+// ---------------------------------------------------------------------------
 
 RID NavigationRegion2D::get_rid() const { return region; }
 
@@ -7481,10 +7541,6 @@ NavigationRegion2D::NavigationRegion2D()
 	set_notify_transform(true);
 }
 
-NavigationAgent2D::NavigationAgent2D() {}
-NavigationAgent2D::~NavigationAgent2D() {}
-PackedStringArray NavigationAgent2D::get_configuration_warnings() const { return PackedStringArray(); }
-
 NavigationRegion2D::~NavigationRegion2D()
 {
 	if (NavigationServer2D::is_initialized() && region.is_valid()) {
@@ -7508,6 +7564,10 @@ NavigationRegion2D::~NavigationRegion2D()
 #include <thirdparty/misc/polypartition.h>
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// NavigationPolygon
+// ---------------------------------------------------------------------------
 
 NavigationPolygon::NavigationPolygon() :
 		cell_size(NavigationDefaults2D::NAV_MESH_CELL_SIZE) {
@@ -7977,7 +8037,9 @@ Vector2 NavigationPolygon::get_baking_rect_offset() const { return baking_rect_o
 
 bool NavigationPolygon::_edit_is_selected_on_click(Vector2 const&, double) const { return false; }
 
-// --- navigation_mesh_source_geometry_data_2d.cpp ---
+// ---------------------------------------------------------------------------
+// NavigationMeshSourceGeometryData2D
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 
@@ -8209,7 +8271,9 @@ Rect2 NavigationMeshSourceGeometryData2D::get_bounds()
 	return bounds;
 }
 
-// --- polygon_path_finder.cpp ---
+// ---------------------------------------------------------------------------
+// PolygonPathFinder
+// ---------------------------------------------------------------------------
 
 #include "servers/display/display_server.hh"
 

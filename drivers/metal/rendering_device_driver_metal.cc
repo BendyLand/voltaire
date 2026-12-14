@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_device_driver_metal.cpp                                     */
+/*  rendering_device_driver_metal.cc                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -2850,9 +2850,10 @@ const RenderingShaderContainerFormat &RenderingDeviceDriverMetal::get_shader_con
 }
 
 
-// --- Merged from drivers/metal/metal_device_profile.cpp ---
+// ---------------------------------------------------------------------------
+// MetalDeviceProfile
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
-
 
 Mutex MetalDeviceProfile::profiles_lock;
 HashMap<MetalDeviceProfile::ProfileKey, MetalDeviceProfile> MetalDeviceProfile::profiles;
@@ -2951,7 +2952,9 @@ const MetalDeviceProfile *MetalDeviceProfile::get_profile(Platform p_platform, G
 }
 
 
-// --- Merged from drivers/metal/metal_device_properties.cpp ---
+// ---------------------------------------------------------------------------
+// MetalDeviceProperties
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -3301,7 +3304,9 @@ const SampleCount MetalDeviceProperties::sample_count[RenderingDeviceCommons::Te
 // endregion
 
 
-// --- Merged from drivers/metal/metal_objects_shared.cpp ---
+// ---------------------------------------------------------------------------
+// Shared Metal Objects & Resource Factory
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 
@@ -4056,7 +4061,9 @@ std::shared_ptr<MDLibrary> MDLibrary::create(ShaderCacheEntry *p_entry,
 	return lib;
 }
 
-// --- Merged from drivers/metal/pixel_formats.cpp ---
+// ---------------------------------------------------------------------------
+// Metal Pixel Formats
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 
@@ -5061,7 +5068,9 @@ void PixelFormats::buildDFFormatMaps() {
 }
 
 
-// --- Merged from drivers/metal/rendering_context_driver_metal.cpp ---
+// ---------------------------------------------------------------------------
+// RenderingContextDriverMetal
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
@@ -5532,7 +5541,9 @@ void RenderingContextDriverMetal::surface_destroy(SurfaceID p_surface) {
 }
 
 
-// --- Merged from drivers/metal/rendering_shader_container_metal.cpp ---
+// ---------------------------------------------------------------------------
+// RenderingShaderContainerMetal
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 #include "core/io/file_access.hh"
@@ -6362,7 +6373,9 @@ MinOsVersion::MinOsVersion(const String &p_version) {
 	}
 }
 
-// === Merged from drivers/metal/rendering_device_driver_metal3.cpp ===
+// ---------------------------------------------------------------------------
+// Metal 3 RenderingDeviceDriver
+// ---------------------------------------------------------------------------
 #ifdef UNKNOWN
 #undef UNKNOWN
 #endif
@@ -6695,7 +6708,9 @@ RDD::CommandBufferID RenderingDeviceDriverMetal::command_buffer_create(CommandPo
 } // namespace MTL3
 
 
-// --- Merged from drivers/metal/metal3_objects.cpp ---
+// ---------------------------------------------------------------------------
+// Metal 3 Command Buffer & Objects
+// ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
 
 

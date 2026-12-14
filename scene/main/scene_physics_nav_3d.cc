@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_physics_nav_3d.cpp                                            */
+/*  scene_physics_nav_3d.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -65,7 +65,9 @@ namespace {
 
 } // namespace
 
+// ---------------------------------------------------------------------------
 // VehicleWheel3D
+// ---------------------------------------------------------------------------
 
 void VehicleWheel3D::fti_update_world_xform(Transform3D &r_xform, real_t p_interpolation_fraction) {
 	if (!fti_unset) {
@@ -146,7 +148,9 @@ PackedStringArray VehicleWheel3D::get_configuration_warnings() const {
 	return warnings;
 }
 
+// ---------------------------------------------------------------------------
 // PhysicsBody3D
+// ---------------------------------------------------------------------------
 
 PhysicsBody3D::PhysicsBody3D(BodyMode p_mode) :
 		mode(p_mode) {
@@ -1126,6 +1130,10 @@ PackedStringArray PhysicsBody3D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// PhysicalBoneSimulator3D
+// ---------------------------------------------------------------------------
+
 void PhysicalBoneSimulator3D::_bone_pose_updated(Skeleton3D *p_skeleton, int p_bone_id) {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_bone_id, 0u);
 }
@@ -1165,6 +1173,10 @@ void PhysicalBoneSimulator3D::_skeleton_changed(Skeleton3D *p_old_skeleton, Skel
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// CollisionState3D
+// ---------------------------------------------------------------------------
 
 void CollisionState3D::init(bool p_area, PS3DE::BodyMode p_mode) {
 	area = p_area;
@@ -1643,6 +1655,10 @@ uint32_t CollisionState3D::shape_find_owner(int p_shape_index) const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Area3D
+// ---------------------------------------------------------------------------
+
 Area3D::Area3D() {
 	collision_state.init(true);
 	set_notify_transform(true);
@@ -1904,6 +1920,10 @@ PackedStringArray Area3D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CollisionShape3D
+// ---------------------------------------------------------------------------
+
 void CollisionShape3D::_update_in_shape_owner(bool p_xform_only) {
 	if (!collision_state) {
 		return;
@@ -2045,6 +2065,10 @@ PackedStringArray CollisionShape3D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CollisionPolygon3D
+// ---------------------------------------------------------------------------
+
 class CollisionPolygon3D : public Node3D {
 	real_t margin = 0.04f;
 
@@ -2181,6 +2205,10 @@ PackedStringArray CollisionPolygon3D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// RayCast3D
+// ---------------------------------------------------------------------------
 
 class RayCast3D : public Node3D
 {
@@ -2479,6 +2507,10 @@ void RayCast3D::_update_raycast_state() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ShapeCast3D
+// ---------------------------------------------------------------------------
 
 class ShapeCast3D : public Node3D
 {
@@ -2858,6 +2890,10 @@ void ShapeCast3D::_clear_debug_shape()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// SpringArm3D
+// ---------------------------------------------------------------------------
+
 class SpringArm3D : public Node3D
 {
 	Ref<Shape3D> shape;
@@ -2934,6 +2970,10 @@ real_t SpringArm3D::get_hit_length() { return current_spring_length; }
 void SpringArm3D::process_spring() {}
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Joint3D
+// ---------------------------------------------------------------------------
 
 class Joint3D : public Node3D {
 public:
@@ -3474,6 +3514,10 @@ PackedStringArray Joint3D::get_configuration_warnings() const {
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// SoftBody3D
+// ---------------------------------------------------------------------------
+
 class MeshInstance3D;
 class PhysicsBody3D;
 
@@ -3644,9 +3688,6 @@ void SoftBody3D::_notification(int p_what)
 	switch (p_what) {
 	case NOTIFICATION_ENTER_WORLD: {
 		if (Engine::is_editor_hint()) {
-			// I have no idea what this is supposed to do, it's really weird
-			// leaving for upcoming PK work on physics
-			// add_change_receptor(this);
 		}
 
 		RID space = get_world_3d()->get_space();
@@ -4046,6 +4087,10 @@ void SoftBody3D::add_collision_exception_with(Node*) {}
 #include <cfloat> // FLT_MAX
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Shape3D
+// ---------------------------------------------------------------------------
 
 RID Shape3D::_create_shape_rid(ShapeType p_type)
 {
@@ -4736,6 +4781,10 @@ class Light3D;
 class Mesh;
 class Sky;
 
+// ---------------------------------------------------------------------------
+// LightmapGIData
+// ---------------------------------------------------------------------------
+
 class LightmapGIData : public Resource
 {
 public:
@@ -4818,6 +4867,152 @@ public:
 	LightmapGIData();
 	~LightmapGIData();
 };
+
+void LightmapGIData::add_user(
+	const NodePath& p_path, const Rect2& p_uv_scale, int p_slice_index, int32_t p_sub_instance)
+{
+	users.push_back({{p_path, p_sub_instance}, {p_uv_scale, p_slice_index}});
+}
+
+int LightmapGIData::get_user_count() const { return users.size(); }
+
+NodePath LightmapGIData::get_user_path(int p_user) const
+{
+	ERR_FAIL_INDEX_V(p_user, users.size(), NodePath());
+	return users[p_user].first.first;
+}
+
+int32_t LightmapGIData::get_user_sub_instance(int p_user) const
+{
+	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
+	return users[p_user].first.second;
+}
+
+Rect2 LightmapGIData::get_user_lightmap_uv_scale(int p_user) const
+{
+	ERR_FAIL_INDEX_V(p_user, users.size(), Rect2());
+	return users[p_user].second.first;
+}
+
+int LightmapGIData::get_user_lightmap_slice_index(int p_user) const
+{
+	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
+	return users[p_user].second.second;
+}
+
+void LightmapGIData::clear_users() { users.clear(); }
+
+RID LightmapGIData::get_rid() const { return lightmap; }
+
+void LightmapGIData::clear() { users.clear(); }
+
+void LightmapGIData::_reset_lightmap_textures()
+{
+	Renderer::lightmap_set_textures(lightmap,
+		combined_light_texture.is_valid() ? combined_light_texture->get_rid() : RID(),
+		uses_spherical_harmonics);
+}
+
+void LightmapGIData::_reset_shadowmask_textures()
+{
+	Renderer::lightmap_set_shadowmask_textures(lightmap,
+		combined_shadowmask_texture.is_valid() ? combined_shadowmask_texture->get_rid() : RID());
+}
+
+void LightmapGIData::set_uses_spherical_harmonics(bool p_enable)
+{
+	uses_spherical_harmonics = p_enable;
+	_reset_lightmap_textures();
+}
+
+bool LightmapGIData::is_using_spherical_harmonics() const { return uses_spherical_harmonics; }
+
+void LightmapGIData::_set_uses_packed_directional(bool p_enable)
+{
+	_uses_packed_directional = p_enable;
+}
+
+bool LightmapGIData::_is_using_packed_directional() const { return _uses_packed_directional; }
+
+void LightmapGIData::update_shadowmask_mode(ShadowmaskMode p_mode)
+{
+	Renderer::lightmap_set_shadowmask_mode(lightmap, (RSE::ShadowmaskMode)p_mode);
+}
+
+LightmapGIData::ShadowmaskMode LightmapGIData::get_shadowmask_mode() const
+{
+	return (ShadowmaskMode)Renderer::lightmap_get_shadowmask_mode(lightmap);
+}
+
+void LightmapGIData::set_capture_data(const AABB& p_bounds, bool p_interior,
+	const PackedVector3Array& p_points, const PackedColorArray& p_point_sh,
+	const PackedInt32Array& p_tetrahedra, const PackedInt32Array& p_bsp_tree,
+	float p_baked_exposure, uint32_t p_lightprobe_hash)
+{
+	if (p_points.size()) {
+		int pc = p_points.size();
+		ERR_FAIL_COND(pc * 9 != p_point_sh.size());
+		ERR_FAIL_COND((p_tetrahedra.size() % 4) != 0);
+		ERR_FAIL_COND((p_bsp_tree.size() % 6) != 0);
+		Renderer::lightmap_set_probe_capture_data(
+			lightmap, p_points, p_point_sh, p_tetrahedra, p_bsp_tree);
+		Renderer::lightmap_set_probe_bounds(lightmap, p_bounds);
+		Renderer::lightmap_set_probe_interior(lightmap, p_interior);
+	}
+	else {
+		Renderer::lightmap_set_probe_capture_data(lightmap, PackedVector3Array(),
+			PackedColorArray(), PackedInt32Array(), PackedInt32Array());
+		Renderer::lightmap_set_probe_bounds(lightmap, AABB());
+		Renderer::lightmap_set_probe_interior(lightmap, false);
+	}
+	Renderer::lightmap_set_baked_exposure_normalization(lightmap, p_baked_exposure);
+	baked_exposure = p_baked_exposure;
+	lightprobe_hash = p_lightprobe_hash;
+	interior = p_interior;
+	bounds = p_bounds;
+}
+
+PackedVector3Array LightmapGIData::get_capture_points() const
+{
+	return Renderer::lightmap_get_probe_capture_points(lightmap);
+}
+
+PackedColorArray LightmapGIData::get_capture_sh() const
+{
+	return Renderer::lightmap_get_probe_capture_sh(lightmap);
+}
+
+PackedInt32Array LightmapGIData::get_capture_tetrahedra() const
+{
+	return Renderer::lightmap_get_probe_capture_tetrahedra(lightmap);
+}
+
+PackedInt32Array LightmapGIData::get_capture_bsp_tree() const
+{
+	return Renderer::lightmap_get_probe_capture_bsp_tree(lightmap);
+}
+
+uint32_t LightmapGIData::get_lightprobe_hash() const { return lightprobe_hash; }
+
+AABB LightmapGIData::get_capture_bounds() const { return bounds; }
+
+bool LightmapGIData::is_interior() const { return interior; }
+
+float LightmapGIData::get_baked_exposure() const { return baked_exposure; }
+
+LightmapGIData::LightmapGIData() { lightmap = Renderer::lightmap_create(); }
+
+LightmapGIData::~LightmapGIData()
+{
+	ERR_FAIL_NULL(Renderer::data);
+	Renderer::free_rid(lightmap);
+}
+
+bool LightmapGIData::has_shadowmask_textures() { return false; }
+
+// ---------------------------------------------------------------------------
+// LightmapGI
+// ---------------------------------------------------------------------------
 
 class LightmapGI : public Node3D
 {
@@ -5027,148 +5222,6 @@ public:
 #if defined(ANDROID_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
 #endif
 
-void LightmapGIData::add_user(
-	const NodePath& p_path, const Rect2& p_uv_scale, int p_slice_index, int32_t p_sub_instance)
-{
-	users.push_back({{p_path, p_sub_instance}, {p_uv_scale, p_slice_index}});
-}
-
-int LightmapGIData::get_user_count() const { return users.size(); }
-
-NodePath LightmapGIData::get_user_path(int p_user) const
-{
-	ERR_FAIL_INDEX_V(p_user, users.size(), NodePath());
-	return users[p_user].first.first;
-}
-
-int32_t LightmapGIData::get_user_sub_instance(int p_user) const
-{
-	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
-	return users[p_user].first.second;
-}
-
-Rect2 LightmapGIData::get_user_lightmap_uv_scale(int p_user) const
-{
-	ERR_FAIL_INDEX_V(p_user, users.size(), Rect2());
-	return users[p_user].second.first;
-}
-
-int LightmapGIData::get_user_lightmap_slice_index(int p_user) const
-{
-	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
-	return users[p_user].second.second;
-}
-
-void LightmapGIData::clear_users() { users.clear(); }
-
-RID LightmapGIData::get_rid() const { return lightmap; }
-
-void LightmapGIData::clear() { users.clear(); }
-
-void LightmapGIData::_reset_lightmap_textures()
-{
-	Renderer::lightmap_set_textures(lightmap,
-		combined_light_texture.is_valid() ? combined_light_texture->get_rid() : RID(),
-		uses_spherical_harmonics);
-}
-
-void LightmapGIData::_reset_shadowmask_textures()
-{
-	Renderer::lightmap_set_shadowmask_textures(lightmap,
-		combined_shadowmask_texture.is_valid() ? combined_shadowmask_texture->get_rid() : RID());
-}
-
-void LightmapGIData::set_uses_spherical_harmonics(bool p_enable)
-{
-	uses_spherical_harmonics = p_enable;
-	_reset_lightmap_textures();
-}
-
-bool LightmapGIData::is_using_spherical_harmonics() const { return uses_spherical_harmonics; }
-
-void LightmapGIData::_set_uses_packed_directional(bool p_enable)
-{
-	_uses_packed_directional = p_enable;
-}
-
-bool LightmapGIData::_is_using_packed_directional() const { return _uses_packed_directional; }
-
-void LightmapGIData::update_shadowmask_mode(ShadowmaskMode p_mode)
-{
-	Renderer::lightmap_set_shadowmask_mode(lightmap, (RSE::ShadowmaskMode)p_mode);
-}
-
-LightmapGIData::ShadowmaskMode LightmapGIData::get_shadowmask_mode() const
-{
-	return (ShadowmaskMode)Renderer::lightmap_get_shadowmask_mode(lightmap);
-}
-
-void LightmapGIData::set_capture_data(const AABB& p_bounds, bool p_interior,
-	const PackedVector3Array& p_points, const PackedColorArray& p_point_sh,
-	const PackedInt32Array& p_tetrahedra, const PackedInt32Array& p_bsp_tree,
-	float p_baked_exposure, uint32_t p_lightprobe_hash)
-{
-	if (p_points.size()) {
-		int pc = p_points.size();
-		ERR_FAIL_COND(pc * 9 != p_point_sh.size());
-		ERR_FAIL_COND((p_tetrahedra.size() % 4) != 0);
-		ERR_FAIL_COND((p_bsp_tree.size() % 6) != 0);
-		Renderer::lightmap_set_probe_capture_data(
-			lightmap, p_points, p_point_sh, p_tetrahedra, p_bsp_tree);
-		Renderer::lightmap_set_probe_bounds(lightmap, p_bounds);
-		Renderer::lightmap_set_probe_interior(lightmap, p_interior);
-	}
-	else {
-		Renderer::lightmap_set_probe_capture_data(lightmap, PackedVector3Array(),
-			PackedColorArray(), PackedInt32Array(), PackedInt32Array());
-		Renderer::lightmap_set_probe_bounds(lightmap, AABB());
-		Renderer::lightmap_set_probe_interior(lightmap, false);
-	}
-	Renderer::lightmap_set_baked_exposure_normalization(lightmap, p_baked_exposure);
-	baked_exposure = p_baked_exposure;
-	lightprobe_hash = p_lightprobe_hash;
-	interior = p_interior;
-	bounds = p_bounds;
-}
-
-PackedVector3Array LightmapGIData::get_capture_points() const
-{
-	return Renderer::lightmap_get_probe_capture_points(lightmap);
-}
-
-PackedColorArray LightmapGIData::get_capture_sh() const
-{
-	return Renderer::lightmap_get_probe_capture_sh(lightmap);
-}
-
-PackedInt32Array LightmapGIData::get_capture_tetrahedra() const
-{
-	return Renderer::lightmap_get_probe_capture_tetrahedra(lightmap);
-}
-
-PackedInt32Array LightmapGIData::get_capture_bsp_tree() const
-{
-	return Renderer::lightmap_get_probe_capture_bsp_tree(lightmap);
-}
-
-uint32_t LightmapGIData::get_lightprobe_hash() const { return lightprobe_hash; }
-
-AABB LightmapGIData::get_capture_bounds() const { return bounds; }
-
-bool LightmapGIData::is_interior() const { return interior; }
-
-float LightmapGIData::get_baked_exposure() const { return baked_exposure; }
-
-LightmapGIData::LightmapGIData() { lightmap = Renderer::lightmap_create(); }
-
-LightmapGIData::~LightmapGIData()
-{
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(lightmap);
-}
-
-///////////////////////////
-
 int LightmapGI::_bsp_get_simplex_side(const LocalVector<Vector3>& p_points,
 	const LocalVector<BSPSimplex>& p_simplices, const Plane& p_plane, uint32_t p_simplex) const
 {
@@ -5204,8 +5257,6 @@ int LightmapGI::_bsp_get_simplex_side(const LocalVector<Vector3>& p_points,
 		return 0; // crossing
 	}
 }
-
-// #define DEBUG_BSP
 
 int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3>& p_points,
 	const LocalVector<Plane>& p_planes, LocalVector<int32_t>& planes_tested,
@@ -5727,8 +5778,6 @@ PackedStringArray LightmapGI::get_configuration_warnings() const
 
 LightmapGI::LightmapGI() {}
 
-bool LightmapGIData::has_shadowmask_textures() { return false; }
-
 void LightmapGI::_clear_lightmaps() {}
 
 void LightmapGI::_assign_lightmaps() {}
@@ -5737,6 +5786,9 @@ void LightmapGI::_assign_lightmaps() {}
 
 #include "core/version_generated.gen.h"
 
+// ---------------------------------------------------------------------------
+// LightmapRaycaster
+// ---------------------------------------------------------------------------
 
 #if !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
 
@@ -5764,6 +5816,10 @@ LightmapRaycaster::LightmapRaycaster() {}
 LightmapRaycaster::~LightmapRaycaster() {}
 
 #endif // !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
+
+// ---------------------------------------------------------------------------
+// Lightmapper
+// ---------------------------------------------------------------------------
 
 #ifndef MODULE_LIGHTMAPPER_RD_ENABLED
 
@@ -5842,6 +5898,10 @@ Vector<Color> Lightmapper::get_bake_probe_sh(int p_probe) const { return Vector<
 #endif // MODULE_LIGHTMAPPER_RD_ENABLED
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// ReflectionProbe
+// ---------------------------------------------------------------------------
 
 class ReflectionProbe : public Node3D
 {
@@ -6081,6 +6141,10 @@ ReflectionProbe::~ReflectionProbe()
 class CameraAttributes;
 class Mesh;
 
+// ---------------------------------------------------------------------------
+// VoxelGIData
+// ---------------------------------------------------------------------------
+
 class VoxelGIData : public Resource
 {
 	RID probe;
@@ -6137,74 +6201,6 @@ public:
 
 	VoxelGIData();
 	~VoxelGIData();
-};
-
-class VoxelGI : public Node3D
-{
-public:
-	RenderInstance3D render_instance;
-
-	enum Subdiv
-	{
-		SUBDIV_64,
-		SUBDIV_128,
-		SUBDIV_256,
-		SUBDIV_512,
-		SUBDIV_MAX
-
-	};
-
-	typedef void (*BakeBeginFunc)();
-	typedef bool (*BakeStepFunc)(int, const String&);
-	typedef void (*BakeEndFunc)();
-
-private:
-	Ref<VoxelGIData> probe_data;
-
-	RID voxel_gi;
-
-	Subdiv subdiv = SUBDIV_128;
-	Vector3 size = Vector3(20, 20, 20);
-	Ref<CameraAttributes> camera_attributes;
-
-	void _debug_bake();
-
-	float _get_camera_exposure_normalization();
-
-protected:
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(VoxelGI, Node3D)
-	virtual void fti_update_servers_xform() override;
-
-public:
-	virtual bool has_render_instance() const override { return true; }
-	RID get_instance() const { return render_instance.get_instance(); }
-	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
-	RID get_base() const { return render_instance.get_base(); }
-
-	static BakeBeginFunc bake_begin_function;
-	static BakeStepFunc bake_step_function;
-	static BakeEndFunc bake_end_function;
-
-	Ref<VoxelGIData> get_probe_data() const;
-
-	Subdiv get_subdiv() const;
-
-	Vector3 get_size() const;
-
-	void set_camera_attributes(const Ref<CameraAttributes>& p_camera_attributes);
-	Ref<CameraAttributes> get_camera_attributes() const;
-
-	Vector3i get_estimated_cell_size() const;
-
-	void bake(Node* p_from_node = nullptr, bool p_create_visual_debug = false);
-
-	AABB get_aabb() const;
-
-	PackedStringArray get_configuration_warnings() const override;
-
-	VoxelGI();
-	~VoxelGI();
 };
 
 void VoxelGIData::allocate(const Transform3D& p_to_cell_xform, const AABB& p_aabb,
@@ -6310,6 +6306,78 @@ VoxelGIData::~VoxelGIData()
 	ERR_FAIL_NULL(Renderer::data);
 	Renderer::free_rid(probe);
 }
+
+// ---------------------------------------------------------------------------
+// VoxelGI
+// ---------------------------------------------------------------------------
+
+class VoxelGI : public Node3D
+{
+public:
+	RenderInstance3D render_instance;
+
+	enum Subdiv
+	{
+		SUBDIV_64,
+		SUBDIV_128,
+		SUBDIV_256,
+		SUBDIV_512,
+		SUBDIV_MAX
+
+	};
+
+	typedef void (*BakeBeginFunc)();
+	typedef bool (*BakeStepFunc)(int, const String&);
+	typedef void (*BakeEndFunc)();
+
+private:
+	Ref<VoxelGIData> probe_data;
+
+	RID voxel_gi;
+
+	Subdiv subdiv = SUBDIV_128;
+	Vector3 size = Vector3(20, 20, 20);
+	Ref<CameraAttributes> camera_attributes;
+
+	void _debug_bake();
+
+	float _get_camera_exposure_normalization();
+
+protected:
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VoxelGI, Node3D)
+	virtual void fti_update_servers_xform() override;
+
+public:
+	virtual bool has_render_instance() const override { return true; }
+	RID get_instance() const { return render_instance.get_instance(); }
+	void set_base(const RID& p_base) { render_instance.set_base(p_base); }
+	RID get_base() const { return render_instance.get_base(); }
+
+	static BakeBeginFunc bake_begin_function;
+	static BakeStepFunc bake_step_function;
+	static BakeEndFunc bake_end_function;
+
+	Ref<VoxelGIData> get_probe_data() const;
+
+	Subdiv get_subdiv() const;
+
+	Vector3 get_size() const;
+
+	void set_camera_attributes(const Ref<CameraAttributes>& p_camera_attributes);
+	Ref<CameraAttributes> get_camera_attributes() const;
+
+	Vector3i get_estimated_cell_size() const;
+
+	void bake(Node* p_from_node = nullptr, bool p_create_visual_debug = false);
+
+	AABB get_aabb() const;
+
+	PackedStringArray get_configuration_warnings() const override;
+
+	VoxelGI();
+	~VoxelGI();
+};
 
 Ref<VoxelGIData> VoxelGI::get_probe_data() const { return probe_data; }
 
@@ -6441,6 +6509,10 @@ void VoxelGI::bake(Node*, bool) {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// NavigationAgent3D
+// ---------------------------------------------------------------------------
 
 void NavigationAgent3D::_notification(int p_what)
 {
@@ -7027,8 +7099,6 @@ void NavigationAgent3D::set_avoidance_priority(real_t p_priority)
 
 real_t NavigationAgent3D::get_avoidance_priority() const { return avoidance_priority; }
 
-////////DEBUG////////////////////////////////////////////////////////////
-
 void NavigationAgent3D::set_debug_enabled(bool p_enabled)
 {
 #ifdef DEBUG_ENABLED
@@ -7101,6 +7171,14 @@ void NavigationAgent3D::_update_debug_path() {}
 #endif // DEBUG_ENABLED
 
 void NavigationAgent3D::_trigger_waypoint_reached() {}
+
+NavigationAgent3D::NavigationAgent3D() {}
+NavigationAgent3D::~NavigationAgent3D() {}
+PackedStringArray NavigationAgent3D::get_configuration_warnings() const { return PackedStringArray(); }
+
+// ---------------------------------------------------------------------------
+// NavigationLink3D
+// ---------------------------------------------------------------------------
 
 void NavigationLink3D::_notification(int p_what)
 {
@@ -7319,6 +7397,12 @@ void NavigationLink3D::_link_update_transform()
 #ifdef DEBUG_ENABLED
 void NavigationLink3D::_update_debug_mesh() {}
 #endif // DEBUG_ENABLED
+
+NavigationLink3D::NavigationLink3D() {}
+
+// ---------------------------------------------------------------------------
+// NavigationObstacle3D
+// ---------------------------------------------------------------------------
 
 RID NavigationObstacle3D::_navmesh_source_geometry_parser;
 
@@ -7684,6 +7768,13 @@ void NavigationObstacle3D::_update_static_obstacle_debug() {}
 void NavigationObstacle3D::_update_fake_agent_radius_debug() {}
 #endif // DEBUG_ENABLED
 
+NavigationObstacle3D::NavigationObstacle3D() {}
+NavigationObstacle3D::~NavigationObstacle3D() {}
+
+// ---------------------------------------------------------------------------
+// NavigationRegion3D
+// ---------------------------------------------------------------------------
+
 RID NavigationRegion3D::get_rid() const { return region; }
 
 bool NavigationRegion3D::is_enabled() const { return enabled; }
@@ -7937,13 +8028,6 @@ NavigationRegion3D::NavigationRegion3D()
 	}
 }
 
-NavigationAgent3D::NavigationAgent3D() {}
-NavigationAgent3D::~NavigationAgent3D() {}
-PackedStringArray NavigationAgent3D::get_configuration_warnings() const { return PackedStringArray(); }
-NavigationLink3D::NavigationLink3D() {}
-NavigationObstacle3D::NavigationObstacle3D() {}
-NavigationObstacle3D::~NavigationObstacle3D() {}
-
 NavigationRegion3D::~NavigationRegion3D()
 {
 	if (NavigationServer3D::is_initialized() && region.is_valid()) {
@@ -7965,6 +8049,10 @@ NavigationRegion3D::~NavigationRegion3D()
 }
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// NavigationMeshSourceGeometryData3D
+// ---------------------------------------------------------------------------
 
 void NavigationMeshSourceGeometryData3D::set_vertices(const Vector<float>& p_vertices)
 {

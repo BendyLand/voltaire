@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_server_types.h                                              */
+/*  rendering_server_types.hh                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -46,7 +46,7 @@ namespace ThemeDB
 {
 	typedef void (*ThemeItemSetter)(Node*, const String&, const String&);
 
-	// Plain C binding descriptor mapping a Control property to a Theme item and setter callback.
+	// Binding descriptor mapping a Control property to a Theme item and setter callback.
 	struct ThemeItemBind
 	{
 		Theme::DataType data_type = (Theme::DataType)0;
@@ -1499,9 +1499,9 @@ enum DeviceType
 
 #ifndef VOLTAIRE_GAME_MODULE
 Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_stage, const String &p_source_code, RenderingDeviceCommons::ShaderLanguageVersion p_language_version, RenderingDeviceCommons::ShaderSpirvVersion p_spirv_version, String *r_error);
-// ***********************************************************************************
+// ---------------------------------------------------------------------------
 // RenderingDeviceDriver - Design principles
-// -----------------------------------------
+// ---------------------------------------------------------------------------
 // - Very little validation is done, and normally only in dev or debug builds.
 // - Error reporting is generally simple: returning an id of 0 or a false boolean.
 // - Certain enums/constants/structs follow Vulkan values/layout. That makes things easier for
@@ -1517,7 +1517,7 @@ Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_sta
 // - If a driver needs some higher-level information (the kind of info RenderingDevice keeps), it
 // shall store a copy of what it needs.
 //   There's no backwards communication from the driver to query data from RenderingDevice.
-// ***********************************************************************************
+// ---------------------------------------------------------------------------
 
 #include "core/io/ip.hh"
 #include <cstdint>

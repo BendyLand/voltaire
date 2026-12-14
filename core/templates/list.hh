@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  list.h                                                                */
+/*  list.hh                                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,10 +32,13 @@
 #pragma once
 
 #include <initializer_list>
-#include "core/typedefs.hh"
+
 #include "core/os/memory.hh"
-// --- Inlined/Folded from core/templates/sort_list.h ---
 #include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// SortList
+// ---------------------------------------------------------------------------
 
 template <typename Element, typename T, T Element::*value, Element* Element::*prev,
 	Element* Element::*next, typename Comparator = Comparator<T>>
@@ -163,6 +166,10 @@ private:
 		p_b->*prev = nullptr;
 	}
 };
+
+// ---------------------------------------------------------------------------
+// List
+// ---------------------------------------------------------------------------
 
 /**
  * Generic Templatized Linked List Implementation.
@@ -311,21 +318,10 @@ public:
 
 	_FORCE_INLINE_ Iterator end() { return Iterator(nullptr); }
 
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ Iterator find(const K &p_key) {
-		return Iterator(find(p_key));
-	}
-#endif
 	_FORCE_INLINE_ ConstIterator begin() const { return ConstIterator(front()); }
 
 	_FORCE_INLINE_ ConstIterator end() const { return ConstIterator(nullptr); }
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ ConstIterator find(const K &p_key) const {
-		return ConstIterator(find(p_key));
-	}
-#endif
+
 private:
 	struct _Data
 	{
@@ -857,8 +853,7 @@ template <typename T, typename A> void List<T, A>::Element::transfer_to_back(Lis
 		data->first = data->first->next_ptr;
 	}
 	if (data->last == this) {
-		data->last = data->last->prev_ptr
-;
+		data->last = data->last->prev_ptr;
 	}
 	if (prev_ptr) {
 		prev_ptr->next_ptr = next_ptr;

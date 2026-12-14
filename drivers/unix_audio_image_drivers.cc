@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unix_audio_image_drivers.cpp                                          */
+/*  unix_audio_image_drivers.cc                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -44,13 +44,13 @@
 #include "scene/main/scene_tree.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Unix OS Core (OS_Unix)
+// ---------------------------------------------------------------------------
+
 #if defined(UNIX_ENABLED)
-#include "servers/display/display_server.hh"
 
 #ifdef UNIX_ENABLED
-
-#include "servers/display/display_server.hh"
-
 
 void init_thread_posix();
 
@@ -62,8 +62,6 @@ void _ip_unix_resolve_hostname(
 void _ip_unix_get_local_interfaces(HashMap<String, IP::Interface_Info>* r_interfaces);
 
 #endif // UNIX_ENABLED
-
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(__APPLE__)
@@ -1034,7 +1032,9 @@ void OS_Unix::initialize()
 #undef GODOT_CLOCK
 #endif
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Unix Directory Access (DirAccessUnix)
+// ---------------------------------------------------------------------------
 
 #if defined(UNIX_ENABLED)
 
@@ -1063,11 +1063,7 @@ String DirAccessUnix::fix_path(const String &p_path) const {
 Error DirAccessUnix::list_dir_begin() {
 	list_dir_end(); //close any previous dir opening!
 
-	//char real_current_dir_name[2048]; //is this enough?!
-	//getcwd(real_current_dir_name,2048);
-	//chdir(current_path.utf8().get_data());
 	dir_stream = opendir(current_dir.utf8().get_data());
-	//chdir(real_current_dir_name);
 	if (!dir_stream) {
 		return ERR_CANT_OPEN; //error!
 	}
@@ -1761,7 +1757,9 @@ DirAccessUnix::~DirAccessUnix() {
 
 #endif // UNIX_ENABLED
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Unix File Access (FileAccessUnix)
+// ---------------------------------------------------------------------------
 
 #if defined(UNIX_ENABLED)
 
@@ -1797,7 +1795,6 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 
 	path_src = p_path;
 	path = fix_path(p_path);
-	//printf("opening %s, %i\n", path.utf8().get_data(), Memory::get_static_mem_usage());
 
 	ERR_FAIL_COND_V_MSG(f, ERR_ALREADY_IN_USE, "File is already in use.");
 	const char *mode_string;
@@ -1817,7 +1814,6 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 	/* pretty much every implementation that uses fopen as primary
 	   backend (unix-compatible mostly) supports utf8 encoding */
 
-	//printf("opening %s as %s\n", p_path.utf8().get_data(), path.utf8().get_data());
 	struct stat st = {};
 	int err = stat(path.utf8().get_data(), &st);
 	if (!err) {
@@ -2363,6 +2359,10 @@ FileAccessUnix::~FileAccessUnix() {
 
 #endif // UNIX_ENABLED
 
+// ---------------------------------------------------------------------------
+// Unix Pipe Access (FileAccessPipe)
+// ---------------------------------------------------------------------------
+
 #if defined(UNIX_ENABLED)
 
 #include <fcntl.h>
@@ -2524,6 +2524,10 @@ FileAccessPipe::~FileAccessPipe() {
 
 #endif // UNIX_ENABLED
 
+// ---------------------------------------------------------------------------
+// Unix IP Resolution & BSD Sockets (IP_Unix & NetSocket)
+// ---------------------------------------------------------------------------
+
 #if defined(UNIX_ENABLED) && !defined(UNIX_SOCKET_UNAVAILABLE)
 
 #include <netdb.h>
@@ -2658,8 +2662,6 @@ void _ip_unix_get_local_interfaces(HashMap<String, IP::Interface_Info>* r_interf
 // Some proprietary Unix-derived platforms don't expose Unix sockets
 // so this allows skipping this file to reimplement this API differently.
 #if defined(UNIX_ENABLED) && !defined(UNIX_SOCKET_UNAVAILABLE)
-
-#include "servers/display/display_server.hh"
 
 #include <fcntl.h>
 #include <netdb.h>
@@ -3524,6 +3526,10 @@ Error NetSocket::leave_multicast_group(const IPAddress &p_multi_address, const S
 #undef IPV6_DROP_MEMBERSHIP
 #endif
 
+// ---------------------------------------------------------------------------
+// Posix Thread Naming
+// ---------------------------------------------------------------------------
+
 #if defined(UNIX_ENABLED)
 
 #if defined(PLATFORM_THREAD_OVERRIDE) && defined(__APPLE__)
@@ -3573,6 +3579,11 @@ void init_thread_posix() {
 
 #endif // UNIX_ENABLED
 #endif // defined(UNIX_ENABLED)
+
+// ---------------------------------------------------------------------------
+// ALSA Audio Driver (AudioDriverALSA)
+// ---------------------------------------------------------------------------
+
 #ifdef ALSA_ENABLED
 
 #ifdef SOWRAP_ENABLED
@@ -8778,8 +8789,6 @@ Error AudioDriverALSA::init_output_device() {
 	status = snd_pcm_hw_params(pcm_handle, hwparams);
 	CHECK_FAIL(status < 0);
 
-	//snd_pcm_hw_params_free(&hwparams);
-
 	snd_pcm_sw_params_alloca(&swparams); // NOLINT(modernize-use-bool-literals)
 
 	status = snd_pcm_sw_params_current(pcm_handle, swparams);
@@ -8994,9 +9003,11 @@ void AudioDriverALSA::finish() {
 
 #endif // ALSA_ENABLED
 
-#ifdef ALSAMIDI_ENABLED
+// ---------------------------------------------------------------------------
+// ALSA Sequencer MIDI Driver (MIDIDriverALSAMidi)
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+#ifdef ALSAMIDI_ENABLED
 
 #ifdef SOWRAP_ENABLED
 

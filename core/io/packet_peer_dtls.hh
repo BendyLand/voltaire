@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  packet_peer_dtls.h                                                    */
+/*  packet_peer_dtls.hh                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -52,6 +52,3 @@ public:
 	DTLSServer();
 	~DTLSServer();
 };
-
-// --- End core/io/dtls_server.h ---
-

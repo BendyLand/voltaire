@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  gles3_rasterizer.cpp                                                  */
+/*  gles3_rasterizer.cc                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -57,12 +57,13 @@
 
 #ifdef GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
-
 #ifdef GLES3_ENABLED
 
-#include "servers/display/display_server.hh"
 #include "main/splash.gen.h"
+
+// ---------------------------------------------------------------------------
+// RasterizerSceneGLES3 — Geometry Instances
+// ---------------------------------------------------------------------------
 
 RenderGeometryInstance* RasterizerSceneGLES3::geometry_instance_create(RID p_base)
 {
@@ -614,7 +615,9 @@ void RasterizerSceneGLES3::_geometry_instance_update(RenderGeometryInstance* p_g
 	ginstance->dirty_list_element.remove_from_list();
 }
 
-/* SKY API */
+// ---------------------------------------------------------------------------
+// RasterizerSceneGLES3 — Sky API
+// ---------------------------------------------------------------------------
 
 void RasterizerSceneGLES3::_free_sky_data(Sky* p_sky)
 {
@@ -1341,7 +1344,9 @@ Ref<Image> RasterizerSceneGLES3::sky_bake_panorama(
 	return img;
 }
 
-/* ENVIRONMENT API */
+// ---------------------------------------------------------------------------
+// RasterizerSceneGLES3 — Environment & Scene Rendering API
+// ---------------------------------------------------------------------------
 
 void RasterizerSceneGLES3::environment_glow_set_use_bicubic_upscale(bool p_enable)
 {
@@ -5579,7 +5584,9 @@ RasterizerSceneGLES3::~RasterizerSceneGLES3()
 	scene_pass = 0;
 }
 
-// GLES3::Fog
+// ---------------------------------------------------------------------------
+// GLES3::Fog & GLES3::GI Stubs
+// ---------------------------------------------------------------------------
 
 void GLES3::Fog::initialize() {}
 
@@ -5683,10 +5690,11 @@ void GLES3::GI::sdfgi_reset() {}
 
 #endif // GLES3_ENABLED
 
-#if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
-
+// ---------------------------------------------------------------------------
 // RasterizerUtilGLES3
+// ---------------------------------------------------------------------------
+
+#if defined(GLES3_ENABLED)
 
 bool RasterizerUtilGLES3::gles_over_gl = true;
 
@@ -5709,21 +5717,17 @@ void RasterizerUtilGLES3::clear_stencil(int32_t p_stencil)
 	glClearStencil(p_stencil);
 }
 
+// ---------------------------------------------------------------------------
+// GLES3::Config — Capabilities, Extensions & Driver Workarounds
+// ---------------------------------------------------------------------------
+
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
-
-#ifdef ANDROID_ENABLED
-#include "servers/display/display_server.hh"
-#endif
 
 #ifdef WEB_ENABLED
 #include <emscripten/html5_webgl.h>
 #endif
 
 using namespace GLES3;
-
-// GLES3::Config
 
 #define _GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
 
@@ -5927,7 +5931,481 @@ void Config::finalize()
 	_initialized = false;
 }
 
-// RenderSceneBuffersGLES3
+// ---------------------------------------------------------------------------
+// GLES3::Utilities — Resource Tracking, Visibility Notifiers & Timestamps
+// ---------------------------------------------------------------------------
+
+void Utilities::initialize()
+{
+	frame = 0;
+	for (int i = 0; i < FRAME_COUNT; i++) {
+		std::get<8>(frames[i]) = 0;
+		glGenQueries(max_timestamp_query_elements, std::get<0>(frames[i]).data());
+
+		std::get<1>(frames[i]).resize(max_timestamp_query_elements);
+		std::get<2>(frames[i]).resize(max_timestamp_query_elements);
+		std::get<3>(frames[i]) = 0;
+
+		std::get<4>(frames[i]).resize(max_timestamp_query_elements);
+		std::get<5>(frames[i]).resize(max_timestamp_query_elements);
+		std::get<6>(frames[i]).resize(max_timestamp_query_elements);
+		std::get<7>(frames[i]) = 0;
+	}
+}
+
+void Utilities::finalize()
+{
+	for (int i = 0; i < FRAME_COUNT; i++) {
+		glDeleteQueries(max_timestamp_query_elements, std::get<0>(frames[i]).data());
+	}
+
+	if (texture_mem_cache) {
+		uint32_t leaked_data_size = 0;
+		for (const KeyValue<GLuint, ResourceAllocation>& E : texture_allocs_cache) {
+#ifdef DEV_ENABLED
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
+#else
+			ERR_PRINT("Texture with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
+					  " bytes.");
+#endif
+			leaked_data_size += E.value.first;
+		}
+		if (leaked_data_size < texture_mem_cache) {
+			ERR_PRINT("Texture cache is not empty. There may be an additional texture leak of " +
+					  itos(texture_mem_cache - leaked_data_size) + " bytes.");
+		}
+	}
+
+	if (render_buffer_mem_cache) {
+		uint32_t leaked_data_size = 0;
+		for (const KeyValue<GLuint, ResourceAllocation>& E : render_buffer_allocs_cache) {
+#ifdef DEV_ENABLED
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
+#else
+			ERR_PRINT("Render buffer with GL ID of " + itos(E.key) + ": leaked " +
+					  itos(E.value.first) + " bytes.");
+#endif
+			leaked_data_size += E.value.first;
+		}
+		if (leaked_data_size < render_buffer_mem_cache) {
+			ERR_PRINT("Render buffer cache is not empty. There may be an additional render buffer "
+					  "leak of " +
+					  itos(render_buffer_mem_cache - leaked_data_size) + " bytes.");
+		}
+	}
+
+	if (buffer_mem_cache) {
+		uint32_t leaked_data_size = 0;
+
+		for (const KeyValue<GLuint, ResourceAllocation>& E : buffer_allocs_cache) {
+#ifdef DEV_ENABLED
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
+#else
+			ERR_PRINT("Buffer with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
+					  " bytes.");
+#endif
+			leaked_data_size += E.value.first;
+		}
+		if (leaked_data_size < buffer_mem_cache) {
+			ERR_PRINT("Buffer cache is not empty. There may be an additional buffer leak of " +
+					  itos(buffer_mem_cache - leaked_data_size) + " bytes.");
+		}
+	}
+}
+
+Vector<uint8_t> Utilities::buffer_get_data(GLenum p_target, GLuint p_buffer, uint32_t p_buffer_size)
+{
+	Vector<uint8_t> ret;
+
+	if (p_buffer_size == 0) {
+		return ret;
+	}
+
+	ret.resize(p_buffer_size);
+	glBindBuffer(p_target, p_buffer);
+
+#if defined(__EMSCRIPTEN__)
+	{
+		uint8_t* w = ret.ptrw();
+		godot_webgl2_glGetBufferSubData(p_target, 0, p_buffer_size, w);
+	}
+#else
+	void* data = glMapBufferRange(p_target, 0, p_buffer_size, GL_MAP_READ_BIT);
+	ERR_FAIL_NULL_V(data, Vector<uint8_t>());
+	{
+		uint8_t* w = ret.ptrw();
+		memcpy(w, data, p_buffer_size);
+	}
+	glUnmapBuffer(p_target);
+#endif
+	glBindBuffer(p_target, 0);
+	return ret;
+}
+
+/* INSTANCES */
+
+RSE::InstanceType Utilities::get_base_type(RID p_rid)
+{
+	if (GLES3::MeshStorage::owns_mesh(p_rid)) {
+		return RSE::INSTANCE_MESH;
+	}
+	else if (GLES3::MeshStorage::owns_multimesh(p_rid)) {
+		return RSE::INSTANCE_MULTIMESH;
+	}
+	else if (GLES3::LightStorage::owns_light(p_rid)) {
+		return RSE::INSTANCE_LIGHT;
+	}
+	else if (GLES3::LightStorage::owns_lightmap(p_rid)) {
+		return RSE::INSTANCE_LIGHTMAP;
+	}
+	else if (GLES3::ParticlesStorage::owns_particles(p_rid)) {
+		return RSE::INSTANCE_PARTICLES;
+	}
+	else if (GLES3::LightStorage::owns_reflection_probe(p_rid)) {
+		return RSE::INSTANCE_REFLECTION_PROBE;
+	}
+	else if (GLES3::ParticlesStorage::owns_particles_collision(p_rid)) {
+		return RSE::INSTANCE_PARTICLES_COLLISION;
+	}
+	else if (owns_visibility_notifier(p_rid)) {
+		return RSE::INSTANCE_VISIBLITY_NOTIFIER;
+	}
+	return RSE::INSTANCE_NONE;
+}
+
+bool Utilities::free(RID p_rid)
+{
+	if (GLES3::TextureStorage::owns_render_target(p_rid)) {
+		GLES3::TextureStorage::render_target_free(p_rid);
+		return true;
+	}
+	else if (GLES3::TextureStorage::owns_texture(p_rid)) {
+		GLES3::TextureStorage::texture_free(p_rid);
+		return true;
+	}
+	else if (GLES3::TextureStorage::owns_canvas_texture(p_rid)) {
+		GLES3::TextureStorage::canvas_texture_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MaterialStorage::owns_shader(p_rid)) {
+		GLES3::MaterialStorage::shader_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MaterialStorage::owns_material(p_rid)) {
+		GLES3::MaterialStorage::material_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MeshStorage::owns_mesh(p_rid)) {
+		GLES3::MeshStorage::mesh_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MeshStorage::owns_multimesh(p_rid)) {
+		GLES3::MeshStorage::multimesh_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MeshStorage::owns_mesh_instance(p_rid)) {
+		GLES3::MeshStorage::mesh_instance_free(p_rid);
+		return true;
+	}
+	else if (GLES3::LightStorage::owns_light(p_rid)) {
+		GLES3::LightStorage::light_free(p_rid);
+		return true;
+	}
+	else if (GLES3::LightStorage::owns_lightmap(p_rid)) {
+		GLES3::LightStorage::lightmap_free(p_rid);
+		return true;
+	}
+	else if (GLES3::LightStorage::owns_reflection_probe(p_rid)) {
+		GLES3::LightStorage::reflection_probe_free(p_rid);
+		return true;
+	}
+	else if (GLES3::LightStorage::owns_reflection_atlas(p_rid)) {
+		GLES3::LightStorage::reflection_atlas_free(p_rid);
+		return true;
+	}
+	else if (GLES3::LightStorage::owns_reflection_probe_instance(p_rid)) {
+		GLES3::LightStorage::reflection_probe_instance_free(p_rid);
+		return true;
+	}
+	else if (GLES3::ParticlesStorage::owns_particles(p_rid)) {
+		GLES3::ParticlesStorage::particles_free(p_rid);
+		return true;
+	}
+	else if (GLES3::ParticlesStorage::owns_particles_collision(p_rid)) {
+		GLES3::ParticlesStorage::particles_collision_free(p_rid);
+		return true;
+	}
+	else if (GLES3::ParticlesStorage::owns_particles_collision_instance(p_rid)) {
+		GLES3::ParticlesStorage::particles_collision_instance_free(p_rid);
+		return true;
+	}
+	else if (GLES3::MeshStorage::owns_skeleton(p_rid)) {
+		GLES3::MeshStorage::skeleton_free(p_rid);
+		return true;
+	}
+	else if (owns_visibility_notifier(p_rid)) {
+		visibility_notifier_free(p_rid);
+		return true;
+	}
+	else {
+		return false;
+	}
+}
+
+/* DEPENDENCIES */
+
+void Utilities::base_update_dependency(RID p_base, DependencyTracker* p_instance)
+{
+	if (MeshStorage::owns_mesh(p_base)) {
+		Mesh* mesh = MeshStorage::get_mesh(p_base);
+		p_instance->update_dependency(&mesh->dependency);
+	}
+	else if (MeshStorage::owns_multimesh(p_base)) {
+		MultiMesh* multimesh = MeshStorage::get_multimesh(p_base);
+		p_instance->update_dependency(&multimesh->dependency);
+		if (multimesh->mesh.is_valid()) {
+			base_update_dependency(multimesh->mesh, p_instance);
+		}
+	}
+	else if (LightStorage::owns_reflection_probe(p_base)) {
+		Dependency* dependency =
+			LightStorage::reflection_probe_get_dependency(p_base);
+		p_instance->update_dependency(dependency);
+	}
+	else if (LightStorage::owns_light(p_base)) {
+		Light* l = LightStorage::get_light(p_base);
+		p_instance->update_dependency(&l->dependency);
+	}
+	else if (ParticlesStorage::owns_particles(p_base)) {
+		Dependency* dependency =
+			ParticlesStorage::particles_get_dependency(p_base);
+		p_instance->update_dependency(dependency);
+	}
+	else if (ParticlesStorage::owns_particles_collision(p_base)) {
+		Dependency* dependency =
+			ParticlesStorage::particles_collision_get_dependency(p_base);
+		p_instance->update_dependency(dependency);
+	}
+	else if (owns_visibility_notifier(p_base)) {
+		VisibilityNotifier* vn = get_visibility_notifier(p_base);
+		p_instance->update_dependency(&vn->second);
+	}
+}
+
+/* VISIBILITY NOTIFIER */
+
+RID Utilities::visibility_notifier_allocate() { return visibility_notifier_owner.allocate_rid(); }
+
+void Utilities::visibility_notifier_initialize(RID p_notifier)
+{
+	visibility_notifier_owner.initialize_rid(p_notifier, VisibilityNotifier());
+}
+
+void Utilities::visibility_notifier_free(RID p_notifier)
+{
+	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
+	vn->second.deleted_notify(p_notifier);
+	visibility_notifier_owner.free(p_notifier);
+}
+
+void Utilities::visibility_notifier_set_aabb(RID p_notifier, const AABB& p_aabb)
+{
+	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
+	ERR_FAIL_NULL(vn);
+	vn->first = p_aabb;
+	vn->second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+}
+
+AABB Utilities::visibility_notifier_get_aabb(RID p_notifier)
+{
+	const VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
+	ERR_FAIL_NULL_V(vn, AABB());
+	return vn->first;
+}
+
+void Utilities::visibility_notifier_call(RID p_notifier, bool p_enter, bool p_deferred)
+{
+	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
+	ERR_FAIL_NULL(vn);
+}
+
+/* TIMING */
+
+void Utilities::capture_timestamps_begin() { capture_timestamp("Frame Begin"); }
+
+void Utilities::capture_timestamp(const String& p_name)
+{
+	if (std::get<3>(frames[frame]) >= max_timestamp_query_elements) {
+		return;
+	}
+
+#ifdef GL_API_ENABLED
+	if (RasterizerUtilGLES3::is_gles_over_gl()) {
+		glQueryCounter(std::get<0>(frames[frame])[std::get<3>(frames[frame])], GL_TIMESTAMP);
+	}
+#endif // GL_API_ENABLED
+
+	std::get<1>(frames[frame])[std::get<3>(frames[frame])] = p_name;
+	std::get<2>(frames[frame])[std::get<3>(frames[frame])] = OS::get_ticks_usec();
+	std::get<3>(frames[frame])++;
+}
+
+void Utilities::_capture_timestamps_begin()
+{
+	// frame is incremented at the end of the frame so this gives us the queries for frame - 2. By
+	// then they should be ready.
+	if (std::get<3>(frames[frame])) {
+#ifdef GL_API_ENABLED
+		if (RasterizerUtilGLES3::is_gles_over_gl()) {
+			for (uint32_t i = 0; i < std::get<3>(frames[frame]); i++) {
+				uint64_t temp = 0;
+				glGetQueryObjectui64v(std::get<0>(frames[frame])[i], GL_QUERY_RESULT, &temp);
+				std::get<6>(frames[frame])[i] = temp;
+			}
+		}
+#endif // GL_API_ENABLED
+		SWAP(std::get<1>(frames[frame]), std::get<4>(frames[frame]));
+		SWAP(std::get<2>(frames[frame]), std::get<5>(frames[frame]));
+	}
+
+	std::get<7>(frames[frame]) = std::get<3>(frames[frame]);
+	std::get<3>(frames[frame]) = 0;
+	std::get<8>(frames[frame]) = Engine::get_frames_drawn();
+	capture_timestamp("Internal Begin");
+}
+
+void Utilities::capture_timestamps_end()
+{
+	capture_timestamp("Internal End");
+	frame = (frame + 1) % FRAME_COUNT;
+}
+
+uint32_t Utilities::get_captured_timestamps_count() { return std::get<7>(frames[frame]); }
+
+uint64_t Utilities::get_captured_timestamps_frame() { return std::get<8>(frames[frame]); }
+
+uint64_t Utilities::get_captured_timestamp_gpu_time(uint32_t p_index)
+{
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), 0);
+	return std::get<6>(frames[frame])[p_index];
+}
+
+uint64_t Utilities::get_captured_timestamp_cpu_time(uint32_t p_index)
+{
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), 0);
+	return std::get<5>(frames[frame])[p_index];
+}
+
+String Utilities::get_captured_timestamp_name(uint32_t p_index)
+{
+	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), String());
+	return std::get<4>(frames[frame])[p_index];
+}
+
+/* MISC */
+
+void Utilities::update_dirty_resources()
+{
+	MaterialStorage::_update_global_shader_uniforms();
+	MaterialStorage::_update_queued_materials();
+	MeshStorage::_update_dirty_skeletons();
+	MeshStorage::_update_dirty_multimeshes();
+	TextureStorage::update_texture_atlas();
+}
+
+void Utilities::set_debug_generate_wireframes(bool p_generate)
+{
+	Config::generate_wireframes = p_generate;
+}
+
+bool Utilities::has_os_feature(const String& p_feature)
+{
+	if (!Config::is_initialized()) {
+		return false;
+	}
+
+	if (p_feature == "rgtc") {
+		return Config::rgtc_supported;
+	}
+	if (p_feature == "s3tc") {
+		return Config::s3tc_supported;
+	}
+	if (p_feature == "bptc") {
+		return Config::bptc_supported;
+	}
+	if (p_feature == "astc") {
+		return Config::astc_supported;
+	}
+	if (p_feature == "etc2") {
+		return Config::etc2_supported;
+	}
+	if (p_feature == "astc_hdr") {
+		return Config::astc_hdr_supported;
+	}
+
+	return false;
+}
+
+void Utilities::update_memory_info() {}
+
+uint64_t Utilities::get_rendering_info(RSE::RenderingInfo p_info)
+{
+	if (p_info == RSE::RENDERING_INFO_TEXTURE_MEM_USED) {
+		return texture_mem_cache +
+			   render_buffer_mem_cache; // Add render buffer memory to our texture mem.
+	}
+	else if (p_info == RSE::RENDERING_INFO_BUFFER_MEM_USED) {
+		return buffer_mem_cache;
+	}
+	else if (p_info == RSE::RENDERING_INFO_VIDEO_MEM_USED) {
+		return texture_mem_cache + buffer_mem_cache + render_buffer_mem_cache;
+	}
+	return 0;
+}
+
+String Utilities::get_video_adapter_name()
+{
+	const String rendering_device_name = String::utf8((const char*)glGetString(GL_RENDERER));
+	return rendering_device_name.trim_suffix("/PCIe/SSE2");
+}
+
+String Utilities::get_video_adapter_vendor()
+{
+	const String rendering_device_vendor = String::utf8((const char*)glGetString(GL_VENDOR));
+	return rendering_device_vendor.trim_suffix(" Corporation");
+}
+
+RenderingDeviceEnums::DeviceType Utilities::get_video_adapter_type()
+{
+	return RenderingDeviceEnums::DeviceType::DEVICE_TYPE_OTHER;
+}
+
+String Utilities::get_video_adapter_api_version()
+{
+	return String::utf8((const char*)glGetString(GL_VERSION));
+}
+
+Size2i Utilities::get_maximum_viewport_size()
+{
+	ERR_FAIL_COND_V(!Config::is_initialized(), Size2i());
+	return Size2i(Config::max_viewport_size[0], Config::max_viewport_size[1]);
+}
+
+uint32_t Utilities::get_maximum_shader_varyings()
+{
+	ERR_FAIL_COND_V(!Config::is_initialized(), 31);
+	return Config::max_shader_varyings;
+}
+
+uint64_t Utilities::get_maximum_uniform_buffer_size()
+{
+	ERR_FAIL_COND_V(!Config::is_initialized(), 65536);
+	return uint64_t(Config::max_uniform_buffer_size);
+}
+
+// ---------------------------------------------------------------------------
+// RenderSceneBuffersGLES3 — Framebuffer, MSAA & Post-Process Buffers
+// ---------------------------------------------------------------------------
 
 #ifndef GL_TEXTURE_2D_MULTISAMPLE_ARRAY
 #define GL_TEXTURE_2D_MULTISAMPLE_ARRAY 0x9102
@@ -6652,488 +7130,15 @@ GLuint RenderSceneBuffersGLES3::get_render_fbo()
 	return rt_fbo;
 }
 
-// GLES3::Utilities
-
-void Utilities::initialize()
-{
-	frame = 0;
-	for (int i = 0; i < FRAME_COUNT; i++) {
-		std::get<8>(frames[i]) = 0;
-		glGenQueries(max_timestamp_query_elements, std::get<0>(frames[i]).data());
-
-		std::get<1>(frames[i]).resize(max_timestamp_query_elements);
-		std::get<2>(frames[i]).resize(max_timestamp_query_elements);
-		std::get<3>(frames[i]) = 0;
-
-		std::get<4>(frames[i]).resize(max_timestamp_query_elements);
-		std::get<5>(frames[i]).resize(max_timestamp_query_elements);
-		std::get<6>(frames[i]).resize(max_timestamp_query_elements);
-		std::get<7>(frames[i]) = 0;
-	}
-}
-
-void Utilities::finalize()
-{
-	for (int i = 0; i < FRAME_COUNT; i++) {
-		glDeleteQueries(max_timestamp_query_elements, std::get<0>(frames[i]).data());
-	}
-
-	if (texture_mem_cache) {
-		uint32_t leaked_data_size = 0;
-		for (const KeyValue<GLuint, ResourceAllocation>& E : texture_allocs_cache) {
-#ifdef DEV_ENABLED
-			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
-#else
-			ERR_PRINT("Texture with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
-					  " bytes.");
-#endif
-			leaked_data_size += E.value.first;
-		}
-		if (leaked_data_size < texture_mem_cache) {
-			ERR_PRINT("Texture cache is not empty. There may be an additional texture leak of " +
-					  itos(texture_mem_cache - leaked_data_size) + " bytes.");
-		}
-	}
-
-	if (render_buffer_mem_cache) {
-		uint32_t leaked_data_size = 0;
-		for (const KeyValue<GLuint, ResourceAllocation>& E : render_buffer_allocs_cache) {
-#ifdef DEV_ENABLED
-			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
-#else
-			ERR_PRINT("Render buffer with GL ID of " + itos(E.key) + ": leaked " +
-					  itos(E.value.first) + " bytes.");
-#endif
-			leaked_data_size += E.value.first;
-		}
-		if (leaked_data_size < render_buffer_mem_cache) {
-			ERR_PRINT("Render buffer cache is not empty. There may be an additional render buffer "
-					  "leak of " +
-					  itos(render_buffer_mem_cache - leaked_data_size) + " bytes.");
-		}
-	}
-
-	if (buffer_mem_cache) {
-		uint32_t leaked_data_size = 0;
-
-		for (const KeyValue<GLuint, ResourceAllocation>& E : buffer_allocs_cache) {
-#ifdef DEV_ENABLED
-			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
-#else
-			ERR_PRINT("Buffer with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
-					  " bytes.");
-#endif
-			leaked_data_size += E.value.first;
-		}
-		if (leaked_data_size < buffer_mem_cache) {
-			ERR_PRINT("Buffer cache is not empty. There may be an additional buffer leak of " +
-					  itos(buffer_mem_cache - leaked_data_size) + " bytes.");
-		}
-	}
-}
-
-Vector<uint8_t> Utilities::buffer_get_data(GLenum p_target, GLuint p_buffer, uint32_t p_buffer_size)
-{
-	Vector<uint8_t> ret;
-
-	if (p_buffer_size == 0) {
-		return ret;
-	}
-
-	ret.resize(p_buffer_size);
-	glBindBuffer(p_target, p_buffer);
-
-#if defined(__EMSCRIPTEN__)
-	{
-		uint8_t* w = ret.ptrw();
-		godot_webgl2_glGetBufferSubData(p_target, 0, p_buffer_size, w);
-	}
-#else
-	void* data = glMapBufferRange(p_target, 0, p_buffer_size, GL_MAP_READ_BIT);
-	ERR_FAIL_NULL_V(data, Vector<uint8_t>());
-	{
-		uint8_t* w = ret.ptrw();
-		memcpy(w, data, p_buffer_size);
-	}
-	glUnmapBuffer(p_target);
-#endif
-	glBindBuffer(p_target, 0);
-	return ret;
-}
-
-/* INSTANCES */
-
-RSE::InstanceType Utilities::get_base_type(RID p_rid)
-{
-	if (GLES3::MeshStorage::owns_mesh(p_rid)) {
-		return RSE::INSTANCE_MESH;
-	}
-	else if (GLES3::MeshStorage::owns_multimesh(p_rid)) {
-		return RSE::INSTANCE_MULTIMESH;
-	}
-	else if (GLES3::LightStorage::owns_light(p_rid)) {
-		return RSE::INSTANCE_LIGHT;
-	}
-	else if (GLES3::LightStorage::owns_lightmap(p_rid)) {
-		return RSE::INSTANCE_LIGHTMAP;
-	}
-	else if (GLES3::ParticlesStorage::owns_particles(p_rid)) {
-		return RSE::INSTANCE_PARTICLES;
-	}
-	else if (GLES3::LightStorage::owns_reflection_probe(p_rid)) {
-		return RSE::INSTANCE_REFLECTION_PROBE;
-	}
-	else if (GLES3::ParticlesStorage::owns_particles_collision(p_rid)) {
-		return RSE::INSTANCE_PARTICLES_COLLISION;
-	}
-	else if (owns_visibility_notifier(p_rid)) {
-		return RSE::INSTANCE_VISIBLITY_NOTIFIER;
-	}
-	return RSE::INSTANCE_NONE;
-}
-
-bool Utilities::free(RID p_rid)
-{
-	if (GLES3::TextureStorage::owns_render_target(p_rid)) {
-		GLES3::TextureStorage::render_target_free(p_rid);
-		return true;
-	}
-	else if (GLES3::TextureStorage::owns_texture(p_rid)) {
-		GLES3::TextureStorage::texture_free(p_rid);
-		return true;
-	}
-	else if (GLES3::TextureStorage::owns_canvas_texture(p_rid)) {
-		GLES3::TextureStorage::canvas_texture_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MaterialStorage::owns_shader(p_rid)) {
-		GLES3::MaterialStorage::shader_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MaterialStorage::owns_material(p_rid)) {
-		GLES3::MaterialStorage::material_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MeshStorage::owns_mesh(p_rid)) {
-		GLES3::MeshStorage::mesh_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MeshStorage::owns_multimesh(p_rid)) {
-		GLES3::MeshStorage::multimesh_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MeshStorage::owns_mesh_instance(p_rid)) {
-		GLES3::MeshStorage::mesh_instance_free(p_rid);
-		return true;
-	}
-	else if (GLES3::LightStorage::owns_light(p_rid)) {
-		GLES3::LightStorage::light_free(p_rid);
-		return true;
-	}
-	else if (GLES3::LightStorage::owns_lightmap(p_rid)) {
-		GLES3::LightStorage::lightmap_free(p_rid);
-		return true;
-	}
-	else if (GLES3::LightStorage::owns_reflection_probe(p_rid)) {
-		GLES3::LightStorage::reflection_probe_free(p_rid);
-		return true;
-	}
-	else if (GLES3::LightStorage::owns_reflection_atlas(p_rid)) {
-		GLES3::LightStorage::reflection_atlas_free(p_rid);
-		return true;
-	}
-	else if (GLES3::LightStorage::owns_reflection_probe_instance(p_rid)) {
-		GLES3::LightStorage::reflection_probe_instance_free(p_rid);
-		return true;
-	}
-	else if (GLES3::ParticlesStorage::owns_particles(p_rid)) {
-		GLES3::ParticlesStorage::particles_free(p_rid);
-		return true;
-	}
-	else if (GLES3::ParticlesStorage::owns_particles_collision(p_rid)) {
-		GLES3::ParticlesStorage::particles_collision_free(p_rid);
-		return true;
-	}
-	else if (GLES3::ParticlesStorage::owns_particles_collision_instance(p_rid)) {
-		GLES3::ParticlesStorage::particles_collision_instance_free(p_rid);
-		return true;
-	}
-	else if (GLES3::MeshStorage::owns_skeleton(p_rid)) {
-		GLES3::MeshStorage::skeleton_free(p_rid);
-		return true;
-	}
-	else if (owns_visibility_notifier(p_rid)) {
-		visibility_notifier_free(p_rid);
-		return true;
-	}
-	else {
-		return false;
-	}
-}
-
-/* DEPENDENCIES */
-
-void Utilities::base_update_dependency(RID p_base, DependencyTracker* p_instance)
-{
-	if (MeshStorage::owns_mesh(p_base)) {
-		Mesh* mesh = MeshStorage::get_mesh(p_base);
-		p_instance->update_dependency(&mesh->dependency);
-	}
-	else if (MeshStorage::owns_multimesh(p_base)) {
-		MultiMesh* multimesh = MeshStorage::get_multimesh(p_base);
-		p_instance->update_dependency(&multimesh->dependency);
-		if (multimesh->mesh.is_valid()) {
-			base_update_dependency(multimesh->mesh, p_instance);
-		}
-	}
-	else if (LightStorage::owns_reflection_probe(p_base)) {
-		Dependency* dependency =
-			LightStorage::reflection_probe_get_dependency(p_base);
-		p_instance->update_dependency(dependency);
-	}
-	else if (LightStorage::owns_light(p_base)) {
-		Light* l = LightStorage::get_light(p_base);
-		p_instance->update_dependency(&l->dependency);
-	}
-	else if (ParticlesStorage::owns_particles(p_base)) {
-		Dependency* dependency =
-			ParticlesStorage::particles_get_dependency(p_base);
-		p_instance->update_dependency(dependency);
-	}
-	else if (ParticlesStorage::owns_particles_collision(p_base)) {
-		Dependency* dependency =
-			ParticlesStorage::particles_collision_get_dependency(p_base);
-		p_instance->update_dependency(dependency);
-	}
-	else if (owns_visibility_notifier(p_base)) {
-		VisibilityNotifier* vn = get_visibility_notifier(p_base);
-		p_instance->update_dependency(&vn->second);
-	}
-}
-
-/* VISIBILITY NOTIFIER */
-
-RID Utilities::visibility_notifier_allocate() { return visibility_notifier_owner.allocate_rid(); }
-
-void Utilities::visibility_notifier_initialize(RID p_notifier)
-{
-	visibility_notifier_owner.initialize_rid(p_notifier, VisibilityNotifier());
-}
-
-void Utilities::visibility_notifier_free(RID p_notifier)
-{
-	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	vn->second.deleted_notify(p_notifier);
-	visibility_notifier_owner.free(p_notifier);
-}
-
-void Utilities::visibility_notifier_set_aabb(RID p_notifier, const AABB& p_aabb)
-{
-	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	ERR_FAIL_NULL(vn);
-	vn->first = p_aabb;
-	vn->second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
-}
-
-AABB Utilities::visibility_notifier_get_aabb(RID p_notifier)
-{
-	const VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	ERR_FAIL_NULL_V(vn, AABB());
-	return vn->first;
-}
-
-void Utilities::visibility_notifier_call(RID p_notifier, bool p_enter, bool p_deferred)
-{
-	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	ERR_FAIL_NULL(vn);
-}
-
-/* TIMING */
-
-void Utilities::capture_timestamps_begin() { capture_timestamp("Frame Begin"); }
-
-void Utilities::capture_timestamp(const String& p_name)
-{
-	if (std::get<3>(frames[frame]) >= max_timestamp_query_elements) {
-		return;
-	}
-
-#ifdef GL_API_ENABLED
-	if (RasterizerUtilGLES3::is_gles_over_gl()) {
-		glQueryCounter(std::get<0>(frames[frame])[std::get<3>(frames[frame])], GL_TIMESTAMP);
-	}
-#endif // GL_API_ENABLED
-
-	std::get<1>(frames[frame])[std::get<3>(frames[frame])] = p_name;
-	std::get<2>(frames[frame])[std::get<3>(frames[frame])] = OS::get_ticks_usec();
-	std::get<3>(frames[frame])++;
-}
-
-void Utilities::_capture_timestamps_begin()
-{
-	// frame is incremented at the end of the frame so this gives us the queries for frame - 2. By
-	// then they should be ready.
-	if (std::get<3>(frames[frame])) {
-#ifdef GL_API_ENABLED
-		if (RasterizerUtilGLES3::is_gles_over_gl()) {
-			for (uint32_t i = 0; i < std::get<3>(frames[frame]); i++) {
-				uint64_t temp = 0;
-				glGetQueryObjectui64v(std::get<0>(frames[frame])[i], GL_QUERY_RESULT, &temp);
-				std::get<6>(frames[frame])[i] = temp;
-			}
-		}
-#endif // GL_API_ENABLED
-		SWAP(std::get<1>(frames[frame]), std::get<4>(frames[frame]));
-		SWAP(std::get<2>(frames[frame]), std::get<5>(frames[frame]));
-	}
-
-	std::get<7>(frames[frame]) = std::get<3>(frames[frame]);
-	std::get<3>(frames[frame]) = 0;
-	std::get<8>(frames[frame]) = Engine::get_frames_drawn();
-	capture_timestamp("Internal Begin");
-}
-
-void Utilities::capture_timestamps_end()
-{
-	capture_timestamp("Internal End");
-	frame = (frame + 1) % FRAME_COUNT;
-}
-
-uint32_t Utilities::get_captured_timestamps_count() { return std::get<7>(frames[frame]); }
-
-uint64_t Utilities::get_captured_timestamps_frame() { return std::get<8>(frames[frame]); }
-
-uint64_t Utilities::get_captured_timestamp_gpu_time(uint32_t p_index)
-{
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), 0);
-	return std::get<6>(frames[frame])[p_index];
-}
-
-uint64_t Utilities::get_captured_timestamp_cpu_time(uint32_t p_index)
-{
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), 0);
-	return std::get<5>(frames[frame])[p_index];
-}
-
-String Utilities::get_captured_timestamp_name(uint32_t p_index)
-{
-	ERR_FAIL_UNSIGNED_INDEX_V(p_index, std::get<7>(frames[frame]), String());
-	return std::get<4>(frames[frame])[p_index];
-}
-
-/* MISC */
-
-void Utilities::update_dirty_resources()
-{
-	MaterialStorage::_update_global_shader_uniforms();
-	MaterialStorage::_update_queued_materials();
-	MeshStorage::_update_dirty_skeletons();
-	MeshStorage::_update_dirty_multimeshes();
-	TextureStorage::update_texture_atlas();
-}
-
-void Utilities::set_debug_generate_wireframes(bool p_generate)
-{
-	Config::generate_wireframes = p_generate;
-}
-
-bool Utilities::has_os_feature(const String& p_feature)
-{
-	if (!Config::is_initialized()) {
-		return false;
-	}
-
-	if (p_feature == "rgtc") {
-		return Config::rgtc_supported;
-	}
-	if (p_feature == "s3tc") {
-		return Config::s3tc_supported;
-	}
-	if (p_feature == "bptc") {
-		return Config::bptc_supported;
-	}
-	if (p_feature == "astc") {
-		return Config::astc_supported;
-	}
-	if (p_feature == "etc2") {
-		return Config::etc2_supported;
-	}
-	if (p_feature == "astc_hdr") {
-		return Config::astc_hdr_supported;
-	}
-
-	return false;
-}
-
-void Utilities::update_memory_info() {}
-
-uint64_t Utilities::get_rendering_info(RSE::RenderingInfo p_info)
-{
-	if (p_info == RSE::RENDERING_INFO_TEXTURE_MEM_USED) {
-		return texture_mem_cache +
-			   render_buffer_mem_cache; // Add render buffer memory to our texture mem.
-	}
-	else if (p_info == RSE::RENDERING_INFO_BUFFER_MEM_USED) {
-		return buffer_mem_cache;
-	}
-	else if (p_info == RSE::RENDERING_INFO_VIDEO_MEM_USED) {
-		return texture_mem_cache + buffer_mem_cache + render_buffer_mem_cache;
-	}
-	return 0;
-}
-
-String Utilities::get_video_adapter_name()
-{
-	const String rendering_device_name = String::utf8((const char*)glGetString(GL_RENDERER));
-	return rendering_device_name.trim_suffix("/PCIe/SSE2");
-}
-
-String Utilities::get_video_adapter_vendor()
-{
-	const String rendering_device_vendor = String::utf8((const char*)glGetString(GL_VENDOR));
-	return rendering_device_vendor.trim_suffix(" Corporation");
-}
-
-RenderingDeviceEnums::DeviceType Utilities::get_video_adapter_type()
-{
-	return RenderingDeviceEnums::DeviceType::DEVICE_TYPE_OTHER;
-}
-
-String Utilities::get_video_adapter_api_version()
-{
-	return String::utf8((const char*)glGetString(GL_VERSION));
-}
-
-Size2i Utilities::get_maximum_viewport_size()
-{
-	ERR_FAIL_COND_V(!Config::is_initialized(), Size2i());
-	return Size2i(Config::max_viewport_size[0], Config::max_viewport_size[1]);
-}
-
-uint32_t Utilities::get_maximum_shader_varyings()
-{
-	ERR_FAIL_COND_V(!Config::is_initialized(), 31);
-	return Config::max_shader_varyings;
-}
-
-uint64_t Utilities::get_maximum_uniform_buffer_size()
-{
-	ERR_FAIL_COND_V(!Config::is_initialized(), 65536);
-	return uint64_t(Config::max_uniform_buffer_size);
-}
-
 #endif // GLES3_ENABLED
 
 #endif // defined(GLES3_ENABLED)
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// ShaderGLES3 — GLSL Variant Generation, Compilation & Disk Cache
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
-
-#ifndef WEB_ENABLED
-#endif
 
 static String _mkid(const String& p_id)
 {
@@ -7994,11 +7999,11 @@ ShaderGLES3::~ShaderGLES3()
 }
 #endif
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// RasterizerGLES3 — Frame Lifecycle, GL Context & Boot Splash
+// ---------------------------------------------------------------------------
 
 #ifdef GLES3_ENABLED
-
-#include "servers/display/display_server.hh"
 
 #define _EXT_DEBUG_OUTPUT_SYNCHRONOUS_ARB 0x8242
 #define _EXT_DEBUG_NEXT_LOGGED_MESSAGE_LENGTH_ARB 0x8243
@@ -8067,8 +8072,6 @@ void RasterizerGLES3::begin_frame(double frame_step)
 	scene->set_time(time_total, frame_step);
 
 	GLES3::Utilities::_capture_timestamps_begin();
-
-	// scene->iteration();
 }
 
 void RasterizerGLES3::bind_mesh_storage()
@@ -8574,8 +8577,6 @@ void RasterizerGLES3::blit_render_targets_to_screen(DisplayServerEnums::WindowID
 	// ensure the entire window is covered (including across resizes).
 	Size2i max_vp = GLES3::Utilities::get_maximum_viewport_size();
 	glViewport(0, 0, max_vp[0], max_vp[1]);
-	// glClearColor(1.0f, 0.0f, 1.0f, 1.0f);
-	// glClear(GL_COLOR_BUFFER_BIT);
 
 	for (int i = 0; i < p_amount; i++) {
 		_blit_render_target_to_screen(p_screen, p_render_targets[i], i == 0);

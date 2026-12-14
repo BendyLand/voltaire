@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  core_ustring.cpp                                                      */
+/*  core_ustring.cc                                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,10 +54,11 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
-
-#include <cstdio>
 #include <thirdparty/grisu2/grisu2.h>
-// This file was generated using the `misc/scripts/ucaps_fetch.py` script.
+
+// ---------------------------------------------------------------------------
+// Unicode Case Mapping Tables
+// ---------------------------------------------------------------------------
 
 #define LTU_LEN 1505
 #define UTL_LEN 1488
@@ -3101,7 +3102,9 @@ inline int _find_lower(int p_ch) {
 	return p_ch;
 }
 
-#include "core/version_generated.gen.h"
+// ---------------------------------------------------------------------------
+// String
+// ---------------------------------------------------------------------------
 
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS // to disable build-time warning which suggested to use strcpy_s
@@ -3977,7 +3980,6 @@ String String::get_slice(const String& p_splitter, int p_slice) const
 
 	int pos = 0;
 	int prev_pos = 0;
-	// int slices=1;
 	if (p_slice < 0) {
 		return "";
 	}
@@ -3993,7 +3995,6 @@ String String::get_slice(const String& p_splitter, int p_slice) const
 		}
 
 		int from = prev_pos;
-		// int to=pos;
 
 		if (p_slice == i) {
 			return substr(from, pos - from);
@@ -4018,7 +4019,6 @@ String String::get_slice(const char* p_splitter, int p_slice) const
 
 	int pos = 0;
 	int prev_pos = 0;
-	// int slices=1;
 	if (p_slice < 0) {
 		return "";
 	}
@@ -4035,7 +4035,6 @@ String String::get_slice(const char* p_splitter, int p_slice) const
 		}
 
 		int from = prev_pos;
-		// int to=pos;
 
 		if (p_slice == i) {
 			return substr(from, pos - from);
@@ -6409,7 +6408,6 @@ int String::findmk(const Vector<String>& p_keys, int p_from, int* r_key) const
 		return -1;
 	}
 
-	// int str_len=p_str.length();
 	const String* keys = &p_keys[0];
 	int key_count = p_keys.size();
 	int len = length();
@@ -7902,11 +7900,6 @@ String String::xml_escape(bool p_escape_quotes) const
 		str = str.replace("'", "&apos;");
 		str = str.replace("\"", "&quot;");
 	}
-	/*
-for (int i=1;i<32;i++) {
-	char chr[2]={i,0};
-	str=str.replace(chr,"&#"+String::num(i)+";");
-}*/
 	return str;
 }
 
@@ -8572,14 +8565,6 @@ String String::get_basename() const
 	return substr(0, pos);
 }
 
-String itos(int64_t p_val) { return String::num_int64(p_val); }
-
-String uitos(uint64_t p_val) { return String::num_uint64(p_val); }
-
-String rtos(double p_val) { return String::num(p_val); }
-
-String rtoss(double p_val) { return String::num_scientific(p_val); }
-
 // Right-pad with a character.
 String String::rpad(int p_min_length, const String& p_character) const
 {
@@ -8694,3 +8679,14 @@ Vector<uint8_t> String::to_multibyte_char_buffer(const String& p_encoding) const
 	return OS::string_to_multibyte(p_encoding, *this);
 }
 
+// ---------------------------------------------------------------------------
+// Scalar-to-String Formatting Helpers
+// ---------------------------------------------------------------------------
+
+String itos(int64_t p_val) { return String::num_int64(p_val); }
+
+String uitos(uint64_t p_val) { return String::num_uint64(p_val); }
+
+String rtos(double p_val) { return String::num(p_val); }
+
+String rtoss(double p_val) { return String::num_scientific(p_val); }

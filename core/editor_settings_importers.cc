@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_settings_importers.cpp                                         */
+/*  editor_settings_importers.cc                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -47,6 +47,7 @@
 #include "core/string/ustring.hh"
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
+#include "core/templates/list.hh"
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/packet_peer_dtls.hh"
@@ -54,6 +55,10 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+// ---------------------------------------------------------------------------
+// UI Widgets & UITextField Input Handling
+// ---------------------------------------------------------------------------
 
 #ifdef TOOLS_ENABLED
 /* Single clickable toolbar, dock, or modal button state. */
@@ -98,8 +103,241 @@ void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, con
 void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13);
 } // namespace UIDraw
 
+
+static inline bool _uitf_is_word_char(char32_t c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static inline int _uitf_prev_word_boundary(const String& s, int pos)
+{
+	pos = CLAMP(pos, 0, s.length());
+	while (pos > 0 && !_uitf_is_word_char(s[pos - 1])) {
+		pos--;
+	}
+	while (pos > 0 && _uitf_is_word_char(s[pos - 1])) {
+		pos--;
+	}
+	return pos;
+}
+
+static inline int _uitf_next_word_boundary(const String& s, int pos)
+{
+	int len = s.length();
+	pos = CLAMP(pos, 0, len);
+	while (pos < len && _uitf_is_word_char(s[pos])) {
+		pos++;
+	}
+	while (pos < len && !_uitf_is_word_char(s[pos])) {
+		pos++;
+	}
+	return pos;
+}
+
+int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x)
+{
+	if (p_font.is_null() || p_tf.text.is_empty()) {
+		return 0;
+	}
+	float local_x = p_mouse_x - (p_tf.rect.position.x + 10.0f) + p_tf.scroll_x;
+	if (local_x <= 0.0f) {
+		return 0;
+	}
+	int len = p_tf.text.length();
+	float prev_w = 0.0f;
+	for (int i = 1; i <= len; i++) {
+		float w = p_font->get_string_size(
+			p_tf.text.substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x;
+		if (local_x < (prev_w + w) * 0.5f) {
+			return i - 1;
+		}
+		prev_w = w;
+	}
+	return len;
+}
+
+bool ui_tf_handle_mouse_button(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+{
+	if (p_event.type != InputEventType::MOUSE_BUTTON ||
+		p_event.mouse_button.button_index != MouseButton::LEFT) {
+		return false;
+	}
+	if (!p_event.is_pressed()) {
+		if (r_tf.mouse_selecting) {
+			r_tf.mouse_selecting = false;
+			return true;
+		}
+		return false;
+	}
+	if (!r_tf.rect.has_point(p_event.mouse_button.position)) {
+		r_tf.mouse_selecting = false;
+		return false;
+	}
+
+	int len = r_tf.text.length();
+	r_tf.caret = CLAMP(r_tf.caret, 0, len);
+	r_tf.anchor = CLAMP(r_tf.anchor, 0, len);
+
+	if (p_event.mouse_button.double_click) {
+		r_tf.anchor = 0;
+		r_tf.caret = r_tf.text.length();
+		r_tf.mouse_selecting = false;
+		return true;
+	}
+
+	int idx = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_button.position.x);
+	r_tf.caret = idx;
+	if (!p_event.is_shift_pressed()) {
+		r_tf.anchor = idx;
+	}
+	r_tf.mouse_selecting = true;
+	return true;
+}
+
+bool ui_tf_handle_mouse_motion(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+{
+	if (!r_tf.mouse_selecting || p_event.type != InputEventType::MOUSE_MOTION) {
+		return false;
+	}
+	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
+	if (next != r_tf.caret) {
+		r_tf.caret = next;
+		return true;
+	}
+	return false;
+}
+
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
+{
+	if (p_key_event.type != InputEventType::KEY || !p_key_event.is_pressed()) {
+		return false;
+	}
+
+	int len = r_tf.text.length();
+	r_tf.caret = CLAMP(r_tf.caret, 0, len);
+	r_tf.anchor = CLAMP(r_tf.anchor, 0, len);
+
+	const Key code = p_key_event.key.keycode;
+	const bool ctrl = p_key_event.is_ctrl_pressed() || p_key_event.is_meta_pressed();
+	const bool shift = p_key_event.is_shift_pressed();
+
+	auto erase_selection = [&]() -> bool {
+		int sel_a = MIN(r_tf.caret, r_tf.anchor);
+		int sel_b = MAX(r_tf.caret, r_tf.anchor);
+		if (sel_a == sel_b) {
+			return false;
+		}
+		r_tf.text = r_tf.text.substr(0, sel_a) + r_tf.text.substr(sel_b);
+		r_tf.caret = r_tf.anchor = sel_a;
+		return true;
+	};
+
+	if (ctrl && code == Key::A) {
+		r_tf.anchor = 0;
+		r_tf.caret = r_tf.text.length();
+		return true;
+	}
+	if (ctrl && (code == Key::C || code == Key::X)) {
+		int sel_a = MIN(r_tf.caret, r_tf.anchor);
+		int sel_b = MAX(r_tf.caret, r_tf.anchor);
+		if (sel_a < sel_b && DisplayServer::is_initialized()) {
+			DisplayServer::clipboard_set(r_tf.text.substr(sel_a, sel_b - sel_a));
+			if (code == Key::X) {
+				erase_selection();
+			}
+			return true;
+		}
+		return false;
+	}
+	if (ctrl && code == Key::V && DisplayServer::is_initialized()) {
+		String clip = DisplayServer::clipboard_get().replace("\r", "").replace("\n", "");
+		if (p_disallow_char != 0) {
+			clip = clip.replace(String::chr(p_disallow_char), "_");
+		}
+		bool changed = erase_selection();
+		if (!clip.is_empty()) {
+			r_tf.text = r_tf.text.substr(0, r_tf.caret) + clip + r_tf.text.substr(r_tf.caret);
+			r_tf.caret += clip.length();
+			r_tf.anchor = r_tf.caret;
+			changed = true;
+		}
+		return changed;
+	}
+	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
+		int next = r_tf.caret;
+		if (code == Key::LEFT) {
+			next = (!shift && r_tf.caret != r_tf.anchor)
+				? MIN(r_tf.caret, r_tf.anchor)
+				: (ctrl ? _uitf_prev_word_boundary(r_tf.text, r_tf.caret)
+						: MAX(0, r_tf.caret - 1));
+		} else if (code == Key::RIGHT) {
+			next = (!shift && r_tf.caret != r_tf.anchor)
+				? MAX(r_tf.caret, r_tf.anchor)
+				: (ctrl ? _uitf_next_word_boundary(r_tf.text, r_tf.caret)
+						: MIN(len, r_tf.caret + 1));
+		} else if (code == Key::HOME) {
+			next = 0;
+		} else if (code == Key::END) {
+			next = len;
+		}
+		r_tf.caret = next;
+		if (!shift) {
+			r_tf.anchor = r_tf.caret;
+		}
+		return true;
+	}
+	if (code == Key::BACKSPACE) {
+		if (erase_selection()) {
+			return true;
+		}
+		if (r_tf.caret > 0) {
+			int del_from = ctrl ? _uitf_prev_word_boundary(r_tf.text, r_tf.caret)
+								: (r_tf.caret - 1);
+			r_tf.text = r_tf.text.substr(0, del_from) + r_tf.text.substr(r_tf.caret);
+			r_tf.caret = r_tf.anchor = del_from;
+			return true;
+		}
+		return false;
+	}
+	if (code == Key::KEY_DELETE) {
+		if (erase_selection()) {
+			return true;
+		}
+		if (r_tf.caret < len) {
+			int del_to = ctrl ? _uitf_next_word_boundary(r_tf.text, r_tf.caret)
+							  : (r_tf.caret + 1);
+			r_tf.text = r_tf.text.substr(0, r_tf.caret) + r_tf.text.substr(del_to);
+			r_tf.anchor = r_tf.caret;
+			return true;
+		}
+		return false;
+	}
+	char32_t ch = p_key_event.key.unicode;
+	if (ch >= 32 && ch != 127 && ch != p_disallow_char && !ctrl) {
+		erase_selection();
+		r_tf.text = r_tf.text.substr(0, r_tf.caret) + String::chr(ch) + r_tf.text.substr(r_tf.caret);
+		r_tf.caret += 1;
+		r_tf.anchor = r_tf.caret;
+		return true;
+	}
+	return false;
+}
+#endif // TOOLS_ENABLED
+
+// ---------------------------------------------------------------------------
+// EditorUI: FileSystem Dock & Embedded C/C++/Lua Script Editor
+// ---------------------------------------------------------------------------
+
 namespace EditorUI
 {
+
+// ---------------------------------------------------------------------------
+// FileSystem Dock Search & Navigation
+// ---------------------------------------------------------------------------
+
+#ifdef TOOLS_ENABLED
 /* FileSystem dock row entry (file or directory). */
 struct FileEntry
 {
@@ -549,12 +787,11 @@ int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path
 	}
 	return 1;
 }
-} // namespace EditorUI
 #endif // TOOLS_ENABLED
 
-/* -------------------------------------------------------------------------- */
-/*              Embedded Editor C/C++ Syntax Highlighting Renderer            */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Embedded C/C++ & Lua Syntax Highlighting
+// ---------------------------------------------------------------------------
 
 namespace {
 
@@ -1149,7 +1386,9 @@ void _tokenize_cpp_line(const String& p_line, int& r_ml_state, String& r_raw_del
 
 } // namespace
 
-namespace EditorUI {
+// ---------------------------------------------------------------------------
+// Script Editor Undo/Redo, Selection & Clipboard Helpers
+// ---------------------------------------------------------------------------
 
 namespace {
 
@@ -1461,6 +1700,10 @@ String _script_get_clipboard()
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// Script Editor Input, Rendering & Source Navigation
+// ---------------------------------------------------------------------------
 
 void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
 	bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
@@ -2708,9 +2951,9 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 
 } // namespace EditorUI
 
-/* -------------------------------------------------------------------------- */
-/*             Per-Device Display & Engine Layer Scaling Controls             */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// DisplayScale: Per-Device Display & Engine Layer Scaling
+// ---------------------------------------------------------------------------
 
 namespace DisplayScale
 {
@@ -3383,244 +3626,13 @@ void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win)
 
 } // namespace DisplayScale
 
-#ifdef TOOLS_ENABLED
-static inline bool _uitf_is_word_char(char32_t c)
-{
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
-
-static inline int _uitf_prev_word_boundary(const String& s, int pos)
-{
-	pos = CLAMP(pos, 0, s.length());
-	while (pos > 0 && !_uitf_is_word_char(s[pos - 1])) {
-		pos--;
-	}
-	while (pos > 0 && _uitf_is_word_char(s[pos - 1])) {
-		pos--;
-	}
-	return pos;
-}
-
-static inline int _uitf_next_word_boundary(const String& s, int pos)
-{
-	int len = s.length();
-	pos = CLAMP(pos, 0, len);
-	while (pos < len && _uitf_is_word_char(s[pos])) {
-		pos++;
-	}
-	while (pos < len && !_uitf_is_word_char(s[pos])) {
-		pos++;
-	}
-	return pos;
-}
-
-int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x)
-{
-	if (p_font.is_null() || p_tf.text.is_empty()) {
-		return 0;
-	}
-	float local_x = p_mouse_x - (p_tf.rect.position.x + 10.0f) + p_tf.scroll_x;
-	if (local_x <= 0.0f) {
-		return 0;
-	}
-	int len = p_tf.text.length();
-	float prev_w = 0.0f;
-	for (int i = 1; i <= len; i++) {
-		float w = p_font->get_string_size(
-			p_tf.text.substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x;
-		if (local_x < (prev_w + w) * 0.5f) {
-			return i - 1;
-		}
-		prev_w = w;
-	}
-	return len;
-}
-
-bool ui_tf_handle_mouse_button(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
-{
-	if (p_event.type != InputEventType::MOUSE_BUTTON ||
-		p_event.mouse_button.button_index != MouseButton::LEFT) {
-		return false;
-	}
-	if (!p_event.is_pressed()) {
-		if (r_tf.mouse_selecting) {
-			r_tf.mouse_selecting = false;
-			return true;
-		}
-		return false;
-	}
-	if (!r_tf.rect.has_point(p_event.mouse_button.position)) {
-		r_tf.mouse_selecting = false;
-		return false;
-	}
-
-	int len = r_tf.text.length();
-	r_tf.caret = CLAMP(r_tf.caret, 0, len);
-	r_tf.anchor = CLAMP(r_tf.anchor, 0, len);
-
-	if (p_event.mouse_button.double_click) {
-		r_tf.anchor = 0;
-		r_tf.caret = r_tf.text.length();
-		r_tf.mouse_selecting = false;
-		return true;
-	}
-
-	int idx = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_button.position.x);
-	r_tf.caret = idx;
-	if (!p_event.is_shift_pressed()) {
-		r_tf.anchor = idx;
-	}
-	r_tf.mouse_selecting = true;
-	return true;
-}
-
-bool ui_tf_handle_mouse_motion(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
-{
-	if (!r_tf.mouse_selecting || p_event.type != InputEventType::MOUSE_MOTION) {
-		return false;
-	}
-	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
-	if (next != r_tf.caret) {
-		r_tf.caret = next;
-		return true;
-	}
-	return false;
-}
-
-bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
-{
-	if (p_key_event.type != InputEventType::KEY || !p_key_event.is_pressed()) {
-		return false;
-	}
-
-	int len = r_tf.text.length();
-	r_tf.caret = CLAMP(r_tf.caret, 0, len);
-	r_tf.anchor = CLAMP(r_tf.anchor, 0, len);
-
-	const Key code = p_key_event.key.keycode;
-	const bool ctrl = p_key_event.is_ctrl_pressed() || p_key_event.is_meta_pressed();
-	const bool shift = p_key_event.is_shift_pressed();
-
-	auto erase_selection = [&]() -> bool {
-		int sel_a = MIN(r_tf.caret, r_tf.anchor);
-		int sel_b = MAX(r_tf.caret, r_tf.anchor);
-		if (sel_a == sel_b) {
-			return false;
-		}
-		r_tf.text = r_tf.text.substr(0, sel_a) + r_tf.text.substr(sel_b);
-		r_tf.caret = r_tf.anchor = sel_a;
-		return true;
-	};
-
-	if (ctrl && code == Key::A) {
-		r_tf.anchor = 0;
-		r_tf.caret = r_tf.text.length();
-		return true;
-	}
-	if (ctrl && (code == Key::C || code == Key::X)) {
-		int sel_a = MIN(r_tf.caret, r_tf.anchor);
-		int sel_b = MAX(r_tf.caret, r_tf.anchor);
-		if (sel_a < sel_b && DisplayServer::is_initialized()) {
-			DisplayServer::clipboard_set(r_tf.text.substr(sel_a, sel_b - sel_a));
-			if (code == Key::X) {
-				erase_selection();
-			}
-			return true;
-		}
-		return false;
-	}
-	if (ctrl && code == Key::V && DisplayServer::is_initialized()) {
-		String clip = DisplayServer::clipboard_get().replace("\r", "").replace("\n", "");
-		if (p_disallow_char != 0) {
-			clip = clip.replace(String::chr(p_disallow_char), "_");
-		}
-		bool changed = erase_selection();
-		if (!clip.is_empty()) {
-			r_tf.text = r_tf.text.substr(0, r_tf.caret) + clip + r_tf.text.substr(r_tf.caret);
-			r_tf.caret += clip.length();
-			r_tf.anchor = r_tf.caret;
-			changed = true;
-		}
-		return changed;
-	}
-	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
-		int next = r_tf.caret;
-		if (code == Key::LEFT) {
-			next = (!shift && r_tf.caret != r_tf.anchor)
-				? MIN(r_tf.caret, r_tf.anchor)
-				: (ctrl ? _uitf_prev_word_boundary(r_tf.text, r_tf.caret)
-						: MAX(0, r_tf.caret - 1));
-		} else if (code == Key::RIGHT) {
-			next = (!shift && r_tf.caret != r_tf.anchor)
-				? MAX(r_tf.caret, r_tf.anchor)
-				: (ctrl ? _uitf_next_word_boundary(r_tf.text, r_tf.caret)
-						: MIN(len, r_tf.caret + 1));
-		} else if (code == Key::HOME) {
-			next = 0;
-		} else if (code == Key::END) {
-			next = len;
-		}
-		r_tf.caret = next;
-		if (!shift) {
-			r_tf.anchor = r_tf.caret;
-		}
-		return true;
-	}
-	if (code == Key::BACKSPACE) {
-		if (erase_selection()) {
-			return true;
-		}
-		if (r_tf.caret > 0) {
-			int del_from = ctrl ? _uitf_prev_word_boundary(r_tf.text, r_tf.caret)
-								: (r_tf.caret - 1);
-			r_tf.text = r_tf.text.substr(0, del_from) + r_tf.text.substr(r_tf.caret);
-			r_tf.caret = r_tf.anchor = del_from;
-			return true;
-		}
-		return false;
-	}
-	if (code == Key::KEY_DELETE) {
-		if (erase_selection()) {
-			return true;
-		}
-		if (r_tf.caret < len) {
-			int del_to = ctrl ? _uitf_next_word_boundary(r_tf.text, r_tf.caret)
-							  : (r_tf.caret + 1);
-			r_tf.text = r_tf.text.substr(0, r_tf.caret) + r_tf.text.substr(del_to);
-			r_tf.anchor = r_tf.caret;
-			return true;
-		}
-		return false;
-	}
-	char32_t ch = p_key_event.key.unicode;
-	if (ch >= 32 && ch != 127 && ch != p_disallow_char && !ctrl) {
-		erase_selection();
-		r_tf.text = r_tf.text.substr(0, r_tf.caret) + String::chr(ch) + r_tf.text.substr(r_tf.caret);
-		r_tf.caret += 1;
-		r_tf.anchor = r_tf.caret;
-		return true;
-	}
-	return false;
-}
-#endif // TOOLS_ENABLED
-
+// ---------------------------------------------------------------------------
+// EditorSettings
+// ---------------------------------------------------------------------------
 
 #ifdef TOOLS_ENABLED
 #define EditorString(m_name) SceneStrings::_get_data()->m_name
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-// PRIVATE METHODS
-
-// Properties
-
-
-// Default configs
 
 void EditorSettings::_set_initialized()
 {
@@ -4315,7 +4327,9 @@ Ref<Shortcut> ED_SHORTCUT_ARRAY(
 	return s;
 }
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// EditorScale & Editor Translations
+// ---------------------------------------------------------------------------
 
 float EditorScale::_scale = 1.0f;
 
@@ -4327,11 +4341,7 @@ float EditorScale::get_scale() {
 	return _scale;
 }
 
-#include "servers/display/display_server.hh"
-
-#include "main/splash.gen.h"
 #include "editor/translations/editor_translations.gen.h"
-#include "main/splash.gen.h"
 #include "editor/translations/property_translations.gen.h"
 
 Vector<String> get_editor_locales() {
@@ -4546,14 +4556,9 @@ Vector<Vector<String>> get_extractable_message_list() {
 	return list;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-int EditorFileSystem::nb_files_total = 0;
-EditorFileSystem::ScannedDirectory* EditorFileSystem::first_scan_root_dir = nullptr;
-
-// the name is the version, to keep compatibility with different versions of Godot
-#define CACHE_FILE_NAME "filesystem_cache10"
+// ---------------------------------------------------------------------------
+// EditorFileSystemDirectory & EditorFileSystem
+// ---------------------------------------------------------------------------
 
 int EditorFileSystemDirectory::find_file_index(const String& p_file) const
 {
@@ -4721,6 +4726,13 @@ EditorFileSystemDirectory::~EditorFileSystemDirectory()
 		memdelete(dir);
 	}
 }
+
+
+int EditorFileSystem::nb_files_total = 0;
+EditorFileSystem::ScannedDirectory* EditorFileSystem::first_scan_root_dir = nullptr;
+
+// the name is the version, to keep compatibility with different versions of Godot
+#define CACHE_FILE_NAME "filesystem_cache10"
 
 EditorFileSystem::ScannedDirectory::~ScannedDirectory()
 {
@@ -5394,13 +5406,11 @@ bool EditorFileSystem::_scan_extensions() { return true; }
 #undef CACHE_FILE_NAME
 #endif
 
-#include "core/templates/list.hh"
+// ---------------------------------------------------------------------------
+// ResourceImporterScene & EditorSceneFormatImporter
+// ---------------------------------------------------------------------------
 
 #if defined(TOOLS_ENABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
 const String ResourceImporterScene::material_extension[3] = {".tres", ".res", ".material"};
 
 String ResourceImporterScene::get_importer_name() const
@@ -5628,18 +5638,11 @@ void EditorSceneFormatImporter::get_extensions(List<String>* r_extensions) const
 	}
 }
 
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// ResourceImporterTexture
+// ---------------------------------------------------------------------------
 
-
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include "editor/import/atlas_import_failed.xpm"
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void ResourceImporterTexture::_texture_reimport_roughness(const Ref<CompressedTexture2D>& p_tex,
 	const String&, RSE::TextureDetectRoughnessChannel)
@@ -6388,6 +6391,10 @@ String ResourceImporterTexture::get_import_settings_string() const { return Stri
 #endif // defined(TOOLS_ENABLED)
 #endif // TOOLS_ENABLED
 
+// ---------------------------------------------------------------------------
+// Editor Exporter Stubs & Generated Registries
+// ---------------------------------------------------------------------------
+
 #ifdef TOOLS_ENABLED
 inline void register_android_exporter() {}
 inline void register_ios_exporter() {}
@@ -6407,14 +6414,11 @@ inline void register_windows_exporter_types() {}
 #include "main/splash.gen.h"
 #endif
 
-#include "core/version_generated.gen.h"
+// ---------------------------------------------------------------------------
+// Lightmapper (RenderingDevice GPU Lightmapper)
+// ---------------------------------------------------------------------------
 
 #if defined(MODULE_LIGHTMAPPER_RD_ENABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
 class RenderingDevice;
 class RDShaderFile;
 
@@ -6626,10 +6630,6 @@ struct Lightmapper::RDState
 
 #define DEFINE_RD_SHADERS_GEN
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
-
-// uncomment this if you want to see textures from all the process saved
-// #define DEBUG_TEXTURES
 
 Ref<Lightmapper> Lightmapper::create()
 {
@@ -7285,32 +7285,6 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 			solid_cell_index++;
 		}
 	}
-#if 0
-	for (int i = 0; i < grid_size; i++) {
-		for (int j = 0; j < grid_size; j++) {
-			for (int k = 0; k < grid_size; k++) {
-				uint32_t index = i * (grid_size * grid_size) + j * grid_size + k;
-				grid_indices.write[index * 2] = float(i) / grid_size * 255;
-				grid_indices.write[index * 2 + 1] = float(j) / grid_size * 255;
-			}
-		}
-	}
-#endif
-
-#if 0
-	for (int i = 0; i < grid_size; i++) {
-		Vector<uint8_t> grid_usage;
-		grid_usage.resize(grid_size * grid_size);
-		for (int j = 0; j < grid_usage.size(); j++) {
-			uint32_t ofs = i * grid_size * grid_size + j;
-			uint32_t count = grid_indices[ofs * 2];
-			grid_usage.write[j] = count > 0 ? 255 : 0;
-		}
-
-		Ref<Image> img = Image::create_from_data(grid_size, grid_size, false, Image::FORMAT_L8, grid_usage);
-		img->save_png("res://grid_layer_" + itos(1000 + i).substr(1, 3) + ".png");
-	}
-#endif
 
 	/*****************************/
 	/*** CREATE GPU STRUCTURES ***/
@@ -7599,12 +7573,12 @@ void uninitialize_lightmapper_rd_module(ModuleInitializationLevel p_level)
 void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {}
 #endif // defined(MODULE_LIGHTMAPPER_RD_ENABLED)
 
+// ---------------------------------------------------------------------------
+// xatlas Mesh Lightmap Unwrapper
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_XATLAS_UNWRAP_ENABLED)
-#include "servers/display/display_server.hh"
-
 #include <xatlas.h>
-
-#include <cstring>
 
 extern bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float *p_vertices, const float *p_normals, int p_vertex_count, const int *p_indices, int p_index_count, const uint8_t *p_cache_data, bool *r_use_cache, uint8_t **r_mesh_cache, int *r_mesh_cache_size, float **r_uv, int **r_vertex, int *r_vertex_count, int **r_index, int *r_index_count, int *r_size_hint_x, int *r_size_hint_y);
 
@@ -7812,10 +7786,13 @@ void uninitialize_xatlas_unwrap_module(ModuleInitializationLevel p_level) {
 }
 #endif // defined(MODULE_XATLAS_UNWRAP_ENABLED)
 
+// ---------------------------------------------------------------------------
+// Betsy GPU Texture Compressor
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_BETSY_ENABLED)
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
-#include "main/splash.gen.h"
+
 static unsigned char stb__OMatch5[256][2] = {
 	{ 0, 0 },
 	{ 0, 0 },

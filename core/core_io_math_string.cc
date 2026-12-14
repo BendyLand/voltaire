@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  core_io_math_string.cpp                                               */
+/*  core_io_math_string.cc                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,6 +55,9 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
+// ---------------------------------------------------------------------------
+// DirAccess
+// ---------------------------------------------------------------------------
 
 String DirAccess::_get_root_path() const
 {
@@ -160,7 +163,6 @@ Error DirAccess::make_dir_recursive(const String& p_dir)
 	String full_dir;
 
 	if (p_dir.is_relative_path()) {
-		// append current
 		full_dir = get_current_dir().path_join(p_dir);
 
 	}
@@ -468,7 +470,6 @@ Error DirAccess::copy(const String& p_from, const String& p_to, int p_chmod_flag
 	ERR_FAIL_COND_V_MSG(
 		p_from == p_to, ERR_INVALID_PARAMETER, "Source and destination path are equal.");
 
-	// printf("copy %s -> %s\n",p_from.ascii().get_data(),p_to.ascii().get_data());
 	Error err;
 	{
 		Ref<FileAccess> fsrc = FileAccess::open(p_from, FileAccess::READ, &err);
@@ -676,37 +677,9 @@ bool DirAccess::is_equivalent(const String& p_path_a, const String& p_path_b) co
 
 DirAccess::~DirAccess() { _delete_temp(); }
 
-// logger.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include <cstdio>
-#include "core/version_generated.gen.h" // For regex.
-
-#ifdef MODULE_REGEX_ENABLED
-#endif // MODULE_REGEX_ENABLED
+// ---------------------------------------------------------------------------
+// Logger
+// ---------------------------------------------------------------------------
 
 #if defined(MINGW_ENABLED) || defined(_MSC_VER)
 #define sprintf sprintf_s
@@ -980,10 +953,956 @@ Logger::~Logger()
 #undef sprintf
 #endif
 
-// FileAccessMemory
+// ---------------------------------------------------------------------------
+// Resource & ResourceCache
+// ---------------------------------------------------------------------------
 
-#include "core/os/condition_variable.hh"
-#include "servers/display/display_server.hh"
+void Resource::register_custom_data_to_otdb()
+{
+}
+
+void Resource::_add_resource_base_extension_to_classdb(
+	const String& p_extension, const String& p_class)
+{
+}
+
+void Resource::emit_changed()
+{
+	if (emit_changed_state != EMIT_CHANGED_UNBLOCKED) {
+		emit_changed_state = EMIT_CHANGED_BLOCKED_PENDING_EMIT;
+		return;
+	}
+	if (ResourceLoader::is_within_load() && !Thread::is_main_thread()) {
+		ResourceLoader::resource_changed_emit(this);
+		return;
+	}
+}
+
+void Resource::_block_emit_changed()
+{
+	if (emit_changed_state == EMIT_CHANGED_UNBLOCKED) {
+		emit_changed_state = EMIT_CHANGED_BLOCKED;
+	}
+}
+
+void Resource::_unblock_emit_changed()
+{
+	bool emit = (emit_changed_state == EMIT_CHANGED_BLOCKED_PENDING_EMIT);
+	emit_changed_state = EMIT_CHANGED_UNBLOCKED;
+	if (emit) {
+		emit_changed();
+	}
+}
+
+void Resource::_resource_path_changed() {}
+
+void Resource::set_path(const String& p_path, bool p_take_over)
+{
+	if (path_cache == p_path) {
+		return;
+	}
+
+	if (p_path.is_empty()) {
+		p_take_over = false; // Can't take over an empty path
+	}
+
+	{
+		MutexLock lock(ResourceCache::lock);
+
+		if (!path_cache.is_empty()) {
+			ResourceCache::resources.erase(path_cache);
+		}
+
+		path_cache = "";
+
+		Ref<Resource> existing = ResourceCache::get_ref(p_path);
+
+		if (existing.is_valid()) {
+			if (p_take_over) {
+				existing->path_cache = String();
+				ResourceCache::resources.erase(p_path);
+			}
+			else {
+				ERR_FAIL_MSG(vformat("Another resource is loaded from path '%s' (possible cyclic "
+									 "resource inclusion).",
+					p_path));
+			}
+		}
+
+		path_cache = p_path;
+
+		if (!path_cache.is_empty()) {
+			ResourceCache::resources[path_cache] = this;
+		}
+	}
+
+	_resource_path_changed();
+}
+
+String Resource::get_path() const { return path_cache; }
+
+void Resource::set_path_cache(const String& p_path) { path_cache = p_path; }
+
+static thread_local RandomPCG unique_id_gen = RandomPCG(0);
+
+void Resource::seed_scene_unique_id(uint32_t p_seed) { unique_id_gen.seed(p_seed); }
+
+String Resource::generate_scene_unique_id()
+{
+	// Generate a unique enough hash, but still user-readable.
+	// If it's not unique it does not matter because the saver will try again.
+	if (unique_id_gen.get_seed() == 0) {
+		OS::DateTime dt = OS::get_datetime();
+		uint32_t hash = hash_murmur3_one_32(OS::get_ticks_usec());
+		hash = hash_murmur3_one_32(dt.year, hash);
+		hash = hash_murmur3_one_32(dt.month, hash);
+		hash = hash_murmur3_one_32(dt.day, hash);
+		hash = hash_murmur3_one_32(dt.hour, hash);
+		hash = hash_murmur3_one_32(dt.minute, hash);
+		hash = hash_murmur3_one_32(dt.second, hash);
+		hash = hash_murmur3_one_32(Math::rand(), hash);
+		unique_id_gen.seed(hash);
+	}
+
+	uint32_t random_num = unique_id_gen.rand();
+
+	static constexpr uint32_t characters = 5;
+	static constexpr uint32_t char_count = ('z' - 'a');
+	static constexpr uint32_t base = char_count + ('9' - '0');
+	String id;
+	id.resize_uninitialized(characters + 1);
+	char32_t* ptr = id.ptrw();
+	for (uint32_t i = 0; i < characters; i++) {
+		uint32_t c = random_num % base;
+		if (c < char_count) {
+			ptr[i] = ('a' + c);
+		}
+		else {
+			ptr[i] = ('0' + (c - char_count));
+		}
+		random_num /= base;
+	}
+	ptr[characters] = '\0';
+
+	return id;
+}
+
+void Resource::set_scene_unique_id(const String& p_id)
+{
+	bool is_valid = true;
+	for (int i = 0; i < p_id.length(); i++) {
+		if (!is_ascii_identifier_char(p_id[i])) {
+			is_valid = false;
+			scene_unique_id = Resource::generate_scene_unique_id();
+			break;
+		}
+	}
+
+	ERR_FAIL_COND_MSG(
+		!is_valid, "The scene unique ID must contain only letters, numbers, and underscores.");
+	scene_unique_id = p_id;
+}
+
+String Resource::get_scene_unique_id() const { return scene_unique_id; }
+
+Ref<Resource> Resource::duplicate(bool p_deep) const
+{
+	Ref<Resource> res = memnew(Resource);
+	return res;
+}
+
+void Resource::set_name(const String& p_name)
+{
+	name = p_name;
+	emit_changed();
+}
+
+String Resource::get_name() const { return name; }
+
+void Resource::update_configuration_warning()
+{
+	if (_update_configuration_warning) {
+		_update_configuration_warning();
+	}
+}
+
+bool Resource::editor_can_reload_from_file()
+{
+	return true; // by default yes
+}
+
+Error Resource::copy_from(const Ref<Resource>& p_resource)
+{
+	ERR_FAIL_COND_V(p_resource.is_null(), ERR_INVALID_PARAMETER);
+	_block_emit_changed();
+	reset_state(); // May want to reset state.
+	_unblock_emit_changed();
+	return OK;
+}
+
+void Resource::_set_path(const String& p_path) { set_path(p_path, false); }
+
+void Resource::_take_over_path(const String& p_path) { set_path(p_path, true); }
+
+void Resource::set_local_to_scene(bool p_enable) { local_to_scene = p_enable; }
+
+bool Resource::is_local_to_scene() const { return local_to_scene; }
+
+Node* Resource::get_local_scene() const
+{
+	if (local_scene) {
+		return local_scene;
+	}
+
+	if (_get_local_scene_func) {
+		return _get_local_scene_func();
+	}
+
+	return nullptr;
+}
+
+void Resource::reset_local_to_scene()
+{
+	// Restores the state as if setup_local_to_scene() hadn't been called.
+}
+
+Ref<Resource> Resource::_duplicate(bool p_subresources) const
+{
+	Ref<Resource> r = memnew(Resource);
+	return r;
+}
+
+String Resource::_to_string()
+{
+	return (name.is_empty() ? "" : String(name) + " ") + "(" + path_cache +
+		   ")";
+}
+
+Node* (*Resource::_get_local_scene_func)() = nullptr;
+void (*Resource::_update_configuration_warning)() = nullptr;
+
+void Resource::set_as_translation_remapped(bool p_remapped)
+{
+	if (remapped_list.in_list() == p_remapped) {
+		return;
+	}
+
+	MutexLock lock(ResourceCache::lock);
+
+	if (p_remapped) {
+		ResourceLoader::remapped_list.add(&remapped_list);
+	}
+	else {
+		ResourceLoader::remapped_list.remove(&remapped_list);
+	}
+}
+
+String Resource::get_id_for_path(const String& p_referrer_path) const
+{
+	return "";
+}
+
+Resource::~Resource()
+{
+	if (unlikely(path_cache.is_empty())) {
+		return;
+	}
+
+	MutexLock lock(ResourceCache::lock);
+	// Only unregister from the cache if this is the actual resource listed there.
+	// (Other resources can have the same value in `path_cache` if loaded with `CACHE_IGNORE`.)
+	HashMap<String, Resource*>::Iterator E = ResourceCache::resources.find(path_cache);
+	if (likely(E && E->value == this)) {
+		ResourceCache::resources.remove(E);
+	}
+}
+
+void Resource::reset_state()
+{
+	// stub
+}
+
+RID Resource::get_rid() const { return RID(); }
+
+void Resource::reload_from_file() {}
+
+void Resource::setup_local_to_scene() {}
+
+HashMap<String, Resource*> ResourceCache::resources;
+#ifdef TOOLS_ENABLED
+HashMap<String, HashMap<String, String>> ResourceCache::resource_path_cache;
+#endif
+
+Mutex ResourceCache::lock;
+
+void ResourceCache::clear()
+{
+	if (!resources.is_empty()) {
+		if (OS::is_stdout_verbose()) {
+			ERR_PRINT(vformat("%d resources still in use at exit.", resources.size()));
+			for (const KeyValue<String, Resource*>& E : resources) {
+				__print_line(vformat("Resource still in use: %s", E.key));
+			}
+		}
+		else {
+			ERR_PRINT(vformat("%d resources still in use at exit (run with --verbose for details).",
+				resources.size()));
+		}
+	}
+
+	resources.clear();
+}
+
+bool ResourceCache::has(const String& p_path)
+{
+	Resource** res = nullptr;
+
+	{
+		MutexLock mutex_lock(lock);
+
+		res = resources.getptr(p_path);
+
+		if (res && (*res)->get_reference_count() == 0) {
+			// This resource is in the process of being deleted, ignore its existence.
+			(*res)->set_path_cache(String());
+			resources.erase(p_path);
+			res = nullptr;
+		}
+	}
+
+	if (!res) {
+		return false;
+	}
+
+	return true;
+}
+
+Ref<Resource> ResourceCache::get_ref(const String& p_path)
+{
+	Ref<Resource> ref;
+	{
+		MutexLock mutex_lock(lock);
+		Resource** res = resources.getptr(p_path);
+
+		if (res) {
+			ref = Ref<Resource>(*res);
+		}
+
+		if (res && ref.is_null()) {
+			// This resource is in the process of being deleted, ignore its existence
+			(*res)->set_path_cache(String());
+			resources.erase(p_path);
+			res = nullptr;
+		}
+	}
+
+	return ref;
+}
+
+void ResourceCache::get_cached_resources(List<Ref<Resource>>* p_resources)
+{
+	MutexLock mutex_lock(lock);
+
+	LocalVector<String> to_remove;
+
+	for (KeyValue<String, Resource*>& E : resources) {
+		Ref<Resource> ref = Ref<Resource>(E.value);
+
+		if (ref.is_null()) {
+			// This resource is in the process of being deleted, ignore its existence
+			E.value->set_path_cache(String());
+			to_remove.push_back(E.key);
+			continue;
+		}
+
+		p_resources->push_back(ref);
+	}
+
+	for (const String& E : to_remove) {
+		resources.erase(E);
+	}
+}
+
+int ResourceCache::get_cached_resource_count()
+{
+	MutexLock mutex_lock(lock);
+	return resources.size();
+}
+
+// ---------------------------------------------------------------------------
+// ResourceUID
+// ---------------------------------------------------------------------------
+
+// These constants are off by 1, causing the 'z' and '9' characters never to be used.
+// This cannot be fixed without breaking compatibility; see GH-83843.
+static constexpr uint32_t uid_char_count = ('z' - 'a');
+static constexpr uint32_t uid_base = uid_char_count + ('9' - '0');
+
+String ResourceUID::get_cache_file()
+{
+	return ProjectSettings::get_project_data_path().path_join("uid_cache.bin");
+}
+
+static constexpr uint8_t uuid_characters[] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k',
+	'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', '0', '1', '2', '3', '4',
+	'5', '6', '7', '8'};
+static constexpr uint32_t uuid_characters_element_count = std_size(uuid_characters);
+static constexpr uint8_t max_uuid_number_length =
+	13; // Max 0x7FFFFFFFFFFFFFFF (uid://d4n4ub6itg400) size is 13 characters.
+
+String ResourceUID::id_to_text(ID p_id)
+{
+	if (p_id < 0) {
+		return "uid://<invalid>";
+	}
+
+	char32_t tmp[max_uuid_number_length];
+	uint32_t tmp_size = 0;
+	do {
+		uint32_t c = p_id % uuid_characters_element_count;
+		tmp[tmp_size] = uuid_characters[c];
+		p_id /= uuid_characters_element_count;
+		++tmp_size;
+	} while (p_id);
+
+	// tmp_size + uid:// (6) + 1 for null.
+	String txt;
+	txt.resize_uninitialized(tmp_size + 7);
+
+	char32_t* p = txt.ptrw();
+	p[0] = 'u';
+	p[1] = 'i';
+	p[2] = 'd';
+	p[3] = ':';
+	p[4] = '/';
+	p[5] = '/';
+	uint32_t size = 6;
+
+	// The above loop give the number backward, recopy it in the string in the correct order.
+	for (uint32_t i = 0; i < tmp_size; ++i) {
+		p[size++] = tmp[tmp_size - i - 1];
+	}
+
+	p[size] = 0;
+
+	return txt;
+}
+
+ResourceUID::ID ResourceUID::text_to_id(const String& p_text)
+{
+	if (!p_text.begins_with("uid://") || p_text == "uid://<invalid>") {
+		return INVALID_ID;
+	}
+
+	uint32_t l = p_text.length();
+	uint64_t uid = 0;
+	for (uint32_t i = 6; i < l; i++) {
+		uid *= uid_base;
+		uint32_t c = p_text[i];
+		if (is_ascii_lower_case(c)) {
+			uid += c - 'a';
+		}
+		else if (is_digit(c)) {
+			uid += c - '0' + uid_char_count;
+		}
+		else {
+			return INVALID_ID;
+		}
+	}
+	return ID(uid & 0x7FFFFFFFFFFFFFFF);
+}
+
+ResourceUID::ID ResourceUID::create_id()
+{
+	while (true) {
+		ID id = INVALID_ID;
+		MutexLock lock(data->mutex);
+		Error err = CryptoCore::generate_random((uint8_t*)&id, sizeof(id));
+		ERR_FAIL_COND_V(err != OK, INVALID_ID);
+		id &= 0x7FFFFFFFFFFFFFFF;
+		bool exists = data->unique_ids.has(id);
+		if (!exists) {
+			return id;
+		}
+	}
+}
+
+ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
+{
+	ID id = INVALID_ID;
+	RandomPCG rng;
+	rng.seed(
+		p_path.hash64() * p_path.to_lower().hash64() * FileAccess::get_md5(p_path).hash64());
+
+	while (true) {
+		int64_t num1 = rng.rand();
+		int64_t num2 = ((int64_t)rng.rand()) << 32;
+		id = (num1 | num2) & 0x7FFFFFFFFFFFFFFF;
+
+		MutexLock lock(data->mutex);
+		if (!data->unique_ids.has(id)) {
+			break;
+		}
+	}
+	return id;
+}
+
+bool ResourceUID::has_id(ID p_id)
+{
+	MutexLock l(data->mutex);
+	return data->unique_ids.has(p_id);
+}
+
+void ResourceUID::add_id(ID p_id, const String& p_path)
+{
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(data->unique_ids.has(p_id));
+	Cache c;
+	c.first = p_path.utf8();
+	data->unique_ids[p_id] = c;
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache[c.first] = p_id;
+	}
+	data->changed = true;
+	// The cache was never loaded (probably does not exist), so assume that first ID initializes it.
+	data->initialized = true;
+}
+
+void ResourceUID::set_id(ID p_id, const String& p_path)
+{
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(!data->unique_ids.has(p_id));
+	CharString cs = p_path.utf8();
+	const char* update_ptr = cs.ptr();
+	const char* cached_ptr = data->unique_ids[p_id].first.ptr();
+	if (update_ptr == nullptr && cached_ptr == nullptr) {
+		return; // Both are empty strings.
+	}
+	if ((update_ptr == nullptr) != (cached_ptr == nullptr) || strcmp(update_ptr, cached_ptr) != 0) {
+		data->unique_ids[p_id].first = cs;
+		data->unique_ids[p_id].second = false; // changed
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache[cs] = p_id;
+		}
+		data->changed = true;
+	}
+}
+
+String ResourceUID::get_id_path(ID p_id)
+{
+	ERR_FAIL_COND_V_MSG(p_id == INVALID_ID, String(), "Invalid UID.");
+	MutexLock l(data->mutex);
+	const ResourceUID::Cache* cache = data->unique_ids.getptr(p_id);
+
+#if TOOLS_ENABLED
+	// On startup, the scan_for_uid_on_startup callback should be set and will
+	// execute EditorFileSystem::scan_for_uid, which scans all project files
+	// to reload the UID cache before the first scan.
+	// Note: EditorFileSystem::scan_for_uid sets scan_for_uid_on_startup to nullptr
+	//       once the first scan_for_uid is complete.
+	if (!cache && scan_for_uid_on_startup) {
+		scan_for_uid_on_startup();
+		cache = data->unique_ids.getptr(p_id);
+	}
+#endif
+
+	if (unlikely(!cache)) {
+		if (data->initialized) {
+			ERR_PRINT(vformat("Unrecognized UID: \"%s\".", id_to_text(p_id)));
+		}
+		return String();
+	}
+	const CharString& cs = cache->first;
+	return String::utf8(cs.ptr());
+}
+
+ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
+{
+	const ID* id = data->reverse_cache.getptr(p_path.utf8());
+	if (id) {
+		return *id;
+	}
+	return INVALID_ID;
+}
+
+void ResourceUID::remove_id(ID p_id)
+{
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(!data->unique_ids.has(p_id));
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache.erase(data->unique_ids[p_id].first);
+	}
+	data->unique_ids.erase(p_id);
+}
+
+String ResourceUID::uid_to_path(const String& p_uid)
+{
+	return get_id_path(text_to_id(p_uid));
+}
+
+String ResourceUID::path_to_uid(const String& p_path)
+{
+	const ID id = ResourceLoader::get_resource_uid(p_path);
+	if (id == INVALID_ID) {
+		return p_path;
+	}
+	else {
+		return id_to_text(id);
+	}
+}
+
+String ResourceUID::ensure_path(const String& p_uid_or_path)
+{
+	if (p_uid_or_path.begins_with("uid://")) {
+		return uid_to_path(p_uid_or_path);
+	}
+	return p_uid_or_path;
+}
+
+Vector<uint8_t> ResourceUID::encode_binary_cache(const Vector<Pair<ID, String>>& p_entries)
+{
+	Ref<StreamPeer> buffer;
+	buffer.instantiate(StreamPeer::KIND_BUFFER);
+	buffer->put_u32(p_entries.size());
+
+	for (const Pair<ID, String>& entry : p_entries) {
+		buffer->put_u64(uint64_t(entry.first));
+		CharString cs = entry.second.utf8();
+		buffer->put_u32(cs.length());
+		buffer->put_data((const uint8_t*)cs.ptr(), cs.length());
+	}
+
+	return buffer->get_data_array();
+}
+
+Error ResourceUID::save_to_cache()
+{
+	String cache_file = get_cache_file();
+	if (!FileAccess::exists(cache_file)) {
+		Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		d->make_dir_recursive(String(cache_file).get_base_dir()); // ensure base dir exists
+	}
+
+	Ref<FileAccess> f = FileAccess::open(cache_file, FileAccess::WRITE);
+	if (f.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+
+	MutexLock l(data->mutex);
+
+	Vector<Pair<ID, String>> entries;
+	entries.reserve(data->unique_ids.size());
+	data->cache_entries = 0;
+
+	for (KeyValue<ID, Cache>& E : data->unique_ids) {
+		entries.push_back(
+			Pair<ID, String>(E.key, String::utf8(E.value.first.ptr(), E.value.first.length())));
+		E.value.second = true;
+		data->cache_entries++;
+	}
+
+	Vector<uint8_t> encoded_data = encode_binary_cache(entries);
+	f->store_buffer(encoded_data.ptr(), encoded_data.size());
+
+	data->changed = false;
+	return OK;
+}
+
+Error ResourceUID::load_from_cache(bool p_reset)
+{
+	Ref<FileAccess> f = FileAccess::open(get_cache_file(), FileAccess::READ);
+	if (f.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+
+	MutexLock l(data->mutex);
+	if (p_reset) {
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache.clear();
+		}
+		data->unique_ids.clear();
+	}
+
+	uint32_t entry_count = f->get_32();
+	for (uint32_t i = 0; i < entry_count; i++) {
+		int64_t id = f->get_64();
+		int32_t len = f->get_32();
+		Cache c;
+		c.first.resize_uninitialized(len + 1);
+		ERR_FAIL_COND_V(c.first.size() != len + 1, ERR_FILE_CORRUPT); // Out of memory.
+		c.first[len] = 0;
+		int32_t rl = f->get_buffer((uint8_t*)c.first.ptrw(), len);
+		ERR_FAIL_COND_V(rl != len, ERR_FILE_CORRUPT);
+
+		c.second = true;
+		data->unique_ids[id] = c;
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache[c.first] = id;
+		}
+	}
+
+	data->cache_entries = entry_count;
+	data->changed = false;
+	data->initialized = true;
+	return OK;
+}
+
+Error ResourceUID::update_cache()
+{
+	if (!data->changed) {
+		return OK;
+	}
+
+	if (data->cache_entries == 0) {
+		return save_to_cache();
+	}
+	MutexLock l(data->mutex);
+
+	Ref<FileAccess> f;
+	for (KeyValue<ID, Cache>& E : data->unique_ids) {
+		if (!E.value.second) {
+			if (f.is_null()) {
+				f = FileAccess::open(get_cache_file(), FileAccess::READ_WRITE); // Append.
+				if (f.is_null()) {
+					return ERR_CANT_OPEN;
+				}
+				f->seek_end();
+			}
+			f->store_64(uint64_t(E.key));
+			uint32_t s = E.value.first.length();
+			f->store_32(s);
+			f->store_buffer((const uint8_t*)E.value.first.ptr(), s);
+			E.value.second = true;
+			data->cache_entries++;
+		}
+	}
+
+	if (f.is_valid()) {
+		f->seek(0);
+		f->store_32(data->cache_entries); // update amount of entries
+	}
+
+	data->changed = false;
+
+	return OK;
+}
+
+String ResourceUID::get_path_from_cache(Ref<FileAccess>& p_cache_file, const String& p_uid_string)
+{
+	const int64_t uid_from_string = text_to_id(p_uid_string);
+	if (uid_from_string != INVALID_ID) {
+		const uint32_t entry_count = p_cache_file->get_32();
+		for (uint32_t i = 0; i < entry_count; i++) {
+			int64_t id = p_cache_file->get_64();
+			int32_t len = p_cache_file->get_32();
+
+			if (id == uid_from_string) {
+				CharString cs;
+				cs.resize_uninitialized(len + 1);
+				ERR_FAIL_COND_V(cs.size() != len + 1, String());
+				cs[len] = 0;
+				int32_t rl = p_cache_file->get_buffer((uint8_t*)cs.ptrw(), len);
+				ERR_FAIL_COND_V(rl != len, String());
+				return String::utf8(cs.get_data());
+			}
+			else {
+				p_cache_file->seek(p_cache_file->get_position() + len);
+				ERR_FAIL_COND_V(p_cache_file->eof_reached(), String());
+			}
+		}
+	}
+	return String();
+}
+
+void ResourceUID::clear()
+{
+	data->cache_entries = 0;
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache.clear();
+	}
+	data->unique_ids.clear();
+	data->changed = false;
+}
+
+void ResourceUID::initialize()
+{
+	ERR_FAIL_COND(data != nullptr);
+	data = memnew(Data);
+}
+
+void ResourceUID::finalize()
+{
+	if (!data) {
+		return;
+	}
+	memdelete(data);
+	data = nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// ImageFormatLoader, ImageLoader & Image Resource Format
+// ---------------------------------------------------------------------------
+
+void ImageFormatLoader::get_recognized_extensions(List<String>* p_extensions) const
+{
+	if (!extensions) {
+		return;
+	}
+	for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
+		p_extensions->push_back(*ext);
+	}
+}
+
+bool ImageFormatLoader::recognize(const String& p_extension) const
+{
+	if (!extensions) {
+		return false;
+	}
+	for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
+		if (p_extension.nocasecmp_to(*ext) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Error ImageLoader::load_image(const String& p_file, Ref<Image> p_image, Ref<FileAccess> p_custom,
+	uint32_t p_flags, float p_scale)
+{
+	ERR_FAIL_COND_V_MSG(
+		p_image.is_null(), ERR_INVALID_PARAMETER, "Can't load an image: invalid Image object.");
+	const String file = ResourceUID::ensure_path(p_file);
+
+	Ref<FileAccess> f = p_custom;
+	if (f.is_null()) {
+		Error err;
+		f = FileAccess::open(file, FileAccess::READ, &err);
+		ERR_FAIL_COND_V_MSG(f.is_null(), err, vformat("Error opening file '%s'.", file));
+	}
+
+	String extension = file.get_extension();
+
+	for (int i = 0; i < loader.size(); i++) {
+		if (!loader[i]->recognize(extension)) {
+			continue;
+		}
+		Error err = loader.write[i]->load_image(p_image, f, p_flags, p_scale);
+		if (err != OK) {
+			ERR_PRINT(vformat("Error loading image: '%s'.", file));
+		}
+
+		if (err != ERR_FILE_UNRECOGNIZED) {
+			return err;
+		}
+	}
+
+	return
+ERR_FILE_UNRECOGNIZED;
+}
+
+void ImageLoader::get_recognized_extensions(List<String>* p_extensions)
+{
+	for (int i = 0; i < loader.size(); i++) {
+		loader[i]->get_recognized_extensions(p_extensions);
+	}
+}
+
+Ref<ImageFormatLoader> ImageLoader::recognize(const String& p_extension)
+{
+	for (int i = 0; i < loader.size(); i++) {
+		if (loader[i]->recognize(p_extension)) {
+			return loader[i];
+		}
+	}
+
+	return nullptr;
+}
+
+void ImageLoader::add_image_format_loader(Ref<ImageFormatLoader> p_loader)
+{
+	loader.push_back(p_loader);
+}
+
+void ImageLoader::remove_image_format_loader(Ref<ImageFormatLoader> p_loader)
+{
+	loader.erase(p_loader);
+}
+
+void ImageLoader::cleanup()
+{
+	while (loader.size()) {
+		remove_image_format_loader(loader[0]);
+	}
+}
+
+Ref<Resource> _image_res_load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceFormatLoader::CacheMode p_cache_mode) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	if (f.is_null()) {
+		if (r_error) {
+			*r_error = ERR_CANT_OPEN;
+		}
+		return Ref<Resource>();
+	}
+
+	uint8_t header[4] = { 0, 0, 0, 0 };
+	f->get_buffer(header, 4);
+
+	bool unrecognized = header[0] != 'G' || header[1] != 'D' || header[2] != 'I' || header[3] != 'M';
+	if (unrecognized) {
+		if (r_error) {
+			*r_error = ERR_FILE_UNRECOGNIZED;
+		}
+		ERR_FAIL_V(Ref<Resource>());
+	}
+
+	String extension = f->get_pascal_string();
+
+	int idx = -1;
+
+	for (int i = 0; i < ImageLoader::loader.size(); i++) {
+		if (ImageLoader::loader[i]->recognize(extension)) {
+			idx = i;
+			break;
+		}
+	}
+
+	if (idx == -1) {
+		if (r_error) {
+			*r_error = ERR_FILE_UNRECOGNIZED;
+		}
+		ERR_FAIL_V(Ref<Resource>());
+	}
+
+	Ref<Image> image;
+	image.instantiate();
+
+	Error err = ImageLoader::loader.write[idx]->load_image(image, f);
+
+	if (err != OK) {
+		if (r_error) {
+			*r_error = err;
+		}
+		return Ref<Resource>();
+	}
+
+	if (r_error) {
+		*r_error = OK;
+	}
+
+	return image;
+}
+
+bool _image_res_handles_type(const String &p_type) {
+	return p_type == "Image";
+}
+
+String _image_res_get_type(const String &p_path) {
+	return p_path.get_extension().to_lower() == "image" ? "Image" : String();
+}
+
+// ---------------------------------------------------------------------------
+// ResourceLoader
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_LOAD_THREADED
 #define print_lt(m_text) print_line(m_text)
@@ -995,134 +1914,11 @@ Ref<ResourceFormatLoader> ResourceLoader::loader[ResourceLoader::MAX_LOADERS];
 
 int ResourceLoader::loader_count = 0;
 
-bool ResourceFormatLoader::recognize_path(const String& p_path, const String& p_for_type) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::recognize_path(p_path, p_for_type);
-	}
-	List<String> extensions;
-	if (p_for_type.is_empty()) {
-		get_recognized_extensions(&extensions);
-	}
-	else {
-		get_recognized_extensions_for_type(p_for_type, &extensions);
-	}
-
-	for (const String& E : extensions) {
-		const String ext = !E.begins_with(".") ? "." + E : E;
-		if (p_path.right(ext.length()).nocasecmp_to(ext) == 0) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void ResourceFormatLoader::get_classes_used(const String& p_path, HashSet<String>* r_classes)
-{
-	if (is_importer) {
-		ResourceFormatImporter::get_classes_used(p_path, r_classes);
-		return;
-	}
-	if (get_classes_used_fn) {
-		get_classes_used_fn(p_path, r_classes);
-		return;
-	}
-	String res = get_resource_type(p_path);
-	if (!res.is_empty()) {
-		r_classes->insert(res);
-	}
-}
-
-ResourceUID::ID ResourceFormatLoader::get_resource_uid(const String& p_path) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::get_resource_uid(p_path);
-	}
-	if (get_resource_uid_fn) {
-		return get_resource_uid_fn(p_path);
-	}
-	if (disable_uid_file) {
-		return ResourceUID::INVALID_ID;
-	}
-	int64_t uid = ResourceUID::INVALID_ID;
-	Ref<FileAccess> file = FileAccess::open(p_path + ".uid", FileAccess::READ);
-	if (file.is_valid()) {
-		uid = ResourceUID::text_to_id(file->get_line());
-	}
-	return uid;
-}
-
-void ResourceFormatLoader::get_recognized_extensions_for_type(
-	const String& p_type, List<String>* p_extensions) const
-{
-	if (is_importer) {
-		ResourceFormatImporter::get_recognized_extensions_for_type(p_type, p_extensions);
-		return;
-	}
-	if (get_exts_for_type_fn) {
-		get_exts_for_type_fn(p_type, p_extensions);
-		return;
-	}
-	if (p_type.is_empty() || handles_type(p_type)) {
-		get_recognized_extensions(p_extensions);
-	}
-}
-
 void ResourceLoader::get_recognized_extensions_for_type(
 	const String& p_type, List<String>* p_extensions)
 {
 	for (int i = 0; i < loader_count; i++) {
 		loader[i]->get_recognized_extensions_for_type(p_type, p_extensions);
-	}
-}
-
-bool ResourceFormatLoader::exists(const String& p_path) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::exists(p_path);
-	}
-	return FileAccess::exists(p_path); // By default just check file.
-}
-
-void ResourceFormatLoader::get_recognized_extensions(List<String>* p_extensions) const
-{
-	if (is_importer) {
-		ResourceFormatImporter::get_recognized_extensions(p_extensions);
-		return;
-	}
-	if (get_extensions_fn) {
-		get_extensions_fn(p_extensions);
-		return;
-	}
-	if (extensions) {
-		for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
-			p_extensions->push_back(*ext);
-		}
-	}
-}
-
-Error ResourceFormatLoader::rename_dependencies(
-	const String& p_path, const HashMap<String, String>& p_map)
-{
-	return rename_dependencies_fn ? rename_dependencies_fn(p_path, p_map) : OK;
-}
-
-void ResourceFormatLoader::get_dependencies(
-	const String& p_path, List<String>* p_dependencies, bool p_add_types)
-{
-	if (is_importer) {
-		ResourceFormatImporter::get_dependencies(p_path, p_dependencies, p_add_types);
-		return;
-	}
-	if (get_dependencies_fn) {
-		get_dependencies_fn(p_path, p_dependencies, p_add_types);
-		return;
-	}
-	PackedStringArray deps;
-	const String* r = deps.ptr();
-	for (int i = 0; i < deps.size(); ++i) {
-		p_dependencies->push_back(r[i]);
 	}
 }
 
@@ -1318,7 +2114,6 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String& p_path,
 			_load_threaded_request_setup_user_token(load_token.ptr(), p_path);
 		}
 
-		// create load task
 		{
 			ThreadLoadTask load_task;
 
@@ -1330,7 +2125,6 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String& p_path,
 			if (p_cache_mode == CACHE_MODE_REUSE) {
 				Ref<Resource> existing = ResourceCache::get_ref(local_path);
 				if (existing.is_valid()) {
-					// referencing is fine
 					load_task.resource = existing;
 					load_task.status = THREAD_LOAD_LOADED;
 					load_task.progress = 1.0;
@@ -2138,101 +2932,17 @@ HashMap<String, Vector<String>> ResourceLoader::translation_remaps;
 
 ResourceLoaderImport ResourceLoader::import = nullptr;
 
-bool ResourceFormatLoader::handles_type(const String& p_type) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::handles_type(p_type);
-	}
-	return handles_type_fn ? handles_type_fn(p_type) : false;
-}
-
-String ResourceFormatLoader::get_resource_type(const String& p_path) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::get_resource_type(p_path);
-	}
-	return get_resource_type_fn ? get_resource_type_fn(p_path) : String();
-}
-
-String ResourceFormatLoader::get_resource_script_class(const String& p_path) const
-{
-	if (is_importer) {
-		return ResourceFormatImporter::get_resource_script_class(p_path);
-	}
-	return get_script_class_fn ? get_script_class_fn(p_path) : String();
-}
-
-bool ResourceFormatLoader::has_custom_uid_support() const
-{
-	return is_importer ? ResourceFormatImporter::has_custom_uid_support() : custom_uid_support;
-}
-
-bool ResourceFormatLoader::is_import_valid(const String& p_path) const
-{
-	return is_importer ? ResourceFormatImporter::is_import_valid(p_path) : true;
-}
-
-bool ResourceFormatLoader::is_imported(const String& p_path) const
-{
-	return is_importer ? ResourceFormatImporter::is_imported(p_path) : false;
-}
-
-int ResourceFormatLoader::get_import_order(const String& p_path) const
-{
-	return is_importer ? ResourceFormatImporter::get_import_order(p_path) : 0;
-}
-
-String ResourceFormatLoader::get_import_group_file(const String& p_path) const
-{
-	return is_importer ? ResourceFormatImporter::get_import_group_file(p_path) : "";
-}
 
 void ResourceLoader::_run_load_task(void* p_userdata) {}
 
 void ResourceLoader::load_translation_remaps() {}
-
-Ref<Resource> ResourceFormatLoader::load(const String& p_path, const String& p_original_path,
-	Error* r_error, bool p_use_sub_threads, float* r_progress,
-	CacheMode p_cache_mode)
-{
-	if (is_importer) {
-		return ResourceFormatImporter::load(
-			p_path, p_original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
-	}
-	if (load_fn) {
-		return load_fn(p_path, p_original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
-	}
-	return Ref<Resource>(memnew(Resource));
-}
 #ifdef print_lt
 #undef print_lt
 #endif
 
-// resource_saver.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// ResourceSaver
+// ---------------------------------------------------------------------------
 
 Ref<ResourceFormatSaver> ResourceSaver::saver[MAX_SAVERS];
 
@@ -2240,44 +2950,6 @@ int ResourceSaver::saver_count = 0;
 bool ResourceSaver::timestamp_on_save = false;
 ResourceSavedCallback ResourceSaver::save_callback = nullptr;
 ResourceSaverGetResourceIDForPath ResourceSaver::save_get_id_for_path = nullptr;
-
-Error ResourceFormatSaver::save(
-	const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags)
-{
-	return save_fn ? save_fn(p_resource, p_path, p_flags) : ERR_METHOD_NOT_FOUND;
-}
-
-Error ResourceFormatSaver::set_uid(const String& p_path, ResourceUID::ID p_uid)
-{
-	return set_uid_fn ? set_uid_fn(p_path, p_uid) : ERR_FILE_UNRECOGNIZED;
-}
-
-bool ResourceFormatSaver::recognize(const Ref<Resource>& p_resource) const
-{
-	return recognize_fn ? recognize_fn(p_resource) : false;
-}
-
-void ResourceFormatSaver::get_recognized_extensions(
-	const Ref<Resource>& p_resource, List<String>* p_extensions) const
-{
-	if (get_exts_fn) {
-		get_exts_fn(p_resource, p_extensions);
-	}
-}
-
-bool ResourceFormatSaver::recognize_path(
-	const Ref<Resource>& p_resource, const String& p_path) const
-{
-	String extension = p_path.get_extension();
-	List<String> extensions;
-	get_recognized_extensions(p_resource, &extensions);
-	for (const String& E : extensions) {
-		if (E.nocasecmp_to(extension) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
 
 Error ResourceSaver::save(Resource* rp_resource, const String& p_path, uint32_t p_flags)
 {
@@ -2438,1050 +3110,10 @@ Ref<ResourceFormatSaver> ResourceSaver::_find_custom_resource_format_saver(const
 	return rfs;
 }
 
-// resource_uid.cpp
+// ---------------------------------------------------------------------------
+// ResourceLoaderBinary & ResourceFormatLoader
+// ---------------------------------------------------------------------------
 
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-// These constants are off by 1, causing the 'z' and '9' characters never to be used.
-// This cannot be fixed without breaking compatibility; see GH-83843.
-static constexpr uint32_t uid_char_count = ('z' - 'a');
-static constexpr uint32_t uid_base = uid_char_count + ('9' - '0');
-
-String ResourceUID::get_cache_file()
-{
-	return ProjectSettings::get_project_data_path().path_join("uid_cache.bin");
-}
-
-static constexpr uint8_t uuid_characters[] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k',
-	'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', '0', '1', '2', '3', '4',
-	'5', '6', '7', '8'};
-static constexpr uint32_t uuid_characters_element_count = std_size(uuid_characters);
-static constexpr uint8_t max_uuid_number_length =
-	13; // Max 0x7FFFFFFFFFFFFFFF (uid://d4n4ub6itg400) size is 13 characters.
-
-String ResourceUID::id_to_text(ID p_id)
-{
-	if (p_id < 0) {
-		return "uid://<invalid>";
-	}
-
-	char32_t tmp[max_uuid_number_length];
-	uint32_t tmp_size = 0;
-	do {
-		uint32_t c = p_id % uuid_characters_element_count;
-		tmp[tmp_size] = uuid_characters[c];
-		p_id /= uuid_characters_element_count;
-		++tmp_size;
-	} while (p_id);
-
-	// tmp_size + uid:// (6) + 1 for null.
-	String txt;
-	txt.resize_uninitialized(tmp_size + 7);
-
-	char32_t* p = txt.ptrw();
-	p[0] = 'u';
-	p[1] = 'i';
-	p[2] = 'd';
-	p[3] = ':';
-	p[4] = '/';
-	p[5] = '/';
-	uint32_t size = 6;
-
-	// The above loop give the number backward, recopy it in the string in the correct order.
-	for (uint32_t i = 0; i < tmp_size; ++i) {
-		p[size++] = tmp[tmp_size - i - 1];
-	}
-
-	p[size] = 0;
-
-	return txt;
-}
-
-ResourceUID::ID ResourceUID::text_to_id(const String& p_text)
-{
-	if (!p_text.begins_with("uid://") || p_text == "uid://<invalid>") {
-		return INVALID_ID;
-	}
-
-	uint32_t l = p_text.length();
-	uint64_t uid = 0;
-	for (uint32_t i = 6; i < l; i++) {
-		uid *= uid_base;
-		uint32_t c = p_text[i];
-		if (is_ascii_lower_case(c)) {
-			uid += c - 'a';
-		}
-		else if (is_digit(c)) {
-			uid += c - '0' + uid_char_count;
-		}
-		else {
-			return INVALID_ID;
-		}
-	}
-	return ID(uid & 0x7FFFFFFFFFFFFFFF);
-}
-
-ResourceUID::ID ResourceUID::create_id()
-{
-	while (true) {
-		ID id = INVALID_ID;
-		MutexLock lock(data->mutex);
-		Error err = CryptoCore::generate_random((uint8_t*)&id, sizeof(id));
-		ERR_FAIL_COND_V(err != OK, INVALID_ID);
-		id &= 0x7FFFFFFFFFFFFFFF;
-		bool exists = data->unique_ids.has(id);
-		if (!exists) {
-			return id;
-		}
-	}
-}
-
-ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
-{
-	ID id = INVALID_ID;
-	RandomPCG rng;
-	rng.seed(
-		p_path.hash64() * p_path.to_lower().hash64() * FileAccess::get_md5(p_path).hash64());
-
-	while (true) {
-		int64_t num1 = rng.rand();
-		int64_t num2 = ((int64_t)rng.rand()) << 32;
-		id = (num1 | num2) & 0x7FFFFFFFFFFFFFFF;
-
-		MutexLock lock(data->mutex);
-		if (!data->unique_ids.has(id)) {
-			break;
-		}
-	}
-	return id;
-}
-
-bool ResourceUID::has_id(ID p_id)
-{
-	MutexLock l(data->mutex);
-	return data->unique_ids.has(p_id);
-}
-
-void ResourceUID::add_id(ID p_id, const String& p_path)
-{
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(data->unique_ids.has(p_id));
-	Cache c;
-	c.first = p_path.utf8();
-	data->unique_ids[p_id] = c;
-	if (data->reverse_cache_enabled) {
-		data->reverse_cache[c.first] = p_id;
-	}
-	data->changed = true;
-	// The cache was never loaded (probably does not exist), so assume that first ID initializes it.
-	data->initialized = true;
-}
-
-void ResourceUID::set_id(ID p_id, const String& p_path)
-{
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(!data->unique_ids.has(p_id));
-	CharString cs = p_path.utf8();
-	const char* update_ptr = cs.ptr();
-	const char* cached_ptr = data->unique_ids[p_id].first.ptr();
-	if (update_ptr == nullptr && cached_ptr == nullptr) {
-		return; // Both are empty strings.
-	}
-	if ((update_ptr == nullptr) != (cached_ptr == nullptr) || strcmp(update_ptr, cached_ptr) != 0) {
-		data->unique_ids[p_id].first = cs;
-		data->unique_ids[p_id].second = false; // changed
-		if (data->reverse_cache_enabled) {
-			data->reverse_cache[cs] = p_id;
-		}
-		data->changed = true;
-	}
-}
-
-String ResourceUID::get_id_path(ID p_id)
-{
-	ERR_FAIL_COND_V_MSG(p_id == INVALID_ID, String(), "Invalid UID.");
-	MutexLock l(data->mutex);
-	const ResourceUID::Cache* cache = data->unique_ids.getptr(p_id);
-
-#if TOOLS_ENABLED
-	// On startup, the scan_for_uid_on_startup callback should be set and will
-	// execute EditorFileSystem::scan_for_uid, which scans all project files
-	// to reload the UID cache before the first scan.
-	// Note: EditorFileSystem::scan_for_uid sets scan_for_uid_on_startup to nullptr
-	//       once the first scan_for_uid is complete.
-	if (!cache && scan_for_uid_on_startup) {
-		scan_for_uid_on_startup();
-		cache = data->unique_ids.getptr(p_id);
-	}
-#endif
-
-	if (unlikely(!cache)) {
-		if (data->initialized) {
-			ERR_PRINT(vformat("Unrecognized UID: \"%s\".", id_to_text(p_id)));
-		}
-		return String();
-	}
-	const CharString& cs = cache->first;
-	return String::utf8(cs.ptr());
-}
-
-ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
-{
-	const ID* id = data->reverse_cache.getptr(p_path.utf8());
-	if (id) {
-		return *id;
-	}
-	return INVALID_ID;
-}
-
-void ResourceUID::remove_id(ID p_id)
-{
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(!data->unique_ids.has(p_id));
-	if (data->reverse_cache_enabled) {
-		data->reverse_cache.erase(data->unique_ids[p_id].first);
-	}
-	data->unique_ids.erase(p_id);
-}
-
-String ResourceUID::uid_to_path(const String& p_uid)
-{
-	return get_id_path(text_to_id(p_uid));
-}
-
-String ResourceUID::path_to_uid(const String& p_path)
-{
-	const ID id = ResourceLoader::get_resource_uid(p_path);
-	if (id == INVALID_ID) {
-		return p_path;
-	}
-	else {
-		return id_to_text(id);
-	}
-}
-
-String ResourceUID::ensure_path(const String& p_uid_or_path)
-{
-	if (p_uid_or_path.begins_with("uid://")) {
-		return uid_to_path(p_uid_or_path);
-	}
-	return p_uid_or_path;
-}
-
-Vector<uint8_t> ResourceUID::encode_binary_cache(const Vector<Pair<ID, String>>& p_entries)
-{
-	Ref<StreamPeer> buffer;
-	buffer.instantiate(StreamPeer::KIND_BUFFER);
-	buffer->put_u32(p_entries.size());
-
-	for (const Pair<ID, String>& entry : p_entries) {
-		buffer->put_u64(uint64_t(entry.first));
-		CharString cs = entry.second.utf8();
-		buffer->put_u32(cs.length());
-		buffer->put_data((const uint8_t*)cs.ptr(), cs.length());
-	}
-
-	return buffer->get_data_array();
-}
-
-Error ResourceUID::save_to_cache()
-{
-	String cache_file = get_cache_file();
-	if (!FileAccess::exists(cache_file)) {
-		Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_RESOURCES);
-		d->make_dir_recursive(String(cache_file).get_base_dir()); // ensure base dir exists
-	}
-
-	Ref<FileAccess> f = FileAccess::open(cache_file, FileAccess::WRITE);
-	if (f.is_null()) {
-		return ERR_CANT_OPEN;
-	}
-
-	MutexLock l(data->mutex);
-
-	Vector<Pair<ID, String>> entries;
-	entries.reserve(data->unique_ids.size());
-	data->cache_entries = 0;
-
-	for (KeyValue<ID, Cache>& E : data->unique_ids) {
-		entries.push_back(
-			Pair<ID, String>(E.key, String::utf8(E.value.first.ptr(), E.value.first.length())));
-		E.value.second = true;
-		data->cache_entries++;
-	}
-
-	Vector<uint8_t> encoded_data = encode_binary_cache(entries);
-	f->store_buffer(encoded_data.ptr(), encoded_data.size());
-
-	data->changed = false;
-	return OK;
-}
-
-Error ResourceUID::load_from_cache(bool p_reset)
-{
-	Ref<FileAccess> f = FileAccess::open(get_cache_file(), FileAccess::READ);
-	if (f.is_null()) {
-		return ERR_CANT_OPEN;
-	}
-
-	MutexLock l(data->mutex);
-	if (p_reset) {
-		if (data->reverse_cache_enabled) {
-			data->reverse_cache.clear();
-		}
-		data->unique_ids.clear();
-	}
-
-	uint32_t entry_count = f->get_32();
-	for (uint32_t i = 0; i < entry_count; i++) {
-		int64_t id = f->get_64();
-		int32_t len = f->get_32();
-		Cache c;
-		c.first.resize_uninitialized(len + 1);
-		ERR_FAIL_COND_V(c.first.size() != len + 1, ERR_FILE_CORRUPT); // Out of memory.
-		c.first[len] = 0;
-		int32_t rl = f->get_buffer((uint8_t*)c.first.ptrw(), len);
-		ERR_FAIL_COND_V(rl != len, ERR_FILE_CORRUPT);
-
-		c.second = true;
-		data->unique_ids[id] = c;
-		if (data->reverse_cache_enabled) {
-			data->reverse_cache[c.first] = id;
-		}
-	}
-
-	data->cache_entries = entry_count;
-	data->changed = false;
-	data->initialized = true;
-	return OK;
-}
-
-Error ResourceUID::update_cache()
-{
-	if (!data->changed) {
-		return OK;
-	}
-
-	if (data->cache_entries == 0) {
-		return save_to_cache();
-	}
-	MutexLock l(data->mutex);
-
-	Ref<FileAccess> f;
-	for (KeyValue<ID, Cache>& E : data->unique_ids) {
-		if (!E.value.second) {
-			if (f.is_null()) {
-				f = FileAccess::open(get_cache_file(), FileAccess::READ_WRITE); // Append.
-				if (f.is_null()) {
-					return ERR_CANT_OPEN;
-				}
-				f->seek_end();
-			}
-			f->store_64(uint64_t(E.key));
-			uint32_t s = E.value.first.length();
-			f->store_32(s);
-			f->store_buffer((const uint8_t*)E.value.first.ptr(), s);
-			E.value.second = true;
-			data->cache_entries++;
-		}
-	}
-
-	if (f.is_valid()) {
-		f->seek(0);
-		f->store_32(data->cache_entries); // update amount of entries
-	}
-
-	data->changed = false;
-
-	return OK;
-}
-
-String ResourceUID::get_path_from_cache(Ref<FileAccess>& p_cache_file, const String& p_uid_string)
-{
-	const int64_t uid_from_string = text_to_id(p_uid_string);
-	if (uid_from_string != INVALID_ID) {
-		const uint32_t entry_count = p_cache_file->get_32();
-		for (uint32_t i = 0; i < entry_count; i++) {
-			int64_t id = p_cache_file->get_64();
-			int32_t len = p_cache_file->get_32();
-
-			if (id == uid_from_string) {
-				CharString cs;
-				cs.resize_uninitialized(len + 1);
-				ERR_FAIL_COND_V(cs.size() != len + 1, String());
-				cs[len] = 0;
-				int32_t rl = p_cache_file->get_buffer((uint8_t*)cs.ptrw(), len);
-				ERR_FAIL_COND_V(rl != len, String());
-				return String::utf8(cs.get_data());
-			}
-			else {
-				p_cache_file->seek(p_cache_file->get_position() + len);
-				ERR_FAIL_COND_V(p_cache_file->eof_reached(), String());
-			}
-		}
-	}
-	return String();
-}
-
-void ResourceUID::clear()
-{
-	data->cache_entries = 0;
-	if (data->reverse_cache_enabled) {
-		data->reverse_cache.clear();
-	}
-	data->unique_ids.clear();
-	data->changed = false;
-}
-
-void ResourceUID::initialize()
-{
-	ERR_FAIL_COND(data != nullptr);
-	data = memnew(Data);
-}
-
-void ResourceUID::finalize()
-{
-	if (!data) {
-		return;
-	}
-	memdelete(data);
-	data = nullptr;
-}
-
-// missing_resource.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-// image_loader.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-void ImageFormatLoader::get_recognized_extensions(List<String>* p_extensions) const
-{
-	if (!extensions) {
-		return;
-	}
-	for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
-		p_extensions->push_back(*ext);
-	}
-}
-
-bool ImageFormatLoader::recognize(const String& p_extension) const
-{
-	if (!extensions) {
-		return false;
-	}
-	for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
-		if (p_extension.nocasecmp_to(*ext) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
-Error ImageLoader::load_image(const String& p_file, Ref<Image> p_image, Ref<FileAccess> p_custom,
-	uint32_t p_flags, float p_scale)
-{
-	ERR_FAIL_COND_V_MSG(
-		p_image.is_null(), ERR_INVALID_PARAMETER, "Can't load an image: invalid Image object.");
-	const String file = ResourceUID::ensure_path(p_file);
-
-	Ref<FileAccess> f = p_custom;
-	if (f.is_null()) {
-		Error err;
-		f = FileAccess::open(file, FileAccess::READ, &err);
-		ERR_FAIL_COND_V_MSG(f.is_null(), err, vformat("Error opening file '%s'.", file));
-	}
-
-	String extension = file.get_extension();
-
-	for (int i = 0; i < loader.size(); i++) {
-		if (!loader[i]->recognize(extension)) {
-			continue;
-		}
-		Error err = loader.write[i]->load_image(p_image, f, p_flags, p_scale);
-		if (err != OK) {
-			ERR_PRINT(vformat("Error loading image: '%s'.", file));
-		}
-
-		if (err != ERR_FILE_UNRECOGNIZED) {
-			return err;
-		}
-	}
-
-	return
-ERR_FILE_UNRECOGNIZED;
-}
-
-void ImageLoader::get_recognized_extensions(List<String>* p_extensions)
-{
-	for (int i = 0; i < loader.size(); i++) {
-		loader[i]->get_recognized_extensions(p_extensions);
-	}
-}
-
-Ref<ImageFormatLoader> ImageLoader::recognize(const String& p_extension)
-{
-	for (int i = 0; i < loader.size(); i++) {
-		if (loader[i]->recognize(p_extension)) {
-			return loader[i];
-		}
-	}
-
-	return nullptr;
-}
-
-void ImageLoader::add_image_format_loader(Ref<ImageFormatLoader> p_loader)
-{
-	loader.push_back(p_loader);
-}
-
-void ImageLoader::remove_image_format_loader(Ref<ImageFormatLoader> p_loader)
-{
-	loader.erase(p_loader);
-}
-
-void ImageLoader::cleanup()
-{
-	while (loader.size()) {
-		remove_image_format_loader(loader[0]);
-	}
-}
-
-// image_resource_format.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-Ref<Resource> _image_res_load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceFormatLoader::CacheMode p_cache_mode) {
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	if (f.is_null()) {
-		if (r_error) {
-			*r_error = ERR_CANT_OPEN;
-		}
-		return Ref<Resource>();
-	}
-
-	uint8_t header[4] = { 0, 0, 0, 0 };
-	f->get_buffer(header, 4);
-
-	bool unrecognized = header[0] != 'G' || header[1] != 'D' || header[2] != 'I' || header[3] != 'M';
-	if (unrecognized) {
-		if (r_error) {
-			*r_error = ERR_FILE_UNRECOGNIZED;
-		}
-		ERR_FAIL_V(Ref<Resource>());
-	}
-
-	String extension = f->get_pascal_string();
-
-	int idx = -1;
-
-	for (int i = 0; i < ImageLoader::loader.size(); i++) {
-		if (ImageLoader::loader[i]->recognize(extension)) {
-			idx = i;
-			break;
-		}
-	}
-
-	if (idx == -1) {
-		if (r_error) {
-			*r_error = ERR_FILE_UNRECOGNIZED;
-		}
-		ERR_FAIL_V(Ref<Resource>());
-	}
-
-	Ref<Image> image;
-	image.instantiate();
-
-	Error err = ImageLoader::loader.write[idx]->load_image(image, f);
-
-	if (err != OK) {
-		if (r_error) {
-			*r_error = err;
-		}
-		return Ref<Resource>();
-	}
-
-	if (r_error) {
-		*r_error = OK;
-	}
-
-	return image;
-}
-
-bool _image_res_handles_type(const String &p_type) {
-	return p_type == "Image";
-}
-
-String _image_res_get_type(const String &p_path) {
-	return p_path.get_extension().to_lower() == "image" ? "Image" : String();
-}
-
-#include "servers/display/display_server.hh" //only so casting works
-
-void Resource::register_custom_data_to_otdb()
-{
-}
-
-void Resource::_add_resource_base_extension_to_classdb(
-	const String& p_extension, const String& p_class)
-{
-}
-
-void Resource::emit_changed()
-{
-	if (emit_changed_state != EMIT_CHANGED_UNBLOCKED) {
-		emit_changed_state = EMIT_CHANGED_BLOCKED_PENDING_EMIT;
-		return;
-	}
-	if (ResourceLoader::is_within_load() && !Thread::is_main_thread()) {
-		ResourceLoader::resource_changed_emit(this);
-		return;
-	}
-}
-
-void Resource::_block_emit_changed()
-{
-	if (emit_changed_state == EMIT_CHANGED_UNBLOCKED) {
-		emit_changed_state = EMIT_CHANGED_BLOCKED;
-	}
-}
-
-void Resource::_unblock_emit_changed()
-{
-	bool emit = (emit_changed_state == EMIT_CHANGED_BLOCKED_PENDING_EMIT);
-	emit_changed_state = EMIT_CHANGED_UNBLOCKED;
-	if (emit) {
-		emit_changed();
-	}
-}
-
-void Resource::_resource_path_changed() {}
-
-void Resource::set_path(const String& p_path, bool p_take_over)
-{
-	if (path_cache == p_path) {
-		return;
-	}
-
-	if (p_path.is_empty()) {
-		p_take_over = false; // Can't take over an empty path
-	}
-
-	{
-		MutexLock lock(ResourceCache::lock);
-
-		if (!path_cache.is_empty()) {
-			ResourceCache::resources.erase(path_cache);
-		}
-
-		path_cache = "";
-
-		Ref<Resource> existing = ResourceCache::get_ref(p_path);
-
-		if (existing.is_valid()) {
-			if (p_take_over) {
-				existing->path_cache = String();
-				ResourceCache::resources.erase(p_path);
-			}
-			else {
-				ERR_FAIL_MSG(vformat("Another resource is loaded from path '%s' (possible cyclic "
-									 "resource inclusion).",
-					p_path));
-			}
-		}
-
-		path_cache = p_path;
-
-		if (!path_cache.is_empty()) {
-			ResourceCache::resources[path_cache] = this;
-		}
-	}
-
-	_resource_path_changed();
-}
-
-String Resource::get_path() const { return path_cache; }
-
-void Resource::set_path_cache(const String& p_path) { path_cache = p_path; }
-
-static thread_local RandomPCG unique_id_gen = RandomPCG(0);
-
-void Resource::seed_scene_unique_id(uint32_t p_seed) { unique_id_gen.seed(p_seed); }
-
-String Resource::generate_scene_unique_id()
-{
-	// Generate a unique enough hash, but still user-readable.
-	// If it's not unique it does not matter because the saver will try again.
-	if (unique_id_gen.get_seed() == 0) {
-		OS::DateTime dt = OS::get_datetime();
-		uint32_t hash = hash_murmur3_one_32(OS::get_ticks_usec());
-		hash = hash_murmur3_one_32(dt.year, hash);
-		hash = hash_murmur3_one_32(dt.month, hash);
-		hash = hash_murmur3_one_32(dt.day, hash);
-		hash = hash_murmur3_one_32(dt.hour, hash);
-		hash = hash_murmur3_one_32(dt.minute, hash);
-		hash = hash_murmur3_one_32(dt.second, hash);
-		hash = hash_murmur3_one_32(Math::rand(), hash);
-		unique_id_gen.seed(hash);
-	}
-
-	uint32_t random_num = unique_id_gen.rand();
-
-	static constexpr uint32_t characters = 5;
-	static constexpr uint32_t char_count = ('z' - 'a');
-	static constexpr uint32_t base = char_count + ('9' - '0');
-	String id;
-	id.resize_uninitialized(characters + 1);
-	char32_t* ptr = id.ptrw();
-	for (uint32_t i = 0; i < characters; i++) {
-		uint32_t c = random_num % base;
-		if (c < char_count) {
-			ptr[i] = ('a' + c);
-		}
-		else {
-			ptr[i] = ('0' + (c - char_count));
-		}
-		random_num /= base;
-	}
-	ptr[characters] = '\0';
-
-	return id;
-}
-
-void Resource::set_scene_unique_id(const String& p_id)
-{
-	bool is_valid = true;
-	for (int i = 0; i < p_id.length(); i++) {
-		if (!is_ascii_identifier_char(p_id[i])) {
-			is_valid = false;
-			scene_unique_id = Resource::generate_scene_unique_id();
-			break;
-		}
-	}
-
-	ERR_FAIL_COND_MSG(
-		!is_valid, "The scene unique ID must contain only letters, numbers, and underscores.");
-	scene_unique_id = p_id;
-}
-
-String Resource::get_scene_unique_id() const { return scene_unique_id; }
-
-Ref<Resource> Resource::duplicate(bool p_deep) const
-{
-	Ref<Resource> res = memnew(Resource);
-	return res;
-}
-
-void Resource::set_name(const String& p_name)
-{
-	name = p_name;
-	emit_changed();
-}
-
-String Resource::get_name() const { return name; }
-
-void Resource::update_configuration_warning()
-{
-	if (_update_configuration_warning) {
-		_update_configuration_warning();
-	}
-}
-
-bool Resource::editor_can_reload_from_file()
-{
-	return true; // by default yes
-}
-
-Error Resource::copy_from(const Ref<Resource>& p_resource)
-{
-	ERR_FAIL_COND_V(p_resource.is_null(), ERR_INVALID_PARAMETER);
-	_block_emit_changed();
-	reset_state(); // May want to reset state.
-	_unblock_emit_changed();
-	return OK;
-}
-
-void Resource::_set_path(const String& p_path) { set_path(p_path, false); }
-
-void Resource::_take_over_path(const String& p_path) { set_path(p_path, true); }
-
-void Resource::set_local_to_scene(bool p_enable) { local_to_scene = p_enable; }
-
-bool Resource::is_local_to_scene() const { return local_to_scene; }
-
-Node* Resource::get_local_scene() const
-{
-	if (local_scene) {
-		return local_scene;
-	}
-
-	if (_get_local_scene_func) {
-		return _get_local_scene_func();
-	}
-
-	return nullptr;
-}
-
-void Resource::reset_local_to_scene()
-{
-	// Restores the state as if setup_local_to_scene() hadn't been called.
-}
-
-Ref<Resource> Resource::_duplicate(bool p_subresources) const
-{
-	Ref<Resource> r = memnew(Resource);
-	return r;
-}
-
-String Resource::_to_string()
-{
-	return (name.is_empty() ? "" : String(name) + " ") + "(" + path_cache +
-		   ")";
-}
-
-Node* (*Resource::_get_local_scene_func)() = nullptr;
-void (*Resource::_update_configuration_warning)() = nullptr;
-
-void Resource::set_as_translation_remapped(bool p_remapped)
-{
-	if (remapped_list.in_list() == p_remapped) {
-		return;
-	}
-
-	MutexLock lock(ResourceCache::lock);
-
-	if (p_remapped) {
-		ResourceLoader::remapped_list.add(&remapped_list);
-	}
-	else {
-		ResourceLoader::remapped_list.remove(&remapped_list);
-	}
-}
-
-String Resource::get_id_for_path(const String& p_referrer_path) const
-{
-	return "";
-}
-
-Resource::~Resource()
-{
-	if (unlikely(path_cache.is_empty())) {
-		return;
-	}
-
-	MutexLock lock(ResourceCache::lock);
-	// Only unregister from the cache if this is the actual resource listed there.
-	// (Other resources can have the same value in `path_cache` if loaded with `CACHE_IGNORE`.)
-	HashMap<String, Resource*>::Iterator E = ResourceCache::resources.find(path_cache);
-	if (likely(E && E->value == this)) {
-		ResourceCache::resources.remove(E);
-	}
-}
-
-HashMap<String, Resource*> ResourceCache::resources;
-#ifdef TOOLS_ENABLED
-HashMap<String, HashMap<String, String>> ResourceCache::resource_path_cache;
-#endif
-
-Mutex ResourceCache::lock;
-
-void ResourceCache::clear()
-{
-	if (!resources.is_empty()) {
-		if (OS::is_stdout_verbose()) {
-			ERR_PRINT(vformat("%d resources still in use at exit.", resources.size()));
-			for (const KeyValue<String, Resource*>& E : resources) {
-				__print_line(vformat("Resource still in use: %s", E.key));
-			}
-		}
-		else {
-			ERR_PRINT(vformat("%d resources still in use at exit (run with --verbose for details).",
-				resources.size()));
-		}
-	}
-
-	resources.clear();
-}
-
-bool ResourceCache::has(const String& p_path)
-{
-	Resource** res = nullptr;
-
-	{
-		MutexLock mutex_lock(lock);
-
-		res = resources.getptr(p_path);
-
-		if (res && (*res)->get_reference_count() == 0) {
-			// This resource is in the process of being deleted, ignore its existence.
-			(*res)->set_path_cache(String());
-			resources.erase(p_path);
-			res = nullptr;
-		}
-	}
-
-	if (!res) {
-		return false;
-	}
-
-	return true;
-}
-
-Ref<Resource> ResourceCache::get_ref(const String& p_path)
-{
-	Ref<Resource> ref;
-	{
-		MutexLock mutex_lock(lock);
-		Resource** res = resources.getptr(p_path);
-
-		if (res) {
-			ref = Ref<Resource>(*res);
-		}
-
-		if (res && ref.is_null()) {
-			// This resource is in the process of being deleted, ignore its existence
-			(*res)->set_path_cache(String());
-			resources.erase(p_path);
-			res = nullptr;
-		}
-	}
-
-	return ref;
-}
-
-void ResourceCache::get_cached_resources(List<Ref<Resource>>* p_resources)
-{
-	MutexLock mutex_lock(lock);
-
-	LocalVector<String> to_remove;
-
-	for (KeyValue<String, Resource*>& E : resources) {
-		Ref<Resource> ref = Ref<Resource>(E.value);
-
-		if (ref.is_null()) {
-			// This resource is in the process of being deleted, ignore its existence
-			E.value->set_path_cache(String());
-			to_remove.push_back(E.key);
-			continue;
-		}
-
-		p_resources->push_back(ref);
-	}
-
-	for (const String& E : to_remove) {
-		resources.erase(E);
-	}
-}
-
-int ResourceCache::get_cached_resource_count()
-{
-	MutexLock mutex_lock(lock);
-	return resources.size();
-}
-
-void Resource::reset_state()
-{
-	// stub
-}
-
-RID Resource::get_rid() const { return RID(); }
-
-void Resource::reload_from_file() {}
-
-void Resource::setup_local_to_scene() {}
-
-#include "servers/display/display_server.hh"
-
-// #define print_bl(m_what) print_line(m_what)
 #define print_bl(m_what) (void)(m_what)
 
 enum
@@ -4458,6 +4090,192 @@ static ResourceUID::ID _binary_res_get_uid(const String& p_path)
 	return loader.uid;
 }
 
+bool ResourceFormatLoader::recognize_path(const String& p_path, const String& p_for_type) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::recognize_path(p_path, p_for_type);
+	}
+	List<String> extensions;
+	if (p_for_type.is_empty()) {
+		get_recognized_extensions(&extensions);
+	}
+	else {
+		get_recognized_extensions_for_type(p_for_type, &extensions);
+	}
+
+	for (const String& E : extensions) {
+		const String ext = !E.begins_with(".") ? "." + E : E;
+		if (p_path.right(ext.length()).nocasecmp_to(ext) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void ResourceFormatLoader::get_classes_used(const String& p_path, HashSet<String>* r_classes)
+{
+	if (is_importer) {
+		ResourceFormatImporter::get_classes_used(p_path, r_classes);
+		return;
+	}
+	if (get_classes_used_fn) {
+		get_classes_used_fn(p_path, r_classes);
+		return;
+	}
+	String res = get_resource_type(p_path);
+	if (!res.is_empty()) {
+		r_classes->insert(res);
+	}
+}
+
+ResourceUID::ID ResourceFormatLoader::get_resource_uid(const String& p_path) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::get_resource_uid(p_path);
+	}
+	if (get_resource_uid_fn) {
+		return get_resource_uid_fn(p_path);
+	}
+	if (disable_uid_file) {
+		return ResourceUID::INVALID_ID;
+	}
+	int64_t uid = ResourceUID::INVALID_ID;
+	Ref<FileAccess> file = FileAccess::open(p_path + ".uid", FileAccess::READ);
+	if (file.is_valid()) {
+		uid = ResourceUID::text_to_id(file->get_line());
+	}
+	return uid;
+}
+
+void ResourceFormatLoader::get_recognized_extensions_for_type(
+	const String& p_type, List<String>* p_extensions) const
+{
+	if (is_importer) {
+		ResourceFormatImporter::get_recognized_extensions_for_type(p_type, p_extensions);
+		return;
+	}
+	if (get_exts_for_type_fn) {
+		get_exts_for_type_fn(p_type, p_extensions);
+		return;
+	}
+	if (p_type.is_empty() || handles_type(p_type)) {
+		get_recognized_extensions(p_extensions);
+	}
+}
+
+bool ResourceFormatLoader::exists(const String& p_path) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::exists(p_path);
+	}
+	return FileAccess::exists(p_path); // By default just check file.
+}
+
+void ResourceFormatLoader::get_recognized_extensions(List<String>* p_extensions) const
+{
+	if (is_importer) {
+		ResourceFormatImporter::get_recognized_extensions(p_extensions);
+		return;
+	}
+	if (get_extensions_fn) {
+		get_extensions_fn(p_extensions);
+		return;
+	}
+	if (extensions) {
+		for (const char* const* ext = extensions; *ext != nullptr; ++ext) {
+			p_extensions->push_back(*ext);
+		}
+	}
+}
+
+Error ResourceFormatLoader::rename_dependencies(
+	const String& p_path, const HashMap<String, String>& p_map)
+{
+	return rename_dependencies_fn ? rename_dependencies_fn(p_path, p_map) : OK;
+}
+
+void ResourceFormatLoader::get_dependencies(
+	const String& p_path, List<String>* p_dependencies, bool p_add_types)
+{
+	if (is_importer) {
+		ResourceFormatImporter::get_dependencies(p_path, p_dependencies, p_add_types);
+		return;
+	}
+	if (get_dependencies_fn) {
+		get_dependencies_fn(p_path, p_dependencies, p_add_types);
+		return;
+	}
+	PackedStringArray deps;
+	const String* r = deps.ptr();
+	for (int i = 0; i < deps.size(); ++i) {
+		p_dependencies->push_back(r[i]);
+	}
+}
+
+bool ResourceFormatLoader::handles_type(const String& p_type) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::handles_type(p_type);
+	}
+	return handles_type_fn ? handles_type_fn(p_type) : false;
+}
+
+String ResourceFormatLoader::get_resource_type(const String& p_path) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::get_resource_type(p_path);
+	}
+	return get_resource_type_fn ? get_resource_type_fn(p_path) : String();
+}
+
+String ResourceFormatLoader::get_resource_script_class(const String& p_path) const
+{
+	if (is_importer) {
+		return ResourceFormatImporter::get_resource_script_class(p_path);
+	}
+	return get_script_class_fn ? get_script_class_fn(p_path) : String();
+}
+
+bool ResourceFormatLoader::has_custom_uid_support() const
+{
+	return is_importer ? ResourceFormatImporter::has_custom_uid_support() : custom_uid_support;
+}
+
+bool ResourceFormatLoader::is_import_valid(const String& p_path) const
+{
+	return is_importer ? ResourceFormatImporter::is_import_valid(p_path) : true;
+}
+
+bool ResourceFormatLoader::is_imported(const String& p_path) const
+{
+	return is_importer ? ResourceFormatImporter::is_imported(p_path) : false;
+}
+
+int ResourceFormatLoader::get_import_order(const String& p_path) const
+{
+	return is_importer ? ResourceFormatImporter::get_import_order(p_path) : 0;
+}
+
+String ResourceFormatLoader::get_import_group_file(const String& p_path) const
+{
+	return is_importer ? ResourceFormatImporter::get_import_group_file(p_path) : "";
+}
+
+Ref<Resource> ResourceFormatLoader::load(const String& p_path, const String& p_original_path,
+	Error* r_error, bool p_use_sub_threads, float* r_progress,
+	CacheMode p_cache_mode)
+{
+	if (is_importer) {
+		return ResourceFormatImporter::load(
+			p_path, p_original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+	}
+	if (load_fn) {
+		return load_fn(p_path, p_original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+	}
+	return Ref<Resource>(memnew(Resource));
+}
+
 Ref<ResourceFormatLoader> ResourceFormatLoader::create_binary_loader()
 {
 	Ref<ResourceFormatLoader> rfl = Ref<ResourceFormatLoader>(memnew(ResourceFormatLoader(
@@ -4472,6 +4290,10 @@ Ref<ResourceFormatLoader> ResourceFormatLoader::create_binary_loader()
 	rfl->custom_uid_support = true;
 	return rfl;
 }
+
+// ---------------------------------------------------------------------------
+// ResourceFormatSaverBinaryInstance, BinaryResourceSaver & ResourceFormatSaver
+// ---------------------------------------------------------------------------
 
 void ResourceFormatSaverBinaryInstance::_pad_buffer(Ref<FileAccess> r_file, int p_bytes)
 {
@@ -4845,12 +4667,53 @@ static void _binary_res_save_get_exts(const Ref<Resource>& p_resource, List<Stri
 	}
 }
 
+Error ResourceFormatSaver::save(
+	const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags)
+{
+	return save_fn ? save_fn(p_resource, p_path, p_flags) : ERR_METHOD_NOT_FOUND;
+}
+
+Error ResourceFormatSaver::set_uid(const String& p_path, ResourceUID::ID p_uid)
+{
+	return set_uid_fn ? set_uid_fn(p_path, p_uid) : ERR_FILE_UNRECOGNIZED;
+}
+
+bool ResourceFormatSaver::recognize(const Ref<Resource>& p_resource) const
+{
+	return recognize_fn ? recognize_fn(p_resource) : false;
+}
+
+void ResourceFormatSaver::get_recognized_extensions(
+	const Ref<Resource>& p_resource, List<String>* p_extensions) const
+{
+	if (get_exts_fn) {
+		get_exts_fn(p_resource, p_extensions);
+	}
+}
+
+bool ResourceFormatSaver::recognize_path(
+	const Ref<Resource>& p_resource, const String& p_path) const
+{
+	String extension = p_path.get_extension();
+	List<String> extensions;
+	get_recognized_extensions(p_resource, &extensions);
+	for (const String& E : extensions) {
+		if (E.nocasecmp_to(extension) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Ref<ResourceFormatSaver> ResourceFormatSaver::create_binary_saver()
 {
 	return Ref<ResourceFormatSaver>(memnew(ResourceFormatSaver(
 		_binary_res_save, _binary_res_recognize, _binary_res_save_get_exts, _binary_res_set_uid)));
 }
 
+// ---------------------------------------------------------------------------
+// ResourceFormatImporter & ResourceImporter
+// ---------------------------------------------------------------------------
 
 Error ResourceFormatImporter::_get_path_and_type(
 	const String& p_path, PathAndType& r_path_and_type, bool p_load, bool* r_valid)
@@ -5328,6 +5191,8 @@ void ResourceFormatImporter::finalize()
 	importers = nullptr;
 }
 
+void ResourceFormatImporter::get_internal_resource_path_list(String const&, List<String, DefaultAllocator>*) {}
+
 void ResourceImporter::get_build_dependencies(const String& p_path, HashSet<String>* r_dependencies)
 {
 	Vector<String> ret;
@@ -5349,10 +5214,9 @@ Error _importer_saver_set_uid(const String& p_path, ResourceUID::ID p_uid)
 	return OK;
 }
 
-void ResourceFormatImporter::get_internal_resource_path_list(String const&, List<String, DefaultAllocator>*) {}
-
-
-// --- quaternion.cpp ---
+// ---------------------------------------------------------------------------
+// Quaternion
+// ---------------------------------------------------------------------------
 
 real_t Quaternion::angle_to(const Quaternion &p_to) const {
 	real_t d = dot(p_to);
@@ -5654,7 +5518,9 @@ Quaternion Quaternion::from_euler(const Vector3 &p_euler) {
 			sin_a1 * sin_a2 * sin_a3 + cos_a1 * cos_a2 * cos_a3);
 }
 
-// --- basis.cpp ---
+// ---------------------------------------------------------------------------
+// Basis
+// ---------------------------------------------------------------------------
 
 #define cofac(row1, col1, row2, col2) \
 	(rows[row1][col1] * rows[row2][col2] - rows[row1][col2] * rows[row2][col1])
@@ -6678,7 +6544,9 @@ Basis Basis::looking_at(const Vector3 &p_target, const Vector3 &p_up, bool p_use
 	return basis;
 }
 
-// --- transform_2d.cpp ---
+// ---------------------------------------------------------------------------
+// Transform2D
+// ---------------------------------------------------------------------------
 
 void Transform2D::invert()
 {
@@ -6960,7 +6828,9 @@ Transform2D::operator String() const
 		   ", O: " + columns[2].operator String() + "]";
 }
 
-// --- transform_3d.cpp ---
+// ---------------------------------------------------------------------------
+// Transform3D
+// ---------------------------------------------------------------------------
 
 void Transform3D::affine_invert() {
 	basis.invert();
@@ -7130,7 +7000,9 @@ Transform3D::operator String() const {
 			", O: " + origin.operator String() + "]";
 }
 
-// --- projection.cpp ---
+// ---------------------------------------------------------------------------
+// Projection
+// ---------------------------------------------------------------------------
 
 real_t Projection::determinant() const {
 	return columns[0][3] * columns[1][2] * columns[2][1] * columns[3][0] - columns[0][2] * columns[1][3] * columns[2][1] * columns[3][0] -
@@ -8074,7 +7946,9 @@ Projection::Projection(const Transform3D &p_transform) {
 	m[15] = 1.0;
 }
 
-// --- transform_interpolator.cpp ---
+// ---------------------------------------------------------------------------
+// TransformInterpolator
+// ---------------------------------------------------------------------------
 
 void TransformInterpolator::interpolate_transform_2d(const Transform2D &p_prev, const Transform2D &p_curr, Transform2D &r_result, real_t p_fraction) {
 	// Special case for physics interpolation, if flipping, don't interpolate basis.
@@ -8312,16 +8186,8 @@ TransformInterpolator::Method TransformInterpolator::_test_basis(Basis p_basis, 
 		norm_basis.set_column(1, norm_basis.get_column(1) / al.y);
 		norm_basis.set_column(2, norm_basis.get_column(2) / al.z);
 
-		// This doesn't appear necessary, as the later checks will catch it.
-		// if (!_basis_is_orthogonal_any_scale(norm_basis)) {
-		// return INTERP_LERP;
-		// }
-
 		p_basis = norm_basis;
 
-		// Orthonormalize not necessary as normal normalization(!) works if the
-		// axes are orthonormal.
-		// p_basis.orthonormalize();
 
 		// If we needed to normalize one of the two bases, we will need to normalize both,
 		// regardless of whether the 2nd needs it, just to make sure it takes the path to return

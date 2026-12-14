@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  register_core_types.cpp                                               */
+/*  register_core_types.cc                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -29,17 +29,29 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+
+#include "core/typedefs.hh"
+#include "core/version_generated.gen.h"
+#include "core/os/memory.hh"
+#include "core/os/mutex.hh"
 #include "core/os/os.hh"
+#include "core/string/ustring.hh"
+#include "core/math/vector2.hh"
+#include "core/templates/rb_set.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/packet_peer_dtls.hh"
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/file_access.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
-#ifndef DISABLE_DEPRECATED
-#endif
+
+// ---------------------------------------------------------------------------
+// Core Type & Format Registration
+// ---------------------------------------------------------------------------
 
 static Ref<ResourceFormatSaver> resource_saver_binary;
 static Ref<ResourceFormatLoader> resource_loader_binary;
@@ -120,9 +132,6 @@ void register_core_types()
 	resource_loader_json = Ref<ResourceFormatLoader>(memnew(ResourceFormatLoader(_json_res_load, _json_res_exts, _json_res_handles_type, _json_res_get_type, true)));
 	ResourceLoader::add_resource_format_loader(resource_loader_json);
 
-#ifndef DISABLE_DEPRECATED
-#endif
-
 	ResourceUID::initialize();
 
 	IP::initialize();
@@ -159,12 +168,9 @@ void unregister_core_types()
 	ResourceUID::finalize();
 }
 
-#include "core/templates/rb_set.hh"
-#include "core/typedefs.hh"
-
-#ifdef TOOLS_ENABLED
-#include "core/version_generated.gen.h" // IWYU pragma: keep. For mono.
-#endif									 // TOOLS_ENABLED
+// ---------------------------------------------------------------------------
+// ProjectSettings
+// ---------------------------------------------------------------------------
 
 String ProjectSettings::get_project_data_dir_name() { return data->project_data_dir_name; }
 
@@ -1072,9 +1078,11 @@ Error ProjectSettings::load_custom(const String& p_path)
 	return _load_settings_text(p_path);
 }
 
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+
 #include "main/splash.gen.h"
-#include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
 
 void Engine::_update_time_scale()
 {
@@ -1259,15 +1267,11 @@ void Engine::set_embedded_in_editor(bool p_enabled) { embedded_in_editor = p_ena
 
 bool Engine::is_embedded_in_editor() { return embedded_in_editor; }
 
-#include "core/string/ustring.hh"
-
-#include <cstdio>
+// ---------------------------------------------------------------------------
+// Error Reporting & Handlers
+// ---------------------------------------------------------------------------
 
 // Optional physics interpolation warnings try to include the path to the relevant node.
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
-#include "servers/display/display_server.hh"
-#endif
-
 static ErrorHandlerList *error_handler_list = nullptr;
 static thread_local bool is_printing_error = false;
 
@@ -1509,7 +1513,9 @@ const char *error_names[] = {
 
 static_assert(std_size(error_names) == ERR_MAX);
 
-#include "core/math/vector2.hh"
+// ---------------------------------------------------------------------------
+// Hash Functions, AHashMap Instantiations & Property Interpolation
+// ---------------------------------------------------------------------------
 
 uint32_t hash_murmur3_one_float(float p_in, uint32_t p_seed) {
 	union {
@@ -1636,8 +1642,6 @@ template class AHashMap<int, int>;
 template class AHashMap<String, int>;
 template class AHashMap<String, String>;
 
-#include "servers/display/display_server.hh"
-
 namespace InterpolatedPropertyFuncs {
 
 float lerp(float p_a, float p_b, float p_fraction) {
@@ -1654,30 +1658,9 @@ Vector2 lerp(const Vector2 &p_a, const Vector2 &p_b, float p_fraction) {
 
 } //namespace InterpolatedPropertyFuncs
 
-// --- input.compat.inc ---
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
 
 #ifndef DISABLE_DEPRECATED
 
@@ -1689,10 +1672,6 @@ void Input::_vibrate_handheld_bind_compat_91143(int p_duration_ms)
 void Input::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-
-#ifdef DEV_ENABLED
-#include "core/os/mutex.hh"
-#endif
 
 #include <thirdparty/gamepadmotionhelpers/GamepadMotion.hpp>
 
@@ -3128,8 +3107,7 @@ uint32_t Input::get_mouse_button_mask()
 	if (!data) {
 		return 0;
 	}
-	return data->mouse_button_mask; // do not trust OS implementation, should remove it -
-							  // OS::get_mouse_button_state();
+	return data->mouse_button_mask;
 }
 
 void Input::warp_mouse(const Vector2& p_position)
@@ -4233,56 +4211,9 @@ void Input::finalize()
 #undef STANDARD_GRAVITY
 #endif
 
-// input_map.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-// --- input_map.compat.inc ---
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// InputMap
+// ---------------------------------------------------------------------------
 
 #ifndef DISABLE_DEPRECATED
 
@@ -5220,31 +5151,9 @@ void InputMap::load_default()
 
 void InputMap::load_from_project_settings() {}
 
-// shortcut.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// Shortcut
+// ---------------------------------------------------------------------------
 
 void Shortcut::set_events(const Vector<InputEvent>& p_events)
 {
@@ -5328,31 +5237,9 @@ bool Shortcut::is_event_array_equal(
 	return true;
 }
 
-// input_event_codec.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
+// ---------------------------------------------------------------------------
+// InputEvent & InputEvent Codec
+// ---------------------------------------------------------------------------
 
 enum class BoolShift : uint8_t
 {
@@ -6645,9 +6532,9 @@ String InputEvent::as_text() const
 
 String InputEvent::to_string() const { return as_text(); }
 
-#include <cstdarg>
-#include <cstdio>
-#include "core/version_generated.gen.h"
+// ---------------------------------------------------------------------------
+// OS, MainLoop & MIDIDriver
+// ---------------------------------------------------------------------------
 
 #ifdef MINGW_ENABLED
 #define MINGW_STDTHREAD_REDUNDANCY_WARNING
@@ -8056,7 +7943,9 @@ PackedStringArray MIDIDriver::get_connected_inputs()
 	return data != nullptr ? data->connected_input_names : PackedStringArray();
 }
 
-#include "core/os/mutex.hh"
+// ---------------------------------------------------------------------------
+// Mutex & Thread
+// ---------------------------------------------------------------------------
 
 void _global_lock() {
 	_global_mutex.lock();
@@ -8194,7 +8083,9 @@ void set_current_thread_safe_for_nodes(bool p_safe) {
 #undef THREAD_SAFE_CPP
 #endif
 
-#include "core/os/os.hh" // NOLINT(modernize-deprecated-headers) False positive with C-Header of the same name.
+// ---------------------------------------------------------------------------
+// Time
+// ---------------------------------------------------------------------------
 
 #define UNIX_EPOCH_YEAR_AD 1970		   // 1970
 #define SECONDS_PER_DAY (24 * 60 * 60) // 86400
@@ -8506,12 +8397,9 @@ uint64_t Time::get_ticks_usec() { return OS::get_ticks_usec(); }
 #undef EXTRACT_FROM_DICTIONARY
 #endif
 
-#include "core/os/memory.hh"
-
-#ifdef DEV_ENABLED
-#endif
-
-#include <cstdlib>
+// ---------------------------------------------------------------------------
+// Memory & Global Nil
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_ENABLED
 static SafeNumeric<uint64_t> _current_mem_usage;

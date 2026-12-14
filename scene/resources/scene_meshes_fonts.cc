@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_meshes_fonts.cpp                                                */
+/*  scene_meshes_fonts.cc                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -54,6 +54,10 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+
+// ---------------------------------------------------------------------------
+// MeshConvexDecompositionSettings
+// ---------------------------------------------------------------------------
 
 void MeshConvexDecompositionSettings::set_max_concavity(real_t p_max_concavity)
 {
@@ -185,283 +189,1429 @@ bool MeshConvexDecompositionSettings::get_project_hull_vertices() const
 	return project_hull_vertices;
 }
 
-#ifndef PHYSICS_3D_DISABLED
-Mesh::ConvexDecompositionFunc Mesh::convex_decomposition_function = nullptr;
-#endif // PHYSICS_3D_DISABLED
+// ---------------------------------------------------------------------------
+// MultiMesh
+// ---------------------------------------------------------------------------
 
-void Mesh::generate_debug_mesh_lines(Vector<Vector3>& r_lines)
+#ifndef DISABLE_DEPRECATED
+// Kept for compatibility from 3.x to 4.0.
+
+void MultiMesh::_set_transform_array(const Vector<Vector3>& p_array)
 {
-	if (debug_lines.size() > 0) {
-		r_lines = debug_lines;
+	if (transform_format != TRANSFORM_3D) {
 		return;
 	}
 
-	Ref<TriangleMesh> tm = generate_triangle_mesh();
-	if (tm.is_null()) {
+	const Vector<Vector3>& xforms = p_array;
+	int len = xforms.size();
+	ERR_FAIL_COND((len / 4) != instance_count);
+	if (len == 0) {
 		return;
 	}
 
-	Vector<int> triangle_indices;
-	tm->get_indices(&triangle_indices);
-	const int triangles_num = tm->get_triangles().size();
-	Vector<Vector3> vertices = tm->get_vertices();
+	const Vector3* r = xforms.ptr();
 
-	debug_lines.resize(tm->get_triangles().size() * 6); // 3 lines x 2 points each line
+	for (int i = 0; i < len / 4; i++) {
+		Transform3D t;
+		t.basis[0] = r[i * 4 + 0];
+		t.basis[1] = r[i * 4 + 1];
+		t.basis[2] = r[i * 4 + 2];
+		t.origin = r[i * 4 + 3];
 
-	const int* ind_r = triangle_indices.ptr();
-	const Vector3* ver_r = vertices.ptr();
-	for (int j = 0, x = 0, i = 0; i < triangles_num; j += 6, x += 3, ++i) {
-		// Triangle line 1
-		debug_lines.write[j + 0] = ver_r[ind_r[x + 0]];
-		debug_lines.write[j + 1] = ver_r[ind_r[x + 1]];
-
-		// Triangle line 2
-		debug_lines.write[j + 2] = ver_r[ind_r[x + 1]];
-		debug_lines.write[j + 3] = ver_r[ind_r[x + 2]];
-
-		// Triangle line 3
-		debug_lines.write[j + 4] = ver_r[ind_r[x + 2]];
-		debug_lines.write[j + 5] = ver_r[ind_r[x + 0]];
+		set_instance_transform(i, t);
 	}
-
-	r_lines = debug_lines;
 }
 
-void Mesh::generate_debug_mesh_indices(Vector<Vector3>& r_points)
+Vector<Vector3> MultiMesh::_get_transform_array() const
 {
-	Ref<TriangleMesh> tm = generate_triangle_mesh();
-	if (tm.is_null()) {
+	if (transform_format != TRANSFORM_3D) {
+		return Vector<Vector3>();
+	}
+
+	if (instance_count == 0) {
+		return Vector<Vector3>();
+	}
+
+	Vector<Vector3> xforms;
+	xforms.resize(instance_count * 4);
+
+	Vector3* w = xforms.ptrw();
+
+	for (int i = 0; i < instance_count; i++) {
+		Transform3D t = get_instance_transform(i);
+		w[i * 4 + 0] = t.basis[0];
+		w[i * 4 + 1] = t.basis[1];
+		w[i * 4 + 2] = t.basis[2];
+		w[i * 4 + 3] = t.origin;
+	}
+
+	return xforms;
+}
+
+void MultiMesh::_set_transform_2d_array(const Vector<Vector2>& p_array)
+{
+	if (transform_format != TRANSFORM_2D) {
 		return;
 	}
 
-	Vector<Vector3> vertices = tm->get_vertices();
+	const Vector<Vector2>& xforms = p_array;
+	int len = xforms.size();
+	ERR_FAIL_COND((len / 3) != instance_count);
+	if (len == 0) {
+		return;
+	}
 
-	int vertices_size = vertices.size();
-	r_points.resize(vertices_size);
-	for (int i = 0; i < vertices_size; ++i) {
-		r_points.write[i] = vertices[i];
+	const Vector2* r = xforms.ptr();
+
+	for (int i = 0; i < len / 3; i++) {
+		Transform2D t;
+		t.columns[0] = r[i * 3 + 0];
+		t.columns[1] = r[i * 3 + 1];
+		t.columns[2] = r[i * 3 + 2];
+
+		set_instance_transform_2d(i, t);
 	}
 }
 
-Vector<Face3> Mesh::get_faces() const
+Vector<Vector2> MultiMesh::_get_transform_2d_array() const
 {
-	Ref<TriangleMesh> tm = generate_triangle_mesh();
-	if (tm.is_valid()) {
-		return tm->get_faces();
-	}
-	return Vector<Face3>();
-}
-
-Vector<Face3> Mesh::get_surface_faces(int p_surface) const
-{
-	Ref<TriangleMesh> tm = generate_surface_triangle_mesh(p_surface);
-	if (tm.is_valid()) {
-		return tm->get_faces();
-	}
-	return Vector<Face3>();
-}
-
-#ifndef PHYSICS_3D_DISABLED
-
-Ref<Shape3D> Mesh::create_trimesh_shape() const
-{
-	Vector<Face3> faces = get_faces();
-	if (faces.is_empty()) {
-		return Ref<Shape3D>();
+	if (transform_format != TRANSFORM_2D) {
+		return Vector<Vector2>();
 	}
 
-	Vector<Vector3> face_points;
-	face_points.resize(faces.size() * 3);
-
-	for (int i = 0; i < face_points.size(); i += 3) {
-		Face3 f = faces.get(i / 3);
-		face_points.set(i, f.vertex[0]);
-		face_points.set(i + 1, f.vertex[1]);
-		face_points.set(i + 2, f.vertex[2]);
+	if (instance_count == 0) {
+		return Vector<Vector2>();
 	}
 
-	Ref<Shape3D> shape = memnew(Shape3D(Shape3D::SHAPE_CONCAVE_POLYGON));
-	shape->set_faces(face_points);
-	return shape;
-}
-#endif // PHYSICS_3D_DISABLED
+	Vector<Vector2> xforms;
+	xforms.resize(instance_count * 3);
 
-void Mesh::set_lightmap_size_hint(const Size2i& p_size) { lightmap_size_hint = p_size; }
+	Vector2* w = xforms.ptrw();
 
-Size2i Mesh::get_lightmap_size_hint() const { return lightmap_size_hint; }
+	for (int i = 0; i < instance_count; i++) {
+		Transform2D t = get_instance_transform_2d(i);
+		w[i * 3 + 0] = t.columns[0];
+		w[i * 3 + 1] = t.columns[1];
+		w[i * 3 + 2] = t.columns[2];
+	}
 
-Ref<Resource> Mesh::create_placeholder() const
-{
-	Ref<PlaceholderMesh> placeholder;
-	placeholder.instantiate(KIND_PLACEHOLDER);
-	placeholder->set_aabb(get_aabb());
-	return placeholder;
+	return xforms;
 }
 
-void Mesh::clear_cache() const
+void MultiMesh::_set_color_array(const Vector<Color>& p_array)
 {
-	triangle_mesh.unref();
-	debug_lines.clear();
+	const Vector<Color>& colors = p_array;
+	int len = colors.size();
+	if (len == 0) {
+		return;
+	}
+	ERR_FAIL_COND(len != instance_count);
+
+	const Color* r = colors.ptr();
+
+	for (int i = 0; i < len; i++) {
+		set_instance_color(i, r[i]);
+	}
 }
 
-#ifndef PHYSICS_3D_DISABLED
-Vector<Ref<Shape3D>> Mesh::convex_decompose(
-	const Ref<MeshConvexDecompositionSettings>& p_settings) const
+Vector<Color> MultiMesh::_get_color_array() const
 {
-	ERR_FAIL_NULL_V(convex_decomposition_function, Vector<Ref<Shape3D>>());
+	if (instance_count == 0 || !use_colors) {
+		return Vector<Color>();
+	}
 
-	Ref<TriangleMesh> tm = generate_triangle_mesh();
-	ERR_FAIL_COND_V(tm.is_null(), Vector<Ref<Shape3D>>());
+	Vector<Color> colors;
+	colors.resize(instance_count);
 
-	const Vector<TriangleMesh::Triangle>& triangles = tm->get_triangles();
-	int triangle_count = triangles.size();
+	for (int i = 0; i < instance_count; i++) {
+		colors.set(i, get_instance_color(i));
+	}
 
-	Vector<uint32_t> indices;
-	{
-		indices.resize(triangle_count * 3);
-		uint32_t* w = indices.ptrw();
-		for (int i = 0; i < triangle_count; i++) {
-			for (int j = 0; j < 3; j++) {
-				w[i * 3 + j] = triangles[i].indices[j];
+	return colors;
+}
+
+void MultiMesh::_set_custom_data_array(const Vector<Color>& p_array)
+{
+	const Vector<Color>& custom_datas = p_array;
+	int len = custom_datas.size();
+	if (len == 0) {
+		return;
+	}
+	ERR_FAIL_COND(len != instance_count);
+
+	const Color* r = custom_datas.ptr();
+
+	for (int i = 0; i < len; i++) {
+		set_instance_custom_data(i, r[i]);
+	}
+}
+
+Vector<Color> MultiMesh::_get_custom_data_array() const
+{
+	if (instance_count == 0 || !use_custom_data) {
+		return Vector<Color>();
+	}
+
+	Vector<Color> custom_datas;
+	custom_datas.resize(instance_count);
+
+	for (int i = 0; i < instance_count; i++) {
+		custom_datas.set(i, get_instance_custom_data(i));
+	}
+
+	return custom_datas;
+}
+#endif // DISABLE_DEPRECATED
+
+void MultiMesh::set_buffer(const Vector<float>& p_buffer)
+{
+	if (instance_count == 0) {
+		return;
+	}
+
+	uint32_t stride = transform_format == TRANSFORM_2D ? 8 : 12;
+	stride += use_colors ? 4 : 0;
+	stride += use_custom_data ? 4 : 0;
+	ERR_FAIL_COND_MSG(stride * instance_count != p_buffer.size(),
+		"Cannot set a buffer on a Multimesh that is a different size from the Multimesh's existing "
+		"buffer.");
+
+	Renderer::multimesh_set_buffer(multimesh, p_buffer);
+}
+
+Vector<float> MultiMesh::get_buffer() const
+{
+	return Renderer::multimesh_get_buffer(multimesh);
+}
+
+void MultiMesh::set_buffer_interpolated(
+	const Vector<float>& p_buffer_curr, const Vector<float>& p_buffer_prev)
+{
+	Renderer::multimesh_set_buffer_interpolated(multimesh, p_buffer_curr, p_buffer_prev);
+}
+
+void MultiMesh::set_mesh(const Ref<Mesh>& p_mesh)
+{
+	mesh = p_mesh;
+	if (mesh.is_valid()) {
+		Renderer::multimesh_set_mesh(multimesh, mesh->get_rid());
+	}
+	else {
+		Renderer::multimesh_set_mesh(multimesh, RID());
+	}
+}
+
+Ref<Mesh> MultiMesh::get_mesh() const { return mesh; }
+
+void MultiMesh::set_instance_count(int p_count)
+{
+	ERR_FAIL_COND(p_count < 0);
+	Renderer::multimesh_allocate_data(multimesh, p_count,
+		RSE::MultimeshTransformFormat(transform_format), use_colors, use_custom_data);
+	instance_count = p_count;
+}
+
+int MultiMesh::get_instance_count() const { return instance_count; }
+
+void MultiMesh::set_visible_instance_count(int p_count)
+{
+	ERR_FAIL_COND(p_count < -1);
+	ERR_FAIL_COND(p_count > instance_count);
+	Renderer::multimesh_set_visible_instances(multimesh, p_count);
+	visible_instance_count = p_count;
+}
+
+int MultiMesh::get_visible_instance_count() const { return visible_instance_count; }
+
+void MultiMesh::set_physics_interpolation_quality(PhysicsInterpolationQuality p_quality)
+{
+	_physics_interpolation_quality = p_quality;
+	Renderer::multimesh_set_physics_interpolation_quality(
+		multimesh, (RSE::MultimeshPhysicsInterpolationQuality)p_quality);
+}
+
+void MultiMesh::set_instance_transform(int p_instance, const Transform3D& p_transform)
+{
+	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_MSG(transform_format == TRANSFORM_2D,
+		"Can't set Transform3D on a Multimesh configured to use Transform2D. Ensure that you have "
+		"set the `transform_format` to `TRANSFORM_3D`.");
+	Renderer::multimesh_instance_set_transform(
+		multimesh, p_instance, p_transform);
+}
+
+void MultiMesh::set_instance_transform_2d(int p_instance, const Transform2D& p_transform)
+{
+	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_MSG(transform_format == TRANSFORM_3D,
+		"Can't set Transform2D on a Multimesh configured to use Transform3D. Ensure that you have "
+		"set the `transform_format` to `TRANSFORM_2D`.");
+	Renderer::multimesh_instance_set_transform_2d(
+		multimesh, p_instance, p_transform);
+	emit_changed();
+}
+
+Transform3D MultiMesh::get_instance_transform(int p_instance) const
+{
+	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Transform3D(),
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_V_MSG(transform_format == TRANSFORM_2D, Transform3D(),
+		"Can't get Transform3D on a Multimesh configured to use Transform2D. Ensure that you have "
+		"set the `transform_format` to `TRANSFORM_3D`.");
+	return Renderer::multimesh_instance_get_transform(
+		multimesh, p_instance);
+}
+
+Transform2D MultiMesh::get_instance_transform_2d(int p_instance) const
+{
+	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Transform2D(),
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_V_MSG(transform_format == TRANSFORM_3D, Transform2D(),
+		"Can't get Transform2D on a Multimesh configured to use Transform3D. Ensure that you have "
+		"set the `transform_format` to `TRANSFORM_2D`.");
+	return Renderer::multimesh_instance_get_transform_2d(
+		multimesh, p_instance);
+}
+
+void MultiMesh::set_instance_color(int p_instance, const Color& p_color)
+{
+	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_MSG(
+		!use_colors, "Can't set instance color on a Multimesh that isn't using colors. Ensure that "
+					 "you have `use_colors` property of this Multimesh set to `true`.");
+	Renderer::multimesh_instance_set_color(multimesh, p_instance, p_color);
+}
+
+Color MultiMesh::get_instance_color(int p_instance) const
+{
+	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Color(),
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_V_MSG(!use_colors, Color(),
+		"Can't get instance color on a Multimesh that isn't using colors. Ensure that you have "
+		"`use_colors` property of this Multimesh set to `true`.");
+	return Renderer::multimesh_instance_get_color(multimesh, p_instance);
+}
+
+void MultiMesh::set_instance_custom_data(int p_instance, const Color& p_custom_data)
+{
+	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_MSG(!use_custom_data,
+		"Can't get instance custom data on a Multimesh that isn't using custom data. Ensure that "
+		"you have `use_custom_data` property of this Multimesh set to `true`.");
+	Renderer::multimesh_instance_set_custom_data(
+		multimesh, p_instance, p_custom_data);
+}
+
+Color MultiMesh::get_instance_custom_data(int p_instance) const
+{
+	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Color(),
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	ERR_FAIL_COND_V_MSG(!use_custom_data, Color(),
+		"Can't get instance custom data on a Multimesh that isn't using custom data. Ensure that "
+		"you have `use_custom_data` property of this Multimesh set to `true`.");
+	return Renderer::multimesh_instance_get_custom_data(
+		multimesh, p_instance);
+}
+
+void MultiMesh::reset_instance_physics_interpolation(int p_instance)
+{
+	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
+		"Instance index out of bounds. Instance index must be less than `instance_count` and "
+		"greater than or equal to zero.");
+	Renderer::multimesh_instance_reset_physics_interpolation(
+		multimesh, p_instance);
+}
+
+void MultiMesh::reset_instances_physics_interpolation()
+{
+	Renderer::multimesh_instances_reset_physics_interpolation(multimesh);
+}
+
+void MultiMesh::set_physics_interpolated(bool p_interpolated)
+{
+	Renderer::multimesh_set_physics_interpolated(multimesh, p_interpolated);
+}
+
+void MultiMesh::set_custom_aabb(const AABB& p_custom)
+{
+	custom_aabb = p_custom;
+	Renderer::multimesh_set_custom_aabb(multimesh, custom_aabb);
+	emit_changed();
+}
+
+AABB MultiMesh::get_custom_aabb() const { return custom_aabb; }
+
+AABB MultiMesh::get_aabb() const
+{
+	return Renderer::multimesh_get_aabb(multimesh);
+}
+
+RID MultiMesh::get_rid() const { return multimesh; }
+
+void MultiMesh::set_use_colors(bool p_enable)
+{
+	ERR_FAIL_COND_MSG(
+		instance_count > 0, "Instance count must be 0 to toggle whether colors are used.");
+	use_colors = p_enable;
+}
+
+bool MultiMesh::is_using_colors() const { return use_colors; }
+
+void MultiMesh::set_use_custom_data(bool p_enable)
+{
+	ERR_FAIL_COND_MSG(
+		instance_count > 0, "Instance count must be 0 to toggle whether custom data is used.");
+	use_custom_data = p_enable;
+}
+
+bool MultiMesh::is_using_custom_data() const { return use_custom_data; }
+
+void MultiMesh::set_transform_format(TransformFormat p_transform_format)
+{
+	ERR_FAIL_COND_MSG(
+		instance_count > 0, "Instance count must be 0 to change the transform format.");
+	transform_format = p_transform_format;
+}
+
+MultiMesh::TransformFormat MultiMesh::get_transform_format() const { return transform_format; }
+
+MultiMesh::MultiMesh() { multimesh = Renderer::multimesh_create(); }
+
+MultiMesh::~MultiMesh()
+{
+	ERR_FAIL_NULL(Renderer::data);
+	Renderer::free_rid(multimesh);
+}
+
+// ---------------------------------------------------------------------------
+// MeshDataTool
+// ---------------------------------------------------------------------------
+
+class MeshDataTool : public RefCounted
+{
+	uint64_t format = 0;
+
+	using Vertex = std::tuple<Vector3, Color, Vector3, Plane, Vector2, Vector2, Vector<int>, Vector<float>, Vector<int>, Vector<int>>;
+
+	Vector<Vertex> vertices;
+
+	using Edge = Pair<Vector2i, Vector<int>>;
+	Vector<Edge> edges;
+
+	using Face = Pair<Vector3i, Vector3i>;
+
+	Vector<Face> faces;
+
+	Ref<Material> material;
+
+protected:
+
+#ifndef DISABLE_DEPRECATED
+	Error commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh);
+	static void _bind_compatibility_methods();
+#endif
+
+public:
+	void clear();
+	Error create_from_surface(const Ref<ArrayMesh>& p_mesh, int p_surface);
+	Error commit_to_surface(const Ref<ArrayMesh>& p_mesh, uint64_t p_compression_flags = 0);
+
+	uint64_t get_format() const;
+
+	int get_vertex_count() const;
+	int get_edge_count() const;
+	int get_face_count() const;
+
+	Vector3 get_vertex(int p_idx) const;
+	void set_vertex(int p_idx, const Vector3& p_vertex);
+
+	Vector3 get_vertex_normal(int p_idx) const;
+	void set_vertex_normal(int p_idx, const Vector3& p_normal);
+
+	Plane get_vertex_tangent(int p_idx) const;
+	void set_vertex_tangent(int p_idx, const Plane& p_tangent);
+
+	Vector2 get_vertex_uv(int p_idx) const;
+	void set_vertex_uv(int p_idx, const Vector2& p_uv);
+
+	Vector2 get_vertex_uv2(int p_idx) const;
+	void set_vertex_uv2(int p_idx, const Vector2& p_uv2);
+
+	Color get_vertex_color(int p_idx) const;
+	void set_vertex_color(int p_idx, const Color& p_color);
+
+	Vector<int> get_vertex_bones(int p_idx) const;
+	void set_vertex_bones(int p_idx, const Vector<int>& p_bones);
+
+	Vector<float> get_vertex_weights(int p_idx) const;
+	void set_vertex_weights(int p_idx, const Vector<float>& p_weights);
+
+	Vector<int> get_vertex_edges(int p_idx) const;
+	Vector<int> get_vertex_faces(int p_idx) const;
+
+	int get_edge_vertex(int p_edge, int p_vertex) const;
+	Vector<int> get_edge_faces(int p_edge) const;
+
+	int get_face_vertex(int p_face, int p_vertex) const;
+	int get_face_edge(int p_face, int p_vertex) const;
+	Vector3 get_face_normal(int p_face) const;
+
+	Ref<Material> get_material() const;
+	void set_material(const Ref<Material>& p_material);
+
+	MeshDataTool();
+};
+
+void MeshDataTool::clear()
+{
+	vertices.clear();
+	edges.clear();
+	faces.clear();
+	material = Ref<Material>();
+	format = 0;
+}
+
+uint64_t MeshDataTool::get_format() const { return format; }
+
+int MeshDataTool::get_vertex_count() const { return vertices.size(); }
+
+int MeshDataTool::get_edge_count() const { return edges.size(); }
+
+int MeshDataTool::get_face_count() const { return faces.size(); }
+
+Vector3 MeshDataTool::get_vertex(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
+	return std::get<0>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex(int p_idx, const Vector3& p_vertex)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<0>(vertices.write[p_idx]) = p_vertex;
+}
+
+Vector3 MeshDataTool::get_vertex_normal(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
+	return std::get<2>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_normal(int p_idx, const Vector3& p_normal)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<2>(vertices.write[p_idx]) = p_normal;
+	format |= Mesh::ARRAY_FORMAT_NORMAL;
+}
+
+Plane MeshDataTool::get_vertex_tangent(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Plane());
+	return std::get<3>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_tangent(int p_idx, const Plane& p_tangent)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<3>(vertices.write[p_idx]) = p_tangent;
+	format |= Mesh::ARRAY_FORMAT_TANGENT;
+}
+
+Vector2 MeshDataTool::get_vertex_uv(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
+	return std::get<4>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_uv(int p_idx, const Vector2& p_uv)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<4>(vertices.write[p_idx]) = p_uv;
+	format |= Mesh::ARRAY_FORMAT_TEX_UV;
+}
+
+Vector2 MeshDataTool::get_vertex_uv2(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
+	return std::get<5>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_uv2(int p_idx, const Vector2& p_uv2)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<5>(vertices.write[p_idx]) = p_uv2;
+	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
+}
+
+Color MeshDataTool::get_vertex_color(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Color());
+	return std::get<1>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_color(int p_idx, const Color& p_color)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	std::get<1>(vertices.write[p_idx]) = p_color;
+	format |= Mesh::ARRAY_FORMAT_COLOR;
+}
+
+Vector<int> MeshDataTool::get_vertex_bones(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
+	return std::get<6>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_bones(int p_idx, const Vector<int>& p_bones)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	ERR_FAIL_COND(p_bones.size() != 4);
+	std::get<6>(vertices.write[p_idx]) = p_bones;
+	format |= Mesh::ARRAY_FORMAT_BONES;
+}
+
+Vector<float> MeshDataTool::get_vertex_weights(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<float>());
+	return std::get<7>(vertices[p_idx]);
+}
+
+void MeshDataTool::set_vertex_weights(int p_idx, const Vector<float>& p_weights)
+{
+	ERR_FAIL_INDEX(p_idx, vertices.size());
+	ERR_FAIL_COND(p_weights.size() != 4);
+	std::get<7>(vertices.write[p_idx]) = p_weights;
+	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
+}
+
+Vector<int> MeshDataTool::get_vertex_edges(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
+	return std::get<8>(vertices[p_idx]);
+}
+
+Vector<int> MeshDataTool::get_vertex_faces(int p_idx) const
+{
+	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
+	return std::get<9>(vertices[p_idx]);
+}
+
+int MeshDataTool::get_edge_vertex(int p_edge, int p_vertex) const
+{
+	ERR_FAIL_INDEX_V(p_edge, edges.size(), -1);
+	ERR_FAIL_INDEX_V(p_vertex, 2, -1);
+	return edges[p_edge].first[p_vertex];
+}
+
+Vector<int> MeshDataTool::get_edge_faces(int p_edge) const
+{
+	ERR_FAIL_INDEX_V(p_edge, edges.size(), Vector<int>());
+	return edges[p_edge].second;
+}
+
+int MeshDataTool::get_face_vertex(int p_face, int p_vertex) const
+{
+	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
+	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
+	return faces[p_face].first[p_vertex];
+}
+
+int MeshDataTool::get_face_edge(int p_face, int p_vertex) const
+{
+	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
+	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
+	return faces[p_face].second[p_vertex];
+}
+
+Vector3 MeshDataTool::get_face_normal(int p_face) const
+{
+	ERR_FAIL_INDEX_V(p_face, faces.size(), Vector3());
+	Vector3 v0 = std::get<0>(vertices[faces[p_face].first[0]]);
+	Vector3 v1 = std::get<0>(vertices[faces[p_face].first[1]]);
+	Vector3 v2 = std::get<0>(vertices[faces[p_face].first[2]]);
+
+	return Plane(v0, v1, v2).normal;
+}
+
+Ref<Material> MeshDataTool::get_material() const { return material; }
+
+void MeshDataTool::set_material(const Ref<Material>& p_material) { material = p_material; }
+
+MeshDataTool::MeshDataTool() { clear(); }
+
+Error MeshDataTool::commit_to_surface(Ref<ArrayMesh> const&, unsigned long) {}
+
+#ifndef DISABLE_DEPRECATED
+Error MeshDataTool::commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh)
+{
+	return commit_to_surface(p_mesh, 0);
+}
+
+void MeshDataTool::_bind_compatibility_methods() {}
+
+#endif // DISABLE_DEPRECATED
+
+// ---------------------------------------------------------------------------
+// SurfaceTool
+// ---------------------------------------------------------------------------
+
+#define EQ_VERTEX_DIST 0.00001
+
+using TangentVertex = SurfaceTool::TangentVertex;
+
+static void _propagate_tangents_or_split(LocalVector<SurfaceTool::Vertex>& r_vertex_array,
+	LocalVector<int>& r_index_array, const float* p_tangents, bool p_split)
+{
+	// Seed each vertex with one of its corner tangents; the loop below fixes any mismatches.
+	for (size_t i = 0; i < r_index_array.size(); i++) {
+		Vector4 tangent(p_tangents[i * 4 + 0], p_tangents[i * 4 + 1], p_tangents[i * 4 + 2],
+			p_tangents[i * 4 + 3]);
+		r_vertex_array[r_index_array[i]].tangent = Vector4(p_tangents[i * 4 + 0],
+			p_tangents[i * 4 + 1], p_tangents[i * 4 + 2], p_tangents[i * 4 + 3]);
+	}
+
+	if (!p_split) {
+		return;
+	}
+
+	LocalVector<uint32_t> splits;
+	splits.resize(r_vertex_array.size());
+	memset(splits.ptr(), -1, splits.size() * sizeof(uint32_t)); // ~0u means "no split copy"
+
+	for (size_t i = 0; i < r_index_array.size(); i++) {
+		// Walk the chain of split copies looking for a vertex whose tangent matches.
+		Vector4 tangent(p_tangents[i * 4 + 0], p_tangents[i * 4 + 1], p_tangents[i * 4 + 2],
+			p_tangents[i * 4 + 3]);
+		uint32_t v = r_index_array[i];
+		while (v != ~0u && r_vertex_array[v].tangent != tangent) {
+			v = splits[v];
+		}
+
+		// No match in chain: append a new split copy with the target tangent and chain it.
+		if (v == ~0u) {
+			v = r_vertex_array.size();
+			r_vertex_array.push_back(r_vertex_array[r_index_array[i]]);
+			r_vertex_array[v].tangent = tangent;
+			splits.push_back(splits[r_index_array[i]]);
+			splits[r_index_array[i]] = v;
+		}
+
+		r_index_array[i] = int(v);
+	}
+}
+
+SurfaceTool::OptimizeVertexCacheFunc SurfaceTool::optimize_vertex_cache_func = nullptr;
+SurfaceTool::OptimizeVertexFetchRemapFunc SurfaceTool::optimize_vertex_fetch_remap_func = nullptr;
+SurfaceTool::SimplifyFunc SurfaceTool::simplify_func = nullptr;
+SurfaceTool::SimplifyWithAttribFunc SurfaceTool::simplify_with_attrib_func = nullptr;
+SurfaceTool::SimplifyScaleFunc SurfaceTool::simplify_scale_func = nullptr;
+SurfaceTool::GenerateRemapFunc SurfaceTool::generate_remap_func = nullptr;
+SurfaceTool::RemapVertexFunc SurfaceTool::remap_vertex_func = nullptr;
+SurfaceTool::RemapIndexFunc SurfaceTool::remap_index_func = nullptr;
+SurfaceTool::GenerateTangentsFunc SurfaceTool::generate_tangents_func = nullptr;
+
+void SurfaceTool::strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32Array& r_indices)
+{
+	ERR_FAIL_COND_MSG(!generate_remap_func || !remap_vertex_func || !remap_index_func,
+		"Meshoptimizer library is not initialized.");
+
+	Vector<uint32_t> remap;
+	remap.resize(r_vertices.size());
+	uint32_t new_vertex_count = generate_remap_func(remap.ptrw(), (unsigned int*)r_indices.ptr(),
+		r_indices.size(), r_vertices.ptr(), r_vertices.size(), sizeof(Vector3));
+	remap_vertex_func(
+		r_vertices.ptrw(), r_vertices.ptr(), r_vertices.size(), sizeof(Vector3), remap.ptr());
+	r_vertices.resize(new_vertex_count);
+	remap_index_func((unsigned int*)r_indices.ptrw(), (unsigned int*)r_indices.ptr(),
+		r_indices.size(), remap.ptr());
+
+	HashSet<Vector3i> found_triangles;
+	int* idx_ptr = r_indices.ptrw();
+
+	int filtered_indices_count = 0;
+	for (int i = 0; i < r_indices.size() / 3; i++) {
+		const int* tri = idx_ptr + (i * 3);
+
+		if (tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0]) {
+			continue;
+		}
+
+		int t0 = tri[0], t1 = tri[1], t2 = tri[2];
+		if (t0 > t1) SWAP(t0, t1);
+		if (t1 > t2) SWAP(t1, t2);
+		if (t0 > t1) SWAP(t0, t1);
+		Vector3i tri_key(t0, t1, t2);
+
+		if (found_triangles.has(tri_key)) {
+			continue;
+		}
+
+		if (i != filtered_indices_count) {
+			memcpy(idx_ptr + (filtered_indices_count * 3), tri, sizeof(int) * 3);
+		}
+
+		found_triangles.insert(tri_key);
+		filtered_indices_count++;
+	}
+	r_indices.resize(filtered_indices_count * 3);
+}
+
+bool SurfaceTool::Vertex::operator==(const Vertex& p_vertex) const
+{
+	if (vertex != p_vertex.vertex) {
+		return false;
+	}
+
+	if (uv != p_vertex.uv) {
+		return false;
+	}
+
+	if (uv2 != p_vertex.uv2) {
+		return false;
+	}
+
+	if (normal != p_vertex.normal) {
+		return false;
+	}
+
+	if (tangent != p_vertex.tangent) {
+		return false;
+	}
+
+	if (color != p_vertex.color) {
+		return false;
+	}
+
+	if (bones.size() != p_vertex.bones.size()) {
+		return false;
+	}
+
+	for (int i = 0; i < bones.size(); i++) {
+		if (bones[i] != p_vertex.bones[i]) {
+			return false;
+		}
+	}
+
+	for (int i = 0; i < weights.size(); i++) {
+		if (weights[i] != p_vertex.weights[i]) {
+			return false;
+		}
+	}
+
+	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
+		if (custom[i] != p_vertex.custom[i]) {
+			return false;
+		}
+	}
+
+	if (smooth_group != p_vertex.smooth_group) {
+		return false;
+	}
+
+	return true;
+}
+
+uint32_t SurfaceTool::Vertex::hash() const
+{
+	uint32_t h =
+		hash_djb2_buffer((const uint8_t*)bones.ptr(), bones.size() * sizeof(int));
+	h = hash_djb2_buffer(
+		(const uint8_t*)weights.ptr(), weights.size() * sizeof(float), h);
+
+	const int64_t length =
+		(int64_t)&vertex - (int64_t)&smooth_group + sizeof(vertex);
+	const void* key = &smooth_group;
+	h = hash_murmur3_buffer(key, length, h);
+	return h;
+}
+
+void SurfaceTool::begin(Mesh::PrimitiveType p_primitive)
+{
+	clear();
+
+	primitive = p_primitive;
+	begun = true;
+	first = true;
+}
+
+void SurfaceTool::add_vertex(const Vector3& p_vertex)
+{
+	ERR_FAIL_COND(!begun);
+
+	Vertex vtx;
+	vtx.vertex = p_vertex;
+	vtx.color = last_color;
+	vtx.normal = last_normal;
+	vtx.uv = last_uv;
+	vtx.uv2 = last_uv2;
+	vtx.weights = last_weights;
+	vtx.bones = last_bones;
+	vtx.tangent = last_tangent;
+	vtx.smooth_group = last_smooth_group;
+
+	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
+		vtx.custom[i] = last_custom[i];
+	}
+
+	const int expected_vertices = skin_weights == SKIN_8_WEIGHTS ? 8 : 4;
+
+	if ((format & Mesh::ARRAY_FORMAT_WEIGHTS || format & Mesh::ARRAY_FORMAT_BONES) &&
+		(vtx.weights.size() != expected_vertices || vtx.bones.size() != expected_vertices)) {
+		// ensure vertices are the expected amount
+		ERR_FAIL_COND(vtx.weights.size() != vtx.bones.size());
+		if (vtx.weights.size() < expected_vertices) {
+			// less than required, fill
+			for (int i = vtx.weights.size(); i < expected_vertices; i++) {
+				vtx.weights.push_back(0);
+				vtx.bones.push_back(0);
+			}
+		}
+		else if (vtx.weights.size() > expected_vertices) {
+			// more than required, sort, cap and normalize.
+			Vector<Pair<float, int>> weights;
+			for (int i = 0; i < vtx.weights.size(); i++) {
+				weights.push_back(Pair<float, int>(vtx.weights[i], vtx.bones[i]));
+			}
+
+			// sort
+			weights.sort();
+			// cap
+			weights.resize(expected_vertices);
+			// renormalize
+			float total = 0.0;
+			for (int i = 0; i < expected_vertices; i++) {
+				total += weights[i].first;
+			}
+
+			vtx.weights.resize(expected_vertices);
+			vtx.bones.resize(expected_vertices);
+
+			for (int i = 0; i < expected_vertices; i++) {
+				if (total > 0) {
+					vtx.weights.write[i] = weights[i].first / total;
+				}
+				else {
+					vtx.weights.write[i] = 0;
+				}
+				vtx.bones.write[i] = weights[i].second;
 			}
 		}
 	}
 
-	const Vector<Vector3>& vertices = tm->get_vertices();
-	int vertex_count = vertices.size();
+	vertex_array.push_back(vtx);
+	first = false;
 
-	Vector<Vector<Vector3>> decomposed = convex_decomposition_function(
-		(real_t*)vertices.ptr(), vertex_count, indices.ptr(), triangle_count, p_settings, nullptr);
-
-	Vector<Ref<Shape3D>> ret;
-
-	for (int i = 0; i < decomposed.size(); i++) {
-		Ref<Shape3D> shape = memnew(Shape3D(Shape3D::SHAPE_CONVEX_POLYGON));
-		shape->set_points(decomposed[i]);
-		ret.push_back(shape);
-	}
-
-	return ret;
-}
-#endif // PHYSICS_3D_DISABLED
-
-int Mesh::get_builtin_bind_pose_count() const
-{
-	if (kind == KIND_PRIMITIVE && prim_data) {
-		switch (prim_data->mesh_type) {
-		case MESH_TUBE_TRAIL:
-		case MESH_RIBBON_TRAIL:
-			return prim_data->trail_sections + 1;
-		default:
-			return 0;
-		}
-	}
-	return 0;
+	format |= Mesh::ARRAY_FORMAT_VERTEX;
 }
 
-Transform3D Mesh::get_builtin_bind_pose(int p_index) const
+void SurfaceTool::set_color(Color p_color)
 {
-	if (kind == KIND_PRIMITIVE && prim_data) {
-		switch (prim_data->mesh_type) {
-		case MESH_TUBE_TRAIL:
-		case MESH_RIBBON_TRAIL: {
-			float depth = prim_data->trail_section_length * prim_data->trail_sections;
-			Transform3D xform;
-			xform.origin.y = depth / 2.0f - prim_data->trail_section_length * float(p_index);
-			xform.origin.y = -xform.origin.y; // bind is an inverse transform, so negate y
-			return xform;
-		}
-		default:
-			return Transform3D();
-		}
-	}
-	return Transform3D();
+	ERR_FAIL_COND(!begun);
+
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_COLOR));
+
+	format |= Mesh::ARRAY_FORMAT_COLOR;
+	last_color = p_color;
 }
 
-Mesh::Mesh(Kind p_kind) : kind(p_kind)
+void SurfaceTool::set_normal(const Vector3& p_normal)
 {
-	switch (kind) {
-	case KIND_ARRAY: {
-		array_data = memnew(ArrayData);
-	} break;
-	case KIND_PRIMITIVE: {
-		prim_data = memnew(PrimitiveData);
-		if (Renderer::data) {
-			prim_data->mesh = Renderer::mesh_create();
+	ERR_FAIL_COND(!begun);
+
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_NORMAL));
+
+	format |= Mesh::ARRAY_FORMAT_NORMAL;
+	last_normal = p_normal;
+}
+
+void SurfaceTool::set_tangent(const Plane& p_tangent)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TANGENT));
+
+	format |= Mesh::ARRAY_FORMAT_TANGENT;
+	last_tangent = Vector4(p_tangent.normal.x, p_tangent.normal.y, p_tangent.normal.z, p_tangent.d);
+}
+
+void SurfaceTool::set_uv(const Vector2& p_uv)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TEX_UV));
+
+	format |= Mesh::ARRAY_FORMAT_TEX_UV;
+	last_uv = p_uv;
+}
+
+void SurfaceTool::set_uv2(const Vector2& p_uv2)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TEX_UV2));
+
+	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
+	last_uv2 = p_uv2;
+}
+
+void SurfaceTool::set_custom(int p_channel_index, const Color& p_custom)
+{
+	ERR_FAIL_INDEX(p_channel_index, RSE::ARRAY_CUSTOM_COUNT);
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(last_custom_format[p_channel_index] == CUSTOM_MAX);
+	static const uint32_t mask[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0,
+		Mesh::ARRAY_FORMAT_CUSTOM1, Mesh::ARRAY_FORMAT_CUSTOM2, Mesh::ARRAY_FORMAT_CUSTOM3};
+	ERR_FAIL_COND(!first && !(format & mask[p_channel_index]));
+
+	if (first) {
+		format |= mask[p_channel_index];
+	}
+	last_custom[p_channel_index] = p_custom;
+}
+
+void SurfaceTool::set_bones(const Vector<int>& p_bones)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_BONES));
+
+	format |= Mesh::ARRAY_FORMAT_BONES;
+	if (skin_weights == SKIN_8_WEIGHTS) {
+		format |= Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
+	}
+	last_bones = p_bones;
+}
+
+void SurfaceTool::set_weights(const Vector<float>& p_weights)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_WEIGHTS));
+
+	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
+	if (skin_weights == SKIN_8_WEIGHTS) {
+		format |= Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
+	}
+	last_weights = p_weights;
+}
+
+void SurfaceTool::set_smooth_group(uint32_t p_group) { last_smooth_group = p_group; }
+
+void SurfaceTool::add_triangle_fan(const Vector<Vector3>& p_vertices, const Vector<Vector2>& p_uvs,
+	const Vector<Color>& p_colors, const Vector<Vector2>& p_uv2s, const Vector<Vector3>& p_normals,
+	const Vector<Plane>& p_tangents)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
+	ERR_FAIL_COND(p_vertices.size() < 3);
+
+#define ADD_POINT(n)                                                                               \
+	{                                                                                              \
+		if (p_colors.size() > n)                                                                   \
+			set_color(p_colors[n]);                                                                \
+		if (p_uvs.size() > n)                                                                      \
+			set_uv(p_uvs[n]);                                                                      \
+		if (p_uv2s.size() > n)                                                                     \
+			set_uv2(p_uv2s[n]);                                                                    \
+		if (p_normals.size() > n)                                                                  \
+			set_normal(p_normals[n]);                                                              \
+		if (p_tangents.size() > n)                                                                 \
+			set_tangent(p_tangents[n]);                                                            \
+		add_vertex(p_vertices[n]);                                                                 \
+	}
+
+	for (int i = 0; i < p_vertices.size() - 2; i++) {
+		ADD_POINT(0);
+		ADD_POINT(i + 1);
+		ADD_POINT(i + 2);
+	}
+
+#undef ADD_POINT
+}
+
+void SurfaceTool::add_index(int p_index)
+{
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_COND(p_index < 0);
+
+	format |= Mesh::ARRAY_FORMAT_INDEX;
+	index_array.push_back(p_index);
+}
+
+void SurfaceTool::index()
+{
+	if (index_array.size()) {
+		return; // already indexed
+	}
+
+	AHashMap<Vertex&, int> indices = vertex_array.size();
+
+	uint32_t new_size = 0;
+	for (Vertex& vertex : vertex_array) {
+		int* idxptr = indices.getptr(vertex);
+		int idx;
+		if (!idxptr) {
+			idx = indices.size();
+			vertex_array[new_size] = vertex;
+			indices.insert_new(vertex_array[new_size], idx);
+			new_size++;
 		}
-		_apply_mesh_type_defaults(MESH_BOX);
-	} break;
-	case KIND_IMMEDIATE: {
-		imm_data = memnew(ImmediateData);
-		if (Renderer::data) {
-			imm_data->mesh = Renderer::mesh_create();
+		else {
+			idx = *idxptr;
 		}
-	} break;
-	case KIND_PLACEHOLDER: {
-		placeholder_data = memnew(PlaceholderData);
-		if (Renderer::data) {
-			placeholder_data->rid = Renderer::mesh_create();
+
+		index_array.push_back(idx);
+	}
+
+	vertex_array.resize(new_size);
+	format |= Mesh::ARRAY_FORMAT_INDEX;
+}
+
+void SurfaceTool::deindex()
+{
+	if (index_array.is_empty()) {
+		return; // nothing to deindex
+	}
+
+	LocalVector<Vertex> old_vertex_array(vertex_array);
+	vertex_array.clear();
+	for (const int& index : index_array) {
+		ERR_FAIL_COND(uint32_t(index) >= old_vertex_array.size());
+		vertex_array.push_back(old_vertex_array[index]);
+	}
+	format &= ~Mesh::ARRAY_FORMAT_INDEX;
+	index_array.clear();
+}
+
+const uint32_t SurfaceTool::custom_mask[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0,
+	Mesh::ARRAY_FORMAT_CUSTOM1, Mesh::ARRAY_FORMAT_CUSTOM2, Mesh::ARRAY_FORMAT_CUSTOM3};
+const uint32_t SurfaceTool::custom_shift[RSE::ARRAY_CUSTOM_COUNT] = {
+	Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT,
+	Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM3_SHIFT};
+
+void SurfaceTool::create_from(const Ref<Mesh>& p_existing, int p_surface)
+{
+	ERR_FAIL_COND_MSG(p_existing.is_null(),
+		"First argument in SurfaceTool::create_from() must be a valid object of type Mesh");
+
+	clear();
+	primitive = p_existing->surface_get_primitive_type(p_surface);
+	_create_list(p_existing, p_surface, &vertex_array, &index_array, format);
+	material = p_existing->surface_get_material(p_surface);
+
+	for (int j = 0; j < RSE::ARRAY_CUSTOM_COUNT; j++) {
+		if (format & custom_mask[j]) {
+			last_custom_format[j] =
+				(CustomFormat)((format >> custom_shift[j]) & RSE::ARRAY_FORMAT_CUSTOM_MASK);
 		}
-	} break;
 	}
 }
 
-Mesh::Mesh(MeshType p_primitive_type) : kind(KIND_PRIMITIVE)
+void SurfaceTool::append_from(
+	const Ref<Mesh>& p_existing, int p_surface, const Transform3D& p_xform)
 {
-	prim_data = memnew(PrimitiveData);
-	if (Renderer::data) {
-		prim_data->mesh = Renderer::mesh_create();
+	ERR_FAIL_COND_MSG(p_existing.is_null(),
+		"First argument in SurfaceTool::append_from() must be a valid object of type Mesh");
+
+	if (vertex_array.is_empty()) {
+		primitive = p_existing->surface_get_primitive_type(p_surface);
+		format = 0;
 	}
-	_apply_mesh_type_defaults(p_primitive_type);
+
+	uint64_t nformat = 0;
+	LocalVector<Vertex> nvertices;
+	LocalVector<int> nindices;
+	_create_list(p_existing, p_surface, &nvertices, &nindices, nformat);
+	format |= nformat;
+
+	for (int j = 0; j < RSE::ARRAY_CUSTOM_COUNT; j++) {
+		if (format & custom_mask[j]) {
+			CustomFormat new_format =
+				(CustomFormat)((format >> custom_shift[j]) & RSE::ARRAY_FORMAT_CUSTOM_MASK);
+			last_custom_format[j] = new_format;
+		}
+	}
+	int vfrom = vertex_array.size();
+	float flip = p_xform.basis.determinant() < 0 ? -1.0f : 1.0f;
+
+	for (Vertex& v : nvertices) {
+		v.vertex = p_xform.xform(v.vertex);
+		if (nformat & RSE::ARRAY_FORMAT_NORMAL) {
+			v.normal = p_xform.basis.xform(v.normal);
+		}
+		if (nformat & RSE::ARRAY_FORMAT_TANGENT) {
+			Vector3 tangent = p_xform.basis.xform(Vector3(v.tangent.x, v.tangent.y, v.tangent.z));
+			v.tangent = Vector4(tangent.x, tangent.y, tangent.z, v.tangent.w * flip);
+		}
+
+		vertex_array.push_back(v);
+	}
+
+	for (const int& index : nindices) {
+		int dst_index = index + vfrom;
+		index_array.push_back(dst_index);
+	}
+	if (index_array.size() % 3) {
+		WARN_PRINT("SurfaceTool: Index array not a multiple of 3.");
+	}
 }
 
-Mesh::~Mesh()
+void SurfaceTool::_generate_tangents_bind() { generate_tangents(/*split*/ false); }
+
+void SurfaceTool::generate_tangents(bool p_split)
 {
-	if (array_data) {
-		if (array_data->mesh.is_valid() && Renderer::data) {
-			Renderer::free_rid(array_data->mesh);
-		}
-		memdelete(array_data);
-		array_data = nullptr;
+	ERR_FAIL_COND_MSG(!generate_tangents_func, "Meshoptimizer library is not initialized.");
+	ERR_FAIL_COND_MSG(
+		!(format & Mesh::ARRAY_FORMAT_TEX_UV), "UVs are required to generate tangents.");
+	ERR_FAIL_COND(!(format & Mesh::ARRAY_FORMAT_NORMAL));
+	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
+
+	if (vertex_array.is_empty()) {
+		format |= Mesh::ARRAY_FORMAT_TANGENT;
+		return;
 	}
-	if (placeholder_data) {
-		if (placeholder_data->rid.is_valid() && Renderer::data) {
-			Renderer::free_rid(placeholder_data->rid);
-		}
-		memdelete(placeholder_data);
-		placeholder_data = nullptr;
+
+	size_t corner_count = index_array.size() > 0 ? index_array.size() : vertex_array.size();
+	ERR_FAIL_COND(corner_count % 3 != 0);
+
+	// We can't operate on SurfaceTool::Vertex directly because in double-precision builds, vectors
+	// use double components So we convert the inputs to single precision floats before generating
+	// tangents.
+	LocalVector<TangentVertex> tangent_vertices;
+	tangent_vertices.resize(vertex_array.size());
+
+	for (size_t i = 0; i < vertex_array.size(); i++) {
+		const Vertex& vertex = vertex_array[i];
+		TangentVertex& tangent_vertex = tangent_vertices[i];
+
+		tangent_vertex.position[0] = vertex.vertex.x;
+		tangent_vertex.position[1] = vertex.vertex.y;
+		tangent_vertex.position[2] = vertex.vertex.z;
+		tangent_vertex.normal[0] = vertex.normal.x;
+		tangent_vertex.normal[1] = vertex.normal.y;
+		tangent_vertex.normal[2] = vertex.normal.z;
+		tangent_vertex.uv[0] = vertex.uv.x;
+		tangent_vertex.uv[1] = vertex.uv.y;
 	}
-	if (imm_data) {
-		if (imm_data->mesh.is_valid() && Renderer::data) {
-			Renderer::free_rid(imm_data->mesh);
-		}
-		memdelete(imm_data);
-		imm_data = nullptr;
+
+	const TangentVertex* vertices = tangent_vertices.ptr();
+
+	LocalVector<float> tangents;
+	tangents.resize(corner_count * 4);
+
+	generate_tangents_func(tangents.ptr(),
+		index_array.size() > 0 ? reinterpret_cast<const unsigned int*>(index_array.ptr()) : nullptr,
+		corner_count, vertices->position, tangent_vertices.size(), sizeof(TangentVertex),
+		vertices->normal, sizeof(TangentVertex), vertices->uv, sizeof(TangentVertex), 0);
+
+	if (index_array.size() > 0) {
+		_propagate_tangents_or_split(vertex_array, index_array, tangents.ptr(), p_split);
 	}
-	if (prim_data) {
-		if (prim_data->mesh.is_valid() && Renderer::data) {
-			Renderer::free_rid(prim_data->mesh);
-			prim_data->mesh = RID();
+	else {
+		for (size_t i = 0; i < corner_count; i++) {
+			Vector4 tangent(
+				tangents[i * 4 + 0], tangents[i * 4 + 1], tangents[i * 4 + 2], tangents[i * 4 + 3]);
+			vertex_array[i].tangent = tangent;
 		}
-		if (prim_data->text_state) {
-			if ((prim_data->text_state->lines_rid.size() > 0 ||
-					prim_data->text_state->text_rid.is_valid()) &&
-				(TS != nullptr)) {
-				for (int i = 0; i < prim_data->text_state->lines_rid.size(); i++) {
-					TS->free_rid(prim_data->text_state->lines_rid[i]);
+	}
+
+	format |= Mesh::ARRAY_FORMAT_TANGENT;
+}
+
+void SurfaceTool::generate_normals(bool p_flip)
+{
+	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
+
+	bool was_indexed = index_array.size();
+
+	deindex();
+
+	ERR_FAIL_COND((vertex_array.size() % 3) != 0);
+
+	AHashMap<SmoothGroupVertex, Vector3> smooth_hash = vertex_array.size();
+
+	for (uint32_t vi = 0; vi < vertex_array.size(); vi += 3) {
+		Vertex* v = &vertex_array[vi];
+
+		Vector3 normal;
+		if (!p_flip) {
+			normal = Plane(v[0].vertex, v[1].vertex, v[2].vertex).normal;
+		}
+		else {
+			normal = Plane(v[2].vertex, v[1].vertex, v[0].vertex).normal;
+		}
+
+		for (int i = 0; i < 3; i++) {
+			// Add face normal to smooth vertex influence if vertex is member of a smoothing group
+			if (v[i].smooth_group != UINT32_MAX) {
+				SmoothGroupVertex sgv(v[i].vertex, v[i].smooth_group);
+				Vector3* lv = smooth_hash.getptr(sgv);
+				if (!lv) {
+					smooth_hash.insert_new(sgv, normal);
 				}
-				if (prim_data->text_state->text_rid.is_valid()) {
-					TS->free_rid(prim_data->text_state->text_rid);
+				else {
+					(*lv) += normal;
 				}
 			}
-			prim_data->text_state->lines_rid.clear();
-			memdelete(prim_data->text_state);
-			prim_data->text_state = nullptr;
+			else {
+				v[i].normal = normal;
+			}
 		}
-		memdelete(prim_data);
-		prim_data = nullptr;
+	}
+
+	for (Vertex& vertex : vertex_array) {
+		if (vertex.smooth_group != UINT32_MAX) {
+			Vector3* lv = smooth_hash.getptr(SmoothGroupVertex(vertex.vertex, vertex.smooth_group));
+			if (!lv) {
+				vertex.normal = Vector3();
+			}
+			else {
+				vertex.normal = lv->normalized();
+			}
+		}
+	}
+
+	format |= Mesh::ARRAY_FORMAT_NORMAL;
+
+	if (was_indexed) {
+		index();
 	}
 }
+
+void SurfaceTool::set_material(const Ref<Material>& p_material) { material = p_material; }
+
+Ref<Material> SurfaceTool::get_material() const { return material; }
+
+void SurfaceTool::clear()
+{
+	begun = false;
+	primitive = Mesh::PRIMITIVE_LINES;
+	format = 0;
+	last_bones.clear();
+	last_weights.clear();
+	index_array.clear();
+	vertex_array.clear();
+	material.unref();
+	last_smooth_group = 0;
+	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
+		last_custom_format[i] = CUSTOM_MAX;
+	}
+	skin_weights = SKIN_4_WEIGHTS;
+}
+
+void SurfaceTool::set_skin_weight_count(SkinWeightCount p_weights)
+{
+	ERR_FAIL_COND(begun);
+	skin_weights = p_weights;
+}
+
+SurfaceTool::SkinWeightCount SurfaceTool::get_skin_weight_count() const { return skin_weights; }
+
+void SurfaceTool::set_custom_format(int p_channel_index, CustomFormat p_format)
+{
+	ERR_FAIL_INDEX(p_channel_index, RSE::ARRAY_CUSTOM_COUNT);
+	ERR_FAIL_COND(!begun);
+	ERR_FAIL_INDEX(p_format, CUSTOM_MAX + 1);
+	last_custom_format[p_channel_index] = p_format;
+}
+
+Mesh::PrimitiveType SurfaceTool::get_primitive_type() const { return primitive; }
+
+SurfaceTool::CustomFormat SurfaceTool::get_custom_format(int p_channel_index) const
+{
+	ERR_FAIL_INDEX_V(p_channel_index, RSE::ARRAY_CUSTOM_COUNT, CUSTOM_MAX);
+	return last_custom_format[p_channel_index];
+}
+
+void SurfaceTool::optimize_indices_for_cache()
+{
+	ERR_FAIL_NULL(optimize_vertex_cache_func);
+	ERR_FAIL_COND(index_array.is_empty());
+	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
+	ERR_FAIL_COND(index_array.size() % 3 != 0);
+
+	LocalVector<int> old_index_array(index_array);
+	memset(index_array.ptr(), 0, index_array.size() * sizeof(int));
+	optimize_vertex_cache_func((unsigned int*)index_array.ptr(),
+		(unsigned int*)old_index_array.ptr(), old_index_array.size(), vertex_array.size());
+}
+
+AABB SurfaceTool::get_aabb() const
+{
+	ERR_FAIL_COND_V(vertex_array.is_empty(), AABB());
+
+	AABB aabb;
+	for (uint32_t i = 0; i < vertex_array.size(); i++) {
+		if (i == 0) {
+			aabb.position = vertex_array[i].vertex;
+		}
+		else {
+			aabb.expand_to(vertex_array[i].vertex);
+		}
+	}
+
+	return aabb;
+}
+
+Vector<int> SurfaceTool::generate_lod(float p_threshold, int p_target_index_count)
+{
+	WARN_DEPRECATED_MSG(
+		R"*(The "SurfaceTool.generate_lod()" method is deprecated. Consider using "ImporterMesh.generate_lods()" instead.)*");
+
+	Vector<int> lod;
+
+	ERR_FAIL_NULL_V(simplify_func, lod);
+	ERR_FAIL_COND_V(p_target_index_count < 0, lod);
+	ERR_FAIL_COND_V(vertex_array.is_empty(), lod);
+	ERR_FAIL_COND_V(index_array.is_empty(), lod);
+	ERR_FAIL_COND_V(index_array.size() % 3 != 0, lod);
+	ERR_FAIL_COND_V(index_array.size() < (unsigned int)p_target_index_count, lod);
+
+	lod.resize(index_array.size());
+	LocalVector<float> vertices; // uses floats
+	vertices.resize(vertex_array.size() * 3);
+	for (uint32_t i = 0; i < vertex_array.size(); i++) {
+		vertices[i * 3 + 0] = vertex_array[i].vertex.x;
+		vertices[i * 3 + 1] = vertex_array[i].vertex.y;
+		vertices[i * 3 + 2] = vertex_array[i].vertex.z;
+	}
+
+	float error;
+	const int simplify_options = SIMPLIFY_LOCK_BORDER;
+	uint32_t index_count = simplify_func((unsigned int*)lod.ptrw(),
+		(unsigned int*)index_array.ptr(), index_array.size(), vertices.ptr(), vertex_array.size(),
+		sizeof(float) * 3, p_target_index_count, p_threshold, simplify_options, &error);
+	ERR_FAIL_COND_V(index_count == 0, lod);
+	lod.resize(index_count);
+
+	return lod;
+}
+
+SurfaceTool::SurfaceTool()
+{
+	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
+		last_custom_format[i] = CUSTOM_MAX;
+	}
+}
+
+void SurfaceTool::_create_list(Ref<Mesh> const&, int, LocalVector<SurfaceTool::Vertex, unsigned int, false, false>*, LocalVector<int, unsigned int, false, false>*, unsigned long&) {}
+
+Ref<ArrayMesh> SurfaceTool::commit(Ref<ArrayMesh> const&, unsigned long) {}
+
+#ifdef EQ_VERTEX_DIST
+#undef EQ_VERTEX_DIST
+#endif
+
+// ---------------------------------------------------------------------------
+// Mesh
+// ---------------------------------------------------------------------------
 
 enum OldArrayType
 {
@@ -871,6 +2021,290 @@ void _fix_array_compatibility(const Vector<uint8_t>& p_src, uint64_t p_old_forma
 		default: {
 		}
 		}
+	}
+}
+
+bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float* p_vertices,
+	const float* p_normals, int p_vertex_count, const int* p_indices, int p_index_count,
+	const uint8_t* p_cache_data, bool* r_use_cache, uint8_t** r_mesh_cache, int* r_mesh_cache_size,
+	float** r_uv, int** r_vertex, int* r_vertex_count, int** r_index, int* r_index_count,
+	int* r_size_hint_x, int* r_size_hint_y) = nullptr;
+
+#ifndef PHYSICS_3D_DISABLED
+Mesh::ConvexDecompositionFunc Mesh::convex_decomposition_function = nullptr;
+#endif // PHYSICS_3D_DISABLED
+
+void Mesh::generate_debug_mesh_lines(Vector<Vector3>& r_lines)
+{
+	if (debug_lines.size() > 0) {
+		r_lines = debug_lines;
+		return;
+	}
+
+	Ref<TriangleMesh> tm = generate_triangle_mesh();
+	if (tm.is_null()) {
+		return;
+	}
+
+	Vector<int> triangle_indices;
+	tm->get_indices(&triangle_indices);
+	const int triangles_num = tm->get_triangles().size();
+	Vector<Vector3> vertices = tm->get_vertices();
+
+	debug_lines.resize(tm->get_triangles().size() * 6); // 3 lines x 2 points each line
+
+	const int* ind_r = triangle_indices.ptr();
+	const Vector3* ver_r = vertices.ptr();
+	for (int j = 0, x = 0, i = 0; i < triangles_num; j += 6, x += 3, ++i) {
+		// Triangle line 1
+		debug_lines.write[j + 0] = ver_r[ind_r[x + 0]];
+		debug_lines.write[j + 1] = ver_r[ind_r[x + 1]];
+
+		// Triangle line 2
+		debug_lines.write[j + 2] = ver_r[ind_r[x + 1]];
+		debug_lines.write[j + 3] = ver_r[ind_r[x + 2]];
+
+		// Triangle line 3
+		debug_lines.write[j + 4] = ver_r[ind_r[x + 2]];
+		debug_lines.write[j + 5] = ver_r[ind_r[x + 0]];
+	}
+
+	r_lines = debug_lines;
+}
+
+void Mesh::generate_debug_mesh_indices(Vector<Vector3>& r_points)
+{
+	Ref<TriangleMesh> tm = generate_triangle_mesh();
+	if (tm.is_null()) {
+		return;
+	}
+
+	Vector<Vector3> vertices = tm->get_vertices();
+
+	int vertices_size = vertices.size();
+	r_points.resize(vertices_size);
+	for (int i = 0; i < vertices_size; ++i) {
+		r_points.write[i] = vertices[i];
+	}
+}
+
+Vector<Face3> Mesh::get_faces() const
+{
+	Ref<TriangleMesh> tm = generate_triangle_mesh();
+	if (tm.is_valid()) {
+		return tm->get_faces();
+	}
+	return Vector<Face3>();
+}
+
+Vector<Face3> Mesh::get_surface_faces(int p_surface) const
+{
+	Ref<TriangleMesh> tm = generate_surface_triangle_mesh(p_surface);
+	if (tm.is_valid()) {
+		return tm->get_faces();
+	}
+	return Vector<Face3>();
+}
+
+#ifndef PHYSICS_3D_DISABLED
+
+Ref<Shape3D> Mesh::create_trimesh_shape() const
+{
+	Vector<Face3> faces = get_faces();
+	if (faces.is_empty()) {
+		return Ref<Shape3D>();
+	}
+
+	Vector<Vector3> face_points;
+	face_points.resize(faces.size() * 3);
+
+	for (int i = 0; i < face_points.size(); i += 3) {
+		Face3 f = faces.get(i / 3);
+		face_points.set(i, f.vertex[0]);
+		face_points.set(i + 1, f.vertex[1]);
+		face_points.set(i + 2, f.vertex[2]);
+	}
+
+	Ref<Shape3D> shape = memnew(Shape3D(Shape3D::SHAPE_CONCAVE_POLYGON));
+	shape->set_faces(face_points);
+	return shape;
+}
+#endif // PHYSICS_3D_DISABLED
+
+void Mesh::set_lightmap_size_hint(const Size2i& p_size) { lightmap_size_hint = p_size; }
+
+Size2i Mesh::get_lightmap_size_hint() const { return lightmap_size_hint; }
+
+Ref<Resource> Mesh::create_placeholder() const
+{
+	Ref<PlaceholderMesh> placeholder;
+	placeholder.instantiate(KIND_PLACEHOLDER);
+	placeholder->set_aabb(get_aabb());
+	return placeholder;
+}
+
+void Mesh::clear_cache() const
+{
+	triangle_mesh.unref();
+	debug_lines.clear();
+}
+
+#ifndef PHYSICS_3D_DISABLED
+Vector<Ref<Shape3D>> Mesh::convex_decompose(
+	const Ref<MeshConvexDecompositionSettings>& p_settings) const
+{
+	ERR_FAIL_NULL_V(convex_decomposition_function, Vector<Ref<Shape3D>>());
+
+	Ref<TriangleMesh> tm = generate_triangle_mesh();
+	ERR_FAIL_COND_V(tm.is_null(), Vector<Ref<Shape3D>>());
+
+	const Vector<TriangleMesh::Triangle>& triangles = tm->get_triangles();
+	int triangle_count = triangles.size();
+
+	Vector<uint32_t> indices;
+	{
+		indices.resize(triangle_count * 3);
+		uint32_t* w = indices.ptrw();
+		for (int i = 0; i < triangle_count; i++) {
+			for (int j = 0; j < 3; j++) {
+				w[i * 3 + j] = triangles[i].indices[j];
+			}
+		}
+	}
+
+	const Vector<Vector3>& vertices = tm->get_vertices();
+	int vertex_count = vertices.size();
+
+	Vector<Vector<Vector3>> decomposed = convex_decomposition_function(
+		(real_t*)vertices.ptr(), vertex_count, indices.ptr(), triangle_count, p_settings, nullptr);
+
+	Vector<Ref<Shape3D>> ret;
+
+	for (int i = 0; i < decomposed.size(); i++) {
+		Ref<Shape3D> shape = memnew(Shape3D(Shape3D::SHAPE_CONVEX_POLYGON));
+		shape->set_points(decomposed[i]);
+		ret.push_back(shape);
+	}
+
+	return ret;
+}
+#endif // PHYSICS_3D_DISABLED
+
+int Mesh::get_builtin_bind_pose_count() const
+{
+	if (kind == KIND_PRIMITIVE && prim_data) {
+		switch (prim_data->mesh_type) {
+		case MESH_TUBE_TRAIL:
+		case MESH_RIBBON_TRAIL:
+			return prim_data->trail_sections + 1;
+		default:
+			return 0;
+		}
+	}
+	return 0;
+}
+
+Transform3D Mesh::get_builtin_bind_pose(int p_index) const
+{
+	if (kind == KIND_PRIMITIVE && prim_data) {
+		switch (prim_data->mesh_type) {
+		case MESH_TUBE_TRAIL:
+		case MESH_RIBBON_TRAIL: {
+			float depth = prim_data->trail_section_length * prim_data->trail_sections;
+			Transform3D xform;
+			xform.origin.y = depth / 2.0f - prim_data->trail_section_length * float(p_index);
+			xform.origin.y = -xform.origin.y; // bind is an inverse transform, so negate y
+			return xform;
+		}
+		default:
+			return Transform3D();
+		}
+	}
+	return Transform3D();
+}
+
+Mesh::Mesh(Kind p_kind) : kind(p_kind)
+{
+	switch (kind) {
+	case KIND_ARRAY: {
+		array_data = memnew(ArrayData);
+	} break;
+	case KIND_PRIMITIVE: {
+		prim_data = memnew(PrimitiveData);
+		if (Renderer::data) {
+			prim_data->mesh = Renderer::mesh_create();
+		}
+		_apply_mesh_type_defaults(MESH_BOX);
+	} break;
+	case KIND_IMMEDIATE: {
+		imm_data = memnew(ImmediateData);
+		if (Renderer::data) {
+			imm_data->mesh = Renderer::mesh_create();
+		}
+	} break;
+	case KIND_PLACEHOLDER: {
+		placeholder_data = memnew(PlaceholderData);
+		if (Renderer::data) {
+			placeholder_data->rid = Renderer::mesh_create();
+		}
+	} break;
+	}
+}
+
+Mesh::Mesh(MeshType p_primitive_type) : kind(KIND_PRIMITIVE)
+{
+	prim_data = memnew(PrimitiveData);
+	if (Renderer::data) {
+		prim_data->mesh = Renderer::mesh_create();
+	}
+	_apply_mesh_type_defaults(p_primitive_type);
+}
+
+Mesh::~Mesh()
+{
+	if (array_data) {
+		if (array_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(array_data->mesh);
+		}
+		memdelete(array_data);
+		array_data = nullptr;
+	}
+	if (placeholder_data) {
+		if (placeholder_data->rid.is_valid() && Renderer::data) {
+			Renderer::free_rid(placeholder_data->rid);
+		}
+		memdelete(placeholder_data);
+		placeholder_data = nullptr;
+	}
+	if (imm_data) {
+		if (imm_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(imm_data->mesh);
+		}
+		memdelete(imm_data);
+		imm_data = nullptr;
+	}
+	if (prim_data) {
+		if (prim_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(prim_data->mesh);
+			prim_data->mesh = RID();
+		}
+		if (prim_data->text_state) {
+			if ((prim_data->text_state->lines_rid.size() > 0 ||
+					prim_data->text_state->text_rid.is_valid()) &&
+				(TS != nullptr)) {
+				for (int i = 0; i < prim_data->text_state->lines_rid.size(); i++) {
+					TS->free_rid(prim_data->text_state->lines_rid[i]);
+				}
+				if (prim_data->text_state->text_rid.is_valid()) {
+					TS->free_rid(prim_data->text_state->text_rid);
+				}
+			}
+			prim_data->text_state->lines_rid.clear();
+			memdelete(prim_data->text_state);
+			prim_data->text_state = nullptr;
+		}
+		memdelete(prim_data);
+		prim_data = nullptr;
 	}
 }
 
@@ -1398,13 +2832,6 @@ void Mesh::regen_normal_maps()
 	}
 }
 
-// dirty hack
-bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float* p_vertices,
-	const float* p_normals, int p_vertex_count, const int* p_indices, int p_index_count,
-	const uint8_t* p_cache_data, bool* r_use_cache, uint8_t** r_mesh_cache, int* r_mesh_cache_size,
-	float** r_uv, int** r_vertex, int* r_vertex_count, int** r_index, int* r_index_count,
-	int* r_size_hint_x, int* r_size_hint_y) = nullptr;
-
 Error Mesh::lightmap_unwrap(const Transform3D& p_base_transform, float p_texel_size)
 {
 	Vector<uint8_t> null_cache;
@@ -1455,7 +2882,7 @@ Ref<TriangleMesh> Mesh::generate_surface_triangle_mesh(int) const
 	return tm;
 }
 
-// --- KIND_IMMEDIATE methods ---
+// Immediate mesh methods.
 
 void Mesh::surface_begin(PrimitiveType p_primitive, const Ref<Material>& p_material)
 {
@@ -1759,1435 +3186,10 @@ void Mesh::surface_end()
 	emit_changed();
 }
 
-// --- multimesh.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-#ifndef DISABLE_DEPRECATED
-// Kept for compatibility from 3.x to 4.0.
-
-void MultiMesh::_set_transform_array(const Vector<Vector3>& p_array)
-{
-	if (transform_format != TRANSFORM_3D) {
-		return;
-	}
-
-	const Vector<Vector3>& xforms = p_array;
-	int len = xforms.size();
-	ERR_FAIL_COND((len / 4) != instance_count);
-	if (len == 0) {
-		return;
-	}
-
-	const Vector3* r = xforms.ptr();
-
-	for (int i = 0; i < len / 4; i++) {
-		Transform3D t;
-		t.basis[0] = r[i * 4 + 0];
-		t.basis[1] = r[i * 4 + 1];
-		t.basis[2] = r[i * 4 + 2];
-		t.origin = r[i * 4 + 3];
-
-		set_instance_transform(i, t);
-	}
-}
-
-Vector<Vector3> MultiMesh::_get_transform_array() const
-{
-	if (transform_format != TRANSFORM_3D) {
-		return Vector<Vector3>();
-	}
-
-	if (instance_count == 0) {
-		return Vector<Vector3>();
-	}
-
-	Vector<Vector3> xforms;
-	xforms.resize(instance_count * 4);
-
-	Vector3* w = xforms.ptrw();
-
-	for (int i = 0; i < instance_count; i++) {
-		Transform3D t = get_instance_transform(i);
-		w[i * 4 + 0] = t.basis[0];
-		w[i * 4 + 1] = t.basis[1];
-		w[i * 4 + 2] = t.basis[2];
-		w[i * 4 + 3] = t.origin;
-	}
-
-	return xforms;
-}
-
-void MultiMesh::_set_transform_2d_array(const Vector<Vector2>& p_array)
-{
-	if (transform_format != TRANSFORM_2D) {
-		return;
-	}
-
-	const Vector<Vector2>& xforms = p_array;
-	int len = xforms.size();
-	ERR_FAIL_COND((len / 3) != instance_count);
-	if (len == 0) {
-		return;
-	}
-
-	const Vector2* r = xforms.ptr();
-
-	for (int i = 0; i < len / 3; i++) {
-		Transform2D t;
-		t.columns[0] = r[i * 3 + 0];
-		t.columns[1] = r[i * 3 + 1];
-		t.columns[2] = r[i * 3 + 2];
-
-		set_instance_transform_2d(i, t);
-	}
-}
-
-Vector<Vector2> MultiMesh::_get_transform_2d_array() const
-{
-	if (transform_format != TRANSFORM_2D) {
-		return Vector<Vector2>();
-	}
-
-	if (instance_count == 0) {
-		return Vector<Vector2>();
-	}
-
-	Vector<Vector2> xforms;
-	xforms.resize(instance_count * 3);
-
-	Vector2* w = xforms.ptrw();
-
-	for (int i = 0; i < instance_count; i++) {
-		Transform2D t = get_instance_transform_2d(i);
-		w[i * 3 + 0] = t.columns[0];
-		w[i * 3 + 1] = t.columns[1];
-		w[i * 3 + 2] = t.columns[2];
-	}
-
-	return xforms;
-}
-
-void MultiMesh::_set_color_array(const Vector<Color>& p_array)
-{
-	const Vector<Color>& colors = p_array;
-	int len = colors.size();
-	if (len == 0) {
-		return;
-	}
-	ERR_FAIL_COND(len != instance_count);
-
-	const Color* r = colors.ptr();
-
-	for (int i = 0; i < len; i++) {
-		set_instance_color(i, r[i]);
-	}
-}
-
-Vector<Color> MultiMesh::_get_color_array() const
-{
-	if (instance_count == 0 || !use_colors) {
-		return Vector<Color>();
-	}
-
-	Vector<Color> colors;
-	colors.resize(instance_count);
-
-	for (int i = 0; i < instance_count; i++) {
-		colors.set(i, get_instance_color(i));
-	}
-
-	return colors;
-}
-
-void MultiMesh::_set_custom_data_array(const Vector<Color>& p_array)
-{
-	const Vector<Color>& custom_datas = p_array;
-	int len = custom_datas.size();
-	if (len == 0) {
-		return;
-	}
-	ERR_FAIL_COND(len != instance_count);
-
-	const Color* r = custom_datas.ptr();
-
-	for (int i = 0; i < len; i++) {
-		set_instance_custom_data(i, r[i]);
-	}
-}
-
-Vector<Color> MultiMesh::_get_custom_data_array() const
-{
-	if (instance_count == 0 || !use_custom_data) {
-		return Vector<Color>();
-	}
-
-	Vector<Color> custom_datas;
-	custom_datas.resize(instance_count);
-
-	for (int i = 0; i < instance_count; i++) {
-		custom_datas.set(i, get_instance_custom_data(i));
-	}
-
-	return custom_datas;
-}
-#endif // DISABLE_DEPRECATED
-
-void MultiMesh::set_buffer(const Vector<float>& p_buffer)
-{
-	if (instance_count == 0) {
-		return;
-	}
-
-	uint32_t stride = transform_format == TRANSFORM_2D ? 8 : 12;
-	stride += use_colors ? 4 : 0;
-	stride += use_custom_data ? 4 : 0;
-	ERR_FAIL_COND_MSG(stride * instance_count != p_buffer.size(),
-		"Cannot set a buffer on a Multimesh that is a different size from the Multimesh's existing "
-		"buffer.");
-
-	Renderer::multimesh_set_buffer(multimesh, p_buffer);
-}
-
-Vector<float> MultiMesh::get_buffer() const
-{
-	return Renderer::multimesh_get_buffer(multimesh);
-}
-
-void MultiMesh::set_buffer_interpolated(
-	const Vector<float>& p_buffer_curr, const Vector<float>& p_buffer_prev)
-{
-	Renderer::multimesh_set_buffer_interpolated(multimesh, p_buffer_curr, p_buffer_prev);
-}
-
-void MultiMesh::set_mesh(const Ref<Mesh>& p_mesh)
-{
-	mesh = p_mesh;
-	if (mesh.is_valid()) {
-		Renderer::multimesh_set_mesh(multimesh, mesh->get_rid());
-	}
-	else {
-		Renderer::multimesh_set_mesh(multimesh, RID());
-	}
-}
-
-Ref<Mesh> MultiMesh::get_mesh() const { return mesh; }
-
-void MultiMesh::set_instance_count(int p_count)
-{
-	ERR_FAIL_COND(p_count < 0);
-	Renderer::multimesh_allocate_data(multimesh, p_count,
-		RSE::MultimeshTransformFormat(transform_format), use_colors, use_custom_data);
-	instance_count = p_count;
-}
-
-int MultiMesh::get_instance_count() const { return instance_count; }
-
-void MultiMesh::set_visible_instance_count(int p_count)
-{
-	ERR_FAIL_COND(p_count < -1);
-	ERR_FAIL_COND(p_count > instance_count);
-	Renderer::multimesh_set_visible_instances(multimesh, p_count);
-	visible_instance_count = p_count;
-}
-
-int MultiMesh::get_visible_instance_count() const { return visible_instance_count; }
-
-void MultiMesh::set_physics_interpolation_quality(PhysicsInterpolationQuality p_quality)
-{
-	_physics_interpolation_quality = p_quality;
-	Renderer::multimesh_set_physics_interpolation_quality(
-		multimesh, (RSE::MultimeshPhysicsInterpolationQuality)p_quality);
-}
-
-void MultiMesh::set_instance_transform(int p_instance, const Transform3D& p_transform)
-{
-	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_MSG(transform_format == TRANSFORM_2D,
-		"Can't set Transform3D on a Multimesh configured to use Transform2D. Ensure that you have "
-		"set the `transform_format` to `TRANSFORM_3D`.");
-	Renderer::multimesh_instance_set_transform(
-		multimesh, p_instance, p_transform);
-}
-
-void MultiMesh::set_instance_transform_2d(int p_instance, const Transform2D& p_transform)
-{
-	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_MSG(transform_format == TRANSFORM_3D,
-		"Can't set Transform2D on a Multimesh configured to use Transform3D. Ensure that you have "
-		"set the `transform_format` to `TRANSFORM_2D`.");
-	Renderer::multimesh_instance_set_transform_2d(
-		multimesh, p_instance, p_transform);
-	emit_changed();
-}
-
-Transform3D MultiMesh::get_instance_transform(int p_instance) const
-{
-	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Transform3D(),
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_V_MSG(transform_format == TRANSFORM_2D, Transform3D(),
-		"Can't get Transform3D on a Multimesh configured to use Transform2D. Ensure that you have "
-		"set the `transform_format` to `TRANSFORM_3D`.");
-	return Renderer::multimesh_instance_get_transform(
-		multimesh, p_instance);
-}
-
-Transform2D MultiMesh::get_instance_transform_2d(int p_instance) const
-{
-	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Transform2D(),
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_V_MSG(transform_format == TRANSFORM_3D, Transform2D(),
-		"Can't get Transform2D on a Multimesh configured to use Transform3D. Ensure that you have "
-		"set the `transform_format` to `TRANSFORM_2D`.");
-	return Renderer::multimesh_instance_get_transform_2d(
-		multimesh, p_instance);
-}
-
-void MultiMesh::set_instance_color(int p_instance, const Color& p_color)
-{
-	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_MSG(
-		!use_colors, "Can't set instance color on a Multimesh that isn't using colors. Ensure that "
-					 "you have `use_colors` property of this Multimesh set to `true`.");
-	Renderer::multimesh_instance_set_color(multimesh, p_instance, p_color);
-}
-
-Color MultiMesh::get_instance_color(int p_instance) const
-{
-	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Color(),
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_V_MSG(!use_colors, Color(),
-		"Can't get instance color on a Multimesh that isn't using colors. Ensure that you have "
-		"`use_colors` property of this Multimesh set to `true`.");
-	return Renderer::multimesh_instance_get_color(multimesh, p_instance);
-}
-
-void MultiMesh::set_instance_custom_data(int p_instance, const Color& p_custom_data)
-{
-	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_MSG(!use_custom_data,
-		"Can't get instance custom data on a Multimesh that isn't using custom data. Ensure that "
-		"you have `use_custom_data` property of this Multimesh set to `true`.");
-	Renderer::multimesh_instance_set_custom_data(
-		multimesh, p_instance, p_custom_data);
-}
-
-Color MultiMesh::get_instance_custom_data(int p_instance) const
-{
-	ERR_FAIL_INDEX_V_MSG(p_instance, instance_count, Color(),
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	ERR_FAIL_COND_V_MSG(!use_custom_data, Color(),
-		"Can't get instance custom data on a Multimesh that isn't using custom data. Ensure that "
-		"you have `use_custom_data` property of this Multimesh set to `true`.");
-	return Renderer::multimesh_instance_get_custom_data(
-		multimesh, p_instance);
-}
-
-void MultiMesh::reset_instance_physics_interpolation(int p_instance)
-{
-	ERR_FAIL_INDEX_MSG(p_instance, instance_count,
-		"Instance index out of bounds. Instance index must be less than `instance_count` and "
-		"greater than or equal to zero.");
-	Renderer::multimesh_instance_reset_physics_interpolation(
-		multimesh, p_instance);
-}
-
-void MultiMesh::reset_instances_physics_interpolation()
-{
-	Renderer::multimesh_instances_reset_physics_interpolation(multimesh);
-}
-
-void MultiMesh::set_physics_interpolated(bool p_interpolated)
-{
-	Renderer::multimesh_set_physics_interpolated(multimesh, p_interpolated);
-}
-
-void MultiMesh::set_custom_aabb(const AABB& p_custom)
-{
-	custom_aabb = p_custom;
-	Renderer::multimesh_set_custom_aabb(multimesh, custom_aabb);
-	emit_changed();
-}
-
-AABB MultiMesh::get_custom_aabb() const { return custom_aabb; }
-
-AABB MultiMesh::get_aabb() const
-{
-	return Renderer::multimesh_get_aabb(multimesh);
-}
-
-RID MultiMesh::get_rid() const { return multimesh; }
-
-void MultiMesh::set_use_colors(bool p_enable)
-{
-	ERR_FAIL_COND_MSG(
-		instance_count > 0, "Instance count must be 0 to toggle whether colors are used.");
-	use_colors = p_enable;
-}
-
-bool MultiMesh::is_using_colors() const { return use_colors; }
-
-void MultiMesh::set_use_custom_data(bool p_enable)
-{
-	ERR_FAIL_COND_MSG(
-		instance_count > 0, "Instance count must be 0 to toggle whether custom data is used.");
-	use_custom_data = p_enable;
-}
-
-bool MultiMesh::is_using_custom_data() const { return use_custom_data; }
-
-void MultiMesh::set_transform_format(TransformFormat p_transform_format)
-{
-	ERR_FAIL_COND_MSG(
-		instance_count > 0, "Instance count must be 0 to change the transform format.");
-	transform_format = p_transform_format;
-}
-
-MultiMesh::TransformFormat MultiMesh::get_transform_format() const { return transform_format; }
-
-MultiMesh::MultiMesh() { multimesh = Renderer::multimesh_create(); }
-
-MultiMesh::~MultiMesh()
-{
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(multimesh);
-}
-
-// --- mesh_data_tool.cpp ---
-#include "servers/display/display_server.hh"
-
-class MeshDataTool : public RefCounted
-{
-	uint64_t format = 0;
-
-	using Vertex = std::tuple<Vector3, Color, Vector3, Plane, Vector2, Vector2, Vector<int>, Vector<float>, Vector<int>, Vector<int>>;
-
-	Vector<Vertex> vertices;
-
-	using Edge = Pair<Vector2i, Vector<int>>;
-	Vector<Edge> edges;
-
-	using Face = Pair<Vector3i, Vector3i>;
-
-	Vector<Face> faces;
-
-	Ref<Material> material;
-
-protected:
-
-#ifndef DISABLE_DEPRECATED
-	Error commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh);
-	static void _bind_compatibility_methods();
-#endif
-
-public:
-	void clear();
-	Error create_from_surface(const Ref<ArrayMesh>& p_mesh, int p_surface);
-	Error commit_to_surface(const Ref<ArrayMesh>& p_mesh, uint64_t p_compression_flags = 0);
-
-	uint64_t get_format() const;
-
-	int get_vertex_count() const;
-	int get_edge_count() const;
-	int get_face_count() const;
-
-	Vector3 get_vertex(int p_idx) const;
-	void set_vertex(int p_idx, const Vector3& p_vertex);
-
-	Vector3 get_vertex_normal(int p_idx) const;
-	void set_vertex_normal(int p_idx, const Vector3& p_normal);
-
-	Plane get_vertex_tangent(int p_idx) const;
-	void set_vertex_tangent(int p_idx, const Plane& p_tangent);
-
-	Vector2 get_vertex_uv(int p_idx) const;
-	void set_vertex_uv(int p_idx, const Vector2& p_uv);
-
-	Vector2 get_vertex_uv2(int p_idx) const;
-	void set_vertex_uv2(int p_idx, const Vector2& p_uv2);
-
-	Color get_vertex_color(int p_idx) const;
-	void set_vertex_color(int p_idx, const Color& p_color);
-
-	Vector<int> get_vertex_bones(int p_idx) const;
-	void set_vertex_bones(int p_idx, const Vector<int>& p_bones);
-
-	Vector<float> get_vertex_weights(int p_idx) const;
-	void set_vertex_weights(int p_idx, const Vector<float>& p_weights);
-
-	Vector<int> get_vertex_edges(int p_idx) const;
-	Vector<int> get_vertex_faces(int p_idx) const;
-
-	int get_edge_vertex(int p_edge, int p_vertex) const;
-	Vector<int> get_edge_faces(int p_edge) const;
-
-	int get_face_vertex(int p_face, int p_vertex) const;
-	int get_face_edge(int p_face, int p_vertex) const;
-	Vector3 get_face_normal(int p_face) const;
-
-	Ref<Material> get_material() const;
-	void set_material(const Ref<Material>& p_material);
-
-	MeshDataTool();
-};
-
-void MeshDataTool::clear()
-{
-	vertices.clear();
-	edges.clear();
-	faces.clear();
-	material = Ref<Material>();
-	format = 0;
-}
-
-uint64_t MeshDataTool::get_format() const { return format; }
-
-int MeshDataTool::get_vertex_count() const { return vertices.size(); }
-
-int MeshDataTool::get_edge_count() const { return edges.size(); }
-
-int MeshDataTool::get_face_count() const { return faces.size(); }
-
-Vector3 MeshDataTool::get_vertex(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return std::get<0>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex(int p_idx, const Vector3& p_vertex)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<0>(vertices.write[p_idx]) = p_vertex;
-}
-
-Vector3 MeshDataTool::get_vertex_normal(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return std::get<2>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_normal(int p_idx, const Vector3& p_normal)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<2>(vertices.write[p_idx]) = p_normal;
-	format |= Mesh::ARRAY_FORMAT_NORMAL;
-}
-
-Plane MeshDataTool::get_vertex_tangent(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Plane());
-	return std::get<3>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_tangent(int p_idx, const Plane& p_tangent)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<3>(vertices.write[p_idx]) = p_tangent;
-	format |= Mesh::ARRAY_FORMAT_TANGENT;
-}
-
-Vector2 MeshDataTool::get_vertex_uv(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return std::get<4>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_uv(int p_idx, const Vector2& p_uv)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<4>(vertices.write[p_idx]) = p_uv;
-	format |= Mesh::ARRAY_FORMAT_TEX_UV;
-}
-
-Vector2 MeshDataTool::get_vertex_uv2(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return std::get<5>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_uv2(int p_idx, const Vector2& p_uv2)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<5>(vertices.write[p_idx]) = p_uv2;
-	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
-}
-
-Color MeshDataTool::get_vertex_color(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Color());
-	return std::get<1>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_color(int p_idx, const Color& p_color)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	std::get<1>(vertices.write[p_idx]) = p_color;
-	format |= Mesh::ARRAY_FORMAT_COLOR;
-}
-
-Vector<int> MeshDataTool::get_vertex_bones(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<6>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_bones(int p_idx, const Vector<int>& p_bones)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	ERR_FAIL_COND(p_bones.size() != 4);
-	std::get<6>(vertices.write[p_idx]) = p_bones;
-	format |= Mesh::ARRAY_FORMAT_BONES;
-}
-
-Vector<float> MeshDataTool::get_vertex_weights(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<float>());
-	return std::get<7>(vertices[p_idx]);
-}
-
-void MeshDataTool::set_vertex_weights(int p_idx, const Vector<float>& p_weights)
-{
-	ERR_FAIL_INDEX(p_idx, vertices.size());
-	ERR_FAIL_COND(p_weights.size() != 4);
-	std::get<7>(vertices.write[p_idx]) = p_weights;
-	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
-}
-
-Vector<int> MeshDataTool::get_vertex_edges(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<8>(vertices[p_idx]);
-}
-
-Vector<int> MeshDataTool::get_vertex_faces(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return std::get<9>(vertices[p_idx]);
-}
-
-int MeshDataTool::get_edge_vertex(int p_edge, int p_vertex) const
-{
-	ERR_FAIL_INDEX_V(p_edge, edges.size(), -1);
-	ERR_FAIL_INDEX_V(p_vertex, 2, -1);
-	return edges[p_edge].first[p_vertex];
-}
-
-Vector<int> MeshDataTool::get_edge_faces(int p_edge) const
-{
-	ERR_FAIL_INDEX_V(p_edge, edges.size(), Vector<int>());
-	return edges[p_edge].second;
-}
-
-int MeshDataTool::get_face_vertex(int p_face, int p_vertex) const
-{
-	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
-	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
-	return faces[p_face].first[p_vertex];
-}
-
-int MeshDataTool::get_face_edge(int p_face, int p_vertex) const
-{
-	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
-	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
-	return faces[p_face].second[p_vertex];
-}
-
-Vector3 MeshDataTool::get_face_normal(int p_face) const
-{
-	ERR_FAIL_INDEX_V(p_face, faces.size(), Vector3());
-	Vector3 v0 = std::get<0>(vertices[faces[p_face].first[0]]);
-	Vector3 v1 = std::get<0>(vertices[faces[p_face].first[1]]);
-	Vector3 v2 = std::get<0>(vertices[faces[p_face].first[2]]);
-
-	return Plane(v0, v1, v2).normal;
-}
-
-Ref<Material> MeshDataTool::get_material() const { return material; }
-
-void MeshDataTool::set_material(const Ref<Material>& p_material) { material = p_material; }
-
-MeshDataTool::MeshDataTool() { clear(); }
-
-Error MeshDataTool::commit_to_surface(Ref<ArrayMesh> const&, unsigned long) {}
-
-// --- mesh_data_tool.compat.inc ---
-
-#ifndef DISABLE_DEPRECATED
-Error MeshDataTool::commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh)
-{
-	return commit_to_surface(p_mesh, 0);
-}
-
-void MeshDataTool::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-// --- surface_tool.cpp ---
-
-#include "servers/display/display_server.hh"
-
-#define EQ_VERTEX_DIST 0.00001
-
-SurfaceTool::OptimizeVertexCacheFunc SurfaceTool::optimize_vertex_cache_func = nullptr;
-SurfaceTool::OptimizeVertexFetchRemapFunc SurfaceTool::optimize_vertex_fetch_remap_func = nullptr;
-SurfaceTool::SimplifyFunc SurfaceTool::simplify_func = nullptr;
-SurfaceTool::SimplifyWithAttribFunc SurfaceTool::simplify_with_attrib_func = nullptr;
-SurfaceTool::SimplifyScaleFunc SurfaceTool::simplify_scale_func = nullptr;
-SurfaceTool::GenerateRemapFunc SurfaceTool::generate_remap_func = nullptr;
-SurfaceTool::RemapVertexFunc SurfaceTool::remap_vertex_func = nullptr;
-SurfaceTool::RemapIndexFunc SurfaceTool::remap_index_func = nullptr;
-SurfaceTool::GenerateTangentsFunc SurfaceTool::generate_tangents_func = nullptr;
-
-void SurfaceTool::strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32Array& r_indices)
-{
-	ERR_FAIL_COND_MSG(!generate_remap_func || !remap_vertex_func || !remap_index_func,
-		"Meshoptimizer library is not initialized.");
-
-	Vector<uint32_t> remap;
-	remap.resize(r_vertices.size());
-	uint32_t new_vertex_count = generate_remap_func(remap.ptrw(), (unsigned int*)r_indices.ptr(),
-		r_indices.size(), r_vertices.ptr(), r_vertices.size(), sizeof(Vector3));
-	remap_vertex_func(
-		r_vertices.ptrw(), r_vertices.ptr(), r_vertices.size(), sizeof(Vector3), remap.ptr());
-	r_vertices.resize(new_vertex_count);
-	remap_index_func((unsigned int*)r_indices.ptrw(), (unsigned int*)r_indices.ptr(),
-		r_indices.size(), remap.ptr());
-
-	HashSet<Vector3i> found_triangles;
-	int* idx_ptr = r_indices.ptrw();
-
-	int filtered_indices_count = 0;
-	for (int i = 0; i < r_indices.size() / 3; i++) {
-		const int* tri = idx_ptr + (i * 3);
-
-		if (tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0]) {
-			continue;
-		}
-
-		int t0 = tri[0], t1 = tri[1], t2 = tri[2];
-		if (t0 > t1) SWAP(t0, t1);
-		if (t1 > t2) SWAP(t1, t2);
-		if (t0 > t1) SWAP(t0, t1);
-		Vector3i tri_key(t0, t1, t2);
-
-		if (found_triangles.has(tri_key)) {
-			continue;
-		}
-
-		if (i != filtered_indices_count) {
-			memcpy(idx_ptr + (filtered_indices_count * 3), tri, sizeof(int) * 3);
-		}
-
-		found_triangles.insert(tri_key);
-		filtered_indices_count++;
-	}
-	r_indices.resize(filtered_indices_count * 3);
-}
-
-bool SurfaceTool::Vertex::operator==(const Vertex& p_vertex) const
-{
-	if (vertex != p_vertex.vertex) {
-		return false;
-	}
-
-	if (uv != p_vertex.uv) {
-		return false;
-	}
-
-	if (uv2 != p_vertex.uv2) {
-		return false;
-	}
-
-	if (normal != p_vertex.normal) {
-		return false;
-	}
-
-	if (tangent != p_vertex.tangent) {
-		return false;
-	}
-
-	if (color != p_vertex.color) {
-		return false;
-	}
-
-	if (bones.size() != p_vertex.bones.size()) {
-		return false;
-	}
-
-	for (int i = 0; i < bones.size(); i++) {
-		if (bones[i] != p_vertex.bones[i]) {
-			return false;
-		}
-	}
-
-	for (int i = 0; i < weights.size(); i++) {
-		if (weights[i] != p_vertex.weights[i]) {
-			return false;
-		}
-	}
-
-	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
-		if (custom[i] != p_vertex.custom[i]) {
-			return false;
-		}
-	}
-
-	if (smooth_group != p_vertex.smooth_group) {
-		return false;
-	}
-
-	return true;
-}
-
-uint32_t SurfaceTool::Vertex::hash() const
-{
-	uint32_t h =
-		hash_djb2_buffer((const uint8_t*)bones.ptr(), bones.size() * sizeof(int));
-	h = hash_djb2_buffer(
-		(const uint8_t*)weights.ptr(), weights.size() * sizeof(float), h);
-
-	const int64_t length =
-		(int64_t)&vertex - (int64_t)&smooth_group + sizeof(vertex);
-	const void* key = &smooth_group;
-	h = hash_murmur3_buffer(key, length, h);
-	return h;
-}
-
-
-void SurfaceTool::begin(Mesh::PrimitiveType p_primitive)
-{
-	clear();
-
-	primitive = p_primitive;
-	begun = true;
-	first = true;
-}
-
-void SurfaceTool::add_vertex(const Vector3& p_vertex)
-{
-	ERR_FAIL_COND(!begun);
-
-	Vertex vtx;
-	vtx.vertex = p_vertex;
-	vtx.color = last_color;
-	vtx.normal = last_normal;
-	vtx.uv = last_uv;
-	vtx.uv2 = last_uv2;
-	vtx.weights = last_weights;
-	vtx.bones = last_bones;
-	vtx.tangent = last_tangent;
-	vtx.smooth_group = last_smooth_group;
-
-	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
-		vtx.custom[i] = last_custom[i];
-	}
-
-	const int expected_vertices = skin_weights == SKIN_8_WEIGHTS ? 8 : 4;
-
-	if ((format & Mesh::ARRAY_FORMAT_WEIGHTS || format & Mesh::ARRAY_FORMAT_BONES) &&
-		(vtx.weights.size() != expected_vertices || vtx.bones.size() != expected_vertices)) {
-		// ensure vertices are the expected amount
-		ERR_FAIL_COND(vtx.weights.size() != vtx.bones.size());
-		if (vtx.weights.size() < expected_vertices) {
-			// less than required, fill
-			for (int i = vtx.weights.size(); i < expected_vertices; i++) {
-				vtx.weights.push_back(0);
-				vtx.bones.push_back(0);
-			}
-		}
-		else if (vtx.weights.size() > expected_vertices) {
-			// more than required, sort, cap and normalize.
-			Vector<Pair<float, int>> weights;
-			for (int i = 0; i < vtx.weights.size(); i++) {
-				weights.push_back(Pair<float, int>(vtx.weights[i], vtx.bones[i]));
-			}
-
-			// sort
-			weights.sort();
-			// cap
-			weights.resize(expected_vertices);
-			// renormalize
-			float total = 0.0;
-			for (int i = 0; i < expected_vertices; i++) {
-				total += weights[i].first;
-			}
-
-			vtx.weights.resize(expected_vertices);
-			vtx.bones.resize(expected_vertices);
-
-			for (int i = 0; i < expected_vertices; i++) {
-				if (total > 0) {
-					vtx.weights.write[i] = weights[i].first / total;
-				}
-				else {
-					vtx.weights.write[i] = 0;
-				}
-				vtx.bones.write[i] = weights[i].second;
-			}
-		}
-	}
-
-	vertex_array.push_back(vtx);
-	first = false;
-
-	format |= Mesh::ARRAY_FORMAT_VERTEX;
-}
-
-void SurfaceTool::set_color(Color p_color)
-{
-	ERR_FAIL_COND(!begun);
-
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_COLOR));
-
-	format |= Mesh::ARRAY_FORMAT_COLOR;
-	last_color = p_color;
-}
-
-void SurfaceTool::set_normal(const Vector3& p_normal)
-{
-	ERR_FAIL_COND(!begun);
-
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_NORMAL));
-
-	format |= Mesh::ARRAY_FORMAT_NORMAL;
-	last_normal = p_normal;
-}
-
-void SurfaceTool::set_tangent(const Plane& p_tangent)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TANGENT));
-
-	format |= Mesh::ARRAY_FORMAT_TANGENT;
-	last_tangent = Vector4(p_tangent.normal.x, p_tangent.normal.y, p_tangent.normal.z, p_tangent.d);
-}
-
-void SurfaceTool::set_uv(const Vector2& p_uv)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TEX_UV));
-
-	format |= Mesh::ARRAY_FORMAT_TEX_UV;
-	last_uv = p_uv;
-}
-
-void SurfaceTool::set_uv2(const Vector2& p_uv2)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_TEX_UV2));
-
-	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
-	last_uv2 = p_uv2;
-}
-
-void SurfaceTool::set_custom(int p_channel_index, const Color& p_custom)
-{
-	ERR_FAIL_INDEX(p_channel_index, RSE::ARRAY_CUSTOM_COUNT);
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(last_custom_format[p_channel_index] == CUSTOM_MAX);
-	static const uint32_t mask[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0,
-		Mesh::ARRAY_FORMAT_CUSTOM1, Mesh::ARRAY_FORMAT_CUSTOM2, Mesh::ARRAY_FORMAT_CUSTOM3};
-	ERR_FAIL_COND(!first && !(format & mask[p_channel_index]));
-
-	if (first) {
-		format |= mask[p_channel_index];
-	}
-	last_custom[p_channel_index] = p_custom;
-}
-
-void SurfaceTool::set_bones(const Vector<int>& p_bones)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_BONES));
-
-	format |= Mesh::ARRAY_FORMAT_BONES;
-	if (skin_weights == SKIN_8_WEIGHTS) {
-		format |= Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
-	}
-	last_bones = p_bones;
-}
-
-void SurfaceTool::set_weights(const Vector<float>& p_weights)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(!first && !(format & Mesh::ARRAY_FORMAT_WEIGHTS));
-
-	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
-	if (skin_weights == SKIN_8_WEIGHTS) {
-		format |= Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
-	}
-	last_weights = p_weights;
-}
-
-void SurfaceTool::set_smooth_group(uint32_t p_group) { last_smooth_group = p_group; }
-
-void SurfaceTool::add_triangle_fan(const Vector<Vector3>& p_vertices, const Vector<Vector2>& p_uvs,
-	const Vector<Color>& p_colors, const Vector<Vector2>& p_uv2s, const Vector<Vector3>& p_normals,
-	const Vector<Plane>& p_tangents)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
-	ERR_FAIL_COND(p_vertices.size() < 3);
-
-#define ADD_POINT(n)                                                                               \
-	{                                                                                              \
-		if (p_colors.size() > n)                                                                   \
-			set_color(p_colors[n]);                                                                \
-		if (p_uvs.size() > n)                                                                      \
-			set_uv(p_uvs[n]);                                                                      \
-		if (p_uv2s.size() > n)                                                                     \
-			set_uv2(p_uv2s[n]);                                                                    \
-		if (p_normals.size() > n)                                                                  \
-			set_normal(p_normals[n]);                                                              \
-		if (p_tangents.size() > n)                                                                 \
-			set_tangent(p_tangents[n]);                                                            \
-		add_vertex(p_vertices[n]);                                                                 \
-	}
-
-	for (int i = 0; i < p_vertices.size() - 2; i++) {
-		ADD_POINT(0);
-		ADD_POINT(i + 1);
-		ADD_POINT(i + 2);
-	}
-
-#undef ADD_POINT
-}
-
-void SurfaceTool::add_index(int p_index)
-{
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_COND(p_index < 0);
-
-	format |= Mesh::ARRAY_FORMAT_INDEX;
-	index_array.push_back(p_index);
-}
-
-void SurfaceTool::index()
-{
-	if (index_array.size()) {
-		return; // already indexed
-	}
-
-	AHashMap<Vertex&, int> indices = vertex_array.size();
-
-	uint32_t new_size = 0;
-	for (Vertex& vertex : vertex_array) {
-		int* idxptr = indices.getptr(vertex);
-		int idx;
-		if (!idxptr) {
-			idx = indices.size();
-			vertex_array[new_size] = vertex;
-			indices.insert_new(vertex_array[new_size], idx);
-			new_size++;
-		}
-		else {
-			idx = *idxptr;
-		}
-
-		index_array.push_back(idx);
-	}
-
-	vertex_array.resize(new_size);
-	format |= Mesh::ARRAY_FORMAT_INDEX;
-}
-
-void SurfaceTool::deindex()
-{
-	if (index_array.is_empty()) {
-		return; // nothing to deindex
-	}
-
-	LocalVector<Vertex> old_vertex_array(vertex_array);
-	vertex_array.clear();
-	for (const int& index : index_array) {
-		ERR_FAIL_COND(uint32_t(index) >= old_vertex_array.size());
-		vertex_array.push_back(old_vertex_array[index]);
-	}
-	format &= ~Mesh::ARRAY_FORMAT_INDEX;
-	index_array.clear();
-}
-
-const uint32_t SurfaceTool::custom_mask[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0,
-	Mesh::ARRAY_FORMAT_CUSTOM1, Mesh::ARRAY_FORMAT_CUSTOM2, Mesh::ARRAY_FORMAT_CUSTOM3};
-const uint32_t SurfaceTool::custom_shift[RSE::ARRAY_CUSTOM_COUNT] = {
-	Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT,
-	Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM3_SHIFT};
-
-void SurfaceTool::create_from(const Ref<Mesh>& p_existing, int p_surface)
-{
-	ERR_FAIL_COND_MSG(p_existing.is_null(),
-		"First argument in SurfaceTool::create_from() must be a valid object of type Mesh");
-
-	clear();
-	primitive = p_existing->surface_get_primitive_type(p_surface);
-	_create_list(p_existing, p_surface, &vertex_array, &index_array, format);
-	material = p_existing->surface_get_material(p_surface);
-
-	for (int j = 0; j < RSE::ARRAY_CUSTOM_COUNT; j++) {
-		if (format & custom_mask[j]) {
-			last_custom_format[j] =
-				(CustomFormat)((format >> custom_shift[j]) & RSE::ARRAY_FORMAT_CUSTOM_MASK);
-		}
-	}
-}
-
-void SurfaceTool::append_from(
-	const Ref<Mesh>& p_existing, int p_surface, const Transform3D& p_xform)
-{
-	ERR_FAIL_COND_MSG(p_existing.is_null(),
-		"First argument in SurfaceTool::append_from() must be a valid object of type Mesh");
-
-	if (vertex_array.is_empty()) {
-		primitive = p_existing->surface_get_primitive_type(p_surface);
-		format = 0;
-	}
-
-	uint64_t nformat = 0;
-	LocalVector<Vertex> nvertices;
-	LocalVector<int> nindices;
-	_create_list(p_existing, p_surface, &nvertices, &nindices, nformat);
-	format |= nformat;
-
-	for (int j = 0; j < RSE::ARRAY_CUSTOM_COUNT; j++) {
-		if (format & custom_mask[j]) {
-			CustomFormat new_format =
-				(CustomFormat)((format >> custom_shift[j]) & RSE::ARRAY_FORMAT_CUSTOM_MASK);
-			last_custom_format[j] = new_format;
-		}
-	}
-	int vfrom = vertex_array.size();
-	float flip = p_xform.basis.determinant() < 0 ? -1.0f : 1.0f;
-
-	for (Vertex& v : nvertices) {
-		v.vertex = p_xform.xform(v.vertex);
-		if (nformat & RSE::ARRAY_FORMAT_NORMAL) {
-			v.normal = p_xform.basis.xform(v.normal);
-		}
-		if (nformat & RSE::ARRAY_FORMAT_TANGENT) {
-			Vector3 tangent = p_xform.basis.xform(Vector3(v.tangent.x, v.tangent.y, v.tangent.z));
-			v.tangent = Vector4(tangent.x, tangent.y, tangent.z, v.tangent.w * flip);
-		}
-
-		vertex_array.push_back(v);
-	}
-
-	for (const int& index : nindices) {
-		int dst_index = index + vfrom;
-		index_array.push_back(dst_index);
-	}
-	if (index_array.size() % 3) {
-		WARN_PRINT("SurfaceTool: Index array not a multiple of 3.");
-	}
-}
-
-using TangentVertex = SurfaceTool::TangentVertex;
-
-static void _propagate_tangents_or_split(LocalVector<SurfaceTool::Vertex>& r_vertex_array,
-	LocalVector<int>& r_index_array, const float* p_tangents, bool p_split)
-{
-	// Seed each vertex with one of its corner tangents; the loop below fixes any mismatches.
-	for (size_t i = 0; i < r_index_array.size(); i++) {
-		Vector4 tangent(p_tangents[i * 4 + 0], p_tangents[i * 4 + 1], p_tangents[i * 4 + 2],
-			p_tangents[i * 4 + 3]);
-		r_vertex_array[r_index_array[i]].tangent = Vector4(p_tangents[i * 4 + 0],
-			p_tangents[i * 4 + 1], p_tangents[i * 4 + 2], p_tangents[i * 4 + 3]);
-	}
-
-	if (!p_split) {
-		return;
-	}
-
-	LocalVector<uint32_t> splits;
-	splits.resize(r_vertex_array.size());
-	memset(splits.ptr(), -1, splits.size() * sizeof(uint32_t)); // ~0u means "no split copy"
-
-	for (size_t i = 0; i < r_index_array.size(); i++) {
-		// Walk the chain of split copies looking for a vertex whose tangent matches.
-		Vector4 tangent(p_tangents[i * 4 + 0], p_tangents[i * 4 + 1], p_tangents[i * 4 + 2],
-			p_tangents[i * 4 + 3]);
-		uint32_t v = r_index_array[i];
-		while (v != ~0u && r_vertex_array[v].tangent != tangent) {
-			v = splits[v];
-		}
-
-		// No match in chain: append a new split copy with the target tangent and chain it.
-		if (v == ~0u) {
-			v = r_vertex_array.size();
-			r_vertex_array.push_back(r_vertex_array[r_index_array[i]]);
-			r_vertex_array[v].tangent = tangent;
-			splits.push_back(splits[r_index_array[i]]);
-			splits[r_index_array[i]] = v;
-		}
-
-		r_index_array[i] = int(v);
-	}
-}
-
-void SurfaceTool::_generate_tangents_bind() { generate_tangents(/*split*/ false); }
-
-void SurfaceTool::generate_tangents(bool p_split)
-{
-	ERR_FAIL_COND_MSG(!generate_tangents_func, "Meshoptimizer library is not initialized.");
-	ERR_FAIL_COND_MSG(
-		!(format & Mesh::ARRAY_FORMAT_TEX_UV), "UVs are required to generate tangents.");
-	ERR_FAIL_COND(!(format & Mesh::ARRAY_FORMAT_NORMAL));
-	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
-
-	if (vertex_array.is_empty()) {
-		format |= Mesh::ARRAY_FORMAT_TANGENT;
-		return;
-	}
-
-	size_t corner_count = index_array.size() > 0 ? index_array.size() : vertex_array.size();
-	ERR_FAIL_COND(corner_count % 3 != 0);
-
-	// We can't operate on SurfaceTool::Vertex directly because in double-precision builds, vectors
-	// use double components So we convert the inputs to single precision floats before generating
-	// tangents.
-	LocalVector<TangentVertex> tangent_vertices;
-	tangent_vertices.resize(vertex_array.size());
-
-	for (size_t i = 0; i < vertex_array.size(); i++) {
-		const Vertex& vertex = vertex_array[i];
-		TangentVertex& tangent_vertex = tangent_vertices[i];
-
-		tangent_vertex.position[0] = vertex.vertex.x;
-		tangent_vertex.position[1] = vertex.vertex.y;
-		tangent_vertex.position[2] = vertex.vertex.z;
-		tangent_vertex.normal[0] = vertex.normal.x;
-		tangent_vertex.normal[1] = vertex.normal.y;
-		tangent_vertex.normal[2] = vertex.normal.z;
-		tangent_vertex.uv[0] = vertex.uv.x;
-		tangent_vertex.uv[1] = vertex.uv.y;
-	}
-
-	const TangentVertex* vertices = tangent_vertices.ptr();
-
-	LocalVector<float> tangents;
-	tangents.resize(corner_count * 4);
-
-	generate_tangents_func(tangents.ptr(),
-		index_array.size() > 0 ? reinterpret_cast<const unsigned int*>(index_array.ptr()) : nullptr,
-		corner_count, vertices->position, tangent_vertices.size(), sizeof(TangentVertex),
-		vertices->normal, sizeof(TangentVertex), vertices->uv, sizeof(TangentVertex), 0);
-
-	if (index_array.size() > 0) {
-		_propagate_tangents_or_split(vertex_array, index_array, tangents.ptr(), p_split);
-	}
-	else {
-		for (size_t i = 0; i < corner_count; i++) {
-			Vector4 tangent(
-				tangents[i * 4 + 0], tangents[i * 4 + 1], tangents[i * 4 + 2], tangents[i * 4 + 3]);
-			vertex_array[i].tangent = tangent;
-		}
-	}
-
-	format |= Mesh::ARRAY_FORMAT_TANGENT;
-}
-
-void SurfaceTool::generate_normals(bool p_flip)
-{
-	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
-
-	bool was_indexed = index_array.size();
-
-	deindex();
-
-	ERR_FAIL_COND((vertex_array.size() % 3) != 0);
-
-	AHashMap<SmoothGroupVertex, Vector3> smooth_hash = vertex_array.size();
-
-	for (uint32_t vi = 0; vi < vertex_array.size(); vi += 3) {
-		Vertex* v = &vertex_array[vi];
-
-		Vector3 normal;
-		if (!p_flip) {
-			normal = Plane(v[0].vertex, v[1].vertex, v[2].vertex).normal;
-		}
-		else {
-			normal = Plane(v[2].vertex, v[1].vertex, v[0].vertex).normal;
-		}
-
-		for (int i = 0; i < 3; i++) {
-			// Add face normal to smooth vertex influence if vertex is member of a smoothing group
-			if (v[i].smooth_group != UINT32_MAX) {
-				SmoothGroupVertex sgv(v[i].vertex, v[i].smooth_group);
-				Vector3* lv = smooth_hash.getptr(sgv);
-				if (!lv) {
-					smooth_hash.insert_new(sgv, normal);
-				}
-				else {
-					(*lv) += normal;
-				}
-			}
-			else {
-				v[i].normal = normal;
-			}
-		}
-	}
-
-	for (Vertex& vertex : vertex_array) {
-		if (vertex.smooth_group != UINT32_MAX) {
-			Vector3* lv = smooth_hash.getptr(SmoothGroupVertex(vertex.vertex, vertex.smooth_group));
-			if (!lv) {
-				vertex.normal = Vector3();
-			}
-			else {
-				vertex.normal = lv->normalized();
-			}
-		}
-	}
-
-	format |= Mesh::ARRAY_FORMAT_NORMAL;
-
-	if (was_indexed) {
-		index();
-	}
-}
-
-void SurfaceTool::set_material(const Ref<Material>& p_material) { material = p_material; }
-
-Ref<Material> SurfaceTool::get_material() const { return material; }
-
-void SurfaceTool::clear()
-{
-	begun = false;
-	primitive = Mesh::PRIMITIVE_LINES;
-	format = 0;
-	last_bones.clear();
-	last_weights.clear();
-	index_array.clear();
-	vertex_array.clear();
-	material.unref();
-	last_smooth_group = 0;
-	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
-		last_custom_format[i] = CUSTOM_MAX;
-	}
-	skin_weights = SKIN_4_WEIGHTS;
-}
-
-void SurfaceTool::set_skin_weight_count(SkinWeightCount p_weights)
-{
-	ERR_FAIL_COND(begun);
-	skin_weights = p_weights;
-}
-
-SurfaceTool::SkinWeightCount SurfaceTool::get_skin_weight_count() const { return skin_weights; }
-
-void SurfaceTool::set_custom_format(int p_channel_index, CustomFormat p_format)
-{
-	ERR_FAIL_INDEX(p_channel_index, RSE::ARRAY_CUSTOM_COUNT);
-	ERR_FAIL_COND(!begun);
-	ERR_FAIL_INDEX(p_format, CUSTOM_MAX + 1);
-	last_custom_format[p_channel_index] = p_format;
-}
-
-Mesh::PrimitiveType SurfaceTool::get_primitive_type() const { return primitive; }
-
-SurfaceTool::CustomFormat SurfaceTool::get_custom_format(int p_channel_index) const
-{
-	ERR_FAIL_INDEX_V(p_channel_index, RSE::ARRAY_CUSTOM_COUNT, CUSTOM_MAX);
-	return last_custom_format[p_channel_index];
-}
-
-void SurfaceTool::optimize_indices_for_cache()
-{
-	ERR_FAIL_NULL(optimize_vertex_cache_func);
-	ERR_FAIL_COND(index_array.is_empty());
-	ERR_FAIL_COND(primitive != Mesh::PRIMITIVE_TRIANGLES);
-	ERR_FAIL_COND(index_array.size() % 3 != 0);
-
-	LocalVector<int> old_index_array(index_array);
-	memset(index_array.ptr(), 0, index_array.size() * sizeof(int));
-	optimize_vertex_cache_func((unsigned int*)index_array.ptr(),
-		(unsigned int*)old_index_array.ptr(), old_index_array.size(), vertex_array.size());
-}
-
-AABB SurfaceTool::get_aabb() const
-{
-	ERR_FAIL_COND_V(vertex_array.is_empty(), AABB());
-
-	AABB aabb;
-	for (uint32_t i = 0; i < vertex_array.size(); i++) {
-		if (i == 0) {
-			aabb.position = vertex_array[i].vertex;
-		}
-		else {
-			aabb.expand_to(vertex_array[i].vertex);
-		}
-	}
-
-	return aabb;
-}
-
-Vector<int> SurfaceTool::generate_lod(float p_threshold, int p_target_index_count)
-{
-	WARN_DEPRECATED_MSG(
-		R"*(The "SurfaceTool.generate_lod()" method is deprecated. Consider using "ImporterMesh.generate_lods()" instead.)*");
-
-	Vector<int> lod;
-
-	ERR_FAIL_NULL_V(simplify_func, lod);
-	ERR_FAIL_COND_V(p_target_index_count < 0, lod);
-	ERR_FAIL_COND_V(vertex_array.is_empty(), lod);
-	ERR_FAIL_COND_V(index_array.is_empty(), lod);
-	ERR_FAIL_COND_V(index_array.size() % 3 != 0, lod);
-	ERR_FAIL_COND_V(index_array.size() < (unsigned int)p_target_index_count, lod);
-
-	lod.resize(index_array.size());
-	LocalVector<float> vertices; // uses floats
-	vertices.resize(vertex_array.size() * 3);
-	for (uint32_t i = 0; i < vertex_array.size(); i++) {
-		vertices[i * 3 + 0] = vertex_array[i].vertex.x;
-		vertices[i * 3 + 1] = vertex_array[i].vertex.y;
-		vertices[i * 3 + 2] = vertex_array[i].vertex.z;
-	}
-
-	float error;
-	const int simplify_options = SIMPLIFY_LOCK_BORDER;
-	uint32_t index_count = simplify_func((unsigned int*)lod.ptrw(),
-		(unsigned int*)index_array.ptr(), index_array.size(), vertices.ptr(), vertex_array.size(),
-		sizeof(float) * 3, p_target_index_count, p_threshold, simplify_options, &error);
-	ERR_FAIL_COND_V(index_count == 0, lod);
-	lod.resize(index_count);
-
-	return lod;
-}
-
-SurfaceTool::SurfaceTool()
-{
-	for (int i = 0; i < RSE::ARRAY_CUSTOM_COUNT; i++) {
-		last_custom_format[i] = CUSTOM_MAX;
-	}
-}
-
-void SurfaceTool::_create_list(Ref<Mesh> const&, int, LocalVector<SurfaceTool::Vertex, unsigned int, false, false>*, LocalVector<int, unsigned int, false, false>*, unsigned long&) {}
-
-Ref<ArrayMesh> SurfaceTool::commit(Ref<ArrayMesh> const&, unsigned long) {}
-
-#ifdef EQ_VERTEX_DIST
-#undef EQ_VERTEX_DIST
-#endif
+// Primitive mesh methods.
 
 #if !defined(_3D_DISABLED)
-#include "servers/display/display_server.hh"
-
 #include <thirdparty/misc/polypartition.h>
-
-#include "servers/display/display_server.hh"
 
 #define PADDING_REF_SIZE 1024.0
 
@@ -5330,15 +5332,46 @@ bool Mesh::is_uppercase() const { return _get_text_state().uppercase; }
 #undef PADDING_REF_SIZE
 #endif
 
-// --- importer_mesh.cpp ---
+// ---------------------------------------------------------------------------
+// ImporterMesh
+// ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
+template <typename T>
+static Vector<T> _remap_array(
+	Vector<T> p_array, const Vector<uint32_t>& p_remap, uint32_t p_vertex_count)
+{
+	ERR_FAIL_COND_V(p_array.size() % p_remap.size() != 0, p_array);
+	int num_elements = p_array.size() / p_remap.size();
+	T* data = p_array.ptrw();
+	SurfaceTool::remap_vertex_func(
+		data, data, p_remap.size(), sizeof(T) * num_elements, p_remap.ptr());
+	p_array.resize(p_vertex_count * num_elements);
+	return p_array;
+}
 
-#ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // PHYSICS_3D_DISABLED
+#define VERTEX_SKIN_FUNC(                                                                          \
+	bone_count, vert_idx, read_array, write_array, transform_array, bone_array, weight_array)      \
+	Vector3 transformed_vert;                                                                      \
+	for (unsigned int weight_idx = 0; weight_idx < bone_count; weight_idx++) {                     \
+		int bone_idx = bone_array[vert_idx * bone_count + weight_idx];                             \
+		float w = weight_array[vert_idx * bone_count + weight_idx];                                \
+		if (w < FLT_EPSILON) {                                                                     \
+			continue;                                                                              \
+		}                                                                                          \
+		ERR_FAIL_INDEX(bone_idx, static_cast<int>(transform_array.size()));                        \
+		transformed_vert += transform_array[bone_idx].xform(read_array[vert_idx]) * w;             \
+	}                                                                                              \
+	write_array[vert_idx] = transformed_vert;
 
-#include <cfloat> // FLT_EPSILON
+extern bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float* p_vertices,
+	const float* p_normals, int p_vertex_count, const int* p_indices, int p_index_count,
+	const uint8_t* p_cache_data, bool* r_use_cache, uint8_t** r_mesh_cache, int* r_mesh_cache_size,
+	float** r_uv, int** r_vertex, int* r_vertex_count, int** r_index, int* r_index_count,
+	int* r_size_hint_x, int* r_size_hint_y);
+
+static const uint32_t custom_shift[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT,
+	Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT,
+	Mesh::ARRAY_FORMAT_CUSTOM3_SHIFT};
 
 String ImporterMesh::validate_blend_shape_name(const String& p_name)
 {
@@ -5426,33 +5459,6 @@ void ImporterMesh::set_surface_material(int p_surface, const Ref<Material>& p_ma
 	std::get<3>(surfaces.write[p_surface]) = p_material;
 	mesh.unref();
 }
-
-template <typename T>
-static Vector<T> _remap_array(
-	Vector<T> p_array, const Vector<uint32_t>& p_remap, uint32_t p_vertex_count)
-{
-	ERR_FAIL_COND_V(p_array.size() % p_remap.size() != 0, p_array);
-	int num_elements = p_array.size() / p_remap.size();
-	T* data = p_array.ptrw();
-	SurfaceTool::remap_vertex_func(
-		data, data, p_remap.size(), sizeof(T) * num_elements, p_remap.ptr());
-	p_array.resize(p_vertex_count * num_elements);
-	return p_array;
-}
-
-#define VERTEX_SKIN_FUNC(                                                                          \
-	bone_count, vert_idx, read_array, write_array, transform_array, bone_array, weight_array)      \
-	Vector3 transformed_vert;                                                                      \
-	for (unsigned int weight_idx = 0; weight_idx < bone_count; weight_idx++) {                     \
-		int bone_idx = bone_array[vert_idx * bone_count + weight_idx];                             \
-		float w = weight_array[vert_idx * bone_count + weight_idx];                                \
-		if (w < FLT_EPSILON) {                                                                     \
-			continue;                                                                              \
-		}                                                                                          \
-		ERR_FAIL_INDEX(bone_idx, static_cast<int>(transform_array.size()));                        \
-		transformed_vert += transform_array[bone_idx].xform(read_array[vert_idx]) * w;             \
-	}                                                                                              \
-	write_array[vert_idx] = transformed_vert;
 
 bool ImporterMesh::has_mesh() const { return mesh.is_valid(); }
 
@@ -5583,17 +5589,6 @@ Ref<NavigationMesh> ImporterMesh::create_navigation_mesh()
 	return nm;
 }
 
-extern bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float* p_vertices,
-	const float* p_normals, int p_vertex_count, const int* p_indices, int p_index_count,
-	const uint8_t* p_cache_data, bool* r_use_cache, uint8_t** r_mesh_cache, int* r_mesh_cache_size,
-	float** r_uv, int** r_vertex, int* r_vertex_count, int** r_index, int* r_index_count,
-	int* r_size_hint_x, int* r_size_hint_y);
-
-
-static const uint32_t custom_shift[RSE::ARRAY_CUSTOM_COUNT] = {Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT,
-	Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh::ARRAY_FORMAT_CUSTOM2_SHIFT,
-	Mesh::ARRAY_FORMAT_CUSTOM3_SHIFT};
-
 void ImporterMesh::set_lightmap_size_hint(const Size2i& p_size) { lightmap_size_hint = p_size; }
 
 Size2i ImporterMesh::get_lightmap_size_hint() const { return lightmap_size_hint; }
@@ -5614,15 +5609,9 @@ Ref<ImporterMesh> ImporterMesh::from_mesh(Ref<Mesh> const&)
 #undef VERTEX_SKIN_FUNC
 #endif
 
-// --- mesh_library.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh" // IWYU pragma: keep // Needed to bind RSE enums.
-
-#ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // PHYSICS_3D_DISABLED
+// ---------------------------------------------------------------------------
+// MeshLibrary
+// ---------------------------------------------------------------------------
 
 bool MeshLibrary::_validate_index(int p_idx)
 {
@@ -5822,9 +5811,9 @@ void MeshLibrary::create_item(int p_item) { item_map[p_item] = make_item(); }
 
 void MeshLibrary::clear() {}
 
-// --- skin.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Skin
+// ---------------------------------------------------------------------------
 
 void Skin::set_bind_count(int p_size)
 {
@@ -5882,30 +5871,10 @@ void Skin::reset_state() { clear_binds(); }
 void Skin::set_bind_name(int p_index, const String& p_name) {}
 
 #endif // !defined(_3D_DISABLED)
-// --- color_palette.cpp ---
 
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
-
-/*************************************************************************/
-/*  Font                                                                 */
-/*************************************************************************/
-
-bool Font::_is_base_cyclic(const Ref<Font>& p_f, int p_depth) const
-{
-	ERR_FAIL_COND_V(p_depth > MAX_FALLBACK_DEPTH, true);
-	if (p_f.is_null()) {
-		return false;
-	}
-	if (p_f == this) {
-		return true;
-	}
-	if (p_f->kind == KIND_VARIATION || p_f->kind == KIND_SYSTEM) {
-		return _is_base_cyclic(p_f->get_base_font(), p_depth + 1);
-	}
-	return false;
-}
+// ---------------------------------------------------------------------------
+// Font
+// ---------------------------------------------------------------------------
 
 static float _measure_glyph_run(
 	const RID& p_font_rid, const String& p_text, int p_font_size, int p_len)
@@ -5927,6 +5896,97 @@ static float _measure_glyph_run(
 		prev_glyph = glyph;
 	}
 	return total_w;
+}
+
+// OEM encoding mapping for 0x80..0xFF range.
+static const char32_t _oem_to_unicode[][129] = {
+	U"\u20ac\ufffe\u201a\ufffe\u201e\u2026\u2020\u2021\ufffe\u2030\u0160\u2039\u015a\u0164\u017d"
+	U"\u0179\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\u0161\u203a\u015b\u0165"
+	U"\u017e\u017a\xa0\u02c7\u02d8\u0141\xa4\u0104\xa6\xa7\xa8\xa9\u015e\xab\xac\xad\xae\u017b\xb0"
+	U"\xb1\u02db\u0142\xb4\xb5\xb6\xb7\xb8\u0105\u015f\xbb\u013d\u02dd\u013e\u017c\u0154\xc1\xc2"
+	U"\u0102\xc4\u0139\u0106\xc7\u010c\xc9\u0118\xcb\u011a\xcd\xce\u010e\u0110\u0143\u0147\xd3\xd4"
+	U"\u0150\xd6\xd7\u0158\u016e\xda\u0170\xdc\xdd\u0162\xdf\u0155\xe1\xe2\u0103\xe4\u013a\u0107"
+	U"\xe7\u010d\xe9\u0119\xeb\u011b\xed\xee\u010f\u0111\u0144\u0148\xf3\xf4\u0151\xf6\xf7\u0159"
+	U"\u016f\xfa\u0171\xfc\xfd\u0163\u02d9", // 1250 - Latin 2
+	U"\u0402\u0403\u201a\u0453\u201e\u2026\u2020\u2021\u20ac\u2030\u0409\u2039\u040a\u040c\u040b"
+	U"\u040f\u0452\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\u0459\u203a\u045a\u045c"
+	U"\u045b\u045f\xa0\u040e\u045e\u0408\xa4\u0490\xa6\xa7\u0401\xa9\u0404\xab\xac\xad\xae\u0407"
+	U"\xb0\xb1\u0406\u0456\u0491\xb5\xb6\xb7\u0451\u2116\u0454\xbb\u0458\u0405\u0455\u0457\u0410"
+	U"\u0411\u0412\u0413\u0414\u0415\u0416\u0417\u0418\u0419\u041a\u041b\u041c\u041d\u041e\u041f"
+	U"\u0420\u0421\u0422\u0423\u0424\u0425\u0426\u0427\u0428\u0429\u042a\u042b\u042c\u042d\u042e"
+	U"\u042f\u0430\u0431\u0432\u0433\u0434\u0435\u0436\u0437\u0438\u0439\u043a\u043b\u043c\u043d"
+	U"\u043e\u043f\u0440\u0441\u0442\u0443\u0444\u0445\u0446\u0447\u0448\u0449\u044a\u044b\u044c"
+	U"\u044d\u044e\u044f", // 1251 - Cyrillic
+	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffe\u017d"
+	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffe"
+	U"\u017e\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
+	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca"
+	U"\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1"
+	U"\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8"
+	U"\xf9\xfa\xfb\xfc\xfd\xfe\xff", // 1252 - Latin 1
+	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\ufffe\u2030\ufffe\u2039\ufffe\ufffe\ufffe"
+	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\ufffe\u203a\ufffe\ufffe"
+	U"\ufffe\ufffe\xa0\u0385\u0386\xa3\xa4\xa5\xa6\xa7\xa8\xa9\ufffe\xab\xac\xad\xae\u2015\xb0\xb1"
+	U"\xb2\xb3\u0384\xb5\xb6\xb7\u0388\u0389\u038a\xbb\u038c\xbd\u038e\u038f\u0390\u0391\u0392"
+	U"\u0393\u0394\u0395\u0396\u0397\u0398\u0399\u039a\u039b\u039c\u039d\u039e\u039f\u03a0\u03a1"
+	U"\ufffe\u03a3\u03a4\u03a5\u03a6\u03a7\u03a8\u03a9\u03aa\u03ab\u03ac\u03ad\u03ae\u03af\u03b0"
+	U"\u03b1\u03b2\u03b3\u03b4\u03b5\u03b6\u03b7\u03b8\u03b9\u03ba\u03bb\u03bc\u03bd\u03be\u03bf"
+	U"\u03c0\u03c1\u03c2\u03c3\u03c4\u03c5\u03c6\u03c7\u03c8\u03c9\u03ca\u03cb\u03cc\u03cd\u03ce"
+	U"\ufffe", // 1253 - Greek
+	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffe\ufffe"
+	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffe"
+	U"\ufffe\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
+	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca"
+	U"\xcb\xcc\xcd\xce\xcf\u011e\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\u0130\u015e\xdf"
+	U"\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\u011f\xf1\xf2\xf3\xf4\xf5"
+	U"\xf6\xf7\xf8\xf9\xfa\xfb\xfc\u0131\u015f\xff", // 1254 - Turkish
+	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\ufffe\u2039\ufffe\ufffe\ufffe"
+	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\ufffe\u203a\ufffe\ufffe"
+	U"\ufffe\ufffe\xa0\xa1\xa2\xa3\u20aa\xa5\xa6\xa7\xa8\xa9\xd7\xab\xac\xad\xae\xaf\xb0\xb1\xb2"
+	U"\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xf7\xbb\xbc\xbd\xbe\xbf\u05b0\u05b1\u05b2\u05b3\u05b4\u05b5"
+	U"\u05b6\u05b7\u05b8\u05b9\ufffe\u05bb\u05bc\u05bd\u05be\u05bf\u05c0\u05c1\u05c2\u05c3\u05f0"
+	U"\u05f1\u05f2\u05f3\u05f4\ufffe\ufffe\ufffe\ufffe\ufffe\ufffe\ufffe\u05d0\u05d1\u05d2\u05d3"
+	U"\u05d4\u05d5\u05d6\u05d7\u05d8\u05d9\u05da\u05db\u05dc\u05dd\u05de\u05df\u05e0\u05e1\u05e2"
+	U"\u05e3\u05e4\u05e5\u05e6\u05e7\u05e8\u05e9\u05ea\ufffe\ufffe\u200e\u200f\ufffe", // 1255 -
+																					   // Hebrew
+	U"\u20ac\u067e\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0679\u2039\u0152\u0686\u0698"
+	U"\u0688\u06af\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u06a9\u2122\u0691\u203a\u0153\u200c"
+	U"\u200d\u06ba\xa0\u060c\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\u06be\xab\xac\xad\xae\xaf\xb0\xb1\xb2"
+	U"\xb3\xb4\xb5\xb6\xb7\xb8\xb9\u061b\xbb\xbc\xbd\xbe\u061f\u06c1\u0621\u0622\u0623\u0624\u0625"
+	U"\u0626\u0627\u0628\u0629\u062a\u062b\u062c\u062d\u062e\u062f\u0630\u0631\u0632\u0633\u0634"
+	U"\u0635\u0636\xd7\u0637\u0638\u0639\u063a\u0640\u0641\u0642\u0643\xe0\u0644\xe2\u0645\u0646"
+	U"\u0647\u0648\xe7\xe8\xe9\xea\xeb\u0649\u064a\xee\xef\u064b\u064c\u064d\u064e\xf4\u064f\u0650"
+	U"\xf7\u0651\xf9\u0652\xfb\xfc\u200e\u200f\u06d2", // 1256 - Arabic
+	U"\u20ac\ufffe\u201a\ufffe\u201e\u2026\u2020\u2021\ufffe\u2030\ufffe\u2039\ufffe\xa8\u02c7\xb8"
+	U"\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\ufffe\u203a\ufffe\xaf\u02db"
+	U"\ufffe\xa0\ufffe\xa2\xa3\xa4\ufffe\xa6\xa7\xd8\xa9\u0156\xab\xac\xad\xae\xc6\xb0\xb1\xb2\xb3"
+	U"\xb4\xb5\xb6\xb7\xf8\xb9\u0157\xbb\xbc\xbd\xbe\xe6\u0104\u012e\u0100\u0106\xc4\xc5\u0118"
+	U"\u0112\u010c\xc9\u0179\u0116\u0122\u0136\u012a\u013b\u0160\u0143\u0145\xd3\u014c\xd5\xd6\xd7"
+	U"\u0172\u0141\u015a\u016a\xdc\u017b\u017d\xdf\u0105\u012f\u0101\u0107\xe4\xe5\u0119\u0113"
+	U"\u010d\xe9\u017a\u0117\u0123\u0137\u012b\u013c\u0161\u0144\u0146\xf3\u014d\xf5\xf6\xf7\u0173"
+	U"\u0142\u015b\u016b\xfc\u017c\u017e\u02d9", // 1257 - Baltic
+	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\ufffe\u2039\u0152\ufffe\ufffe"
+	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\ufffe\u203a\u0153\ufffe"
+	U"\ufffe\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
+	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\u0102\xc4\xc5\xc6\xc7\xc8\xc9"
+	U"\xca\xcb\u0300\xcd\xce\xcf\u0110\xd1\u0309\xd3\xd4\u01a0\xd6\xd7\xd8\xd9\xda\xdb\xdc\u01af"
+	U"\u0303\xdf\xe0\xe1\xe2\u0103\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\u0301\xed\xee\xef\u0111\xf1"
+	U"\u0323\xf3\xf4\u01a1\xf6\xf7\xf8\xf9\xfa\xfb\xfc\u01b0\u20ab\xff", // 1258 - Vietnamese
+};
+
+bool Font::_is_base_cyclic(const Ref<Font>& p_f, int p_depth) const
+{
+	ERR_FAIL_COND_V(p_depth > MAX_FALLBACK_DEPTH, true);
+	if (p_f.is_null()) {
+		return false;
+	}
+	if (p_f == this) {
+		return true;
+	}
+	if (p_f->kind == KIND_VARIATION || p_f->kind == KIND_SYSTEM) {
+		return _is_base_cyclic(p_f->get_base_font(), p_depth + 1);
+	}
+	return false;
 }
 
 real_t Font::draw_char_outline(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
@@ -6676,84 +6736,6 @@ void Font::_convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_
 	set_texture_image(0, Vector2i(p_sz, p_ol), p_page, img_o);
 }
 
-/*************************************************************************/
-
-// OEM encoding mapping for 0x80..0xFF range.
-static const char32_t _oem_to_unicode[][129] = {
-	U"\u20ac\ufffe\u201a\ufffe\u201e\u2026\u2020\u2021\ufffe\u2030\u0160\u2039\u015a\u0164\u017d"
-	U"\u0179\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\u0161\u203a\u015b\u0165"
-	U"\u017e\u017a\xa0\u02c7\u02d8\u0141\xa4\u0104\xa6\xa7\xa8\xa9\u015e\xab\xac\xad\xae\u017b\xb0"
-	U"\xb1\u02db\u0142\xb4\xb5\xb6\xb7\xb8\u0105\u015f\xbb\u013d\u02dd\u013e\u017c\u0154\xc1\xc2"
-	U"\u0102\xc4\u0139\u0106\xc7\u010c\xc9\u0118\xcb\u011a\xcd\xce\u010e\u0110\u0143\u0147\xd3\xd4"
-	U"\u0150\xd6\xd7\u0158\u016e\xda\u0170\xdc\xdd\u0162\xdf\u0155\xe1\xe2\u0103\xe4\u013a\u0107"
-	U"\xe7\u010d\xe9\u0119\xeb\u011b\xed\xee\u010f\u0111\u0144\u0148\xf3\xf4\u0151\xf6\xf7\u0159"
-	U"\u016f\xfa\u0171\xfc\xfd\u0163\u02d9", // 1250 - Latin 2
-	U"\u0402\u0403\u201a\u0453\u201e\u2026\u2020\u2021\u20ac\u2030\u0409\u2039\u040a\u040c\u040b"
-	U"\u040f\u0452\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\u0459\u203a\u045a\u045c"
-	U"\u045b\u045f\xa0\u040e\u045e\u0408\xa4\u0490\xa6\xa7\u0401\xa9\u0404\xab\xac\xad\xae\u0407"
-	U"\xb0\xb1\u0406\u0456\u0491\xb5\xb6\xb7\u0451\u2116\u0454\xbb\u0458\u0405\u0455\u0457\u0410"
-	U"\u0411\u0412\u0413\u0414\u0415\u0416\u0417\u0418\u0419\u041a\u041b\u041c\u041d\u041e\u041f"
-	U"\u0420\u0421\u0422\u0423\u0424\u0425\u0426\u0427\u0428\u0429\u042a\u042b\u042c\u042d\u042e"
-	U"\u042f\u0430\u0431\u0432\u0433\u0434\u0435\u0436\u0437\u0438\u0439\u043a\u043b\u043c\u043d"
-	U"\u043e\u043f\u0440\u0441\u0442\u0443\u0444\u0445\u0446\u0447\u0448\u0449\u044a\u044b\u044c"
-	U"\u044d\u044e\u044f", // 1251 - Cyrillic
-	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffe\u017d"
-	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffe"
-	U"\u017e\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
-	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca"
-	U"\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1"
-	U"\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8"
-	U"\xf9\xfa\xfb\xfc\xfd\xfe\xff", // 1252 - Latin 1
-	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\ufffe\u2030\ufffe\u2039\ufffe\ufffe\ufffe"
-	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\ufffe\u203a\ufffe\ufffe"
-	U"\ufffe\ufffe\xa0\u0385\u0386\xa3\xa4\xa5\xa6\xa7\xa8\xa9\ufffe\xab\xac\xad\xae\u2015\xb0\xb1"
-	U"\xb2\xb3\u0384\xb5\xb6\xb7\u0388\u0389\u038a\xbb\u038c\xbd\u038e\u038f\u0390\u0391\u0392"
-	U"\u0393\u0394\u0395\u0396\u0397\u0398\u0399\u039a\u039b\u039c\u039d\u039e\u039f\u03a0\u03a1"
-	U"\ufffe\u03a3\u03a4\u03a5\u03a6\u03a7\u03a8\u03a9\u03aa\u03ab\u03ac\u03ad\u03ae\u03af\u03b0"
-	U"\u03b1\u03b2\u03b3\u03b4\u03b5\u03b6\u03b7\u03b8\u03b9\u03ba\u03bb\u03bc\u03bd\u03be\u03bf"
-	U"\u03c0\u03c1\u03c2\u03c3\u03c4\u03c5\u03c6\u03c7\u03c8\u03c9\u03ca\u03cb\u03cc\u03cd\u03ce"
-	U"\ufffe", // 1253 - Greek
-	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffe\ufffe"
-	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffe"
-	U"\ufffe\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
-	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca"
-	U"\xcb\xcc\xcd\xce\xcf\u011e\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\u0130\u015e\xdf"
-	U"\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\u011f\xf1\xf2\xf3\xf4\xf5"
-	U"\xf6\xf7\xf8\xf9\xfa\xfb\xfc\u0131\u015f\xff", // 1254 - Turkish
-	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\ufffe\u2039\ufffe\ufffe\ufffe"
-	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\ufffe\u203a\ufffe\ufffe"
-	U"\ufffe\ufffe\xa0\xa1\xa2\xa3\u20aa\xa5\xa6\xa7\xa8\xa9\xd7\xab\xac\xad\xae\xaf\xb0\xb1\xb2"
-	U"\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xf7\xbb\xbc\xbd\xbe\xbf\u05b0\u05b1\u05b2\u05b3\u05b4\u05b5"
-	U"\u05b6\u05b7\u05b8\u05b9\ufffe\u05bb\u05bc\u05bd\u05be\u05bf\u05c0\u05c1\u05c2\u05c3\u05f0"
-	U"\u05f1\u05f2\u05f3\u05f4\ufffe\ufffe\ufffe\ufffe\ufffe\ufffe\ufffe\u05d0\u05d1\u05d2\u05d3"
-	U"\u05d4\u05d5\u05d6\u05d7\u05d8\u05d9\u05da\u05db\u05dc\u05dd\u05de\u05df\u05e0\u05e1\u05e2"
-	U"\u05e3\u05e4\u05e5\u05e6\u05e7\u05e8\u05e9\u05ea\ufffe\ufffe\u200e\u200f\ufffe", // 1255 -
-																					   // Hebrew
-	U"\u20ac\u067e\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0679\u2039\u0152\u0686\u0698"
-	U"\u0688\u06af\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u06a9\u2122\u0691\u203a\u0153\u200c"
-	U"\u200d\u06ba\xa0\u060c\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\u06be\xab\xac\xad\xae\xaf\xb0\xb1\xb2"
-	U"\xb3\xb4\xb5\xb6\xb7\xb8\xb9\u061b\xbb\xbc\xbd\xbe\u061f\u06c1\u0621\u0622\u0623\u0624\u0625"
-	U"\u0626\u0627\u0628\u0629\u062a\u062b\u062c\u062d\u062e\u062f\u0630\u0631\u0632\u0633\u0634"
-	U"\u0635\u0636\xd7\u0637\u0638\u0639\u063a\u0640\u0641\u0642\u0643\xe0\u0644\xe2\u0645\u0646"
-	U"\u0647\u0648\xe7\xe8\xe9\xea\xeb\u0649\u064a\xee\xef\u064b\u064c\u064d\u064e\xf4\u064f\u0650"
-	U"\xf7\u0651\xf9\u0652\xfb\xfc\u200e\u200f\u06d2", // 1256 - Arabic
-	U"\u20ac\ufffe\u201a\ufffe\u201e\u2026\u2020\u2021\ufffe\u2030\ufffe\u2039\ufffe\xa8\u02c7\xb8"
-	U"\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\ufffe\u2122\ufffe\u203a\ufffe\xaf\u02db"
-	U"\ufffe\xa0\ufffe\xa2\xa3\xa4\ufffe\xa6\xa7\xd8\xa9\u0156\xab\xac\xad\xae\xc6\xb0\xb1\xb2\xb3"
-	U"\xb4\xb5\xb6\xb7\xf8\xb9\u0157\xbb\xbc\xbd\xbe\xe6\u0104\u012e\u0100\u0106\xc4\xc5\u0118"
-	U"\u0112\u010c\xc9\u0179\u0116\u0122\u0136\u012a\u013b\u0160\u0143\u0145\xd3\u014c\xd5\xd6\xd7"
-	U"\u0172\u0141\u015a\u016a\xdc\u017b\u017d\xdf\u0105\u012f\u0101\u0107\xe4\xe5\u0119\u0113"
-	U"\u010d\xe9\u017a\u0117\u0123\u0137\u012b\u013c\u0161\u0144\u0146\xf3\u014d\xf5\xf6\xf7\u0173"
-	U"\u0142\u015b\u016b\xfc\u017c\u017e\u02d9", // 1257 - Baltic
-	U"\u20ac\ufffe\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\ufffe\u2039\u0152\ufffe\ufffe"
-	U"\ufffe\ufffe\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\ufffe\u203a\u0153\ufffe"
-	U"\ufffe\u0178\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3"
-	U"\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\u0102\xc4\xc5\xc6\xc7\xc8\xc9"
-	U"\xca\xcb\u0300\xcd\xce\xcf\u0110\xd1\u0309\xd3\xd4\u01a0\xd6\xd7\xd8\xd9\xda\xdb\xdc\u01af"
-	U"\u0303\xdf\xe0\xe1\xe2\u0103\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\u0301\xed\xee\xef\u0111\xf1"
-	U"\u0323\xf3\xf4\u01a1\xf6\xf7\xf8\xf9\xfa\xfb\xfc\u01b0\u20ab\xff", // 1258 - Vietnamese
-};
-
 Error Font::load_bitmap_font(const String& p_path)
 {
 	return _load_bitmap_font(p_path, nullptr);
@@ -7411,8 +7393,6 @@ RID Font::_get_rid() const
 	return file_data.rids[0];
 }
 
-// --- font.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 real_t Font::_draw_char_bind_compat_104872(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
 	int p_font_size, const Color& p_modulate) const
@@ -7428,9 +7408,9 @@ real_t Font::_draw_char_outline_bind_compat_104872(RID p_canvas_item, const Poin
 
 #endif // DISABLE_DEPRECATED
 
-// --- text_line.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// TextLine
+// ---------------------------------------------------------------------------
 
 RID TextLine::get_rid() const { return rid; }
 
@@ -7728,8 +7708,6 @@ void TextLine::_shape() const {}
 
 TextLine::TextLine(String const&, Ref<Font> const&, int, String const&, TextServer::Direction, TextServer::Orientation) {}
 
-// --- text_line.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 void TextLine::_draw_bind_compat_104872(
 	RID p_canvas, const Vector2& p_pos, const Color& p_color) const
@@ -7747,9 +7725,9 @@ void TextLine::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-// --- navigation_mesh.cpp ---
-
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// NavigationMesh
+// ---------------------------------------------------------------------------
 
 NavigationMesh::NavigationMesh() :
 		cell_size(NavigationDefaults3D::NAV_MESH_CELL_SIZE),

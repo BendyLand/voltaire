@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rb_set.h                                                              */
+/*  rb_set.hh                                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -130,13 +130,6 @@ public:
 		return Iterator(nullptr);
 	}
 
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ Iterator find(const K &p_key) {
-		return Iterator(find(p_key));
-	}
-#endif
-
 	_FORCE_INLINE_ ConstIterator begin() const {
 		return ConstIterator(front());
 	}
@@ -144,12 +137,6 @@ public:
 		return ConstIterator(nullptr);
 	}
 
-#if 0
-	//to use when replacing find()
-	_FORCE_INLINE_ ConstIterator find(const K &p_key) const {
-		return ConstIterator(find(p_key));
-	}
-#endif
 private:
 	Element *_root = nullptr;
 #ifdef GLOBALNIL_DISABLED
@@ -376,7 +363,6 @@ private:
 		new_node->right = _nil;
 		new_node->left = _nil;
 		new_node->value = p_value;
-		//new_node->data=_data;
 
 		if (new_parent == _root || less(p_value, new_parent->value)) {
 			new_parent->left = new_node;

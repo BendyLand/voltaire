@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  media_openxr_servers.cpp                                              */
+/*  media_openxr_servers.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -56,12 +56,12 @@
 #include "scene/main/scene_tree.hh"
 
 #if !defined(XR_DISABLED)
-#include "servers/display/display_server.hh"
-// Inlined servers/xr/xr_server.compat.inc
+
+// ---------------------------------------------------------------------------
+// XRServer, XRVRS, XRPose & XRTracker
+// ---------------------------------------------------------------------------
+
 #ifndef DISABLE_DEPRECATED
-
-#include "servers/display/display_server.hh"
-
 void XRServer::_add_tracker_bind_compat_90645(const Ref<XRTracker>& p_tracker)
 {
 	add_tracker(p_tracker);
@@ -81,7 +81,6 @@ void XRServer::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 
 void XRServer::initialize()
@@ -736,6 +735,11 @@ XRTracker::~XRTracker()
 
 #include "core/version_generated.gen.h"
 
+
+// ---------------------------------------------------------------------------
+// XRInterface Backend State (MobileVR, WebXR, OpenXR)
+// ---------------------------------------------------------------------------
+
 #if defined(MODULE_MOBILE_VR_ENABLED)
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -751,7 +755,7 @@ XRTracker::~XRTracker()
    adding this as an example or base plate for more advanced interfaces.
 */
 
-// Plain C data record for sensor-fused mobile stereo VR state (XRInterface::KIND_MOBILE_VR).
+// Sensor-fused mobile stereo VR state (XRInterface::KIND_MOBILE_VR).
 struct XRInterface::MobileVRData
 {
 	bool initialized = false;
@@ -1014,11 +1018,11 @@ class TextureStorage;
 	The WebXR interface is a VR/AR interface that can be used on the web.
 */
 
-// Plain C data record for browser WebXR session, textures, and input source state (XRInterface::KIND_WEBXR).
+// Browser WebXR session, textures, and input source state (XRInterface::KIND_WEBXR).
 struct XRInterface::WebXRData
 {
 #ifdef WEB_ENABLED
-	// Plain C data record for a WebXR controller/touch/hand input source slot.
+	// WebXR controller/touch/hand input source slot.
 	struct InputSource
 	{
 		Ref<XRTracker> tracker;
@@ -1574,10 +1578,10 @@ void uninitialize_webxr_module(ModuleInitializationLevel p_level)
 // declare some default strings
 #define INTERACTION_PROFILE_NONE "/interaction_profiles/none"
 
-// Plain C data record for OpenXR session, action sets, swapchains & extensions state (XRInterface::KIND_OPENXR).
+// OpenXR session, action sets, swapchains, and extensions state (XRInterface::KIND_OPENXR).
 struct XRInterface::OpenXRData
 {
-	// Plain C data record for a bound OpenXR action within an action set.
+	// Bound OpenXR action within an action set.
 	struct Action
 	{
 		String action_name;
@@ -1585,7 +1589,7 @@ struct XRInterface::OpenXRData
 		RID action_rid;
 	};
 
-	// Plain C data record for an OpenXR action set and its owned actions.
+	// OpenXR action set and its owned actions.
 	struct ActionSet
 	{
 		String action_set_name;
@@ -1594,7 +1598,7 @@ struct XRInterface::OpenXRData
 		RID action_set_rid;
 	};
 
-	// Plain C data record mapping an OpenXR top-level user path to an XRTracker.
+	// Mapping from an OpenXR top-level user path to an XRTracker.
 	struct Tracker
 	{
 		String tracker_name;
@@ -1897,6 +1901,11 @@ namespace OpenXRVulkanExtension
 #define OPENXR_LOADER_NAME "libopenxr_loader.so"
 #endif
 
+
+// ---------------------------------------------------------------------------
+// OpenXRAPI::OpenXRSwapChainInfo
+// ---------------------------------------------------------------------------
+
 Vector<OpenXRAPI::OpenXRSwapChainInfo> OpenXRAPI::OpenXRSwapChainInfo::free_queue;
 
 bool OpenXRAPI::OpenXRSwapChainInfo::create(XrSwapchainCreateFlags p_create_flags,
@@ -1932,8 +1941,6 @@ bool OpenXRAPI::OpenXRSwapChainInfo::create(XrSwapchainCreateFlags p_create_flag
 	XrSwapchain new_swapchain;
 	result = OpenXRAPI::xrCreateSwapchain(xr_session, &swapchain_create_info, &new_swapchain);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: Failed to get swapchain [", OpenXRAPI::get_error_string(result),
-		// "]");
 		return false;
 	}
 
@@ -1995,13 +2002,21 @@ bool OpenXRAPI::OpenXRSwapChainInfo::release()
 	};
 	XrResult result = OpenXRAPI::xrReleaseSwapchainImage(swapchain, &swapchain_image_release_info);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to release swapchain image! [",
-		// OpenXRAPI::get_error_string(result), "]");
 		return false;
 	}
 
 	return true;
 }
+
+RID OpenXRAPI::OpenXRSwapChainInfo::get_image() { return RID(); }
+
+bool OpenXRAPI::OpenXRSwapChainInfo::acquire(bool& p_should_render) { return true; }
+
+RID OpenXRAPI::OpenXRSwapChainInfo::get_density_map() { return RID(); }
+
+// ---------------------------------------------------------------------------
+// OpenXRAPI
+// ---------------------------------------------------------------------------
 
 bool OpenXRAPI::openxr_is_enabled(bool p_check_run_in_editor)
 {
@@ -2270,8 +2285,6 @@ bool OpenXRAPI::load_supported_view_configuration_types()
 	XrResult result = xrEnumerateViewConfigurations(
 		data->instance, data->system_id, 0, &num_view_configuration_types, nullptr);
 	if (XR_FAILED(result)) {
-		// print_line(
-		// 	"OpenXR: Failed to get view configuration count [", get_error_string(result), "]");
 		return false;
 	}
 
@@ -2313,8 +2326,6 @@ bool OpenXRAPI::load_supported_environmental_blend_modes()
 	XrResult result = xrEnumerateEnvironmentBlendModes(data->instance, data->system_id, data->view_configuration, 0,
 		&num_supported_environment_blend_modes, nullptr);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: Failed to get supported environmental blend mode count [",
-		// 	get_error_string(result), "]");
 		return false;
 	}
 
@@ -2604,8 +2615,6 @@ XRPose::TrackingConfidence OpenXRAPI::get_head_center(
 
 	result = xrLocateSpace(data->view_space, data->play_space, display_time, &location);
 	if (XR_FAILED(result)) {
-		// print_line(
-		// 	"OpenXR: Failed to locate view space in play space [", get_error_string(result), "]");
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 	}
 
@@ -2616,7 +2625,6 @@ XRPose::TrackingConfidence OpenXRAPI::get_head_center(
 		// prevent error spam
 		data->head_pose_confidence = confidence;
 		if (data->head_pose_confidence == XRPose::XR_TRACKING_CONFIDENCE_NONE) {
-			// print_line("OpenXR head space location not valid (check tracking?)");
 		}
 		else if (data->head_pose_confidence == XRPose::XR_TRACKING_CONFIDENCE_LOW) {
 			print_verbose("OpenVR Head pose now tracking with low confidence");
@@ -3152,8 +3160,6 @@ void OpenXRAPI::tracker_check_profile(RID p_tracker, XrSession p_session)
 	XrResult result =
 		xrGetCurrentInteractionProfile(p_session, tracker->second.first, &profile_state);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: Failed to get interaction profile for", itos(tracker->second.first),
-		// 	"[", get_error_string(result), "]");
 		return;
 	}
 
@@ -3202,8 +3208,6 @@ RID OpenXRAPI::action_set_create(
 
 	XrResult result = xrCreateActionSet(data->instance, &action_set_info, &action_set.second.second);
 	if (XR_FAILED(result)) {
-		// print_line(
-		// 	"OpenXR: failed to create action set ", p_name, "! [", get_error_string(result), "]");
 		return RID();
 	}
 
@@ -3276,7 +3280,6 @@ bool OpenXRAPI::attach_action_sets(const Vector<RID>& p_action_sets)
 
 	XrResult result = xrAttachSessionActionSets(data->session, &attach_info);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to attach action sets! [", get_error_string(result), "]");
 		return false;
 	}
 
@@ -3405,8 +3408,6 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 
 	XrResult result = xrCreateAction(action_set->second.second, &action_info, &action.second.second.second);
 	if (XR_FAILED(result)) {
-		// print_line(
-		// 	"OpenXR: failed to create action ", p_name, "! [", get_error_string(result), "]");
 		return RID();
 	}
 
@@ -3490,8 +3491,6 @@ RID OpenXRAPI::interaction_profile_create(const String& p_name)
 	XrResult result = xrStringToPath(
 		data->instance, new_interaction_profile.first.second.get_data(), &new_interaction_profile.second.first);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to get path for ", p_name, "! [", get_error_string(result),
-		// "]");
 		return RID();
 	}
 
@@ -3549,7 +3548,7 @@ const char* OpenXRAPI::check_profile_path(
 	// We store the new names of these paths in our action map, so if we're on older versions of
 	// OpenXR, we need to use the old names.
 
-	// Plain C data record mapping an OpenXR 1.1+ action path back to a legacy pre-1.1 path.
+	// Mapping from an OpenXR 1.1+ action path back to a legacy pre-1.1 path.
 	struct PathRenameEntry
 	{
 		XrVersion before_version;
@@ -3645,8 +3644,6 @@ int OpenXRAPI::interaction_profile_add_binding(
 	XrResult result = xrStringToPath(data->instance,
 		check_profile_path(ip->first.second, p_path.utf8().get_data()), &binding.binding);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to get path for ", p_path, "! [", get_error_string(result),
-		// "]");
 		return -1;
 	}
 
@@ -3710,26 +3707,7 @@ bool OpenXRAPI::interaction_profile_suggest_bindings(RID p_interaction_profile)
 			"OpenXR Interaction profile " + ip->first.first + " is not supported on this runtime");
 	}
 	else if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to suggest bindings for ", ip->first.first, "! [",
-		// get_error_string(result), "]");
-		// reporting is enough...
 	}
-
-	/* For debugging:
-	print_verbose("Suggested bindings for " + ip->first.first);
-	for (int i = 0; i < ip->second.second.first.size(); i++) {
-		uint32_t strlen;
-		char path[XR_MAX_PATH_LENGTH];
-
-		String action_name = action_get_name(get_action_rid(ip->second.second.first[i].action));
-
-		XrResult result = xrPathToString(instance, ip->second.second.first[i].binding, XR_MAX_PATH_LENGTH,
-	&strlen, path); if (XR_FAILED(result)) { print_line("OpenXR: failed to retrieve bindings for ",
-	action_name, "! [", get_error_string(result), "]");
-		}
-		print_verbose(" - " + action_name + " => " + String(path));
-	}
-	*/
 
 	return true;
 }
@@ -3770,7 +3748,6 @@ bool OpenXRAPI::get_action_bool(RID p_action, RID p_tracker)
 	result_state.type = XR_TYPE_ACTION_STATE_BOOLEAN, result_state.next = nullptr;
 	XrResult result = xrGetActionStateBoolean(data->session, &get_info, &result_state);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: couldn't get action boolean! [", get_error_string(result), "]");
 		return false;
 	}
 
@@ -3803,7 +3780,6 @@ float OpenXRAPI::get_action_float(RID p_action, RID p_tracker)
 	result_state.type = XR_TYPE_ACTION_STATE_FLOAT, result_state.next = nullptr;
 	XrResult result = xrGetActionStateFloat(data->session, &get_info, &result_state);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: couldn't get action float! [", get_error_string(result), "]");
 		return 0.0;
 	}
 
@@ -3835,7 +3811,6 @@ Vector2 OpenXRAPI::get_action_vector2(RID p_action, RID p_tracker)
 	result_state.type = XR_TYPE_ACTION_STATE_VECTOR2F, result_state.next = nullptr;
 	XrResult result = xrGetActionStateVector2f(data->session, &get_info, &result_state);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: couldn't get action vector2! [", get_error_string(result), "]");
 		return Vector2();
 	}
 
@@ -3897,7 +3872,6 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 		XrSpace space;
 		XrResult result = xrCreateActionSpace(data->session, &action_space_info, &space);
 		if (XR_FAILED(result)) {
-			// print_line("OpenXR: couldn't create action space! [", get_error_string(result), "]");
 			return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 		}
 
@@ -3925,7 +3899,6 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 	XrResult result =
 		xrLocateSpace(action->second.second.first[index].second.first, data->play_space, display_time, &location);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to locate space! [", get_error_string(result), "]");
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 	}
 
@@ -3968,7 +3941,6 @@ bool OpenXRAPI::trigger_haptic_pulse(
 	XrResult result =
 		xrApplyHapticFeedback(data->session, &action_info, (const XrHapticBaseHeader*)&vibration);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to apply haptic feedback! [", get_error_string(result), "]");
 		return false;
 	}
 
@@ -4021,10 +3993,6 @@ OpenXRAPI::OpenXRAlphaBlendModeSupport OpenXRAPI::is_environment_blend_mode_alph
 	return OPENXR_ALPHA_BLEND_MODE_SUPPORT_NONE;
 }
 
-RID OpenXRAPI::OpenXRSwapChainInfo::get_image() { return RID(); }
-
-bool OpenXRAPI::OpenXRSwapChainInfo::acquire(bool& p_should_render) { return true; }
-
 void OpenXRAPI::set_render_environment_blend_mode(XrEnvironmentBlendMode p_mode) {}
 
 void OpenXRAPI::destroy_session() {}
@@ -4042,8 +4010,6 @@ void OpenXRAPI::pre_render() {}
 bool OpenXRAPI::pre_draw_viewport(RID p_render_target) { return true; }
 
 void OpenXRAPI::post_draw_viewport(RID p_render_target) {}
-
-RID OpenXRAPI::OpenXRSwapChainInfo::get_density_map() { return RID(); }
 
 void OpenXRAPI::setup()
 {
@@ -4096,6 +4062,10 @@ void OpenXRAPI::cleanup_extension_wrappers() {}
 void OpenXRAPI::allocate_view_buffers(uint32_t p_view_count, bool p_submit_depth_buffer) {}
 
 String OpenXRAPI::get_swapchain_format_name(long p_swapchain_format) { return String(); }
+
+// ---------------------------------------------------------------------------
+// OpenXR Actions, Interaction Profiles & Extensions
+// ---------------------------------------------------------------------------
 
 ////////////////////////////////////////////////////////////////////////////
 // OpenXRUtil
@@ -4805,7 +4775,7 @@ OpenXRHapticBase::OpenXRHapticBase()
 }
 
 ////////////////////////////////////////////////////////////////////////////
-// OpenXRBindingModifier (unified with DPad & AnalogThreshold)
+// OpenXRBindingModifier
 
 OpenXRBindingModifier::OpenXRBindingModifier(ModifierType p_type) : modifier_type(p_type)
 {
@@ -5177,8 +5147,29 @@ void OpenXRInteractionProfile::remove_binding_modifier(
 
 void OpenXRInteractionProfile::add_binding(const Ref<OpenXRIPBinding>& p_binding) {}
 
-////////////////////////////////////////////////////////////////////////////
-// OpenXRInteractionProfileMetadata
+bool OpenXRInteractionProfileMetadata::InteractionProfile::has_io_path(
+	const String& p_io_path) const
+{
+	for (int i = 0; i < io_paths.size(); i++) {
+		if (io_paths[i].first[2] == p_io_path) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+const OpenXRInteractionProfileMetadata::IOPath*
+OpenXRInteractionProfileMetadata::InteractionProfile::get_io_path(const String& p_io_path) const
+{
+	for (int i = 0; i < io_paths.size(); i++) {
+		if (io_paths[i].first[2] == p_io_path) {
+			return &io_paths[i];
+		}
+	}
+
+	return nullptr;
+}
 
 void OpenXRInteractionProfileMetadata::initialize()
 {
@@ -5341,30 +5332,6 @@ OpenXRInteractionProfileMetadata::get_profile(const String& p_openxr_path)
 	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return &interaction_profile;
-		}
-	}
-
-	return nullptr;
-}
-
-bool OpenXRInteractionProfileMetadata::InteractionProfile::has_io_path(
-	const String& p_io_path) const
-{
-	for (int i = 0; i < io_paths.size(); i++) {
-		if (io_paths[i].first[2] == p_io_path) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-const OpenXRInteractionProfileMetadata::IOPath*
-OpenXRInteractionProfileMetadata::InteractionProfile::get_io_path(const String& p_io_path) const
-{
-	for (int i = 0; i < io_paths.size(); i++) {
-		if (io_paths[i].first[2] == p_io_path) {
-			return &io_paths[i];
 		}
 	}
 
@@ -5987,7 +5954,7 @@ Ref<OpenXRActionSet> OpenXRActionMap::find_action_set(String const&) const
 #include "servers/display/display_server.hh"
 
 ////////////////////////////////////////////////////////////////////////////
-// OpenXRExtensions (unified EyeGaze, UserPresence, RefreshRate, PerfSettings, DebugUtils, HandTracking, Foveation)
+// OpenXRExtensions
 
 void OpenXRExtensions::initialize(const String& p_rendering_driver)
 {
@@ -6951,8 +6918,9 @@ bool OpenXRVulkanExtension::get_swapchain_image_data(XrSwapchain_T* p_swapchain,
 
 #endif // MODULE_OPENXR_ENABLED
 
-////////////////////////////////////////////////////////////////////////////
-// XRInterface — unified non-virtual tagged dispatch
+// ---------------------------------------------------------------------------
+// XRInterface
+// ---------------------------------------------------------------------------
 
 #if !defined(XR_DISABLED)
 

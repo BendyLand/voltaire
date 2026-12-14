@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_2d.cpp                                                    */
+/*  scene_nodes_2d.cc                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -62,6 +62,10 @@
 #ifdef TOOLS_ENABLED
 
 #endif
+
+// ---------------------------------------------------------------------------
+// Node2D
+// ---------------------------------------------------------------------------
 
 void Node2D::_set_xform_dirty(bool p_dirty) const
 {
@@ -446,6 +450,10 @@ void Node2D::set_transform(const Transform2D& p_transform)
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Camera2D
+// ---------------------------------------------------------------------------
+
 void Camera2D::_update_process_callback()
 {
 	if (is_physics_interpolated_and_enabled()) {
@@ -777,6 +785,10 @@ Transform2D Camera2D::get_camera_transform() { return Transform2D(); }
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// CanvasGroup
+// ---------------------------------------------------------------------------
+
 real_t CanvasGroup::get_fit_margin() const { return fit_margin; }
 
 real_t CanvasGroup::get_clear_margin() const { return clear_margin; }
@@ -806,6 +818,10 @@ PackedStringArray CanvasGroup::get_configuration_warnings() const { return Packe
 void CanvasGroup::set_fit_margin(float) {}
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// CanvasModulate
+// ---------------------------------------------------------------------------
 
 class CanvasModulate : public Node2D
 {
@@ -908,6 +924,10 @@ void CanvasModulate::_on_in_canvas_visibility_changed(bool) {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// BackBufferCopy
+// ---------------------------------------------------------------------------
+
 class BackBufferCopy : public Node2D
 {
 public:
@@ -994,6 +1014,10 @@ BackBufferCopy::~BackBufferCopy() {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Marker2D
+// ---------------------------------------------------------------------------
+
 class Marker2D : public Node2D
 {
 	real_t gizmo_extents = 10.0;
@@ -1079,6 +1103,10 @@ Marker2D::Marker2D() { set_hide_clip_children(true); }
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// RemoteTransform2D
+// ---------------------------------------------------------------------------
+
 class RemoteTransform2D : public Node2D
 {
 	NodePath remote_node;
@@ -1090,7 +1118,7 @@ class RemoteTransform2D : public Node2D
 
 	void _update_remote();
 	void _update_cache();
-	// void _node_exited_scene();
+
 protected:
 
 public:
@@ -1182,6 +1210,10 @@ void RemoteTransform2D::_update_cache() {}
 #include "servers/display/display_server.hh"
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// VisibleOnScreenNotifier2D
+// ---------------------------------------------------------------------------
 
 #ifdef TOOLS_ENABLED
 void VisibleOnScreenNotifier2D::_edit_set_rect(const Rect2& p_edit_rect) { set_rect(p_edit_rect); }
@@ -1293,6 +1325,10 @@ VisibleOnScreenNotifier2D::VisibleOnScreenNotifier2D(bool p_enabler) : enabler_e
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// AudioListener2D
+// ---------------------------------------------------------------------------
+
 void AudioListener2D::_notification(int p_what)
 {
 	switch (p_what) {
@@ -1346,7 +1382,10 @@ bool AudioListener2D::is_current() const
 
 AudioListener2D::AudioListener2D() { set_hide_clip_children(true); }
 
-// --- audio_stream_player_2d.compat.inc ---
+// ---------------------------------------------------------------------------
+// AudioStreamPlayer2D
+// ---------------------------------------------------------------------------
+
 #ifndef DISABLE_DEPRECATED
 
 #include "servers/display/display_server.hh"
@@ -1650,7 +1689,11 @@ String AudioStreamPlayer2D::_get_actual_bus()
 }
 
 #include "servers/display/display_server.hh"
-// --- cpu_particles_2d.compat.inc ---
+
+// ---------------------------------------------------------------------------
+// CPUParticles2D
+// ---------------------------------------------------------------------------
+
 #ifndef DISABLE_DEPRECATED
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -1721,9 +1764,6 @@ private:
 	Vector<float> particle_data;
 	Vector<int> particle_order;
 
-
-	//
-
 	bool one_shot = false;
 
 	double lifetime = 1.0;
@@ -1749,8 +1789,6 @@ private:
 	DrawOrder draw_order = DRAW_ORDER_INDEX;
 
 	Ref<Texture2D> texture;
-
-	////////
 
 	Vector2 direction = Vector2(1, 0);
 	real_t spread = 45.0;
@@ -1861,8 +1899,6 @@ public:
 	void request_particles_process(
 		real_t p_requested_process_time, real_t p_requested_process_time_residual = 0.);
 
-	///////////////////
-
 	void set_direction(Vector2 p_direction);
 	Vector2 get_direction() const;
 
@@ -1934,175 +1970,6 @@ void CPUParticles2D::_request_particles_process_bind_compat_109142(real_t p_time
 void CPUParticles2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-
-#include "servers/display/display_server.hh"
-
-class GPUParticles2D : public Node2D
-{
-public:
-	enum DrawOrder
-	{
-		DRAW_ORDER_INDEX,
-		DRAW_ORDER_LIFETIME,
-		DRAW_ORDER_REVERSE_LIFETIME,
-	};
-
-private:
-	RID particles;
-
-	bool emitting = false;
-	bool active = false;
-	bool signal_canceled = false;
-	bool one_shot = false;
-	int amount = 0;
-	float amount_ratio = 1.0;
-	double lifetime = 0.0;
-	double pre_process_time = 0.0;
-	real_t explosiveness_ratio = 0.0;
-	real_t randomness_ratio = 0.0;
-	double speed_scale = 0.0;
-	Rect2 visibility_rect;
-	bool local_coords = false;
-	int fixed_fps = 0;
-	bool fractional_delta = false;
-	bool interpolate = true;
-	float interp_to_end_factor = 0;
-	Vector3 previous_velocity;
-	Vector2 previous_position;
-	uint32_t seed = 0;
-	bool use_fixed_seed = false;
-#ifdef TOOLS_ENABLED
-	bool show_gizmos = false;
-#endif
-	Ref<Material> process_material;
-
-	DrawOrder draw_order = DRAW_ORDER_LIFETIME;
-
-	Ref<Texture2D> texture;
-
-	void _update_particle_emission_transform();
-
-	NodePath sub_emitter;
-	real_t collision_base_size = 1.0;
-
-	bool trail_enabled = false;
-	double trail_lifetime = 0.3;
-	int trail_sections = 8;
-	int trail_section_subdivisions = 4;
-
-	double time = 0.0;
-	double emission_time = 0.0;
-	double active_time = 0.0;
-
-	RID mesh;
-
-	void _attach_sub_emitter();
-
-	void _texture_changed();
-
-protected:
-#ifdef TOOLS_ENABLED
-	void _draw_emission_gizmo();
-#endif
-	void _update_collision_size();
-
-#ifndef DISABLE_DEPRECATED
-	void _restart_bind_compat_92089();
-	void _request_particles_process_bind_compat_109142(real_t p_time);
-	static void _bind_compatibility_methods();
-#endif
-
-public:
-	void set_emitting(bool p_emitting);
-	void set_amount(int p_amount);
-	void set_lifetime(double p_lifetime);
-	void set_one_shot(bool p_enable);
-	void set_pre_process_time(double p_time);
-	void set_explosiveness_ratio(real_t p_ratio);
-	void set_randomness_ratio(real_t p_ratio);
-	void set_visibility_rect(const Rect2& p_visibility_rect);
-	void set_use_local_coordinates(bool p_enable);
-	void set_process_material(const Ref<Material>& p_material);
-	void set_speed_scale(double p_scale);
-	void set_collision_base_size(real_t p_ratio);
-	void set_trail_enabled(bool p_enabled);
-	void set_trail_lifetime(double p_seconds);
-	void set_trail_sections(int p_sections);
-	void set_trail_section_subdivisions(int p_subdivisions);
-	void set_interp_to_end(float p_interp);
-	void request_particles_process(
-		real_t p_requested_process_time, real_t p_requested_process_time_residual);
-
-#ifdef TOOLS_ENABLED
-	void set_show_gizmos(bool p_show_gizmos);
-#endif
-
-	bool is_emitting() const;
-	int get_amount() const;
-	double get_lifetime() const;
-	bool get_one_shot() const;
-	double get_pre_process_time() const;
-	real_t get_explosiveness_ratio() const;
-	real_t get_randomness_ratio() const;
-	Rect2 get_visibility_rect() const;
-	bool get_use_local_coordinates() const;
-	Ref<Material> get_process_material() const;
-	double get_speed_scale() const;
-
-	real_t get_collision_base_size() const;
-	bool is_trail_enabled() const;
-	double get_trail_lifetime() const;
-	int get_trail_sections() const;
-	int get_trail_section_subdivisions() const;
-	float get_interp_to_end() const;
-
-	void set_fixed_fps(int p_count);
-	int get_fixed_fps() const;
-
-	void set_fractional_delta(bool p_enable);
-	bool get_fractional_delta() const;
-
-	void set_interpolate(bool p_enable);
-	bool get_interpolate() const;
-
-	void set_draw_order(DrawOrder p_order);
-	DrawOrder get_draw_order() const;
-
-	void set_texture(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_texture() const;
-
-	void set_amount_ratio(float p_ratio);
-	float get_amount_ratio() const;
-
-	PackedStringArray get_configuration_warnings() const override;
-
-	NodePath get_sub_emitter() const;
-
-	void set_use_fixed_seed(bool p_use_fixed_seed);
-	bool get_use_fixed_seed() const;
-
-	void set_seed(uint32_t p_seed);
-	uint32_t get_seed() const;
-
-	enum EmitFlags
-	{
-		EMIT_FLAG_POSITION = RSE::PARTICLES_EMIT_FLAG_POSITION,
-		EMIT_FLAG_ROTATION_SCALE = RSE::PARTICLES_EMIT_FLAG_ROTATION_SCALE,
-		EMIT_FLAG_VELOCITY = RSE::PARTICLES_EMIT_FLAG_VELOCITY,
-		EMIT_FLAG_COLOR = RSE::PARTICLES_EMIT_FLAG_COLOR,
-		EMIT_FLAG_CUSTOM = RSE::PARTICLES_EMIT_FLAG_CUSTOM
-	};
-
-	void emit_particle(const Transform2D& p_transform, const Vector2& p_velocity,
-		const Color& p_color, const Color& p_custom, uint32_t p_emit_flags);
-
-	void restart(bool p_keep_seed = false);
-	Rect2 capture_rect() const;
-	void convert_from_particles(Node* p_particles);
-
-	GPUParticles2D();
-	~GPUParticles2D();
-};
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -2625,11 +2492,6 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 			std::get<5>(p) = true;
 
-			/*real_t tex_linear_velocity = 0;
-			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
-				tex_linear_velocity = curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY]->sample(0);
-			}*/
-
 			real_t tex_angle = 1.0;
 			if (curve_parameters[PARAM_ANGLE].is_valid()) {
 				tex_angle = curve_parameters[PARAM_ANGLE]->sample(tv);
@@ -3076,7 +2938,179 @@ void CPUParticles2D::_set_do_redraw(bool p_do_redraw) {}
 
 PackedStringArray CPUParticles2D::get_configuration_warnings() const { return PackedStringArray(); }
 
-// --- gpu_particles_2d.compat.inc ---
+#include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// GPUParticles2D
+// ---------------------------------------------------------------------------
+
+class GPUParticles2D : public Node2D
+{
+public:
+	enum DrawOrder
+	{
+		DRAW_ORDER_INDEX,
+		DRAW_ORDER_LIFETIME,
+		DRAW_ORDER_REVERSE_LIFETIME,
+	};
+
+private:
+	RID particles;
+
+	bool emitting = false;
+	bool active = false;
+	bool signal_canceled = false;
+	bool one_shot = false;
+	int amount = 0;
+	float amount_ratio = 1.0;
+	double lifetime = 0.0;
+	double pre_process_time = 0.0;
+	real_t explosiveness_ratio = 0.0;
+	real_t randomness_ratio = 0.0;
+	double speed_scale = 0.0;
+	Rect2 visibility_rect;
+	bool local_coords = false;
+	int fixed_fps = 0;
+	bool fractional_delta = false;
+	bool interpolate = true;
+	float interp_to_end_factor = 0;
+	Vector3 previous_velocity;
+	Vector2 previous_position;
+	uint32_t seed = 0;
+	bool use_fixed_seed = false;
+#ifdef TOOLS_ENABLED
+	bool show_gizmos = false;
+#endif
+	Ref<Material> process_material;
+
+	DrawOrder draw_order = DRAW_ORDER_LIFETIME;
+
+	Ref<Texture2D> texture;
+
+	void _update_particle_emission_transform();
+
+	NodePath sub_emitter;
+	real_t collision_base_size = 1.0;
+
+	bool trail_enabled = false;
+	double trail_lifetime = 0.3;
+	int trail_sections = 8;
+	int trail_section_subdivisions = 4;
+
+	double time = 0.0;
+	double emission_time = 0.0;
+	double active_time = 0.0;
+
+	RID mesh;
+
+	void _attach_sub_emitter();
+
+	void _texture_changed();
+
+protected:
+#ifdef TOOLS_ENABLED
+	void _draw_emission_gizmo();
+#endif
+	void _update_collision_size();
+
+#ifndef DISABLE_DEPRECATED
+	void _restart_bind_compat_92089();
+	void _request_particles_process_bind_compat_109142(real_t p_time);
+	static void _bind_compatibility_methods();
+#endif
+
+public:
+	void set_emitting(bool p_emitting);
+	void set_amount(int p_amount);
+	void set_lifetime(double p_lifetime);
+	void set_one_shot(bool p_enable);
+	void set_pre_process_time(double p_time);
+	void set_explosiveness_ratio(real_t p_ratio);
+	void set_randomness_ratio(real_t p_ratio);
+	void set_visibility_rect(const Rect2& p_visibility_rect);
+	void set_use_local_coordinates(bool p_enable);
+	void set_process_material(const Ref<Material>& p_material);
+	void set_speed_scale(double p_scale);
+	void set_collision_base_size(real_t p_ratio);
+	void set_trail_enabled(bool p_enabled);
+	void set_trail_lifetime(double p_seconds);
+	void set_trail_sections(int p_sections);
+	void set_trail_section_subdivisions(int p_subdivisions);
+	void set_interp_to_end(float p_interp);
+	void request_particles_process(
+		real_t p_requested_process_time, real_t p_requested_process_time_residual);
+
+#ifdef TOOLS_ENABLED
+	void set_show_gizmos(bool p_show_gizmos);
+#endif
+
+	bool is_emitting() const;
+	int get_amount() const;
+	double get_lifetime() const;
+	bool get_one_shot() const;
+	double get_pre_process_time() const;
+	real_t get_explosiveness_ratio() const;
+	real_t get_randomness_ratio() const;
+	Rect2 get_visibility_rect() const;
+	bool get_use_local_coordinates() const;
+	Ref<Material> get_process_material() const;
+	double get_speed_scale() const;
+
+	real_t get_collision_base_size() const;
+	bool is_trail_enabled() const;
+	double get_trail_lifetime() const;
+	int get_trail_sections() const;
+	int get_trail_section_subdivisions() const;
+	float get_interp_to_end() const;
+
+	void set_fixed_fps(int p_count);
+	int get_fixed_fps() const;
+
+	void set_fractional_delta(bool p_enable);
+	bool get_fractional_delta() const;
+
+	void set_interpolate(bool p_enable);
+	bool get_interpolate() const;
+
+	void set_draw_order(DrawOrder p_order);
+	DrawOrder get_draw_order() const;
+
+	void set_texture(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_texture() const;
+
+	void set_amount_ratio(float p_ratio);
+	float get_amount_ratio() const;
+
+	PackedStringArray get_configuration_warnings() const override;
+
+	NodePath get_sub_emitter() const;
+
+	void set_use_fixed_seed(bool p_use_fixed_seed);
+	bool get_use_fixed_seed() const;
+
+	void set_seed(uint32_t p_seed);
+	uint32_t get_seed() const;
+
+	enum EmitFlags
+	{
+		EMIT_FLAG_POSITION = RSE::PARTICLES_EMIT_FLAG_POSITION,
+		EMIT_FLAG_ROTATION_SCALE = RSE::PARTICLES_EMIT_FLAG_ROTATION_SCALE,
+		EMIT_FLAG_VELOCITY = RSE::PARTICLES_EMIT_FLAG_VELOCITY,
+		EMIT_FLAG_COLOR = RSE::PARTICLES_EMIT_FLAG_COLOR,
+		EMIT_FLAG_CUSTOM = RSE::PARTICLES_EMIT_FLAG_CUSTOM
+	};
+
+	void emit_particle(const Transform2D& p_transform, const Vector2& p_velocity,
+		const Color& p_color, const Color& p_custom, uint32_t p_emit_flags);
+
+	void restart(bool p_keep_seed = false);
+	Rect2 capture_rect() const;
+	void convert_from_particles(Node* p_particles);
+
+	GPUParticles2D();
+	~GPUParticles2D();
+};
+
 #ifndef DISABLE_DEPRECATED
 
 void GPUParticles2D::_restart_bind_compat_92089() { restart(false); }
@@ -3490,6 +3524,10 @@ void GPUParticles2D::set_visibility_rect(const Rect2& p_visibility_rect) {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// Line2D
+// ---------------------------------------------------------------------------
+
 Line2D::Line2D() {}
 
 #ifdef DEBUG_ENABLED
@@ -3585,6 +3623,10 @@ void Line2D::_draw() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Path2D
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_ENABLED
 Rect2 Path2D::_edit_get_rect() const
@@ -3692,6 +3734,12 @@ void Path2D::_debug_free()
 #endif // DEBUG_ENABLED
 
 Ref<Curve2D> Path2D::get_curve() const { return curve; }
+
+void Path2D::_debug_update() {}
+
+// ---------------------------------------------------------------------------
+// PathFollow2D
+// ---------------------------------------------------------------------------
 
 void PathFollow2D::_update_transform()
 {
@@ -3805,10 +3853,12 @@ void PathFollow2D::set_loop(bool p_loop) { loop = p_loop; }
 
 bool PathFollow2D::has_loop() const { return loop; }
 
-void Path2D::_debug_update() {}
+#include "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
+// ---------------------------------------------------------------------------
+// Parallax2D
+// ---------------------------------------------------------------------------
 
 void Parallax2D::_notification(int p_what)
 {
@@ -4024,6 +4074,10 @@ bool Parallax2D::is_ignore_camera_scroll() { return ignore_camera_scroll; }
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// ParallaxLayer
+// ---------------------------------------------------------------------------
+
 void ParallaxLayer::set_motion_scale(const Size2& p_scale)
 {
 	motion_scale = p_scale;
@@ -4122,6 +4176,10 @@ PackedStringArray ParallaxLayer::get_configuration_warnings() const
 void ParallaxLayer::_update_mirroring() {}
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Light2D
+// ---------------------------------------------------------------------------
 
 class Light2D : public Node2D
 {
@@ -4600,6 +4658,10 @@ Light2D::~Light2D()
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// OccluderPolygon2D
+// ---------------------------------------------------------------------------
+
 #define LINE_GRAB_WIDTH 8
 
 #ifdef DEBUG_ENABLED
@@ -4687,6 +4749,15 @@ OccluderPolygon2D::~OccluderPolygon2D()
 	Renderer::free_rid(occ_polygon);
 }
 
+bool OccluderPolygon2D::_edit_is_selected_on_click(const Vector2& p_point, double p_tolerance) const
+{
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// LightOccluder2D
+// ---------------------------------------------------------------------------
+
 void LightOccluder2D::_physics_interpolated_changed()
 {
 	Renderer::canvas_light_occluder_set_interpolated(
@@ -4757,11 +4828,6 @@ LightOccluder2D::~LightOccluder2D()
 	Renderer::free_rid(occluder);
 }
 
-bool OccluderPolygon2D::_edit_is_selected_on_click(const Vector2& p_point, double p_tolerance) const
-{
-	return false;
-}
-
 void LightOccluder2D::set_occluder_polygon(Ref<OccluderPolygon2D> const&) {}
 
 #undef LINE_GRAB_WIDTH
@@ -4769,6 +4835,10 @@ void LightOccluder2D::set_occluder_polygon(Ref<OccluderPolygon2D> const&) {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Sprite2D
+// ---------------------------------------------------------------------------
 
 #ifdef DEBUG_ENABLED
 bool Sprite2D::_edit_is_selected_on_click(const Point2& p_point, double p_tolerance) const
@@ -5107,6 +5177,10 @@ void Sprite2D::set_hframes(int p_amount)
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// AnimatedSprite2D
+// ---------------------------------------------------------------------------
+
 class AnimatedSprite2D : public Node2D
 {
 	Ref<SpriteFrames> frames;
@@ -5341,6 +5415,10 @@ void AnimatedSprite2D::_stop_internal(bool) {}
 
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// MeshInstance2D
+// ---------------------------------------------------------------------------
+
 class NavigationPolygon;
 class NavigationMeshSourceGeometryData2D;
 
@@ -5426,6 +5504,10 @@ PackedStringArray MeshInstance2D::get_configuration_warnings() const
 }
 
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// MultiMeshInstance2D
+// ---------------------------------------------------------------------------
 
 class NavigationPolygon;
 class NavigationMeshSourceGeometryData2D;
@@ -5523,6 +5605,10 @@ Rect2 MultiMeshInstance2D::_edit_get_rect() const
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// Polygon2D
+// ---------------------------------------------------------------------------
 
 #ifndef NAVIGATION_2D_DISABLED
 #include "servers/display/display_server.hh"
@@ -5651,6 +5737,10 @@ bool Polygon2D::_edit_is_selected_on_click(const Vector2& p_point, double p_tole
 #include "servers/display/display_server.hh"
 #endif // TOOLS_ENABLED
 
+// ---------------------------------------------------------------------------
+// Bone2D
+// ---------------------------------------------------------------------------
+
 #ifdef TOOLS_ENABLED
 bool Bone2D::_editor_get_show_bone_gizmo() const { return _editor_show_bone_gizmo; }
 #endif // TOOLS_ENABLED
@@ -5731,7 +5821,9 @@ Bone2D::~Bone2D()
 #endif // TOOLS_ENABLED
 }
 
-//////////////////////////////////////
+// ---------------------------------------------------------------------------
+// Skeleton2D
+// ---------------------------------------------------------------------------
 
 void Skeleton2D::_update_transform()
 {
@@ -5952,6 +6044,10 @@ void Skeleton2D::_update_bone_setup() {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// CanvasItem
+// ---------------------------------------------------------------------------
 
 #define ERR_DRAW_GUARD                                                                             \
 	ERR_FAIL_COND_MSG(!drawing,                                                                    \
@@ -7218,8 +7314,6 @@ void CanvasItem::_notification(int p_what)
 	}
 }
 
-// --- canvas_item.compat.inc ---
-
 #ifndef DISABLE_DEPRECATED
 
 #include "servers/display/display_server.hh"
@@ -7275,6 +7369,10 @@ void CanvasItem::_bind_compatibility_methods() {}
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
+
+// ---------------------------------------------------------------------------
+// CanvasLayer
+// ---------------------------------------------------------------------------
 
 void CanvasLayer::_notification(int p_what)
 {
@@ -7632,6 +7730,10 @@ void CanvasLayer::set_custom_viewport(Node*) {}
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+// ---------------------------------------------------------------------------
+// AudioStreamPlayer
+// ---------------------------------------------------------------------------
+
 void AudioStreamPlayer::set_stream(Ref<AudioStream> p_stream) { internal->set_stream(p_stream); }
 
 Ref<AudioStream> AudioStreamPlayer::get_stream() const { return internal->stream; }
@@ -7782,6 +7884,10 @@ void AudioStreamPlayer::set_playback_type(AudioServer::PlaybackType p_playback_t
 
 AudioStreamPlayer::~AudioStreamPlayer() { memdelete(internal); }
 
+// ---------------------------------------------------------------------------
+// AudioStreamPlayerInternal
+// ---------------------------------------------------------------------------
+
 void AudioStreamPlayerInternal::set_stream(Ref<AudioStream>) {}
 
 void AudioStreamPlayerInternal::set_playing(bool) {}
@@ -7793,10 +7899,6 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic()
 	Ref<AudioStreamPlayback> asp = memnew(AudioStreamPlayback);
 	return asp;
 }
-
-Error AudioServer::set_input_device_active(bool) { return OK; }
-
-int AudioDriver::_get_configured_mix_rate() { return 0; }
 
 void AudioStreamPlayerInternal::process() {}
 
@@ -7925,4 +8027,12 @@ String AudioStreamPlayerInternal::get_bus() const
 	}
 	return SceneString(Master);
 }
+
+// ---------------------------------------------------------------------------
+// AudioServer / AudioDriver
+// ---------------------------------------------------------------------------
+
+Error AudioServer::set_input_device_active(bool) { return OK; }
+
+int AudioDriver::_get_configured_mix_rate() { return 0; }
 

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  os.h                                                                  */
+/*  os.hh                                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -32,16 +32,29 @@
 #pragma once
 
 #include <array>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <tuple>
-// --- Folded from core/config/engine.h ---
+#include <type_traits>
+
+#include "core/io/file_access.hh"
 #include "core/io/ip.hh"
+#include "core/math/vector2.hh"
+#include "core/os/mutex.hh"
 #include "core/string/ustring.hh"
 #include "core/templates/list.hh"
+#include "core/templates/rb_set.hh"
+#include "core/typedefs.hh"
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
 
 namespace Engine
 {
-
 	inline uint64_t frames_drawn = 0;
 	inline uint32_t _frame_delay = 0;
 	inline uint64_t _frame_ticks = 0;
@@ -197,15 +210,14 @@ namespace Engine
 	bool is_embedded_in_editor();
 } // namespace Engine
 
-#include <cstdarg>
-#include "core/io/file_access.hh"
+// ---------------------------------------------------------------------------
+// Logger & RemoteFilesystemClient
+// ---------------------------------------------------------------------------
 
-class FileAccess;
 class RegEx;
 
 /**
- * Plain C-style tagged logger data type (replaces Logger / RotatedFileLogger / CompositeLogger
- * virtual inheritance hierarchy).
+ * Tagged logger supporting standard/platform console backends, rotated log files, and composite fan-out.
  */
 struct Logger
 {
@@ -334,10 +346,11 @@ public:
 	virtual ~RemoteFilesystemClient() {}
 };
 
-#include <cstdint>
+// ---------------------------------------------------------------------------
+// OS
+// ---------------------------------------------------------------------------
 
 typedef int64_t ProcessID;
-#include <cstdint>
 
 enum Month
 {
@@ -776,7 +789,9 @@ public:
 #endif
 };
 
-#include "core/typedefs.hh"
+// ---------------------------------------------------------------------------
+// Input Enums, Keycodes & BitField
+// ---------------------------------------------------------------------------
 
 enum class InputEventType
 {
@@ -923,11 +938,6 @@ constexpr MouseButtonMask& operator|=(MouseButtonMask& p_a, MouseButtonMask p_b)
 {
 	return p_a = p_a | p_b;
 }
-
-#include "core/math/vector2.hh"
-class String;
-
-#include <cstdint>
 
 // Keep the values in this enum in sync with `_keycodes` in `keyboard.cpp`,
 // and the bindings in `core_constants.cpp`.
@@ -1254,7 +1264,6 @@ const char* keycode_get_name_by_index(int p_index);
 char32_t fix_unicode(char32_t p_char);
 Key fix_keycode(char32_t p_char, Key p_key);
 Key fix_key_label(char32_t p_char, Key p_key);
-#include <type_traits>
 
 // TODO: Replace `typename` with enum concept once C++20 concepts/constraints are allowed.
 
@@ -1319,12 +1328,15 @@ public:
 // Implicitly zero-constructible as a trivially-constructible type.
 static_assert(is_zero_constructible_v<BitField<Error>>);
 
+// ---------------------------------------------------------------------------
+// InputEvent & Shortcut
+// ---------------------------------------------------------------------------
+
 class Shortcut;
 struct Transform2D;
 
 /**
- * Plain value-type input event with composed per-event payload structs.
- * Replaces the former 6-level, 16-class RefCounted Resource hierarchy.
+ * Value-type input event with composed per-event payload structs.
  */
 struct InputEvent
 {
@@ -1573,12 +1585,13 @@ public:
 		const Vector<InputEvent>& p_event_array1, const Vector<InputEvent>& p_event_array2);
 };
 
+// ---------------------------------------------------------------------------
+// MIDIDriver
+// ---------------------------------------------------------------------------
+
 /**
  * Multi-Platform abstraction for accessing to MIDI.
  */
-
-#include "core/os/mutex.hh"
-
 namespace MIDIDriver
 {
 	inline uint8_t last_received_message = 0x00;
@@ -1697,7 +1710,9 @@ namespace MIDIDriver
 	PackedStringArray get_connected_inputs();
 } // namespace MIDIDriver
 
-#include "core/os/mutex.hh" // IWYU pragma: keep // Used in macro.
+// ---------------------------------------------------------------------------
+// MainLoop
+// ---------------------------------------------------------------------------
 
 #define _THREAD_SAFE_CLASS_ mutable Mutex _thread_safe_;
 #define _THREAD_SAFE_METHOD_ MutexLock _thread_safe_method_(_thread_safe_);
@@ -1780,7 +1795,9 @@ namespace MainLoop
 	_FORCE_INLINE_ bool is_active() { return _active; }
 } // namespace MainLoop
 
-#include "core/templates/rb_set.hh"
+// ---------------------------------------------------------------------------
+// Input, JoypadSDL & InputMap
+// ---------------------------------------------------------------------------
 
 class GamepadMotion;
 
@@ -2374,9 +2391,9 @@ namespace InputMap
 	const HashMap<String, List<InputEvent>>& get_builtins_with_feature_overrides_applied();
 } // namespace InputMap
 
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
+// ---------------------------------------------------------------------------
+// VoltaireProjectFile & ProjectSettings
+// ---------------------------------------------------------------------------
 
 #define VLTR_PROJECT_MAGIC_0 'V'
 #define VLTR_PROJECT_MAGIC_1 'L'
@@ -2665,8 +2682,9 @@ namespace ProjectSettings
 	bool has_editor_setting_override(const String& p_setting);
 } // namespace ProjectSettings
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// Cached versions of GLOBAL_GET.
+// ---------------------------------------------------------------------------
+// Cached ProjectSettings Lookup Macro
+// ---------------------------------------------------------------------------
 // Cached but uses a typed variable for storage, this can be more efficient.
 // Variables prefixed with _ggc_ to avoid shadowing warnings.
 #define GLOBAL_GET_CACHED(m_type, m_setting_name)                                                  \
@@ -2689,6 +2707,10 @@ namespace ProjectSettings
 		_ggc_spin.unlock();                                                                        \
 		return _ggc_temp2;                                                                         \
 	})(m_setting_name)
+
+// ---------------------------------------------------------------------------
+// Translation, TranslationDomain, TranslationServer & PluralRules
+// ---------------------------------------------------------------------------
 
 class PluralRules;
 
@@ -2772,8 +2794,6 @@ public:
 
 	~Translation();
 };
-
-class Translation;
 
 class TranslationDomain : public RefCounted
 {
@@ -3015,8 +3035,6 @@ class PluralRules
 	const int nplurals;
 	const String plural;
 
-
-
 	PluralRules(int p_nplurals, const String& p_plural);
 
 public:
@@ -3028,6 +3046,10 @@ public:
 
 	static PluralRules* parse(const String& p_rules);
 };
+
+// ---------------------------------------------------------------------------
+// FuzzySearch & RegEx
+// ---------------------------------------------------------------------------
 
 using FuzzySearchToken = Pair<int, String>;
 // Plain C subsequence match state and score for a single fuzzy-search query token.
