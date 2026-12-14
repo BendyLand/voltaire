@@ -2878,6 +2878,7 @@ if use_metal then
         filter "platforms:arm64"
             files {
                 "drivers/metal/rendering_device_driver_metal.cc",
+                "drivers/metal/rendering_context_metal.cc",
             }
         filter {}
     register_tp("tp_metal")
@@ -4038,9 +4039,12 @@ project "voltaire"
         "core/editor_settings_importers.cc",
         "drivers/register_driver_types.cc",
         "drivers/unix_vulkan_drivers.cc",
+        "drivers/vulkan_pipelines_commands.cc",
         "drivers/unix_audio_image_drivers.cc",
         "drivers/gles3_rasterizer.cc",
+        "drivers/gles3_scene_context.cc",
         "drivers/gles3_storage.cc",
+        "drivers/gles3_texture_storage.cc",
         "drivers/gles3_effects_particles.cc",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
@@ -4053,6 +4057,7 @@ project "voltaire"
         "scene/main/scene_nodes_2d.cc",
         "scene/main/scene_physics_nav_2d.cc",
         "scene/main/scene_nodes_2d_3d.cc",
+        "scene/main/scene_ik_xr_multiplayer_3d.cc",
         "scene/main/scene_nodes_3d.cc",
         "scene/main/scene_physics_nav_3d.cc",
         "scene/resources/scene_resources.cc",
@@ -4065,15 +4070,21 @@ project "voltaire"
         "servers/rendering/rendering_device_canvas.cc",
         "servers/rendering/rendering_effects_gi_rd.cc",
         "servers/rendering/rendering_rd_storage.cc",
+        "servers/rendering/rendering_rd_commands.cc",
         "servers/rendering/rendering_shader_language.cc",
         "servers/rendering/rendering_shader_compiler.cc",
         "servers/rendering/rendering_forward_rd.cc",
+        "servers/rendering/rendering_forward_clustered_pass.cc",
         "servers/rendering/rendering_forward_mobile_rd.cc",
+        "servers/rendering/rendering_mobile_pass_rd.cc",
         "servers/rendering/rendering_rd_textures_meshes.cc",
+        "servers/rendering/rendering_rd_targets_meshes.cc",
         "servers/register_server_types.cc",
         "servers/text_server_advanced.cc",
         "servers/physics_2d_raycast_servers.cc",
+        "servers/physics_2d_joints_raycast.cc",
         "servers/physics_jolt_3d.cc",
+        "servers/physics_jolt_space_shapes_3d.cc",
         "servers/physics_navigation_servers.cc",
         "servers/audio_media_servers.cc",
         "servers/media_image_modules.cc",
