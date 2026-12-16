@@ -6722,6 +6722,16 @@ struct InputCbEntry
 	void* user_data = nullptr;
 };
 
+// Per-node hardware-instanced MultiMesh3D state and reusable upload buffer.
+struct MultiMesh3DEntry
+{
+	MultiMeshInstance3D* mmi = nullptr;
+	Ref<MultiMesh> multimesh;
+	Vector<float> upload_buffer;
+	int32_t max_instances = 0;
+	int32_t stride = 12;
+};
+
 static uint64_t s_next_node_handle = 1;
 static uint64_t s_next_res_handle = 1;
 static HashMap<Node*, uint64_t> s_ptr_to_handle;
@@ -6729,6 +6739,7 @@ static HashMap<uint64_t, Node*> s_handle_to_ptr;
 static HashMap<uint64_t, Ref<Resource>> s_resources;
 static HashMap<uint64_t, DrawCbEntry> s_draw_callbacks;
 static HashMap<uint64_t, InputCbEntry> s_input_callbacks;
+static HashMap<uint64_t, MultiMesh3DEntry> s_multimesh_entries;
 
 uint64_t register_node(Node* p_node)
 {
@@ -6853,6 +6864,7 @@ void on_node_destroyed(Node* p_node)
 		uint64_t h = *hp;
 		s_draw_callbacks.erase(h);
 		s_input_callbacks.erase(h);
+		s_multimesh_entries.erase(h);
 		s_handle_to_ptr.erase(h);
 		s_ptr_to_handle.erase(p_node);
 	}
@@ -6862,6 +6874,7 @@ void reset_session()
 {
 	s_draw_callbacks.clear();
 	s_input_callbacks.clear();
+	s_multimesh_entries.clear();
 	s_resources.clear();
 	s_handle_to_ptr.clear();
 	s_ptr_to_handle.clear();
@@ -6896,6 +6909,11 @@ VLTR_API void vltr_log_error(const char* utf8_msg)
 VLTR_API double vltr_time_seconds(void)
 {
 	return static_cast<double>(OS::get_ticks_usec()) * 1e-6;
+}
+
+VLTR_API uint64_t vltr_time_usec(void)
+{
+	return OS::get_ticks_usec();
 }
 
 VLTR_API bool vltr_is_editor_preview(void)
@@ -6942,6 +6960,21 @@ VLTR_API void vltr_window_get_size(float* r_width, float* r_height)
 	}
 	if (r_height) {
 		*r_height = sz.y;
+	}
+}
+
+VLTR_API void vltr_viewport_set_msaa_3d(int32_t samples)
+{
+	if (Window* root = SceneTree::get_root()) {
+		Viewport::MSAA mode = Viewport::MSAA_DISABLED;
+		if (samples >= 8) {
+			mode = Viewport::MSAA_8X;
+		} else if (samples >= 4) {
+			mode = Viewport::MSAA_4X;
+		} else if (samples >= 2) {
+			mode = Viewport::MSAA_2X;
+		}
+		root->set_msaa_3d(mode);
 	}
 }
 
@@ -7515,6 +7548,9 @@ VLTR_API VltrNode vltr_light3d_create_directional(const char* name,
 	sun->set_color(Color(r, g, b, 1.0f));
 	sun->set_param(Light3D::PARAM_ENERGY, energy);
 	sun->set_shadow(shadows);
+	if (shadows) {
+		sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 240.0f);
+	}
 	VoltaireCApi::attach_to_parent(sun, parent, (name && name[0]) ? name : "DirectionalLight3D");
 	return VoltaireCApi::register_node(sun);
 }
@@ -7577,6 +7613,18 @@ VLTR_API void vltr_material3d_set_emission(VltrResource mat, float r, float g, f
 	}
 }
 
+VLTR_API void vltr_material3d_set_vertex_color(VltrResource mat, bool enable, bool unshaded)
+{
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		m->set_flag(StandardMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, enable);
+		m->set_flag(StandardMaterial3D::FLAG_SRGB_VERTEX_COLOR, enable);
+		m->set_shading_mode(unshaded
+			? StandardMaterial3D::SHADING_MODE_UNSHADED
+			: StandardMaterial3D::SHADING_MODE_PER_PIXEL);
+	}
+}
+
 static void _apply_material_to_node3d(Node* p_node, const Ref<StandardMaterial3D>& p_mat)
 {
 	if (!p_node) {
@@ -7596,7 +7644,39 @@ VLTR_API void vltr_node3d_set_material(VltrNode mesh_or_body, VltrResource mat)
 {
 	Node* n = VoltaireCApi::resolve_node(mesh_or_body);
 	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (VoltaireCApi::MultiMesh3DEntry* mme = VoltaireCApi::s_multimesh_entries.getptr(mesh_or_body)) {
+		if (mme->mmi) {
+			mme->mmi->render_instance.set_material_override(m);
+		}
+		return;
+	}
 	_apply_material_to_node3d(n, m);
+}
+
+VLTR_API void vltr_node3d_set_cast_shadows(VltrNode mesh_or_multimesh, bool cast_shadows)
+{
+	const RenderInstance3D::ShadowCastingSetting setting = cast_shadows
+		? RenderInstance3D::SHADOW_CASTING_SETTING_ON
+		: RenderInstance3D::SHADOW_CASTING_SETTING_OFF;
+	if (VoltaireCApi::MultiMesh3DEntry* mme =
+			VoltaireCApi::s_multimesh_entries.getptr(mesh_or_multimesh)) {
+		if (mme->mmi) {
+			mme->mmi->render_instance.set_cast_shadows_setting(setting);
+		}
+		return;
+	}
+	Node* n = VoltaireCApi::resolve_node(mesh_or_multimesh);
+	if (!n) {
+		return;
+	}
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(n)) {
+		mi->set_cast_shadows_setting(setting);
+	}
+	for (int i = 0; i < n->get_child_count(false); i++) {
+		if (MeshInstance3D* child_mi = node_as_mesh_instance_3d(n->get_child(i, false))) {
+			child_mi->set_cast_shadows_setting(setting);
+		}
+	}
 }
 
 VLTR_API VltrNode vltr_mesh3d_create_box(
@@ -7646,6 +7726,110 @@ VLTR_API VltrNode vltr_mesh3d_create_capsule(
 	}
 	VoltaireCApi::attach_to_parent(mi, parent, name);
 	return VoltaireCApi::register_node(mi);
+}
+
+static VltrNode _create_multimesh3d_node(const char* name, int32_t max_instances,
+	const Ref<PrimitiveMesh>& p_mesh, bool use_colors, VltrResource mat, VltrNode parent)
+{
+	const int32_t clamped_max = MAX(1, max_instances);
+	const int32_t stride = use_colors ? 16 : 12;
+
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		p_mesh->set_material(m);
+	}
+
+	Ref<MultiMesh> mm = memnew(MultiMesh);
+	mm->set_transform_format(MultiMesh::TRANSFORM_3D);
+	mm->set_use_colors(use_colors);
+	mm->set_use_custom_data(false);
+	mm->set_physics_interpolated(false);
+	mm->set_mesh(p_mesh);
+	mm->set_instance_count(clamped_max);
+	mm->set_visible_instance_count(0);
+	mm->set_custom_aabb(AABB(Vector3(-4096.0f, -4096.0f, -4096.0f), Vector3(8192.0f, 8192.0f, 8192.0f)));
+
+	MultiMeshInstance3D* mmi = memnew(MultiMeshInstance3D);
+	mmi->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
+	mmi->set_multimesh(mm);
+	mmi->render_instance.set_extra_cull_margin(4096.0f);
+	mmi->render_instance.set_ignore_occlusion_culling(true);
+	if (m.is_valid()) {
+		mmi->render_instance.set_material_override(m);
+	}
+	VoltaireCApi::attach_to_parent(mmi, parent, name);
+	VltrNode handle = VoltaireCApi::register_node(mmi);
+
+	VoltaireCApi::MultiMesh3DEntry entry;
+	entry.mmi = mmi;
+	entry.multimesh = mm;
+	entry.max_instances = clamped_max;
+	entry.stride = stride;
+	entry.upload_buffer.resize(clamped_max * stride);
+	memset(entry.upload_buffer.ptrw(), 0, static_cast<size_t>(clamped_max * stride) * sizeof(float));
+	VoltaireCApi::s_multimesh_entries[handle] = entry;
+	return handle;
+}
+
+VLTR_API VltrNode vltr_multimesh3d_create_box(const char* name, int32_t max_instances,
+	float sx, float sy, float sz, bool use_colors, VltrResource mat, VltrNode parent)
+{
+	Ref<PrimitiveMesh> box = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+	box->set_size(Vector3(MAX(0.005f, sx), MAX(0.005f, sy), MAX(0.005f, sz)));
+	return _create_multimesh3d_node(name, max_instances, box, use_colors, mat, parent);
+}
+
+VLTR_API VltrNode vltr_multimesh3d_create_sphere(const char* name, int32_t max_instances,
+	float radius, bool use_colors, VltrResource mat, VltrNode parent)
+{
+	Ref<PrimitiveMesh> sph = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
+	float r = MAX(0.005f, radius);
+	sph->set_radius(r);
+	sph->set_height(r * 2.0f);
+	sph->set_radial_segments(10);
+	sph->set_rings(5);
+	return _create_multimesh3d_node(name, max_instances, sph, use_colors, mat, parent);
+}
+
+VLTR_API VltrNode vltr_multimesh3d_create_prism(const char* name, int32_t max_instances,
+	float sx, float sy, float sz, bool use_colors, VltrResource mat, VltrNode parent)
+{
+	Ref<PrimitiveMesh> prism = memnew(PrimitiveMesh(PrimitiveMesh::MESH_PRISM));
+	prism->set_size(Vector3(MAX(0.005f, sx), MAX(0.005f, sy), MAX(0.005f, sz)));
+	return _create_multimesh3d_node(name, max_instances, prism, use_colors, mat, parent);
+}
+
+VLTR_API void vltr_multimesh3d_set_visible_count(VltrNode multimesh_node, int32_t visible_count)
+{
+	if (VoltaireCApi::MultiMesh3DEntry* e = VoltaireCApi::s_multimesh_entries.getptr(multimesh_node)) {
+		if (e->multimesh.is_valid()) {
+			int32_t clamped = visible_count < 0 ? -1 : MIN(visible_count, e->max_instances);
+			e->multimesh->set_visible_instance_count(clamped);
+		}
+	}
+}
+
+VLTR_API void vltr_multimesh3d_set_buffer(
+	VltrNode multimesh_node, const float* buffer_data, int32_t float_count)
+{
+	if (!buffer_data || float_count <= 0) {
+		return;
+	}
+	VoltaireCApi::MultiMesh3DEntry* e = VoltaireCApi::s_multimesh_entries.getptr(multimesh_node);
+	if (!e || e->multimesh.is_null() || e->stride <= 0) {
+		return;
+	}
+	const int32_t cap_floats = e->max_instances * e->stride;
+	if (e->upload_buffer.size() != cap_floats) {
+		e->upload_buffer.resize(cap_floats);
+	}
+	const int32_t active_instances = MIN(float_count / e->stride, e->max_instances);
+	const int32_t copy_floats = active_instances * e->stride;
+	if (copy_floats > 0) {
+		memcpy(e->upload_buffer.ptrw(), buffer_data, static_cast<size_t>(copy_floats) * sizeof(float));
+	}
+	e->multimesh->set_visible_instance_count(active_instances);
+	Renderer::multimesh_set_buffer(e->multimesh->get_rid(), e->upload_buffer);
 }
 
 VLTR_API VltrNode vltr_body3d_create_box(const char* name, int32_t body_mode,
@@ -7814,11 +7998,13 @@ VLTR_API VltrProc vltr_get_proc_address(const char* proc_name)
 	VLTR_PROC_ENTRY(vltr_log)
 	VLTR_PROC_ENTRY(vltr_log_error)
 	VLTR_PROC_ENTRY(vltr_time_seconds)
+	VLTR_PROC_ENTRY(vltr_time_usec)
 	VLTR_PROC_ENTRY(vltr_is_editor_preview)
 	VLTR_PROC_ENTRY(vltr_quit)
 	VLTR_PROC_ENTRY(vltr_root)
 	VLTR_PROC_ENTRY(vltr_window_set_title)
 	VLTR_PROC_ENTRY(vltr_window_get_size)
+	VLTR_PROC_ENTRY(vltr_viewport_set_msaa_3d)
 	VLTR_PROC_ENTRY(vltr_key_down)
 	VLTR_PROC_ENTRY(vltr_mouse_down)
 	VLTR_PROC_ENTRY(vltr_mouse_position)
@@ -7878,10 +8064,17 @@ VLTR_API VltrProc vltr_get_proc_address(const char* proc_name)
 	VLTR_PROC_ENTRY(vltr_material3d_create)
 	VLTR_PROC_ENTRY(vltr_material3d_set_albedo)
 	VLTR_PROC_ENTRY(vltr_material3d_set_emission)
+	VLTR_PROC_ENTRY(vltr_material3d_set_vertex_color)
 	VLTR_PROC_ENTRY(vltr_node3d_set_material)
+	VLTR_PROC_ENTRY(vltr_node3d_set_cast_shadows)
 	VLTR_PROC_ENTRY(vltr_mesh3d_create_box)
 	VLTR_PROC_ENTRY(vltr_mesh3d_create_sphere)
 	VLTR_PROC_ENTRY(vltr_mesh3d_create_capsule)
+	VLTR_PROC_ENTRY(vltr_multimesh3d_create_box)
+	VLTR_PROC_ENTRY(vltr_multimesh3d_create_sphere)
+	VLTR_PROC_ENTRY(vltr_multimesh3d_create_prism)
+	VLTR_PROC_ENTRY(vltr_multimesh3d_set_visible_count)
+	VLTR_PROC_ENTRY(vltr_multimesh3d_set_buffer)
 	VLTR_PROC_ENTRY(vltr_body3d_create_box)
 	VLTR_PROC_ENTRY(vltr_body3d_create_sphere)
 	VLTR_PROC_ENTRY(vltr_body3d_create_capsule)

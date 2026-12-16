@@ -2166,6 +2166,10 @@ void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance* p
 		ginstance->transforms_uniform_set = RendererRD::MeshStorage::multimesh_get_3d_uniform_set(
 			ginstance->data->base, SceneShaderForwardClustered::data->default_shader_rd, TRANSFORMS_UNIFORM_SET);
 
+		if (ginstance->data->dirty_dependencies) {
+			RendererUtilities::base_update_dependency(
+				ginstance->data->base, &ginstance->data->dependency_tracker);
+		}
 	}
 	else if (ginstance->data->base_type == RSE::INSTANCE_PARTICLES) {
 		ginstance->base_flags |= INSTANCE_DATA_FLAG_PARTICLES;

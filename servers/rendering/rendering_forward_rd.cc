@@ -2314,8 +2314,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 
 			RD::draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
-			uint32_t instance_count =
-				surf->owner->instance_count > 1 ? surf->owner->instance_count : uint32_t(element_info >> 32);
+			uint32_t instance_count = (surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH)
+				? surf->owner->instance_count
+				: (surf->owner->instance_count > 1 ? surf->owner->instance_count : uint32_t(element_info >> 32));
 			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
 				instance_count /= surf->owner->trail_steps;
 			}
@@ -2326,8 +2327,10 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				if (indirect) {
 					WARN_PRINT("Indirect draws are not supported when emulating point size.");
 				}
-				RD::draw_list_draw(draw_list, false,
-					RendererRD::MeshStorage::mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
+				if (instance_count > 0) {
+					RD::draw_list_draw(draw_list, false,
+						RendererRD::MeshStorage::mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
+				}
 			}
 			else if (indirect) {
 				RD::draw_list_draw_indirect(draw_list, index_array_rd.is_valid(),
@@ -2336,7 +2339,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 						RendererRD::MeshStorage::INDIRECT_MULTIMESH_COMMAND_STRIDE,
 					1, 0);
 			}
-			else {
+			else if (instance_count > 0) {
 				RD::draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
 			}
 		}

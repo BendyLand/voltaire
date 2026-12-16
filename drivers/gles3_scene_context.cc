@@ -581,6 +581,10 @@ void RasterizerSceneGLES3::_geometry_instance_update(RenderGeometryInstance* p_g
 		if (GLES3::MeshStorage::multimesh_uses_custom_data(ginstance->data->base)) {
 			ginstance->base_flags |= INSTANCE_DATA_FLAG_MULTIMESH_HAS_CUSTOM_DATA;
 		}
+		if (ginstance->data->dirty_dependencies) {
+			RendererUtilities::base_update_dependency(
+				ginstance->data->base, &ginstance->data->dependency_tracker);
+		}
 
 	}
 	else if (ginstance->data->base_type == RSE::INSTANCE_PARTICLES) {

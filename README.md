@@ -37,6 +37,7 @@ Games can target desktop platforms (**Linux / \*BSD**, **Windows**, **macOS**), 
 
 | Example | Language(s) | Description |
 | :--- | :--- | :--- |
+| [`examples/swarm_benchmark_3d`](examples/swarm_benchmark_3d) | **C11** (`voltaire_c.h`) | *Hyperion Swarm 3D* — High-throughput SoA benchmark simulating up to **32,768** 3D drones via a 55k-cell counting-sort spatial grid, a 16k-voxel 3D flow-field PDE solver, SPH/Boids dogfight combat, and single-call `MultiMesh3D` streaming. |
 | [`examples/rust_reactor_3d`](examples/rust_reactor_3d) | **Rust** (`cdylib`, C ABI) | *Aether Reactor 3D* — Zero-dependency pure Rust 3D platformer & Jolt physics arena with moving kinetic bridges, laser sweepers, magnetic dash shockwaves, autonomous AI, and a 2D tactical mini-radar. |
 | [`examples/obstacle_course_3d`](examples/obstacle_course_3d) | **C++17 + Lua** | *Skyline Sprint 3D* — 3D obstacle course showcasing Forward+/GLES3 lighting, Jolt character & rigid-body crates, checkpoints, and live `game.lua` platform motion scripting. |
 | [`examples/c_abi_demo`](examples/c_abi_demo) | **C99** (`voltaire_c.h`) | *Aether Foundry* — Pure C gameplay module (`-std=gnu11`) demonstrating `core/voltaire_c.h`, plus starter templates for Odin, Zig, and Rust. |

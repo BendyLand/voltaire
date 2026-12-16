@@ -172,12 +172,14 @@ VLTR_API VltrProc vltr_get_proc_address(const char* proc_name);
 VLTR_API void vltr_log(const char* utf8_msg);
 VLTR_API void vltr_log_error(const char* utf8_msg);
 VLTR_API double vltr_time_seconds(void);
+VLTR_API uint64_t vltr_time_usec(void);
 VLTR_API bool vltr_is_editor_preview(void);
 VLTR_API void vltr_quit(void);
 
 VLTR_API VltrNode vltr_root(void);
 VLTR_API void vltr_window_set_title(const char* utf8_title);
 VLTR_API void vltr_window_get_size(float* r_width, float* r_height);
+VLTR_API void vltr_viewport_set_msaa_3d(int32_t samples);
 
 VLTR_API bool vltr_key_down(int32_t keycode);
 VLTR_API bool vltr_mouse_down(int32_t button);
@@ -276,7 +278,9 @@ VLTR_API VltrResource vltr_material3d_create(
 	float em_r, float em_g, float em_b, float em_energy);
 VLTR_API void vltr_material3d_set_albedo(VltrResource mat, float r, float g, float b, float a);
 VLTR_API void vltr_material3d_set_emission(VltrResource mat, float r, float g, float b, float energy);
+VLTR_API void vltr_material3d_set_vertex_color(VltrResource mat, bool enable, bool unshaded);
 VLTR_API void vltr_node3d_set_material(VltrNode mesh_or_body, VltrResource mat);
+VLTR_API void vltr_node3d_set_cast_shadows(VltrNode mesh_or_multimesh, bool cast_shadows);
 
 VLTR_API VltrNode vltr_mesh3d_create_box(
 	const char* name, float sx, float sy, float sz, VltrResource mat, VltrNode parent);
@@ -284,6 +288,22 @@ VLTR_API VltrNode vltr_mesh3d_create_sphere(
 	const char* name, float radius, VltrResource mat, VltrNode parent);
 VLTR_API VltrNode vltr_mesh3d_create_capsule(
 	const char* name, float radius, float height, VltrResource mat, VltrNode parent);
+
+/* Bulk hardware-instanced 3D MultiMesh API:
+ * Buffer layout per instance is 12 floats (row-major 3x4 affine transform:
+ *   basis_xx, basis_xy, basis_xz, origin_x,
+ *   basis_yx, basis_yy, basis_yz, origin_y,
+ *   basis_zx, basis_zy, basis_zz, origin_z)
+ * followed by 4 floats (r, g, b, a) when `use_colors` is true (16 floats/instance). */
+VLTR_API VltrNode vltr_multimesh3d_create_box(const char* name, int32_t max_instances,
+	float sx, float sy, float sz, bool use_colors, VltrResource mat, VltrNode parent);
+VLTR_API VltrNode vltr_multimesh3d_create_sphere(const char* name, int32_t max_instances,
+	float radius, bool use_colors, VltrResource mat, VltrNode parent);
+VLTR_API VltrNode vltr_multimesh3d_create_prism(const char* name, int32_t max_instances,
+	float sx, float sy, float sz, bool use_colors, VltrResource mat, VltrNode parent);
+VLTR_API void vltr_multimesh3d_set_visible_count(VltrNode multimesh_node, int32_t visible_count);
+VLTR_API void vltr_multimesh3d_set_buffer(
+	VltrNode multimesh_node, const float* buffer_data, int32_t float_count);
 
 VLTR_API VltrNode vltr_body3d_create_box(const char* name, int32_t body_mode,
 	float x, float y, float z, float sx, float sy, float sz, VltrResource mat, VltrNode parent);

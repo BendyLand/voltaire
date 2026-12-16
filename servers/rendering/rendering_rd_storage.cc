@@ -1461,7 +1461,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 
 			int32_t available_bytes = int32_t(tuple_get<2>(p_staging_buffers)) - int32_t(write_from);
 
-			if ((int32_t)p_amount < available_bytes) {
+			if ((int32_t)p_amount <= available_bytes) {
 				// All is good, we should be ok, all will fit.
 				r_alloc_offset = write_from;
 			}

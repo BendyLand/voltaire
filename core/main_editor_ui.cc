@@ -5729,6 +5729,7 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 		root->activate_offscreen_preview(target_sz, data->ui.viewport_rid);
 	}
 	root->set_scaling_3d_scale(DisplayScale::get_game_3d_scale());
+	root->set_msaa_3d(data->view_mode == VIEW_3D ? Viewport::MSAA_2X : Viewport::MSAA_DISABLED);
 	Renderer::viewport_set_disable_2d(root->get_viewport_rid(), disable_2d);
 	Renderer::viewport_set_update_mode(root->get_viewport_rid(), RSE::VIEWPORT_UPDATE_ONCE);
 
@@ -5841,8 +5842,8 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	float zfar = 450.0f;
 	if (data->game_cam_3d) {
 		fov = CLAMP((float)data->game_cam_3d->get_fov(), 30.0f, 110.0f);
-		znear = MAX(0.05f, (float)data->game_cam_3d->get_near());
-		zfar = MAX(200.0f, (float)data->game_cam_3d->get_far());
+		znear = CLAMP((float)data->game_cam_3d->get_near(), 0.05f, 0.30f);
+		zfar = MAX(650.0f, (float)data->game_cam_3d->get_far());
 	}
 	data->editor_cam_3d->set_perspective(fov, znear, zfar);
 	root->add_child(data->editor_cam_3d);

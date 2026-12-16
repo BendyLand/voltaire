@@ -4254,16 +4254,134 @@ void MeshStorage::skeleton_update_dependency(RID p_skeleton, DependencyTracker* 
 	p_instance->update_dependency(&skeleton->dependency);
 }
 
-void RendererRD::MeshStorage::_update_dirty_multimeshes() {}
+void RendererRD::MeshStorage::_update_dirty_multimeshes()
+{
+	while (multimesh_dirty_list) {
+		MultiMesh* multimesh = multimesh_dirty_list;
+		if (multimesh->data_cache.size() && multimesh->buffer.is_valid()) {
+			const float* data = multimesh->data_cache.ptr() +
+				multimesh->motion_vectors_current_offset * multimesh->stride_cache;
+			uint32_t visible_instances = multimesh->visible_instances >= 0
+				? (uint32_t)multimesh->visible_instances
+				: (uint32_t)multimesh->instances;
+			uint32_t total_bytes =
+				(uint32_t)multimesh->instances * multimesh->stride_cache * sizeof(float);
+			uint32_t base_byte_ofs =
+				multimesh->motion_vectors_current_offset * multimesh->stride_cache * sizeof(float);
+
+			if (multimesh->data_cache_dirty_region_count > 0 && visible_instances > 0) {
+				uint32_t visible_region_count = Math::division_round_up(
+					visible_instances, (uint32_t)MULTIMESH_DIRTY_REGION_SIZE);
+				uint32_t region_bytes =
+					multimesh->stride_cache * MULTIMESH_DIRTY_REGION_SIZE * sizeof(float);
+				if (multimesh->data_cache_dirty_region_count > 32 ||
+					multimesh->data_cache_dirty_region_count > visible_region_count / 2) {
+					uint32_t copy_bytes = MIN(visible_region_count * region_bytes, total_bytes);
+					RD::buffer_update(multimesh->buffer, base_byte_ofs, copy_bytes, data);
+				} else {
+					for (uint32_t i = 0; i < visible_region_count; i++) {
+						if (multimesh->data_cache_dirty_regions[i]) {
+							uint32_t offset = i * region_bytes;
+							uint32_t size = MIN(region_bytes, total_bytes - offset);
+							RD::buffer_update(multimesh->buffer, base_byte_ofs + offset, size,
+								reinterpret_cast<const uint8_t*>(data) + offset);
+						}
+					}
+				}
+				uint32_t region_count =
+					Math::division_round_up(multimesh->instances, MULTIMESH_DIRTY_REGION_SIZE);
+				if (multimesh->previous_data_cache_dirty_regions &&
+					multimesh->data_cache_dirty_regions) {
+					memcpy(multimesh->previous_data_cache_dirty_regions,
+						multimesh->data_cache_dirty_regions, region_count * sizeof(bool));
+					multimesh->previous_data_cache_dirty_region_count =
+						multimesh->data_cache_dirty_region_count;
+					memset(multimesh->data_cache_dirty_regions, 0, region_count * sizeof(bool));
+				}
+				multimesh->data_cache_dirty_region_count = 0;
+				multimesh->buffer_set = true;
+			}
+
+			if (multimesh->aabb_dirty) {
+				multimesh->aabb_dirty = false;
+				if (multimesh->mesh.is_valid() && multimesh->custom_aabb == AABB()) {
+					_multimesh_re_create_aabb(multimesh, data, visible_instances);
+					multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+				}
+			}
+		}
+		multimesh_dirty_list = multimesh->dirty_list;
+		multimesh->dirty_list = nullptr;
+		multimesh->dirty = false;
+	}
+	multimesh_dirty_list = nullptr;
+}
 
 void RendererRD::MeshStorage::_update_dirty_skeletons() {}
 
 void RendererRD::MeshStorage::update_mesh_instances() {}
 
-void RendererRD::MeshStorage::_multimesh_set_visible_instances(RID p_multimesh, int p_visible) {}
+void RendererRD::MeshStorage::_multimesh_set_visible_instances(RID p_multimesh, int p_visible)
+{
+	MultiMesh* multimesh = multimesh_owner.get_or_null(p_multimesh);
+	ERR_FAIL_NULL(multimesh);
+	ERR_FAIL_COND(p_visible < -1 || p_visible > multimesh->instances);
+	if (multimesh->visible_instances == p_visible) {
+		return;
+	}
+
+	if (multimesh->data_cache.size()) {
+		_multimesh_mark_all_dirty(multimesh, false, true);
+		int start =
+			multimesh->visible_instances >= 0 ? multimesh->visible_instances : multimesh->instances;
+		for (int i = start; i < p_visible; i++) {
+			_multimesh_mark_dirty(multimesh, i, true);
+		}
+	}
+
+	multimesh->visible_instances = p_visible;
+	multimesh->dependency.changed_notify(
+		Dependency::DEPENDENCY_CHANGED_MULTIMESH_VISIBLE_INSTANCES);
+}
 
 void RendererRD::MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float>& p_buffer)
 {
+	MultiMesh* multimesh = multimesh_owner.get_or_null(p_multimesh);
+	ERR_FAIL_NULL(multimesh);
+	if (multimesh->instances == 0 || multimesh->buffer.is_null()) {
+		return;
+	}
+	ERR_FAIL_COND(p_buffer.size() != (multimesh->instances * (int)multimesh->stride_cache));
+
+	const int upload_instances = (multimesh->visible_instances >= 0)
+		? MIN(multimesh->visible_instances, multimesh->instances)
+		: multimesh->instances;
+	const uint32_t byte_size = static_cast<uint32_t>(p_buffer.size()) * sizeof(float);
+	const uint32_t upload_bytes =
+		static_cast<uint32_t>(upload_instances) * multimesh->stride_cache * sizeof(float);
+	const uint32_t byte_offset =
+		multimesh->motion_vectors_current_offset * multimesh->stride_cache * sizeof(float);
+	if (upload_bytes > 0) {
+		RD::buffer_update(multimesh->buffer, byte_offset, upload_bytes, p_buffer.ptr());
+	}
+	multimesh->buffer_set = true;
+
+	if (multimesh->data_cache.size()) {
+		float* w = multimesh->data_cache.ptrw() +
+			multimesh->motion_vectors_current_offset * multimesh->stride_cache;
+		memcpy(w, p_buffer.ptr(), byte_size);
+		uint32_t region_count =
+			Math::division_round_up(multimesh->instances, MULTIMESH_DIRTY_REGION_SIZE);
+		if (multimesh->data_cache_dirty_regions) {
+			memset(multimesh->data_cache_dirty_regions, 0, region_count * sizeof(bool));
+		}
+		multimesh->data_cache_dirty_region_count = 0;
+	}
+
+	if (multimesh->mesh.is_valid() && multimesh->custom_aabb == AABB()) {
+		_multimesh_re_create_aabb(multimesh, p_buffer.ptr(), multimesh->instances);
+		multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	}
 }
 
 void RendererRD::MeshStorage::mesh_surface_update_vertex_region(

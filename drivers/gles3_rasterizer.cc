@@ -3552,7 +3552,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					}
 				}
 			}
-			else {
+			else if (inst->instance_count < 0) {
 				// Using regular Mesh.
 				if (use_wireframe) {
 					glDrawElements(GL_LINES, count, GL_UNSIGNED_INT, nullptr);
