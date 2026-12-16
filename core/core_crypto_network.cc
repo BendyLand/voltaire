@@ -767,7 +767,187 @@ bool FileAccess::exists(const String& p_name)
 	return ret->file_exists(p_name);
 }
 
-void FileAccess::_set_access_type(AccessType p_access) { _access_type = p_access; }
+void FileAccess::_set_access_type(AccessType p_access) { state.access_type = p_access; }
+
+Error FileAccess::open_internal(const String& p_path, int p_mode_flags)
+{
+	return (ops && ops->open_internal)
+		? ops->open_internal(backend_data, p_path, p_mode_flags)
+		: ERR_UNCONFIGURED;
+}
+
+uint64_t FileAccess::_get_modified_time(const String& p_file)
+{
+	return (ops && ops->get_modified_time) ? ops->get_modified_time(backend_data, p_file) : 0;
+}
+
+uint64_t FileAccess::_get_access_time(const String& p_file)
+{
+	return (ops && ops->get_access_time) ? ops->get_access_time(backend_data, p_file) : 0;
+}
+
+int64_t FileAccess::_get_size(const String& p_file)
+{
+	return (ops && ops->get_size) ? ops->get_size(backend_data, p_file) : -1;
+}
+
+uint32_t FileAccess::_get_unix_permissions(const String& p_file)
+{
+	return (ops && ops->get_unix_permissions)
+		? ops->get_unix_permissions(backend_data, p_file)
+		: 0;
+}
+
+Error FileAccess::_set_unix_permissions(const String& p_file, uint32_t p_permissions)
+{
+	return (ops && ops->set_unix_permissions)
+		? ops->set_unix_permissions(backend_data, p_file, p_permissions)
+		: FAILED;
+}
+
+bool FileAccess::_get_hidden_attribute(const String& p_file)
+{
+	return (ops && ops->get_hidden_attribute)
+		? ops->get_hidden_attribute(backend_data, p_file)
+		: false;
+}
+
+Error FileAccess::_set_hidden_attribute(const String& p_file, bool p_hidden)
+{
+	return (ops && ops->set_hidden_attribute)
+		? ops->set_hidden_attribute(backend_data, p_file, p_hidden)
+		: ERR_UNAVAILABLE;
+}
+
+bool FileAccess::_get_read_only_attribute(const String& p_file)
+{
+	return (ops && ops->get_read_only_attribute)
+		? ops->get_read_only_attribute(backend_data, p_file)
+		: false;
+}
+
+Error FileAccess::_set_read_only_attribute(const String& p_file, bool p_ro)
+{
+	return (ops && ops->set_read_only_attribute)
+		? ops->set_read_only_attribute(backend_data, p_file, p_ro)
+		: ERR_UNAVAILABLE;
+}
+
+Vector<uint8_t> FileAccess::_get_extended_attribute(
+	const String& p_file, const String& p_attribute_name)
+{
+	return (ops && ops->get_extended_attribute)
+		? ops->get_extended_attribute(backend_data, p_file, p_attribute_name)
+		: Vector<uint8_t>();
+}
+
+Error FileAccess::_set_extended_attribute(
+	const String& p_file, const String& p_attribute_name, const Vector<uint8_t>& p_data)
+{
+	return (ops && ops->set_extended_attribute)
+		? ops->set_extended_attribute(backend_data, p_file, p_attribute_name, p_data)
+		: ERR_UNAVAILABLE;
+}
+
+Error FileAccess::_remove_extended_attribute(const String& p_file, const String& p_attribute_name)
+{
+	return (ops && ops->remove_extended_attribute)
+		? ops->remove_extended_attribute(backend_data, p_file, p_attribute_name)
+		: ERR_UNAVAILABLE;
+}
+
+Vector<String> FileAccess::_get_extended_attributes_list(const String& p_file)
+{
+	return (ops && ops->get_extended_attributes_list)
+		? ops->get_extended_attributes_list(backend_data, p_file)
+		: Vector<String>();
+}
+
+bool FileAccess::is_open() const
+{
+	return (ops && ops->is_open) ? ops->is_open(backend_data) : false;
+}
+
+String FileAccess::get_path() const
+{
+	return (ops && ops->get_path) ? ops->get_path(backend_data) : String();
+}
+
+String FileAccess::get_path_absolute() const
+{
+	return (ops && ops->get_path_absolute) ? ops->get_path_absolute(backend_data) : String();
+}
+
+String FileAccess::get_real_path() const
+{
+	if (ops && ops->get_real_path) {
+		return ops->get_real_path(backend_data);
+	}
+	return get_path_absolute();
+}
+
+void FileAccess::seek(uint64_t p_position)
+{
+	if (ops && ops->seek) {
+		ops->seek(backend_data, p_position);
+	}
+}
+
+void FileAccess::seek_end(int64_t p_position)
+{
+	if (ops && ops->seek_end) {
+		ops->seek_end(backend_data, p_position);
+	}
+}
+
+uint64_t FileAccess::get_position() const
+{
+	return (ops && ops->get_position) ? ops->get_position(backend_data) : 0;
+}
+
+uint64_t FileAccess::get_length() const
+{
+	return (ops && ops->get_length) ? ops->get_length(backend_data) : 0;
+}
+
+bool FileAccess::eof_reached() const
+{
+	return (ops && ops->eof_reached) ? ops->eof_reached(backend_data) : true;
+}
+
+uint64_t FileAccess::get_buffer(uint8_t* p_dst, uint64_t p_length) const
+{
+	return (ops && ops->get_buffer) ? ops->get_buffer(backend_data, p_dst, p_length) : 0;
+}
+
+Error FileAccess::get_error() const
+{
+	return (ops && ops->get_error) ? ops->get_error(backend_data) : ERR_UNCONFIGURED;
+}
+
+Error FileAccess::resize(int64_t p_length)
+{
+	return (ops && ops->resize) ? ops->resize(backend_data, p_length) : ERR_UNAVAILABLE;
+}
+
+void FileAccess::flush()
+{
+	if (ops && ops->flush) {
+		ops->flush(backend_data);
+	}
+}
+
+void FileAccess::close()
+{
+	if (ops && ops->close) {
+		ops->close(backend_data);
+	}
+}
+
+bool FileAccess::file_exists(const String& p_name)
+{
+	return (ops && ops->file_exists) ? ops->file_exists(backend_data, p_name) : false;
+}
 
 Ref<FileAccess> FileAccess::create_for_path(const String& p_path)
 {
@@ -843,9 +1023,9 @@ Ref<FileAccess> FileAccess::create_temp(ModeFlags p_mode_flags, const String& p_
 			Ref<FileAccess>(), vformat(R"(%s: could not open "%s".)", ERROR_COMMON_PREFIX, path));
 	}
 	if (ret.is_valid()) {
-		ret->_is_temp_file = true;
-		ret->_temp_keep_after_use = p_keep;
-		ret->_temp_path = ret->get_path_absolute();
+		ret->state.is_temp_file = true;
+		ret->state.temp_keep_after_use = p_keep;
+		ret->state.temp_path = ret->get_path_absolute();
 	}
 
 	*r_error = OK;
@@ -860,15 +1040,15 @@ Ref<FileAccess> FileAccess::_create_temp(
 
 void FileAccess::_delete_temp()
 {
-	if (!_is_temp_file || _temp_keep_after_use) {
+	if (!state.is_temp_file || state.temp_keep_after_use) {
 		return;
 	}
 
-	if (!FileAccess::exists(_temp_path)) {
+	if (!FileAccess::exists(state.temp_path)) {
 		return;
 	}
 
-	DirAccess::remove_absolute(_temp_path);
+	DirAccess::remove_absolute(state.temp_path);
 }
 
 Error FileAccess::reopen(const String& p_path, int p_mode_flags)
@@ -924,12 +1104,11 @@ Ref<FileAccess> FileAccess::open_encrypted(const String& p_path, ModeFlags p_mod
 		return fa;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	Error err = fae->open_and_parse(fa, p_key,
+	Error err = OK;
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse(fa, p_key,
 		(p_mode_flags == WRITE) ? FileAccessEncrypted::MODE_WRITE_AES256
 								: FileAccessEncrypted::MODE_READ,
-		true, p_iv);
+		true, p_iv, &err);
 	last_file_open_error = err;
 	if (err) {
 		return Ref<FileAccess>();
@@ -945,11 +1124,11 @@ Ref<FileAccess> FileAccess::open_encrypted_pass(
 		return fa;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	Error err = fae->open_and_parse_password(fa, p_pass,
+	Error err = OK;
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse_password(fa, p_pass,
 		(p_mode_flags == WRITE) ? FileAccessEncrypted::MODE_WRITE_AES256
-								: FileAccessEncrypted::MODE_READ);
+								: FileAccessEncrypted::MODE_READ,
+		&err);
 	last_file_open_error = err;
 	if (err) {
 		return Ref<FileAccess>();
@@ -960,10 +1139,9 @@ Ref<FileAccess> FileAccess::open_encrypted_pass(
 Ref<FileAccess> FileAccess::open_compressed(
 	const String& p_path, ModeFlags p_mode_flags, CompressionMode p_compress_mode)
 {
-	Ref<FileAccessCompressed> fac;
-	fac.instantiate();
-	fac->configure("GCPF", (Compression::Mode)p_compress_mode);
-	Error err = fac->open_internal(p_path, p_mode_flags);
+	Error err = OK;
+	Ref<FileAccess> fac = FileAccessCompressed::create_open(
+		p_path, p_mode_flags, "GCPF", (Compression::Mode)p_compress_mode, 4096, &err);
 	last_file_open_error = err;
 	if (err) {
 		return Ref<FileAccess>();
@@ -979,15 +1157,11 @@ FileAccess::CreateFunc FileAccess::get_create_func(AccessType p_access)
 	return create_func[p_access];
 }
 
-FileAccess::AccessType FileAccess::get_access_type() const { return _access_type; }
-
-String FileAccess::fix_path(const String& p_path) const
+String FileAccess::fix_path(const String& p_path, AccessType p_access)
 {
-	// Helper used by file accesses that use a single filesystem.
-
 	String r_path = p_path.replace_char('\\', '/');
 
-	switch (_access_type) {
+	switch (p_access) {
 	case ACCESS_RESOURCES: {
 		if (ProjectSettings::is_initialized()) {
 			if (r_path.begins_with("uid://")) {
@@ -1033,6 +1207,18 @@ String FileAccess::fix_path(const String& p_path) const
 	return r_path;
 }
 
+String FileAccess::fix_path(const String& p_path)
+{
+	String r_path = p_path.replace_char('\\', '/');
+	if (r_path.begins_with("res://") || r_path.begins_with("uid://")) {
+		return fix_path(r_path, ACCESS_RESOURCES);
+	}
+	if (r_path.begins_with("user://")) {
+		return fix_path(r_path, ACCESS_USERDATA);
+	}
+	return r_path;
+}
+
 /* these are all implemented for ease of porting, then can later be optimized */
 uint8_t FileAccess::get_8() const
 {
@@ -1047,7 +1233,7 @@ uint16_t FileAccess::get_16() const
 	uint16_t data = 0;
 	get_buffer(reinterpret_cast<uint8_t*>(&data), sizeof(uint16_t));
 
-	if (big_endian) {
+	if (state.big_endian) {
 		data = BSWAP16(data);
 	}
 
@@ -1059,7 +1245,7 @@ uint32_t FileAccess::get_32() const
 	uint32_t data = 0;
 	get_buffer(reinterpret_cast<uint8_t*>(&data), sizeof(uint32_t));
 
-	if (big_endian) {
+	if (state.big_endian) {
 		data = BSWAP32(data);
 	}
 
@@ -1071,7 +1257,7 @@ uint64_t FileAccess::get_64() const
 	uint64_t data = 0;
 	get_buffer(reinterpret_cast<uint8_t*>(&data), sizeof(uint64_t));
 
-	if (big_endian) {
+	if (state.big_endian) {
 		data = BSWAP64(data);
 	}
 
@@ -1089,7 +1275,7 @@ float FileAccess::get_float() const
 
 real_t FileAccess::get_real() const
 {
-	if (real_is_double) {
+	if (state.real_is_double) {
 		return get_double();
 	}
 	else {
@@ -1127,6 +1313,9 @@ String FileAccess::get_token() const
 
 String FileAccess::get_line() const
 {
+	if (ops && ops->get_line) {
+		return ops->get_line(backend_data);
+	}
 	Vector<char> line_vec;
 	char stack_buffer[256];
 	char* buffer = stack_buffer;
@@ -1292,7 +1481,7 @@ bool FileAccess::store_8(uint8_t p_dest) { return store_buffer(&p_dest, sizeof(u
 
 bool FileAccess::store_16(uint16_t p_dest)
 {
-	if (big_endian) {
+	if (state.big_endian) {
 		p_dest = BSWAP16(p_dest);
 	}
 
@@ -1301,7 +1490,7 @@ bool FileAccess::store_16(uint16_t p_dest)
 
 bool FileAccess::store_32(uint32_t p_dest)
 {
-	if (big_endian) {
+	if (state.big_endian) {
 		p_dest = BSWAP32(p_dest);
 	}
 
@@ -1310,7 +1499,7 @@ bool FileAccess::store_32(uint32_t p_dest)
 
 bool FileAccess::store_64(uint64_t p_dest)
 {
-	if (big_endian) {
+	if (state.big_endian) {
 		p_dest = BSWAP64(p_dest);
 	}
 
@@ -1634,6 +1823,9 @@ bool FileAccess::store_buffer(const Vector<uint8_t>& p_buffer)
 
 bool FileAccess::store_buffer(const uint8_t* p_src, uint64_t p_length)
 {
+	if (ops && ops->store_buffer) {
+		return ops->store_buffer(backend_data, p_src, p_length);
+	}
 	ERR_FAIL_COND_V(!p_src && p_length > 0, false);
 	for (uint64_t i = 0; i < p_length; i++) {
 		if (unlikely(!store_8(p_src[i]))) {
@@ -1767,7 +1959,15 @@ String FileAccess::get_sha256(const String& p_file)
 	return String::hex_encode_buffer(hash, 32);
 }
 
-FileAccess::~FileAccess() { _delete_temp(); }
+FileAccess::~FileAccess()
+{
+	if (ops && ops->destroy_backend && backend_data) {
+		ops->destroy_backend(backend_data);
+		backend_data = nullptr;
+		ops = nullptr;
+	}
+	_delete_temp();
+}
 
 // ---------------------------------------------------------------------------
 // Compression
@@ -2597,9 +2797,8 @@ Error ConfigFile::save_encrypted(const String& p_path, const Vector<uint8_t>& p_
 		return err;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	err = fae->open_and_parse(f, p_key, FileAccessEncrypted::MODE_WRITE_AES256);
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse(
+		f, p_key, FileAccessEncrypted::MODE_WRITE_AES256, true, Vector<uint8_t>(), &err);
 	if (err) {
 		return err;
 	}
@@ -2615,9 +2814,8 @@ Error ConfigFile::save_encrypted_pass(const String& p_path, const String& p_pass
 		return err;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	err = fae->open_and_parse_password(f, p_pass, FileAccessEncrypted::MODE_WRITE_AES256);
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse_password(
+		f, p_pass, FileAccessEncrypted::MODE_WRITE_AES256, &err);
 	if (err) {
 		return err;
 	}
@@ -2646,9 +2844,8 @@ Error ConfigFile::load_encrypted(const String& p_path, const Vector<uint8_t>& p_
 		return err;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	err = fae->open_and_parse(f, p_key, FileAccessEncrypted::MODE_READ);
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse(
+		f, p_key, FileAccessEncrypted::MODE_READ, true, Vector<uint8_t>(), &err);
 	if (err) {
 		return err;
 	}
@@ -2664,9 +2861,8 @@ Error ConfigFile::load_encrypted_pass(const String& p_path, const String& p_pass
 		return err;
 	}
 
-	Ref<FileAccessEncrypted> fae;
-	fae.instantiate();
-	err = fae->open_and_parse_password(f, p_pass, FileAccessEncrypted::MODE_READ);
+	Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse_password(
+		f, p_pass, FileAccessEncrypted::MODE_READ, &err);
 	if (err) {
 		return err;
 	}
@@ -2782,7 +2978,152 @@ void _json_res_save_exts(
 
 static HashMap<String, Vector<uint8_t>>* memory_files = nullptr;
 
-void FileAccessMemory::register_file(const String& p_name, const Vector<uint8_t>& p_data)
+static Error _fa_mem_open_internal(void* p_data, const String& p_path, int p_mode_flags)
+{
+	(void)p_mode_flags;
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL_V(memory_files, ERR_FILE_NOT_FOUND);
+
+	String name = FileAccess::fix_path(
+		p_path, m->_owner ? m->_owner->get_access_type() : FileAccess::ACCESS_FILESYSTEM);
+
+	HashMap<String, Vector<uint8_t>>::Iterator E = memory_files->find(name);
+	ERR_FAIL_COND_V_MSG(!E, ERR_FILE_NOT_FOUND, vformat("Can't find file '%s'.", p_path));
+
+	m->data = E->value.ptrw();
+	m->length = E->value.size();
+	m->pos = 0;
+	return OK;
+}
+
+static bool _fa_mem_is_open(const void* p_data)
+{
+	return static_cast<const FileAccessMemoryData*>(p_data)->data != nullptr;
+}
+
+static void _fa_mem_seek(void* p_data, uint64_t p_position)
+{
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL(m->data);
+	ERR_FAIL_COND(p_position > m->length);
+	m->pos = p_position;
+}
+
+static void _fa_mem_seek_end(void* p_data, int64_t p_position)
+{
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL(m->data);
+	ERR_FAIL_COND((int64_t)m->length + p_position < 0);
+	_fa_mem_seek(p_data, m->length + p_position);
+}
+
+static uint64_t _fa_mem_get_position(const void* p_data)
+{
+	const FileAccessMemoryData* m = static_cast<const FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL_V(m->data, 0);
+	return m->pos;
+}
+
+static uint64_t _fa_mem_get_length(const void* p_data)
+{
+	const FileAccessMemoryData* m = static_cast<const FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL_V(m->data, 0);
+	return m->length;
+}
+
+static bool _fa_mem_eof_reached(const void* p_data)
+{
+	const FileAccessMemoryData* m = static_cast<const FileAccessMemoryData*>(p_data);
+	return m->pos >= m->length;
+}
+
+static uint64_t _fa_mem_get_buffer(const void* p_data, uint8_t* p_dst, uint64_t p_length)
+{
+	const FileAccessMemoryData* m = static_cast<const FileAccessMemoryData*>(p_data);
+	if (!p_length) {
+		return 0;
+	}
+	ERR_FAIL_NULL_V(p_dst, -1);
+	ERR_FAIL_NULL_V(m->data, -1);
+
+	uint64_t left = m->length - m->pos;
+	uint64_t read = MIN(p_length, left);
+
+	if (read < p_length) {
+		WARN_PRINT("Reading less data than requested");
+	}
+
+	memcpy(p_dst, &m->data[m->pos], read);
+	m->pos += read;
+	return read;
+}
+
+static Error _fa_mem_get_error(const void* p_data)
+{
+	const FileAccessMemoryData* m = static_cast<const FileAccessMemoryData*>(p_data);
+	return m->pos >= m->length ? ERR_FILE_EOF : OK;
+}
+
+static void _fa_mem_flush(void* p_data)
+{
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	ERR_FAIL_NULL(m->data);
+}
+
+static bool _fa_mem_store_buffer(void* p_data, const uint8_t* p_src, uint64_t p_length)
+{
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	if (!p_length) {
+		return true;
+	}
+	ERR_FAIL_NULL_V(p_src, false);
+
+	uint64_t left = m->length - m->pos;
+	uint64_t write = MIN(p_length, left);
+
+	memcpy(&m->data[m->pos], p_src, write);
+	m->pos += write;
+
+	ERR_FAIL_COND_V_MSG(write < p_length, false, "Writing less data than requested.");
+	return true;
+}
+
+static bool _fa_mem_file_exists(void* p_data, const String& p_name)
+{
+	FileAccessMemoryData* m = static_cast<FileAccessMemoryData*>(p_data);
+	String name = FileAccess::fix_path(
+		p_name, m->_owner ? m->_owner->get_access_type() : FileAccess::ACCESS_FILESYSTEM);
+	return memory_files && (memory_files->find(name) != nullptr);
+}
+
+static void _fa_mem_destroy(void* p_data)
+{
+	memdelete(static_cast<FileAccessMemoryData*>(p_data));
+}
+
+static const FileAccessOps* _get_file_access_memory_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = _fa_mem_open_internal;
+		o.is_open = _fa_mem_is_open;
+		o.seek = _fa_mem_seek;
+		o.seek_end = _fa_mem_seek_end;
+		o.get_position = _fa_mem_get_position;
+		o.get_length = _fa_mem_get_length;
+		o.eof_reached = _fa_mem_eof_reached;
+		o.get_buffer = _fa_mem_get_buffer;
+		o.get_error = _fa_mem_get_error;
+		o.flush = _fa_mem_flush;
+		o.store_buffer = _fa_mem_store_buffer;
+		o.file_exists = _fa_mem_file_exists;
+		o.destroy_backend = _fa_mem_destroy;
+		return o;
+	}();
+	return &s_ops;
+}
+
+void FileAccess::register_file(const String& p_name, const Vector<uint8_t>& p_data)
 {
 	if (!memory_files) {
 		memory_files = memnew((HashMap<String, Vector<uint8_t>>));
@@ -2799,7 +3140,7 @@ void FileAccessMemory::register_file(const String& p_name, const Vector<uint8_t>
 	(*memory_files)[name] = p_data;
 }
 
-void FileAccessMemory::cleanup()
+void FileAccess::cleanup()
 {
 	if (!memory_files) {
 		return;
@@ -2809,111 +3150,25 @@ void FileAccessMemory::cleanup()
 	memory_files = nullptr;
 }
 
-Ref<FileAccess> FileAccessMemory::create() { return memnew(FileAccessMemory); }
-
-bool FileAccessMemory::file_exists(const String& p_name)
+Ref<FileAccess> FileAccess::create_memory()
 {
-	String name = fix_path(p_name);
-	return memory_files && (memory_files->find(name) != nullptr);
+	Ref<FileAccess> fa;
+	fa.instantiate();
+	FileAccessMemoryData* m = memnew(FileAccessMemoryData);
+	m->_owner = fa.ptr();
+	fa->_bind_backend(_get_file_access_memory_ops(), m);
+	return fa;
 }
 
-Error FileAccessMemory::open_custom(const uint8_t* p_data, uint64_t p_len)
+Error FileAccess::open_custom(const uint8_t* p_data, uint64_t p_len)
 {
-	data = (uint8_t*)p_data;
-	length = p_len;
-	pos = 0;
+	FileAccessMemoryData* m = memnew(FileAccessMemoryData);
+	m->_owner = this;
+	m->data = const_cast<uint8_t*>(p_data);
+	m->length = p_len;
+	m->pos = 0;
+	_bind_backend(_get_file_access_memory_ops(), m);
 	return OK;
-}
-
-Error FileAccessMemory::open_internal(const String& p_path, int p_mode_flags)
-{
-	ERR_FAIL_NULL_V(memory_files, ERR_FILE_NOT_FOUND);
-
-	String name = fix_path(p_path);
-
-	HashMap<String, Vector<uint8_t>>::Iterator E = memory_files->find(name);
-	ERR_FAIL_COND_V_MSG(!E, ERR_FILE_NOT_FOUND, vformat("Can't find file '%s'.", p_path));
-
-	data = E->value.ptrw();
-	length = E->value.size();
-	pos = 0;
-
-	return OK;
-}
-
-bool FileAccessMemory::is_open() const { return data != nullptr; }
-
-void FileAccessMemory::seek(uint64_t p_position)
-{
-	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(p_position > length);
-	pos = p_position;
-}
-
-void FileAccessMemory::seek_end(int64_t p_position)
-{
-	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND((int64_t)length + p_position < 0);
-	seek(length + p_position);
-}
-
-uint64_t FileAccessMemory::get_position() const
-{
-	ERR_FAIL_NULL_V(data, 0);
-	return pos;
-}
-
-uint64_t FileAccessMemory::get_length() const
-{
-	ERR_FAIL_NULL_V(data, 0);
-	return length;
-}
-
-bool FileAccessMemory::eof_reached() const { return pos >= length; }
-
-uint64_t FileAccessMemory::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	if (!p_length) {
-		return 0;
-	}
-
-	ERR_FAIL_NULL_V(p_dst, -1);
-	ERR_FAIL_NULL_V(data, -1);
-
-	uint64_t left = length - pos;
-	uint64_t read = MIN(p_length, left);
-
-	if (read < p_length) {
-		WARN_PRINT("Reading less data than requested");
-	}
-
-	memcpy(p_dst, &data[pos], read);
-	pos += read;
-
-	return read;
-}
-
-Error FileAccessMemory::get_error() const { return pos >= length ? ERR_FILE_EOF : OK; }
-
-void FileAccessMemory::flush() { ERR_FAIL_NULL(data); }
-
-bool FileAccessMemory::store_buffer(const uint8_t* p_src, uint64_t p_length)
-{
-	if (!p_length) {
-		return true;
-	}
-
-	ERR_FAIL_NULL_V(p_src, false);
-
-	uint64_t left = length - pos;
-	uint64_t write = MIN(p_length, left);
-
-	memcpy(&data[pos], p_src, write);
-	pos += write;
-
-	ERR_FAIL_COND_V_MSG(write < p_length, false, "Writing less data than requested.");
-
-	return true;
 }
 
 // FileAccessPatched
@@ -3102,6 +3357,44 @@ bool FileAccessPatched::file_exists(const String& p_name)
 	return old_file->file_exists(p_name);
 }
 
+static const FileAccessOps* _get_file_access_patched_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void*, const String&, int) -> Error { return ERR_UNAVAILABLE; };
+		o.is_open = [](const void* d) { return static_cast<const FileAccessPatched*>(d)->is_open(); };
+		o.seek = [](void* d, uint64_t p) { static_cast<FileAccessPatched*>(d)->seek(p); };
+		o.seek_end = [](void* d, int64_t p) { static_cast<FileAccessPatched*>(d)->seek_end(p); };
+		o.get_position = [](const void* d) { return static_cast<const FileAccessPatched*>(d)->get_position(); };
+		o.get_length = [](const void* d) { return static_cast<const FileAccessPatched*>(d)->get_length(); };
+		o.eof_reached = [](const void* d) { return static_cast<const FileAccessPatched*>(d)->eof_reached(); };
+		o.get_buffer = [](const void* d, uint8_t* dst, uint64_t len) { return static_cast<const FileAccessPatched*>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void* d) { return static_cast<const FileAccessPatched*>(d)->get_error(); };
+		o.flush = [](void* d) { static_cast<FileAccessPatched*>(d)->flush(); };
+		o.store_buffer = [](void* d, const uint8_t* src, uint64_t len) { return static_cast<FileAccessPatched*>(d)->store_buffer(src, len); };
+		o.close = [](void* d) { static_cast<FileAccessPatched*>(d)->close(); };
+		o.file_exists = [](void* d, const String& n) { return static_cast<FileAccessPatched*>(d)->file_exists(n); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<FileAccessPatched*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessPatched::create_patched(
+	const Ref<FileAccess>& p_old_file, Error* r_error)
+{
+	FileAccessPatched* backend = memnew(FileAccessPatched);
+	Error err = backend->open_custom(p_old_file);
+	if (r_error) {
+		*r_error = err;
+	}
+	if (err != OK) {
+		memdelete(backend);
+		return Ref<FileAccess>();
+	}
+	return FileAccess::from_backend(_get_file_access_patched_ops(), backend);
+}
+
 // FileAccessCompressed
 
 void FileAccessCompressed::configure(
@@ -3155,7 +3448,7 @@ Error FileAccessCompressed::open_after_magic(Ref<FileAccess> p_base)
 
 Error FileAccessCompressed::open_internal(const String& p_path, int p_mode_flags)
 {
-	ERR_FAIL_COND_V(p_mode_flags == READ_WRITE, ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(p_mode_flags == FileAccess::READ_WRITE, ERR_UNAVAILABLE);
 	_close();
 
 	Error err;
@@ -3166,7 +3459,7 @@ Error FileAccessCompressed::open_internal(const String& p_path, int p_mode_flags
 		return err;
 	}
 
-	if (p_mode_flags & WRITE) {
+	if (p_mode_flags & FileAccess::WRITE) {
 		buffer.clear();
 		writing = true;
 		write_pos = 0;
@@ -3520,6 +3813,75 @@ void FileAccessCompressed::close() { _close(); }
 
 FileAccessCompressed::~FileAccessCompressed() { _close(); }
 
+static const FileAccessOps* _get_file_access_compressed_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void* d, const String& p, int m) { return static_cast<FileAccessCompressed*>(d)->open_internal(p, m); };
+		o.is_open = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->is_open(); };
+		o.get_path = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->get_path(); };
+		o.get_path_absolute = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->get_path_absolute(); };
+		o.seek = [](void* d, uint64_t p) { static_cast<FileAccessCompressed*>(d)->seek(p); };
+		o.seek_end = [](void* d, int64_t p) { static_cast<FileAccessCompressed*>(d)->seek_end(p); };
+		o.get_position = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->get_position(); };
+		o.get_length = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->get_length(); };
+		o.eof_reached = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->eof_reached(); };
+		o.get_buffer = [](const void* d, uint8_t* dst, uint64_t len) { return static_cast<const FileAccessCompressed*>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void* d) { return static_cast<const FileAccessCompressed*>(d)->get_error(); };
+		o.flush = [](void* d) { static_cast<FileAccessCompressed*>(d)->flush(); };
+		o.store_buffer = [](void* d, const uint8_t* src, uint64_t len) { return static_cast<FileAccessCompressed*>(d)->store_buffer(src, len); };
+		o.close = [](void* d) { static_cast<FileAccessCompressed*>(d)->close(); };
+		o.file_exists = [](void* d, const String& n) { return static_cast<FileAccessCompressed*>(d)->file_exists(n); };
+		o.get_modified_time = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_modified_time(f); };
+		o.get_access_time = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_access_time(f); };
+		o.get_size = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_size(f); };
+		o.get_unix_permissions = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_unix_permissions(f); };
+		o.set_unix_permissions = [](void* d, const String& f, uint32_t perm) { return static_cast<FileAccessCompressed*>(d)->_set_unix_permissions(f, perm); };
+		o.get_hidden_attribute = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_hidden_attribute(f); };
+		o.set_hidden_attribute = [](void* d, const String& f, bool h) { return static_cast<FileAccessCompressed*>(d)->_set_hidden_attribute(f, h); };
+		o.get_read_only_attribute = [](void* d, const String& f) { return static_cast<FileAccessCompressed*>(d)->_get_read_only_attribute(f); };
+		o.set_read_only_attribute = [](void* d, const String& f, bool ro) { return static_cast<FileAccessCompressed*>(d)->_set_read_only_attribute(f, ro); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<FileAccessCompressed*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessCompressed::create()
+{
+	return FileAccess::from_backend(_get_file_access_compressed_ops(), memnew(FileAccessCompressed));
+}
+
+Ref<FileAccess> FileAccessCompressed::create_after_magic(Ref<FileAccess> p_base, Error* r_error)
+{
+	FileAccessCompressed* backend = memnew(FileAccessCompressed);
+	Error err = backend->open_after_magic(p_base);
+	if (r_error) {
+		*r_error = err;
+	}
+	if (err != OK) {
+		memdelete(backend);
+		return Ref<FileAccess>();
+	}
+	return FileAccess::from_backend(_get_file_access_compressed_ops(), backend);
+}
+
+Ref<FileAccess> FileAccessCompressed::create_open(const String& p_path, int p_mode_flags,
+	const String& p_magic, Compression::Mode p_mode, uint32_t p_block_size, Error* r_error)
+{
+	FileAccessCompressed* backend = memnew(FileAccessCompressed);
+	backend->configure(p_magic, p_mode, p_block_size);
+	Error err = backend->open_internal(p_path, p_mode_flags);
+	if (r_error) {
+		*r_error = err;
+	}
+	if (err != OK) {
+		memdelete(backend);
+		return Ref<FileAccess>();
+	}
+	return FileAccess::from_backend(_get_file_access_compressed_ops(), backend);
+}
+
 // FileAccessEncrypted
 
 Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<uint8_t>& p_key,
@@ -3825,6 +4187,71 @@ Error FileAccessEncrypted::_set_read_only_attribute(const String& p_file, bool p
 void FileAccessEncrypted::close() { _close(); }
 
 FileAccessEncrypted::~FileAccessEncrypted() { _close(); }
+
+static const FileAccessOps* _get_file_access_encrypted_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void* d, const String& p, int m) { return static_cast<FileAccessEncrypted*>(d)->open_internal(p, m); };
+		o.is_open = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->is_open(); };
+		o.get_path = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->get_path(); };
+		o.get_path_absolute = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->get_path_absolute(); };
+		o.seek = [](void* d, uint64_t p) { static_cast<FileAccessEncrypted*>(d)->seek(p); };
+		o.seek_end = [](void* d, int64_t p) { static_cast<FileAccessEncrypted*>(d)->seek_end(p); };
+		o.get_position = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->get_position(); };
+		o.get_length = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->get_length(); };
+		o.eof_reached = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->eof_reached(); };
+		o.get_buffer = [](const void* d, uint8_t* dst, uint64_t len) { return static_cast<const FileAccessEncrypted*>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void* d) { return static_cast<const FileAccessEncrypted*>(d)->get_error(); };
+		o.flush = [](void* d) { static_cast<FileAccessEncrypted*>(d)->flush(); };
+		o.store_buffer = [](void* d, const uint8_t* src, uint64_t len) { return static_cast<FileAccessEncrypted*>(d)->store_buffer(src, len); };
+		o.close = [](void* d) { static_cast<FileAccessEncrypted*>(d)->close(); };
+		o.file_exists = [](void* d, const String& n) { return static_cast<FileAccessEncrypted*>(d)->file_exists(n); };
+		o.get_modified_time = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_modified_time(f); };
+		o.get_access_time = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_access_time(f); };
+		o.get_size = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_size(f); };
+		o.get_unix_permissions = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_unix_permissions(f); };
+		o.set_unix_permissions = [](void* d, const String& f, uint32_t perm) { return static_cast<FileAccessEncrypted*>(d)->_set_unix_permissions(f, perm); };
+		o.get_hidden_attribute = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_hidden_attribute(f); };
+		o.set_hidden_attribute = [](void* d, const String& f, bool h) { return static_cast<FileAccessEncrypted*>(d)->_set_hidden_attribute(f, h); };
+		o.get_read_only_attribute = [](void* d, const String& f) { return static_cast<FileAccessEncrypted*>(d)->_get_read_only_attribute(f); };
+		o.set_read_only_attribute = [](void* d, const String& f, bool ro) { return static_cast<FileAccessEncrypted*>(d)->_set_read_only_attribute(f, ro); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<FileAccessEncrypted*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessEncrypted::create_and_parse(Ref<FileAccess> p_base,
+	const Vector<uint8_t>& p_key, Mode p_mode, bool p_with_magic, const Vector<uint8_t>& p_iv,
+	Error* r_error)
+{
+	FileAccessEncrypted* backend = memnew(FileAccessEncrypted);
+	Error err = backend->open_and_parse(p_base, p_key, p_mode, p_with_magic, p_iv);
+	if (r_error) {
+		*r_error = err;
+	}
+	if (err != OK) {
+		memdelete(backend);
+		return Ref<FileAccess>();
+	}
+	return FileAccess::from_backend(_get_file_access_encrypted_ops(), backend);
+}
+
+Ref<FileAccess> FileAccessEncrypted::create_and_parse_password(
+	Ref<FileAccess> p_base, const String& p_key, Mode p_mode, Error* r_error)
+{
+	FileAccessEncrypted* backend = memnew(FileAccessEncrypted);
+	Error err = backend->open_and_parse_password(p_base, p_key, p_mode);
+	if (r_error) {
+		*r_error = err;
+	}
+	if (err != OK) {
+		memdelete(backend);
+		return Ref<FileAccess>();
+	}
+	return FileAccess::from_backend(_get_file_access_encrypted_ops(), backend);
+}
 
 // ---------------------------------------------------------------------------
 // PackedData, FileAccessPack, DirAccessPack & ZipArchive
@@ -4165,10 +4592,6 @@ static bool _pack_source_try_open_pck(const String& p_path, bool p_replace_files
 	// Read directory.
 	int file_count = f->get_32();
 	if (enc_directory) {
-		Ref<FileAccessEncrypted> fae;
-		fae.instantiate();
-		ERR_FAIL_COND_V_MSG(fae.is_null(), false, "Can't open encrypted pack directory.");
-
 		Vector<uint8_t> key;
 #ifdef TOOLS_ENABLED
 		if (!p_decryption_key.is_empty()) {
@@ -4181,8 +4604,10 @@ static bool _pack_source_try_open_pck(const String& p_path, bool p_replace_files
 			key.resize(32);
 		}
 
-		Error err = fae->open_and_parse(f, key, FileAccessEncrypted::MODE_READ, false);
-		ERR_FAIL_COND_V_MSG(err, false, "Can't open encrypted pack directory.");
+		Error err = OK;
+		Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse(
+			f, key, FileAccessEncrypted::MODE_READ, false, Vector<uint8_t>(), &err);
+		ERR_FAIL_COND_V_MSG(err || fae.is_null(), false, "Can't open encrypted pack directory.");
 		f = fae;
 	}
 
@@ -4262,11 +4687,10 @@ Ref<FileAccess> PackedData::pack_source_get_file(
 {
 	switch (p_type) {
 	case PACK_SOURCE_PCK: {
-		Ref<FileAccess> file(memnew(FileAccessPack(p_path, *p_file, p_decryption_key)));
+		Ref<FileAccess> file = FileAccessPack::create(p_path, *p_file, p_decryption_key);
 		if (PackedData::has_delta_patches(p_path)) {
-			Ref<FileAccessPatched> file_patched;
-			file_patched.instantiate();
-			Error err = file_patched->open_custom(file);
+			Error err = OK;
+			Ref<FileAccess> file_patched = FileAccessPatched::create_patched(file, &err);
 			ERR_FAIL_COND_V(err != OK, Ref<FileAccess>());
 			file = file_patched;
 		}
@@ -4355,7 +4779,6 @@ void FileAccessPack::set_big_endian(bool p_big_endian)
 {
 	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
 
-	FileAccess::set_big_endian(p_big_endian);
 	f->set_big_endian(p_big_endian);
 }
 
@@ -4415,17 +4838,13 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 	}
 
 	if (pf.encrypted) {
-		Ref<FileAccessEncrypted> fae;
-		fae.instantiate();
-		ERR_FAIL_COND_MSG(fae.is_null(),
-			vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path,
-				pf.pack));
-
 		Vector<uint8_t> key;
 		key.resize(32);
 
-		Error err = fae->open_and_parse(f, key, FileAccessEncrypted::MODE_READ, false);
-		ERR_FAIL_COND_MSG(err != OK,
+		Error err = OK;
+		Ref<FileAccess> fae = FileAccessEncrypted::create_and_parse(
+			f, key, FileAccessEncrypted::MODE_READ, false, Vector<uint8_t>(), &err);
+		ERR_FAIL_COND_MSG(err != OK || fae.is_null(),
 			vformat(
 				R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)",
 				p_path, pf.pack, error_names[err]));
@@ -4434,6 +4853,39 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 	}
 	pos = 0;
 	eof = false;
+}
+
+static const FileAccessOps* _get_file_access_pack_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void* d, const String& p, int m) { return static_cast<FileAccessPack*>(d)->open_internal(p, m); };
+		o.is_open = [](const void* d) { return static_cast<const FileAccessPack*>(d)->is_open(); };
+		o.get_path = [](const void* d) { return static_cast<const FileAccessPack*>(d)->get_path(); };
+		o.get_path_absolute = [](const void* d) { return static_cast<const FileAccessPack*>(d)->get_path_absolute(); };
+		o.seek = [](void* d, uint64_t p) { static_cast<FileAccessPack*>(d)->seek(p); };
+		o.seek_end = [](void* d, int64_t p) { static_cast<FileAccessPack*>(d)->seek_end(p); };
+		o.get_position = [](const void* d) { return static_cast<const FileAccessPack*>(d)->get_position(); };
+		o.get_length = [](const void* d) { return static_cast<const FileAccessPack*>(d)->get_length(); };
+		o.eof_reached = [](const void* d) { return static_cast<const FileAccessPack*>(d)->eof_reached(); };
+		o.get_buffer = [](const void* d, uint8_t* dst, uint64_t len) { return static_cast<const FileAccessPack*>(d)->get_buffer(dst, len); };
+		o.set_big_endian = [](void* d, bool be) { static_cast<FileAccessPack*>(d)->set_big_endian(be); };
+		o.get_error = [](const void* d) { return static_cast<const FileAccessPack*>(d)->get_error(); };
+		o.flush = [](void* d) { static_cast<FileAccessPack*>(d)->flush(); };
+		o.store_buffer = [](void* d, const uint8_t* src, uint64_t len) { return static_cast<FileAccessPack*>(d)->store_buffer(src, len); };
+		o.close = [](void* d) { static_cast<FileAccessPack*>(d)->close(); };
+		o.file_exists = [](void* d, const String& n) { return static_cast<FileAccessPack*>(d)->file_exists(n); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<FileAccessPack*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessPack::create(const String& p_path, const PackedData::PackedFile& p_file,
+	const Vector<uint8_t>& p_decryption_key)
+{
+	return FileAccess::from_backend(
+		_get_file_access_pack_ops(), memnew(FileAccessPack(p_path, p_file, p_decryption_key)));
 }
 
 Error DirAccessPack::list_dir_begin()
@@ -4598,6 +5050,40 @@ DirAccessPack::DirAccessPack()
 	current = PackedData::data ? PackedData::data->root : nullptr;
 }
 
+static const DirAccessOps* _get_dir_access_pack_ops()
+{
+	static const DirAccessOps s_ops = []() {
+		DirAccessOps o;
+		o.list_dir_begin = [](void* d) { return static_cast<DirAccessPack*>(d)->list_dir_begin(); };
+		o.get_next = [](void* d) { return static_cast<DirAccessPack*>(d)->get_next(); };
+		o.current_is_dir = [](const void* d) { return static_cast<const DirAccessPack*>(d)->current_is_dir(); };
+		o.current_is_hidden = [](const void* d) { return static_cast<const DirAccessPack*>(d)->current_is_hidden(); };
+		o.list_dir_end = [](void* d) { static_cast<DirAccessPack*>(d)->list_dir_end(); };
+		o.get_drive_count = [](void* d) { return static_cast<DirAccessPack*>(d)->get_drive_count(); };
+		o.get_drive = [](void* d, int idx) { return static_cast<DirAccessPack*>(d)->get_drive(idx); };
+		o.change_dir = [](void* d, String p) { return static_cast<DirAccessPack*>(d)->change_dir(p); };
+		o.get_current_dir = [](const void* d, bool inc) { return static_cast<const DirAccessPack*>(d)->get_current_dir(inc); };
+		o.make_dir = [](void* d, String p) { return static_cast<DirAccessPack*>(d)->make_dir(p); };
+		o.file_exists = [](void* d, String p) { return static_cast<DirAccessPack*>(d)->file_exists(p); };
+		o.dir_exists = [](void* d, String p) { return static_cast<DirAccessPack*>(d)->dir_exists(p); };
+		o.get_space_left = [](void* d) { return static_cast<DirAccessPack*>(d)->get_space_left(); };
+		o.rename = [](void* d, String from, String to) { return static_cast<DirAccessPack*>(d)->rename(from, to); };
+		o.remove = [](void* d, String n) { return static_cast<DirAccessPack*>(d)->remove(n); };
+		o.is_link = [](void* d, String f) { return static_cast<DirAccessPack*>(d)->is_link(f); };
+		o.read_link = [](void* d, String f) { return static_cast<DirAccessPack*>(d)->read_link(f); };
+		o.create_link = [](void* d, String s, String t) { return static_cast<DirAccessPack*>(d)->create_link(s, t); };
+		o.get_filesystem_type = [](const void* d) { return static_cast<const DirAccessPack*>(d)->get_filesystem_type(); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<DirAccessPack*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<DirAccess> DirAccessPack::create()
+{
+	return DirAccess::from_backend(_get_dir_access_pack_ops(), memnew(DirAccessPack));
+}
+
 // ZipArchive / PackedSourceZIP / FileAccessZip
 
 #ifdef MINIZIP_ENABLED
@@ -4656,8 +5142,8 @@ static long godot_seek(voidpf p_opaque, voidpf p_stream, uLong p_offset, int p_o
 static int godot_close(voidpf p_opaque, voidpf p_stream)
 {
 	FileAccess* fa = (FileAccess*)p_stream;
-	if (fa && fa->unreference()) {
-		memdelete(fa);
+	if (fa) {
+		fa->unreference();
 	}
 	return 0;
 }
@@ -4809,7 +5295,7 @@ Ref<FileAccess> ZipArchive::get_file(
 	const String& p_path, PackedData::PackedFile* p_file, const Vector<uint8_t>& p_decryption_key)
 {
 	(void)p_decryption_key;
-	return memnew(FileAccessZip(p_path, *p_file));
+	return FileAccessZip::create(p_path, *p_file);
 }
 
 Error FileAccessZip::open_internal(const String& p_path, int p_mode_flags)
@@ -4912,6 +5398,35 @@ FileAccessZip::FileAccessZip(const String& p_path, const PackedData::PackedFile&
 }
 
 FileAccessZip::~FileAccessZip() { _close(); }
+
+static const FileAccessOps* _get_file_access_zip_ops()
+{
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void* d, const String& p, int m) { return static_cast<FileAccessZip*>(d)->open_internal(p, m); };
+		o.is_open = [](const void* d) { return static_cast<const FileAccessZip*>(d)->is_open(); };
+		o.seek = [](void* d, uint64_t p) { static_cast<FileAccessZip*>(d)->seek(p); };
+		o.seek_end = [](void* d, int64_t p) { static_cast<FileAccessZip*>(d)->seek_end(p); };
+		o.get_position = [](const void* d) { return static_cast<const FileAccessZip*>(d)->get_position(); };
+		o.get_length = [](const void* d) { return static_cast<const FileAccessZip*>(d)->get_length(); };
+		o.eof_reached = [](const void* d) { return static_cast<const FileAccessZip*>(d)->eof_reached(); };
+		o.get_buffer = [](const void* d, uint8_t* dst, uint64_t len) { return static_cast<const FileAccessZip*>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void* d) { return static_cast<const FileAccessZip*>(d)->get_error(); };
+		o.flush = [](void* d) { static_cast<FileAccessZip*>(d)->flush(); };
+		o.store_buffer = [](void* d, const uint8_t* src, uint64_t len) { return static_cast<FileAccessZip*>(d)->store_buffer(src, len); };
+		o.close = [](void* d) { static_cast<FileAccessZip*>(d)->close(); };
+		o.file_exists = [](void* d, const String& n) { return static_cast<FileAccessZip*>(d)->file_exists(n); };
+		o.destroy_backend = [](void* d) { memdelete(static_cast<FileAccessZip*>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessZip::create(const String& p_path, const PackedData::PackedFile& p_file)
+{
+	return FileAccess::from_backend(
+		_get_file_access_zip_ops(), memnew(FileAccessZip(p_path, p_file)));
+}
 
 #endif // MINIZIP_ENABLED
 

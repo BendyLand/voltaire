@@ -71,23 +71,23 @@ void Node2D::_set_xform_dirty(bool p_dirty) const
 {
 	if (is_group_processing()) {
 		if (p_dirty) {
-			xform_dirty.mt.set();
+			state.xform_dirty.mt.set();
 		}
 		else {
-			xform_dirty.mt.clear();
+			state.xform_dirty.mt.clear();
 		}
 	}
 	else {
-		xform_dirty.st = p_dirty;
+		state.xform_dirty.st = p_dirty;
 	}
 }
 
 void Node2D::_update_xform_values() const
 {
-	rotation = transform.get_rotation();
-	skew = transform.get_skew();
-	position = transform.columns[2];
-	scale = transform.get_scale();
+	state.rotation = state.transform.get_rotation();
+	state.skew = state.transform.get_skew();
+	state.position = state.transform.columns[2];
+	state.scale = state.transform.get_scale();
 	_set_xform_dirty(false);
 }
 
@@ -110,7 +110,7 @@ void Node2D::set_position(const Point2& p_pos)
 	if (_is_xform_dirty()) {
 		_update_xform_values();
 	}
-	position = p_pos;
+	state.position = p_pos;
 	_update_transform();
 }
 
@@ -120,7 +120,7 @@ void Node2D::set_rotation(real_t p_radians)
 	if (_is_xform_dirty()) {
 		_update_xform_values();
 	}
-	rotation = p_radians;
+	state.rotation = p_radians;
 	_update_transform();
 }
 
@@ -136,7 +136,7 @@ void Node2D::set_skew(real_t p_radians)
 	if (_is_xform_dirty()) {
 		_update_xform_values();
 	}
-	skew = p_radians;
+	state.skew = p_radians;
 	_update_transform();
 }
 
@@ -146,13 +146,13 @@ void Node2D::set_scale(const Size2& p_scale)
 	if (_is_xform_dirty()) {
 		_update_xform_values();
 	}
-	scale = p_scale;
+	state.scale = p_scale;
 	// Avoid having 0 scale values, can lead to errors in physics and rendering.
-	if (Math::is_zero_approx(scale.x)) {
-		scale.x = CMP_EPSILON;
+	if (Math::is_zero_approx(state.scale.x)) {
+		state.scale.x = CMP_EPSILON;
 	}
-	if (Math::is_zero_approx(scale.y)) {
-		scale.y = CMP_EPSILON;
+	if (Math::is_zero_approx(state.scale.y)) {
+		state.scale.y = CMP_EPSILON;
 	}
 	_update_transform();
 }
@@ -164,7 +164,7 @@ Point2 Node2D::get_position() const
 		_update_xform_values();
 	}
 
-	return position;
+	return state.position;
 }
 
 real_t Node2D::get_rotation() const
@@ -174,7 +174,7 @@ real_t Node2D::get_rotation() const
 		_update_xform_values();
 	}
 
-	return rotation;
+	return state.rotation;
 }
 
 real_t Node2D::get_rotation_degrees() const
@@ -190,7 +190,7 @@ real_t Node2D::get_skew() const
 		_update_xform_values();
 	}
 
-	return skew;
+	return state.skew;
 }
 
 Size2 Node2D::get_scale() const
@@ -200,13 +200,13 @@ Size2 Node2D::get_scale() const
 		_update_xform_values();
 	}
 
-	return scale;
+	return state.scale;
 }
 
 Transform2D Node2D::get_transform() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
-	return transform;
+	return state.transform;
 }
 
 void Node2D::rotate(real_t p_radians)
@@ -392,7 +392,7 @@ void Node2D::_notification(int p_what) { (void)p_what; }
 
 void Node2D::_update_transform()
 {
-	transform = Transform2D(rotation, scale, skew, position);
+	state.transform = Transform2D(state.rotation, state.scale, state.skew, state.position);
 	_set_xform_dirty(false);
 	_set_global_invalid(true);
 	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
@@ -408,7 +408,7 @@ void Node2D::_update_transform()
 	};
 	propagate_invalid(propagate_invalid, this);
 	if (!_is_using_identity_transform()) {
-		Renderer::canvas_item_set_transform(get_canvas_item(), transform);
+		Renderer::canvas_item_set_transform(get_canvas_item(), state.transform);
 	}
 	if (is_inside_tree()) {
 		if (!is_block_transform_notify_enabled()) {
@@ -421,7 +421,7 @@ void Node2D::_update_transform()
 void Node2D::set_transform(const Transform2D& p_transform)
 {
 	ERR_THREAD_GUARD;
-	transform = p_transform;
+	state.transform = p_transform;
 	_set_xform_dirty(true);
 	_set_global_invalid(true);
 	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
@@ -437,7 +437,7 @@ void Node2D::set_transform(const Transform2D& p_transform)
 	};
 	propagate_invalid(propagate_invalid, this);
 	if (!_is_using_identity_transform()) {
-		Renderer::canvas_item_set_transform(get_canvas_item(), transform);
+		Renderer::canvas_item_set_transform(get_canvas_item(), state.transform);
 	}
 	if (is_inside_tree()) {
 		if (!is_block_transform_notify_enabled()) {
@@ -6076,13 +6076,15 @@ Transform2D CanvasItem::_edit_get_transform() const
 bool CanvasItem::is_visible_in_tree() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return visible && parent_visible_in_tree;
+	const CanvasItemState* cs = _ensure_ci();
+	return cs->visible && cs->parent_visible_in_tree;
 }
 
 void CanvasItem::_propagate_visibility_changed(bool p_parent_visible_in_tree)
 {
-	parent_visible_in_tree = p_parent_visible_in_tree;
-	if (!visible) {
+	CanvasItemState* cs = _ensure_ci();
+	cs->parent_visible_in_tree = p_parent_visible_in_tree;
+	if (!cs->visible) {
 		return;
 	}
 
@@ -6091,15 +6093,16 @@ void CanvasItem::_propagate_visibility_changed(bool p_parent_visible_in_tree)
 
 void CanvasItem::set_visible(bool p_visible)
 {
-	if (visible == p_visible) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->visible == p_visible) {
 		return;
 	}
-	visible = p_visible;
+	cs->visible = p_visible;
 	if (canvas_item.is_valid()) {
-		Renderer::canvas_item_set_visible(canvas_item, visible);
+		Renderer::canvas_item_set_visible(canvas_item, cs->visible);
 	}
 	if (is_inside_tree()) {
-		_handle_visibility_change(visible && parent_visible_in_tree);
+		_handle_visibility_change(cs->visible && cs->parent_visible_in_tree);
 	}
 }
 
@@ -6118,7 +6121,7 @@ void CanvasItem::hide()
 bool CanvasItem::is_visible() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return visible;
+	return _ensure_ci()->visible;
 }
 
 CanvasItem* CanvasItem::current_item_drawn = nullptr;
@@ -6128,8 +6131,9 @@ CanvasItem* CanvasItem::get_current_item_drawn() { return current_item_drawn; }
 Transform2D CanvasItem::get_global_transform_with_canvas() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
-	if (canvas_layer) {
-		return canvas_layer->get_final_transform() * get_global_transform();
+	const CanvasItemState* cs = _ensure_ci();
+	if (cs->canvas_layer) {
+		return cs->canvas_layer->get_final_transform() * get_global_transform();
 	}
 	else if (is_inside_tree()) {
 		return get_viewport()->get_canvas_transform() * get_global_transform();
@@ -6148,7 +6152,7 @@ Transform2D CanvasItem::get_screen_transform() const
 
 CanvasItem* CanvasItem::get_parent_item() const
 {
-	if (top_level) {
+	if (_ensure_ci()->top_level) {
 		return nullptr;
 	}
 	return node_as_canvas_item(get_parent());
@@ -6157,9 +6161,9 @@ CanvasItem* CanvasItem::get_parent_item() const
 Transform2D CanvasItem::get_global_transform() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
+	CanvasItemState* cs = _ensure_ci();
 
 	if (_is_global_invalid()) {
-		// This code can enter multiple times from threads if dirty, this is expected.
 		const CanvasItem* pi = get_parent_item();
 		Transform2D new_global;
 		if (pi) {
@@ -6169,41 +6173,43 @@ Transform2D CanvasItem::get_global_transform() const
 			new_global = get_transform();
 		}
 
-		global_transform = new_global;
+		cs->global_transform = new_global;
 		_set_global_invalid(false);
 	}
 
-	return global_transform;
+	return cs->global_transform;
 }
 
 // Same as get_global_transform() but no reset for `global_invalid`.
 Transform2D CanvasItem::get_global_transform_const() const
 {
+	CanvasItemState* cs = _ensure_ci();
 	if (_is_global_invalid()) {
 		const CanvasItem* pi = get_parent_item();
 		if (pi) {
-			global_transform = pi->get_global_transform_const() * get_transform();
+			cs->global_transform = pi->get_global_transform_const() * get_transform();
 		}
 		else {
-			global_transform = get_transform();
+			cs->global_transform = get_transform();
 		}
 	}
 
-	return global_transform;
+	return cs->global_transform;
 }
 
 void CanvasItem::_set_global_invalid(bool p_invalid) const
 {
+	CanvasItemState* cs = _ensure_ci();
 	if (is_group_processing()) {
 		if (p_invalid) {
-			global_invalid.mt.set();
+			cs->global_invalid.mt.set();
 		}
 		else {
-			global_invalid.mt.clear();
+			cs->global_invalid.mt.clear();
 		}
 	}
 	else {
-		global_invalid.st = p_invalid;
+		cs->global_invalid.st = p_invalid;
 	}
 }
 
@@ -6213,8 +6219,9 @@ void CanvasItem::_top_level_raise_self()
 		return;
 	}
 
-	if (canvas_layer) {
-		Renderer::canvas_item_set_draw_index(canvas_item, canvas_layer->get_sort_index());
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->canvas_layer) {
+		Renderer::canvas_item_set_draw_index(canvas_item, cs->canvas_layer->get_sort_index());
 	}
 	else {
 		Renderer::canvas_item_set_draw_index(
@@ -6224,32 +6231,37 @@ void CanvasItem::_top_level_raise_self()
 
 bool CanvasItem::_is_oversampling_with_scale() const
 {
-	if (oversampling_with_scale == OVERSAMPLING_WITH_SCALE_PARENT_NODE) {
+	const CanvasItemState* cs = _ensure_ci();
+	if (cs->oversampling_with_scale == OVERSAMPLING_WITH_SCALE_PARENT_NODE) {
 		CanvasItem* ci = get_parent_item();
 		if (ci) {
 			return ci->_is_oversampling_with_scale();
 		}
 	}
-	return oversampling_with_scale == OVERSAMPLING_WITH_SCALE_ENABLED;
+	return cs->oversampling_with_scale == OVERSAMPLING_WITH_SCALE_ENABLED;
 }
 
 CanvasItem::OversamplingWithScale CanvasItem::get_oversampling_with_scale() const
 {
-	return oversampling_with_scale;
+	return _ensure_ci()->oversampling_with_scale;
 }
 
 void CanvasItem::set_oversampling_with_scale(CanvasItem::OversamplingWithScale p_mode)
 {
-	if (oversampling_with_scale == p_mode) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->oversampling_with_scale == p_mode) {
 		return;
 	}
-	oversampling_with_scale = p_mode;
+	cs->oversampling_with_scale = p_mode;
 	_update_oversampling(true);
 }
 
 void CanvasItem::_window_visibility_changed()
 {
-	_propagate_visibility_changed(window->is_visible());
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->window) {
+		_propagate_visibility_changed(cs->window->is_visible());
+	}
 }
 
 void CanvasItem::move_to_front()
@@ -6264,24 +6276,25 @@ void CanvasItem::move_to_front()
 void CanvasItem::set_modulate(const Color& p_modulate)
 {
 	ERR_THREAD_GUARD;
-	if (modulate == p_modulate) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->modulate == p_modulate) {
 		return;
 	}
 
-	modulate = p_modulate;
-	Renderer::canvas_item_set_modulate(canvas_item, modulate);
+	cs->modulate = p_modulate;
+	Renderer::canvas_item_set_modulate(canvas_item, cs->modulate);
 }
 
 Color CanvasItem::get_modulate() const
 {
 	ERR_READ_THREAD_GUARD_V(Color());
-	return modulate;
+	return _ensure_ci()->modulate;
 }
 
 Color CanvasItem::get_modulate_in_tree() const
 {
 	ERR_READ_THREAD_GUARD_V(Color());
-	Color final_modulate = modulate;
+	Color final_modulate = _ensure_ci()->modulate;
 	CanvasItem* parent_item = get_parent_item();
 	while (parent_item) {
 		final_modulate *= parent_item->get_modulate();
@@ -6290,68 +6303,71 @@ Color CanvasItem::get_modulate_in_tree() const
 	return final_modulate;
 }
 
-bool CanvasItem::is_set_as_top_level() const { return top_level; }
+bool CanvasItem::is_set_as_top_level() const { return _ensure_ci()->top_level; }
 
 void CanvasItem::set_self_modulate(const Color& p_self_modulate)
 {
 	ERR_THREAD_GUARD;
-	if (self_modulate == p_self_modulate) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->self_modulate == p_self_modulate) {
 		return;
 	}
 
-	self_modulate = p_self_modulate;
-	Renderer::canvas_item_set_self_modulate(canvas_item, self_modulate);
+	cs->self_modulate = p_self_modulate;
+	Renderer::canvas_item_set_self_modulate(canvas_item, cs->self_modulate);
 }
 
 Color CanvasItem::get_self_modulate() const
 {
 	ERR_READ_THREAD_GUARD_V(Color());
-	return self_modulate;
+	return _ensure_ci()->self_modulate;
 }
 
 void CanvasItem::set_light_mask(int p_light_mask)
 {
 	ERR_THREAD_GUARD;
-	if (light_mask == p_light_mask) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->light_mask == p_light_mask) {
 		return;
 	}
 
-	light_mask = p_light_mask;
+	cs->light_mask = p_light_mask;
 	Renderer::canvas_item_set_light_mask(canvas_item, p_light_mask);
 }
 
 int CanvasItem::get_light_mask() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return light_mask;
+	return _ensure_ci()->light_mask;
 }
 
 void CanvasItem::set_z_as_relative(bool p_enabled)
 {
 	ERR_THREAD_GUARD;
-	if (z_relative == p_enabled) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->z_relative == p_enabled) {
 		return;
 	}
-	z_relative = p_enabled;
+	cs->z_relative = p_enabled;
 	Renderer::canvas_item_set_z_as_relative_to_parent(canvas_item, p_enabled);
 }
 
 bool CanvasItem::is_z_relative() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return z_relative;
+	return _ensure_ci()->z_relative;
 }
 
 int CanvasItem::get_z_index() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return z_index;
+	return _ensure_ci()->z_index;
 }
 
 int CanvasItem::get_effective_z_index() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	int effective_z_index = z_index;
+	int effective_z_index = _ensure_ci()->z_index;
 	if (is_z_relative()) {
 		CanvasItem* p = get_parent_item();
 		if (p) {
@@ -6364,14 +6380,15 @@ int CanvasItem::get_effective_z_index() const
 void CanvasItem::set_y_sort_enabled(bool p_enabled)
 {
 	ERR_THREAD_GUARD;
-	y_sort_enabled = p_enabled;
-	Renderer::canvas_item_set_sort_children_by_y(canvas_item, y_sort_enabled);
+	CanvasItemState* cs = _ensure_ci();
+	cs->y_sort_enabled = p_enabled;
+	Renderer::canvas_item_set_sort_children_by_y(canvas_item, cs->y_sort_enabled);
 }
 
 bool CanvasItem::is_y_sort_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return y_sort_enabled;
+	return _ensure_ci()->y_sort_enabled;
 }
 
 void CanvasItem::draw_dashed_line(const Point2& p_from, const Point2& p_to, const Color& p_color,
@@ -6797,8 +6814,9 @@ void CanvasItem::draw_char_outline(Font* rp_font, const Point2& p_pos, const Str
 
 void CanvasItem::_notify_transform_deferred()
 {
-	if (is_inside_tree() && notify_transform && !xform_change.in_list() && SceneTree::data) {
-		SceneTree::data->xform_change_list.add(&xform_change);
+	CanvasItemState* cs = _ensure_ci();
+	if (is_inside_tree() && cs->notify_transform && !cs->xform_change.in_list() && SceneTree::data) {
+		SceneTree::data->xform_change_list.add(&cs->xform_change);
 	}
 }
 
@@ -6808,18 +6826,14 @@ void CanvasItem::force_update_transform()
 	if (!is_inside_tree()) {
 		return;
 	}
-	if (!xform_change.in_list()) {
+	CanvasItemState* cs = _ensure_ci();
+	if (!cs->xform_change.in_list()) {
 		return;
 	}
 	if (SceneTree::data) {
-		SceneTree::data->xform_change_list.remove(&xform_change);
+		SceneTree::data->xform_change_list.remove(&cs->xform_change);
 	}
 	notification(NOTIFICATION_TRANSFORM_CHANGED);
-}
-
-void CanvasItem::_physics_interpolated_changed()
-{
-	Renderer::canvas_item_set_interpolated(canvas_item, is_physics_interpolated());
 }
 
 void CanvasItem::set_canvas_item_use_identity_transform(bool p_enable)
@@ -6854,8 +6868,9 @@ RID CanvasItem::get_canvas() const
 	ERR_READ_THREAD_GUARD_V(RID());
 	ERR_FAIL_COND_V(!is_inside_tree(), RID());
 
-	if (canvas_layer) {
-		return canvas_layer->get_canvas();
+	const CanvasItemState* cs = _ensure_ci();
+	if (cs->canvas_layer) {
+		return cs->canvas_layer->get_canvas();
 	}
 	else {
 		return get_viewport()->find_world_2d()->get_canvas();
@@ -6887,62 +6902,67 @@ RID CanvasItem::get_viewport_rid() const
 void CanvasItem::set_block_transform_notify(bool p_enable)
 {
 	ERR_THREAD_GUARD;
-	block_transform_notify = p_enable;
+	_ensure_ci()->block_transform_notify = p_enable;
 }
 
 bool CanvasItem::is_block_transform_notify_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return block_transform_notify;
+	return _ensure_ci()->block_transform_notify;
 }
 
 void CanvasItem::set_draw_behind_parent(bool p_enable)
 {
 	ERR_THREAD_GUARD;
-	if (behind == p_enable) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->behind == p_enable) {
 		return;
 	}
-	behind = p_enable;
-	Renderer::canvas_item_set_draw_behind_parent(canvas_item, behind);
+	cs->behind = p_enable;
+	Renderer::canvas_item_set_draw_behind_parent(canvas_item, cs->behind);
 }
 
 bool CanvasItem::is_draw_behind_parent_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return behind;
+	return _ensure_ci()->behind;
 }
 
 void CanvasItem::set_use_parent_material(bool p_use_parent_material)
 {
 	ERR_THREAD_GUARD;
-	use_parent_material = p_use_parent_material;
+	_ensure_ci()->use_parent_material = p_use_parent_material;
 	Renderer::canvas_item_set_use_parent_material(canvas_item, p_use_parent_material);
 }
 
 bool CanvasItem::get_use_parent_material() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_parent_material;
+	return _ensure_ci()->use_parent_material;
 }
 
-void CanvasItem::set_material(const Ref<Material>& p_material) {}
+void CanvasItem::set_material(const Ref<Material>& p_material)
+{
+	_ensure_ci()->material = p_material;
+}
 
-void CanvasItem::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) {}
+void CanvasItem::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) { (void)p_texture_repeat; }
 
-void CanvasItem::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {}
+void CanvasItem::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) { (void)p_texture_filter; }
 
 void CanvasItem::set_z_index(int p_z)
 {
-	z_index = CLAMP(p_z, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX);
+	CanvasItemState* cs = _ensure_ci();
+	cs->z_index = CLAMP(p_z, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX);
 	if (canvas_item.is_valid()) {
-		Renderer::canvas_item_set_z_index(canvas_item, z_index);
+		Renderer::canvas_item_set_z_index(canvas_item, cs->z_index);
 	}
 }
 
 Ref<Material> CanvasItem::get_material() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<Material>());
-	return material;
+	return _ensure_ci()->material;
 }
 
 Vector2 CanvasItem::make_canvas_position_local(const Vector2& screen_point) const
@@ -6981,8 +7001,9 @@ Transform2D CanvasItem::get_viewport_transform() const
 	ERR_READ_THREAD_GUARD_V(Transform2D());
 	ERR_FAIL_COND_V(!is_inside_tree(), Transform2D());
 
-	if (canvas_layer) {
-		return get_viewport()->get_final_transform() * canvas_layer->get_final_transform();
+	const CanvasItemState* cs = _ensure_ci();
+	if (cs->canvas_layer) {
+		return get_viewport()->get_final_transform() * cs->canvas_layer->get_final_transform();
 	}
 	else {
 		return get_viewport()->get_final_transform() * get_viewport()->get_canvas_transform();
@@ -6992,26 +7013,26 @@ Transform2D CanvasItem::get_viewport_transform() const
 void CanvasItem::set_notify_local_transform(bool p_enable)
 {
 	ERR_THREAD_GUARD;
-	notify_local_transform = p_enable;
+	_ensure_ci()->notify_local_transform = p_enable;
 }
 
 bool CanvasItem::is_local_transform_notification_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return notify_local_transform;
+	return _ensure_ci()->notify_local_transform;
 }
 
 void CanvasItem::set_notify_transform(bool p_enable)
 {
 	ERR_THREAD_GUARD;
-	if (notify_transform == p_enable) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->notify_transform == p_enable) {
 		return;
 	}
 
-	notify_transform = p_enable;
+	cs->notify_transform = p_enable;
 
-	if (notify_transform && is_inside_tree()) {
-		// This ensures that invalid globals get resolved, so notifications can be received.
+	if (cs->notify_transform && is_inside_tree()) {
 		_ALLOW_DISCARD_ get_global_transform();
 	}
 }
@@ -7019,14 +7040,15 @@ void CanvasItem::set_notify_transform(bool p_enable)
 bool CanvasItem::is_transform_notification_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return notify_transform;
+	return _ensure_ci()->notify_transform;
 }
 
 int CanvasItem::get_canvas_layer() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	if (canvas_layer) {
-		return canvas_layer->get_layer();
+	const CanvasItemState* cs = _ensure_ci();
+	if (cs->canvas_layer) {
+		return cs->canvas_layer->get_layer();
 	}
 	else {
 		return 0;
@@ -7036,31 +7058,32 @@ int CanvasItem::get_canvas_layer() const
 CanvasLayer* CanvasItem::get_canvas_layer_node() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return canvas_layer;
+	return _ensure_ci()->canvas_layer;
 }
 
 void CanvasItem::set_visibility_layer(uint32_t p_visibility_layer)
 {
 	ERR_THREAD_GUARD;
-	visibility_layer = p_visibility_layer;
+	_ensure_ci()->visibility_layer = p_visibility_layer;
 	Renderer::canvas_item_set_visibility_layer(canvas_item, p_visibility_layer);
 }
 
 uint32_t CanvasItem::get_visibility_layer() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return visibility_layer;
+	return _ensure_ci()->visibility_layer;
 }
 
 void CanvasItem::set_visibility_layer_bit(uint32_t p_visibility_layer, bool p_enable)
 {
 	ERR_THREAD_GUARD;
 	ERR_FAIL_UNSIGNED_INDEX(p_visibility_layer, 32);
+	uint32_t vl = _ensure_ci()->visibility_layer;
 	if (p_enable) {
-		set_visibility_layer(visibility_layer | (1 << p_visibility_layer));
+		set_visibility_layer(vl | (1 << p_visibility_layer));
 	}
 	else {
-		set_visibility_layer(visibility_layer & (~(1 << p_visibility_layer)));
+		set_visibility_layer(vl & (~(1 << p_visibility_layer)));
 	}
 }
 
@@ -7068,7 +7091,7 @@ bool CanvasItem::get_visibility_layer_bit(uint32_t p_visibility_layer) const
 {
 	ERR_READ_THREAD_GUARD_V(false);
 	ERR_FAIL_UNSIGNED_INDEX_V(p_visibility_layer, 32, false);
-	return (visibility_layer & (1 << p_visibility_layer));
+	return (_ensure_ci()->visibility_layer & (1 << p_visibility_layer));
 }
 
 void CanvasItem::_refresh_texture_filter_cache() const
@@ -7077,24 +7100,25 @@ void CanvasItem::_refresh_texture_filter_cache() const
 		return;
 	}
 
-	if (texture_filter == TEXTURE_FILTER_PARENT_NODE) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->texture_filter == TEXTURE_FILTER_PARENT_NODE) {
 		CanvasItem* parent_item = get_parent_item();
 		if (parent_item) {
-			texture_filter_cache = parent_item->texture_filter_cache;
+			cs->texture_filter_cache = parent_item->_ensure_ci()->texture_filter_cache;
 		}
 		else {
-			texture_filter_cache = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
+			cs->texture_filter_cache = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
 		}
 	}
 	else {
-		texture_filter_cache = RSE::CanvasItemTextureFilter(texture_filter);
+		cs->texture_filter_cache = RSE::CanvasItemTextureFilter(cs->texture_filter);
 	}
 }
 
 CanvasItem::TextureFilter CanvasItem::get_texture_filter() const
 {
 	ERR_READ_THREAD_GUARD_V(TEXTURE_FILTER_NEAREST);
-	return texture_filter;
+	return _ensure_ci()->texture_filter;
 }
 
 void CanvasItem::_refresh_texture_repeat_cache() const
@@ -7103,93 +7127,119 @@ void CanvasItem::_refresh_texture_repeat_cache() const
 		return;
 	}
 
-	if (texture_repeat == TEXTURE_REPEAT_PARENT_NODE) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->texture_repeat == TEXTURE_REPEAT_PARENT_NODE) {
 		CanvasItem* parent_item = get_parent_item();
 		if (parent_item) {
-			texture_repeat_cache = parent_item->texture_repeat_cache;
+			cs->texture_repeat_cache = parent_item->_ensure_ci()->texture_repeat_cache;
 		}
 		else {
-			texture_repeat_cache = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
+			cs->texture_repeat_cache = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
 		}
 	}
 	else {
-		texture_repeat_cache = RSE::CanvasItemTextureRepeat(texture_repeat);
+		cs->texture_repeat_cache = RSE::CanvasItemTextureRepeat(cs->texture_repeat);
 	}
+}
+
+void CanvasItem::set_clip_children_mode(ClipChildrenMode p_clip_mode)
+{
+	ERR_THREAD_GUARD;
+	_ensure_ci()->clip_children_mode = p_clip_mode;
 }
 
 CanvasItem::ClipChildrenMode CanvasItem::get_clip_children_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(CLIP_CHILDREN_DISABLED);
-	return clip_children_mode;
+	return _ensure_ci()->clip_children_mode;
 }
 
 CanvasItem::TextureRepeat CanvasItem::get_texture_repeat() const
 {
 	ERR_READ_THREAD_GUARD_V(TEXTURE_REPEAT_DISABLED);
-	return texture_repeat;
+	return _ensure_ci()->texture_repeat;
 }
 
 CanvasItem::TextureFilter CanvasItem::get_texture_filter_in_tree() const
 {
 	ERR_READ_THREAD_GUARD_V(TEXTURE_FILTER_NEAREST);
 	_refresh_texture_filter_cache();
-	return (TextureFilter)texture_filter_cache;
+	return (TextureFilter)_ensure_ci()->texture_filter_cache;
 }
 
 CanvasItem::TextureRepeat CanvasItem::get_texture_repeat_in_tree() const
 {
 	ERR_READ_THREAD_GUARD_V(TEXTURE_REPEAT_DISABLED);
 	_refresh_texture_repeat_cache();
-	return (TextureRepeat)texture_repeat_cache;
+	return (TextureRepeat)_ensure_ci()->texture_repeat_cache;
 }
 
-PackedStringArray CanvasItem::get_configuration_warnings() const { return PackedStringArray(); }
-
-CanvasItem::CanvasItem()
+void Node::_init_canvas_item()
 {
-	node_type_flags |= NODE_FLAG_CANVAS_ITEM;
-	canvas_item = Renderer::canvas_item_create();
-	_set_global_invalid(true);
+	if (!ci_state) {
+		ci_state = memnew(CanvasItemState(this));
+	}
+	if (!(node_type_flags & NODE_FLAG_CANVAS_ITEM)) {
+		node_type_flags |= NODE_FLAG_CANVAS_ITEM;
+		if (Renderer::data && canvas_item.is_null()) {
+			canvas_item = Renderer::canvas_item_create();
+		}
+		_set_global_invalid(true);
+	}
 }
 
-CanvasItem::~CanvasItem()
+CanvasItemState* Node::_ensure_ci() const
 {
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(canvas_item);
+	if (unlikely(!ci_state)) {
+		const_cast<Node*>(this)->_init_canvas_item();
+	}
+	return ci_state;
 }
 
 void CanvasItem::queue_redraw()
 {
-    if (!is_inside_tree() || !canvas_item.is_valid()) {
-        return;
-    }
-    Renderer::canvas_item_clear(canvas_item);
-    if (is_visible_in_tree()) {
-        Viewport* vp = get_viewport();
-        if (vp) {
-            TextServer::set_current_drawn_item_oversampling(vp->get_oversampling());
-        }
-        drawing = true;
-        notification(NOTIFICATION_DRAW);
-        if (draw_callback) {
-            draw_callback(this);
-        }
-        drawing = false;
-        if (vp) {
-            TextServer::set_current_drawn_item_oversampling(0.0);
-        }
-    }
+	if (!is_inside_tree()) {
+		return;
+	}
+	if (!canvas_item.is_valid()) {
+		_init_canvas_item();
+		if (!canvas_item.is_valid()) {
+			return;
+		}
+	}
+	Renderer::canvas_item_clear(canvas_item);
+	if (is_visible_in_tree()) {
+		Viewport* vp = get_viewport();
+		if (vp) {
+			TextServer::set_current_drawn_item_oversampling(vp->get_oversampling());
+		}
+		Node* prev_drawn = current_item_drawn;
+		current_item_drawn = this;
+		drawing = true;
+		notification(NOTIFICATION_DRAW);
+		if (draw_callback) {
+			draw_callback(this);
+		}
+		drawing = false;
+		current_item_drawn = prev_drawn;
+		if (vp) {
+			TextServer::set_current_drawn_item_oversampling(0.0);
+		}
+	}
 }
 
 void CanvasItem::_top_level_changed() {}
 
 void CanvasItem::_top_level_changed_on_parent() {}
 
-void CanvasItem::item_rect_changed(bool p_size_changed) {}
+void CanvasItem::item_rect_changed(bool p_size_changed) { (void)p_size_changed; }
 
 Transform2D CanvasItem::get_canvas_transform() const { return Transform2D(); }
 
-void CanvasItem::set_texture_filter(CanvasItem::TextureFilter) {}
+void CanvasItem::set_texture_filter(CanvasItem::TextureFilter p_filter)
+{
+	_ensure_ci()->texture_filter = p_filter;
+}
 
 void CanvasItem::_handle_visibility_change(bool p_visible)
 {
@@ -7200,7 +7250,7 @@ void CanvasItem::_handle_visibility_change(bool p_visible)
 	Span<Node*> children = iterate_children<true>();
 	for (uint32_t i = 0; i < children.size(); i++) {
 		CanvasItem* ci = node_as_canvas_item(children[i]);
-		if (ci && !ci->top_level) {
+		if (ci && !ci->_ensure_ci()->top_level) {
 			ci->_propagate_visibility_changed(p_visible);
 		}
 	}
@@ -7208,26 +7258,30 @@ void CanvasItem::_handle_visibility_change(bool p_visible)
 
 void CanvasItem::_update_oversampling(bool) {}
 
-void CanvasItem::set_texture_repeat(CanvasItem::TextureRepeat p_repeat) { texture_repeat = p_repeat; }
+void CanvasItem::set_texture_repeat(CanvasItem::TextureRepeat p_repeat)
+{
+	_ensure_ci()->texture_repeat = p_repeat;
+}
 
 void CanvasItem::set_as_top_level(bool p_top_level)
 {
-	if (top_level == p_top_level) {
+	CanvasItemState* cs = _ensure_ci();
+	if (cs->top_level == p_top_level) {
 		return;
 	}
 	if (!is_inside_tree()) {
-		top_level = p_top_level;
+		cs->top_level = p_top_level;
 		return;
 	}
 	_exit_canvas();
-	top_level = p_top_level;
+	cs->top_level = p_top_level;
 	_enter_canvas();
 }
 
 CanvasItem* CanvasItem::get_top_level() const
 {
 	CanvasItem* ci = const_cast<CanvasItem*>(this);
-	while (!ci->top_level) {
+	while (!ci->_ensure_ci()->top_level) {
 		CanvasItem* parent_ci = node_as_canvas_item(ci->get_parent());
 		if (!parent_ci) {
 			break;
@@ -7239,51 +7293,56 @@ CanvasItem* CanvasItem::get_top_level() const
 
 void CanvasItem::_enter_canvas()
 {
+	CanvasItemState* cs = _ensure_ci();
+	if (canvas_item.is_null() && Renderer::data) {
+		canvas_item = Renderer::canvas_item_create();
+	}
 	CanvasItem* parent_item = get_parent_item();
-	canvas_layer = nullptr;
+	cs->canvas_layer = nullptr;
 	if (parent_item) {
-		canvas_layer = parent_item->canvas_layer;
-		parent_visible_in_tree = parent_item->is_visible_in_tree();
+		cs->canvas_layer = parent_item->_ensure_ci()->canvas_layer;
+		cs->parent_visible_in_tree = parent_item->is_visible_in_tree();
 		Renderer::canvas_item_set_parent(canvas_item, parent_item->get_canvas_item());
 		Renderer::canvas_item_set_draw_index(canvas_item, get_index());
 	} else {
 		Node* n = this;
 		while (n) {
-			canvas_layer = node_as_canvas_layer(n);
-			if (canvas_layer || node_as_viewport(n)) {
+			cs->canvas_layer = node_as_canvas_layer(n);
+			if (cs->canvas_layer || node_as_viewport(n)) {
 				break;
 			}
 			n = n->get_parent();
 		}
-		parent_visible_in_tree = true;
+		cs->parent_visible_in_tree = true;
 		RID canvas = get_canvas();
 		Renderer::canvas_item_set_parent(canvas_item, canvas);
 		_top_level_raise_self();
 	}
 
 	_set_global_invalid(true);
-	Renderer::canvas_item_set_visible(canvas_item, visible);
-	Renderer::canvas_item_set_modulate(canvas_item, modulate);
-	Renderer::canvas_item_set_self_modulate(canvas_item, self_modulate);
-	Renderer::canvas_item_set_z_index(canvas_item, z_index);
-	Renderer::canvas_item_set_z_as_relative_to_parent(canvas_item, z_relative);
+	Renderer::canvas_item_set_visible(canvas_item, cs->visible);
+	Renderer::canvas_item_set_modulate(canvas_item, cs->modulate);
+	Renderer::canvas_item_set_self_modulate(canvas_item, cs->self_modulate);
+	Renderer::canvas_item_set_z_index(canvas_item, cs->z_index);
+	Renderer::canvas_item_set_z_as_relative_to_parent(canvas_item, cs->z_relative);
 	if (!_is_using_identity_transform()) {
 		Renderer::canvas_item_set_transform(canvas_item, get_transform());
 	}
 	notification(NOTIFICATION_ENTER_CANVAS);
 	queue_redraw();
-	if (notify_transform && !xform_change.in_list()) {
+	if (cs->notify_transform && !cs->xform_change.in_list()) {
 		_notify_transform_deferred();
 	}
 }
 
 void CanvasItem::_exit_canvas()
 {
+	CanvasItemState* cs = _ensure_ci();
 	notification(NOTIFICATION_EXIT_CANVAS, true);
 	Renderer::canvas_item_set_parent(canvas_item, RID());
-	canvas_layer = nullptr;
-	if (xform_change.in_list() && SceneTree::data) {
-		SceneTree::data->xform_change_list.remove(&xform_change);
+	cs->canvas_layer = nullptr;
+	if (cs->xform_change.in_list() && SceneTree::data) {
+		SceneTree::data->xform_change_list.remove(&cs->xform_change);
 	}
 }
 
@@ -7295,9 +7354,18 @@ Point2 CanvasItem::_edit_get_position() const { return Point2(); }
 
 void CanvasItem::_edit_set_position(const Point2& p_position) { (void)p_position; }
 
-Transform2D CanvasItem::get_transform() const { return Transform2D(); }
+Transform2D Node::get_transform() const
+{
+	if (node_type_flags & NODE_FLAG_NODE_2D) {
+		return static_cast<const Node2D*>(this)->get_transform();
+	}
+	if (node_type_flags & NODE_FLAG_CONTROL) {
+		return static_cast<const Control*>(this)->get_transform();
+	}
+	return Transform2D();
+}
 
-void CanvasItem::_notification(int p_what)
+void Node::_canvas_item_notification(int p_what)
 {
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {

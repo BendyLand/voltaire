@@ -3410,8 +3410,9 @@ constexpr float AVOIDANCE_AGENT_NEIGHBOR_DISTANCE = 500.0;
 
 } // namespace NavigationDefaults2D
 
-class NavigationPathQueryParameters2D final : public RefCounted
+class NavigationPathQueryParameters2D final
 {
+	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryParameters2D)
 public:
 	enum PathfindingAlgorithm
 	{
@@ -3494,8 +3495,10 @@ public:
 	float get_path_search_max_distance() const;
 };
 
-class NavigationPathQueryResult2D final : public RefCounted
+class NavigationPathQueryResult2D final
 {
+	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryResult2D)
+private:
 	Vector<Vector2> path;
 	Vector<int32_t> path_types;
 	Vector<int64_t> path_owner_ids;

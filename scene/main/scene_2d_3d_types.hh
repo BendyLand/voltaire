@@ -3002,8 +3002,9 @@ struct CellData
 	}
 };
 
-class RenderingQuadrant : public RefCounted
+class RenderingQuadrant
 {
+	VOLTAIRE_REFCOUNT_BODY(RenderingQuadrant)
 public:
 
 	Vector2i quadrant_coords;
@@ -3430,49 +3431,79 @@ public:
 };
 
 struct CollisionState3D;
+class Node3D;
 
+namespace Node3DEnums
+{
+enum RotationEditMode
+{
+	ROTATION_EDIT_MODE_EULER,
+	ROTATION_EDIT_MODE_QUATERNION,
+	ROTATION_EDIT_MODE_BASIS,
+};
+} // namespace Node3DEnums
+
+struct Node3DState
+{
+	using ClientPhysicsInterpolationData = Pair<Pair<Transform3D, Transform3D>, Pair<uint64_t, uint64_t>>;
+
+	Transform3D global_transform_interpolated;
+	mutable Transform3D global_transform;
+	mutable Transform3D local_transform;
+	Transform3D local_transform_prev;
+
+	mutable EulerOrder euler_rotation_order = EulerOrder::YXZ;
+	mutable Vector3 euler_rotation;
+	mutable Vector3 scale = Vector3(1, 1, 1);
+	mutable Node3DEnums::RotationEditMode rotation_edit_mode = Node3DEnums::ROTATION_EDIT_MODE_EULER;
+
+	mutable NodeMTNumeric<uint32_t> dirty;
+
+	Viewport* viewport = nullptr;
+
+	bool top_level : 1 = false;
+	bool inside_world : 1 = false;
+	bool vi_visible : 1 = false;
+	bool ignore_notification : 1 = false;
+	bool notify_local_transform : 1 = false;
+	bool notify_transform : 1 = false;
+	bool visible : 1 = true;
+	bool disable_scale : 1 = false;
+
+	bool fti_on_frame_xform_list : 1 = false;
+	bool fti_on_frame_property_list : 1 = false;
+	bool fti_on_tick_xform_list : 1 = false;
+	bool fti_on_tick_property_list : 1 = false;
+	bool fti_global_xform_interp_set : 1 = false;
+	bool fti_frame_xform_force_update : 1 = false;
+	bool fti_is_identity_xform : 1 = true;
+	bool fti_processed : 1 = false;
+
+	RID visibility_parent;
+	Node3D* parent = nullptr;
+	LocalVector<Node3D*> node3d_children;
+	uint32_t index_in_parent = UINT32_MAX;
+	ClientPhysicsInterpolationData* client_physics_interpolation_data = nullptr;
+
+#ifdef TOOLS_ENABLED
+	bool gizmos_requested : 1 = false;
+	bool gizmos_disabled : 1 = false;
+	bool gizmos_dirty : 1 = false;
+	bool transform_gizmo_visible : 1 = false;
+#endif
+};
 
 class Node3D : public Node
 {
 	friend struct RenderInstance3D;
 
 public:
-	// Edit mode for the rotation.
-	// THIS MODE ONLY AFFECTS HOW DATA IS EDITED AND SAVED
-	// IT DOES _NOT_ AFFECT THE TRANSFORM LOGIC (see comment in TransformDirty).
-	enum RotationEditMode
-	{
-		ROTATION_EDIT_MODE_EULER,
-		ROTATION_EDIT_MODE_QUATERNION,
-		ROTATION_EDIT_MODE_BASIS,
-	};
+	using RotationEditMode = Node3DEnums::RotationEditMode;
+	static constexpr RotationEditMode ROTATION_EDIT_MODE_EULER = Node3DEnums::ROTATION_EDIT_MODE_EULER;
+	static constexpr RotationEditMode ROTATION_EDIT_MODE_QUATERNION = Node3DEnums::ROTATION_EDIT_MODE_QUATERNION;
+	static constexpr RotationEditMode ROTATION_EDIT_MODE_BASIS = Node3DEnums::ROTATION_EDIT_MODE_BASIS;
 
 private:
-	// For the sake of ease of use, Node3D can operate with Transforms (Basis+Origin),
-	// Quaternion/Scale and Euler Rotation/Scale. Transform and Quaternion are stored in
-	// data.local_transform Basis (so quaternion is not really stored, but converted back/forth from
-	// 3x3 matrix on demand). Euler needs to be kept separate because converting to Basis and back
-	// may result in a different vector (which is troublesome for users editing in the inspector,
-	// not only because of the numerical precision loss but because they expect these rotations to
-	// be consistent, or support "redundant" rotations for animation interpolation, like going from
-	// 0 to 720 degrees).
-	//
-	// As such, the system works in a way where if the local transform is set (via
-	// transform/basis/quaternion), the EULER rotation and scale becomes dirty. It will remain dirty
-	// until reading back is attempted (for performance reasons). Likewise, if the Euler rotation
-	// scale are set, the local transform will become dirty (and again, will not become valid again
-	// until read).
-	//
-	// All this is transparent from outside the Node3D API, which allows everything to works by
-	// calling these functions in exchange.
-	//
-	// Additionally, setting either transform, quaternion, Euler rotation or scale makes the global
-	// transform dirty, which will be updated when read again.
-	//
-	// NOTE: Again, RotationEditMode is _independent_ of this mechanism, it is only meant to expose
-	// the right set of properties for editing (editor) and saving (to scene, in order to keep the
-	// same values and avoid data loss on conversions). It has zero influence in the logic described
-	// above.
 	enum TransformDirty
 	{
 		DIRTY_NONE = 0,
@@ -3482,80 +3513,14 @@ private:
 		DIRTY_GLOBAL_INTERPOLATED_TRANSFORM = 8,
 	};
 
-	using ClientPhysicsInterpolationData = Pair<Pair<Transform3D, Transform3D>, Pair<uint64_t, uint64_t>>;
+	using ClientPhysicsInterpolationData = Node3DState::ClientPhysicsInterpolationData;
 
 	mutable SelfList<Node> xform_change{this};
 	SelfList<Node3D> _client_physics_interpolation_node_3d_list{this};
 
-	// This Data struct is to avoid namespace pollution in derived classes.
-
 public:
-	struct Data
-	{
-		// Interpolated global transform - correct on the frame only.
-		// Only used with FTI.
-		Transform3D global_transform_interpolated;
-
-		// Current xforms are either
-		// * Used for everything (when not using FTI)
-		// * Correct on the physics tick (when using FTI)
-		mutable Transform3D global_transform;
-		mutable Transform3D local_transform;
-
-		// Only used with FTI.
-		Transform3D local_transform_prev;
-
-		mutable EulerOrder euler_rotation_order = EulerOrder::YXZ;
-		mutable Vector3 euler_rotation;
-		mutable Vector3 scale = Vector3(1, 1, 1);
-		mutable RotationEditMode rotation_edit_mode = ROTATION_EDIT_MODE_EULER;
-
-		mutable MTNumeric<uint32_t> dirty;
-
-		Viewport* viewport = nullptr;
-
-		bool top_level : 1 = false;
-		bool inside_world : 1 = false;
-
-		bool vi_visible : 1 = false;
-
-		bool ignore_notification : 1 = false;
-		bool notify_local_transform : 1 = false;
-		bool notify_transform : 1 = false;
-
-		bool visible : 1 = true;
-		bool disable_scale : 1 = false;
-
-		// Scene tree interpolation.
-		bool fti_on_frame_xform_list : 1 = false;
-		bool fti_on_frame_property_list : 1 = false;
-		bool fti_on_tick_xform_list : 1 = false;
-		bool fti_on_tick_property_list : 1 = false;
-		bool fti_global_xform_interp_set : 1 = false;
-		bool fti_frame_xform_force_update : 1 = false;
-		bool fti_is_identity_xform : 1 = true;
-		bool fti_processed : 1 = false;
-
-		RID visibility_parent;
-
-		Node3D* parent = nullptr;
-
-		// An unordered vector of `Spatial` children only.
-		// This is a subset of the `Node::children`, purely
-		// an optimization for faster traversal.
-		LocalVector<Node3D*> node3d_children;
-		uint32_t index_in_parent = UINT32_MAX;
-
-		ClientPhysicsInterpolationData* client_physics_interpolation_data = nullptr;
-
-#ifdef TOOLS_ENABLED
-		bool gizmos_requested : 1 = false;
-		bool gizmos_disabled : 1 = false;
-		bool gizmos_dirty : 1 = false;
-		bool transform_gizmo_visible : 1 = false;
-#endif
-
-	} data;
+	using Data = Node3DState;
+	Node3DState data;
 
 private:
 	NodePath visibility_parent_path;

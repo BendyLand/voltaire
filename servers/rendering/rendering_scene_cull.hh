@@ -4039,8 +4039,11 @@ _FORCE_INLINE_ Vector3 octahedron_map_decode(const Vector2 &p_uv) {
 	A* pathfinding algorithm.
 */
 
-class AStar3D : public RefCounted
+class AStar3D final
 {
+	VOLTAIRE_REFCOUNT_BODY(AStar3D)
+
+private:
 	friend class AStar2D;
 
 	struct Point
@@ -4113,8 +4116,8 @@ class AStar3D : public RefCounted
 
 protected:
 
-	virtual real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
-	virtual real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
+	real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
+	real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
 
 #ifndef DISABLE_DEPRECATED
 	Vector<int64_t> _get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
@@ -4161,16 +4164,19 @@ public:
 	~AStar3D();
 };
 
-class AStar2D final : public RefCounted
+class AStar2D final
 {
+	VOLTAIRE_REFCOUNT_BODY(AStar2D)
+
+private:
 	AStar3D astar;
 
 	bool _solve(
 		AStar3D::Point* p_begin_point, AStar3D::Point* p_end_point, bool p_allow_partial_path);
 
 protected:
-	virtual real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
-	virtual real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
+	real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
+	real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
 
 #ifndef DISABLE_DEPRECATED
 	Vector<int64_t> _get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
@@ -4215,8 +4221,10 @@ public:
 		int64_t p_from_id, int64_t p_to_id, bool p_allow_partial_path = false);
 };
 
-class AStarGrid2D final : public RefCounted
+class AStarGrid2D final
 {
+	VOLTAIRE_REFCOUNT_BODY(AStarGrid2D)
+
 public:
 	enum DiagonalMode
 	{
@@ -4344,8 +4352,8 @@ private: // Internal routines.
 
 protected:
 
-	virtual real_t _estimate_cost(const Vector2i& p_from_id, const Vector2i& p_end_id);
-	virtual real_t _compute_cost(const Vector2i& p_from_id, const Vector2i& p_to_id);
+	real_t _estimate_cost(const Vector2i& p_from_id, const Vector2i& p_end_id);
+	real_t _compute_cost(const Vector2i& p_from_id, const Vector2i& p_to_id);
 
 #ifndef DISABLE_DEPRECATED
 	Vector<Vector2i> _get_id_path_bind_compat_88047(
@@ -4536,8 +4544,10 @@ namespace QuickHull
 
 #include "core/io/ip.hh"
 
-class StaticRaycaster final : public RefCounted
+class StaticRaycaster final
 {
+	VOLTAIRE_REFCOUNT_BODY(StaticRaycaster)
+
 private:
 	void* embree_state = nullptr;
 
@@ -4600,8 +4610,10 @@ public:
 
 #include "core/io/ip.hh"
 
-class TriangleMesh : public RefCounted
+class TriangleMesh final
 {
+	VOLTAIRE_REFCOUNT_BODY(TriangleMesh)
+
 public:
 	struct Triangle
 	{
@@ -5751,8 +5763,10 @@ namespace XRServer
 #include "core/os/os.hh"
 #include "core/io/ip.hh"
 
-class XRPose final : public RefCounted
+class XRPose final
 {
+	VOLTAIRE_REFCOUNT_BODY(XRPose)
+
 public:
 	// TrackingConfidence gives an indication of how reliable our transform data is.
 	enum TrackingConfidence
@@ -5796,8 +5810,11 @@ public:
 	discriminated by XRServer::TrackerType.
 */
 
-class XRTracker final : public RefCounted
+class XRTracker final
 {
+	VOLTAIRE_REFCOUNT_BODY(XRTracker)
+
+private:
 	_THREAD_SAFE_CLASS_
 
 public:
@@ -6247,7 +6264,7 @@ public:
 	void set_blend_shapes(const PackedFloat32Array& p_blend_shapes);
 
 	XRTracker(XRServer::TrackerType p_type = XRServer::TRACKER_UNKNOWN);
-	~XRTracker() override;
+	~XRTracker();
 };
 
 #include "core/os/os.hh"
@@ -6259,8 +6276,10 @@ public:
 
 struct Projection;
 
-class XRInterface final : public RefCounted
+class XRInterface final
 {
+	VOLTAIRE_REFCOUNT_BODY(XRInterface)
+
 public:
 	enum Kind
 	{
@@ -6673,8 +6692,10 @@ namespace CameraServer
 	camera feeds that can be used as the background for our environment.
 **/
 
-class CameraFeed : public RefCounted
+class CameraFeed final
 {
+	VOLTAIRE_REFCOUNT_BODY(CameraFeed)
+
 public:
 	enum FeedDataType
 	{
@@ -6719,6 +6740,15 @@ public:
 	struct PlatformData;
 	PlatformData* impl = nullptr;
 
+	struct BackendHooks
+	{
+		void* userdata = nullptr;
+		bool (*activate)(CameraFeed*) = nullptr;
+		void (*deactivate)(CameraFeed*) = nullptr;
+		void (*destroy)(CameraFeed*) = nullptr;
+	};
+	BackendHooks backend_hooks;
+
 	int get_id() const;
 	bool is_active() const;
 	void set_active(bool p_is_active);
@@ -6740,7 +6770,7 @@ public:
 
 	CameraFeed();
 	CameraFeed(String p_name, FeedPosition p_position = CameraFeed::FEED_UNSPECIFIED);
-	virtual ~CameraFeed();
+	~CameraFeed();
 
 	FeedDataType get_datatype() const;
 	void set_rgb_image(const Ref<Image>& p_rgb_img);
@@ -6761,8 +6791,8 @@ public:
 	void handle_rotation_change();
 #endif
 
-	virtual bool activate_feed();
-	virtual void deactivate_feed();
+	bool activate_feed();
+	void deactivate_feed();
 };
 
 #if defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)

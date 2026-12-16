@@ -221,12 +221,12 @@ String RenderingDevice::_shader_uniform_debug(RID p_shader, int p_set)
 	String ret;
 	const Shader* shader = data->shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, String());
-	for (int i = 0; i < shader->uniform_sets.size(); i++) {
+	for (int i = 0; i < shader->reflection.uniform_sets.size(); i++) {
 		if (p_set >= 0 && i != p_set) {
 			continue;
 		}
-		for (int j = 0; j < shader->uniform_sets[i].size(); j++) {
-			const RDC::ShaderUniform& ui = shader->uniform_sets[i][j];
+		for (int j = 0; j < shader->reflection.uniform_sets[i].size(); j++) {
+			const RDC::ShaderUniform& ui = shader->reflection.uniform_sets[i][j];
 			if (!ret.is_empty()) {
 				ret += "\n";
 			}
@@ -285,7 +285,7 @@ uint64_t RenderingDevice::shader_get_vertex_input_attribute_mask(RID p_shader)
 
 	const Shader* shader = data->shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL_V(shader, 0);
-	return shader->vertex_input_mask;
+	return shader->reflection.vertex_input_mask;
 }
 
 RID RenderingDevice::uniform_set_create(
@@ -3125,7 +3125,7 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 	tuple_get<8>(pipeline) = shader->driver_id;
 	tuple_get<9>(pipeline) = shader->layout_hash;
 	tuple_get<10>(pipeline) = shader->set_formats;
-	tuple_get<13>(pipeline) = shader->push_constant_size;
+	tuple_get<13>(pipeline) = shader->reflection.push_constant_size;
 	tuple_get<12>(pipeline) = shader->stage_bits;
 
 #ifdef DEBUG_ENABLED
@@ -3708,9 +3708,9 @@ RID RenderingDevice::compute_pipeline_create(
 	tuple_get<1>(pipeline) = shader->driver_id;
 	tuple_get<2>(pipeline) = shader->layout_hash;
 	tuple_get<3>(pipeline) = shader->set_formats;
-	tuple_get<5>(pipeline) = shader->push_constant_size;
+	tuple_get<5>(pipeline) = shader->reflection.push_constant_size;
 	for (uint32_t i = 0; i < 3; i++) {
-		tuple_get<6>(pipeline)[i] = shader->compute_local_size[i];
+		tuple_get<6>(pipeline)[i] = shader->reflection.compute_local_size[i];
 	}
 
 	RID id = data->compute_pipeline_owner.make_rid(pipeline);
@@ -4194,21 +4194,21 @@ RID RenderingDevice::shader_create_from_bytecode(
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 
 	Shader shader;
-	static_cast<RDC::ShaderReflection&>(shader) = container->get_shader_reflection();
+	shader.reflection = container->get_shader_reflection();
 	shader.name.clear();
 	shader.name.append_utf8(container->shader_name);
 	shader.driver_id = driver_id;
 	shader.layout_hash = data->driver->shader_get_layout_hash(driver_id);
 	shader.stage_bits = 0;
 
-	shader.set_formats.resize(shader.uniform_sets.size());
-	for (int i = 0; i < shader.uniform_sets.size(); i++) {
+	shader.set_formats.resize(shader.reflection.uniform_sets.size());
+	for (int i = 0; i < shader.reflection.uniform_sets.size(); i++) {
 		uint32_t format_id = 0;
-		if (shader.uniform_sets[i].size()) {
-			shader.uniform_sets.write[i].sort();
+		if (shader.reflection.uniform_sets[i].size()) {
+			shader.reflection.uniform_sets.write[i].sort();
 
 			UniformSetFormat usf;
-			usf.uniforms = shader.uniform_sets[i];
+			usf.uniforms = shader.reflection.uniform_sets[i];
 			if (data->uniform_set_format_cache.has(usf)) {
 				format_id = data->uniform_set_format_cache[usf];
 			}
@@ -4220,7 +4220,7 @@ RID RenderingDevice::shader_create_from_bytecode(
 		shader.set_formats.write[i] = format_id;
 	}
 
-	for (RDC::ShaderStage stage : shader.stages_vector) {
+	for (RDC::ShaderStage stage : shader.reflection.stages_vector) {
 		switch (stage) {
 		case RDC::SHADER_STAGE_VERTEX:
 			shader.stage_bits |= RDD::PIPELINE_STAGE_VERTEX_SHADER_BIT;

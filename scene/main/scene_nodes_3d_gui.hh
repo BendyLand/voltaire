@@ -799,8 +799,9 @@ constexpr float AVOIDANCE_AGENT_NEIGHBOR_DISTANCE = 50.0;
 
 } // namespace NavigationDefaults3D
 
-class NavigationPathQueryParameters3D final : public RefCounted
+class NavigationPathQueryParameters3D final
 {
+	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryParameters3D)
 public:
 	enum PathfindingAlgorithm
 	{
@@ -883,8 +884,10 @@ public:
 	float get_path_search_max_distance() const;
 };
 
-class NavigationPathQueryResult3D final : public RefCounted
+class NavigationPathQueryResult3D final
 {
+	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryResult3D)
+private:
 	Vector<Vector3> path;
 	Vector<int32_t> path_types;
 	Vector<int64_t> path_owner_ids;
@@ -3125,8 +3128,9 @@ class Image;
 
 
 
-class LightmapRaycaster : public RefCounted
+class LightmapRaycaster
 {
+	VOLTAIRE_REFCOUNT_BODY(LightmapRaycaster)
 public:
 	struct EmbreeState;
 
@@ -3190,8 +3194,9 @@ public:
 	~LightmapRaycaster();
 };
 
-class Lightmapper : public RefCounted
+class Lightmapper
 {
+	VOLTAIRE_REFCOUNT_BODY(Lightmapper)
 public:
 	struct RDState;
 
@@ -3531,8 +3536,10 @@ public:
 
 #include "core/io/ip.hh"
 
-class VelocityTracker3D : public RefCounted
+class VelocityTracker3D
 {
+	VOLTAIRE_REFCOUNT_BODY(VelocityTracker3D)
+private:
 	using PositionHistory = Pair<uint64_t, Vector3>;
 
 	bool physics_step = false;
@@ -4053,8 +4060,10 @@ typedef int BoneId;
 
 class Skeleton3D;
 
-class SkinReference : public RefCounted
+class SkinReference
 {
+	VOLTAIRE_REFCOUNT_BODY(SkinReference)
+private:
 	friend class Skeleton3D;
 
 	Skeleton3D* skeleton_node = nullptr;
@@ -4317,124 +4326,658 @@ public:
 	~Skeleton3D();
 };
 
+class Curve3D;
+class PhysicsBody3D;
+class SkeletonModifier3D;
+
+namespace SkeletonModifier3DEnums
+{
+enum ModifierKind { MODIFIER_BASE, MODIFIER_BONE_CONSTRAINT, MODIFIER_PHYSICAL_BONE_SIMULATOR, MODIFIER_LOOK_AT, MODIFIER_RETARGET, MODIFIER_SPRING_BONE_SIMULATOR, MODIFIER_IK, MODIFIER_XR_BODY };
+enum BoneAxis { BONE_AXIS_PLUS_X, BONE_AXIS_MINUS_X, BONE_AXIS_PLUS_Y, BONE_AXIS_MINUS_Y, BONE_AXIS_PLUS_Z, BONE_AXIS_MINUS_Z };
+enum BoneDirection { BONE_DIRECTION_PLUS_X, BONE_DIRECTION_MINUS_X, BONE_DIRECTION_PLUS_Y, BONE_DIRECTION_MINUS_Y, BONE_DIRECTION_PLUS_Z, BONE_DIRECTION_MINUS_Z, BONE_DIRECTION_FROM_PARENT };
+enum SecondaryDirection { SECONDARY_DIRECTION_NONE, SECONDARY_DIRECTION_PLUS_X, SECONDARY_DIRECTION_MINUS_X, SECONDARY_DIRECTION_PLUS_Y, SECONDARY_DIRECTION_MINUS_Y, SECONDARY_DIRECTION_PLUS_Z, SECONDARY_DIRECTION_MINUS_Z, SECONDARY_DIRECTION_CUSTOM };
+enum RotationAxis { ROTATION_AXIS_X, ROTATION_AXIS_Y, ROTATION_AXIS_Z, ROTATION_AXIS_ALL, ROTATION_AXIS_CUSTOM };
+enum ConstraintType {
+	CONSTRAINT_AIM, CONSTRAINT_CONVERT_TRANSFORM, CONSTRAINT_COPY_TRANSFORM, CONSTRAINT_BONE_TARGET, CONSTRAINT_LIMIT_ANGULAR_VELOCITY, CONSTRAINT_TWIST_DISPERSER,
+	TYPE_AIM = CONSTRAINT_AIM, TYPE_CONVERT_TRANSFORM = CONSTRAINT_CONVERT_TRANSFORM, TYPE_COPY_TRANSFORM = CONSTRAINT_COPY_TRANSFORM,
+	TYPE_BONE_TARGET = CONSTRAINT_BONE_TARGET, TYPE_LIMIT_ANGULAR_VELOCITY = CONSTRAINT_LIMIT_ANGULAR_VELOCITY, TYPE_TWIST_DISPERSER = CONSTRAINT_TWIST_DISPERSER,
+};
+enum ReferenceType { REFERENCE_TYPE_BONE, REFERENCE_TYPE_NODE };
+enum TransformMode { TRANSFORM_MODE_POSITION, TRANSFORM_MODE_ROTATION, TRANSFORM_MODE_SCALE };
+enum TransformFlag { TRANSFORM_FLAG_POSITION = 1, TRANSFORM_FLAG_ROTATION = 2, TRANSFORM_FLAG_SCALE = 4, TRANSFORM_FLAG_ALL = 7 };
+enum AxisFlag { AXIS_FLAG_X = 1, AXIS_FLAG_Y = 2, AXIS_FLAG_Z = 4, AXIS_FLAG_ALL = 7 };
+enum DisperseMode { DISPERSE_MODE_EVEN, DISPERSE_MODE_WEIGHTED, DISPERSE_MODE_CUSTOM };
+enum OriginFrom { ORIGIN_FROM_SELF, ORIGIN_FROM_SPECIFIC_BONE, ORIGIN_FROM_EXTERNAL_NODE };
+enum CenterFrom { CENTER_FROM_WORLD_ORIGIN, CENTER_FROM_NODE, CENTER_FROM_BONE };
+enum SolverType { SOLVER_TWO_BONE, SOLVER_SPLINE, SOLVER_CCD, SOLVER_FABRIK, SOLVER_JACOBIAN };
+enum TargetMode { TARGET_BODY, TARGET_HAND };
+enum BodyUpdate { BODY_UPDATE_UPPER_BODY = 1, BODY_UPDATE_LOWER_BODY = 2, BODY_UPDATE_HANDS = 4 };
+enum BoneUpdate { BONE_UPDATE_FULL, BONE_UPDATE_ROTATION_ONLY, BONE_UPDATE_MAX };
+
+using BoneJoint = Pair<String, int>;
+using DisperseJointSetting = Pair<BoneJoint, Pair<Pair<double, double>, Vector3>>;
+using BoneRot = Pair<int, Quaternion>;
+using ConstraintSetting = FlatTuple<float, String, int, ReferenceType, String, int, NodePath, bool, bool, BoneAxis, bool, Vector3::Axis, bool, TransformMode, Vector3::Axis, float, float, TransformMode, Vector3::Axis, float, float, uint32_t, uint32_t, uint32_t, BoneJoint, BoneJoint, bool, DisperseMode, bool, Quaternion, LocalVector<DisperseJointSetting>, bool, BoneDirection, float, Ref<Curve>>;
+using SpringBone3DJointSetting = FlatTuple<String, int, RotationAxis, Vector3, float, float, float, float, Vector3>;
+using SpringBone3DSetting = FlatTuple<bool, String, int, String, int, bool, BoneDirection, float, CenterFrom, NodePath, String, int, bool, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, Vector3, RotationAxis, Vector3, LocalVector<SpringBone3DJointSetting*>, bool, LocalVector<NodePath>, LocalVector<NodePath>, bool, Transform3D, Transform3D>;
+using IKModifier3DSolverInfo = FlatTuple<Quaternion, Quaternion, Quaternion, Quaternion, Vector3, Vector3, float>;
+using JointSetting = Pair<RotationAxis, Vector3>;
+} // namespace SkeletonModifier3DEnums
+
+struct SkeletonModifier3DState
+{
+	SkeletonModifier3DEnums::ModifierKind kind = SkeletonModifier3DEnums::MODIFIER_BASE;
+	bool active = true;
+	real_t influence = 1.0;
+};
+
+struct BoneConstraint3DState
+{
+	SkeletonModifier3DEnums::ConstraintType constraint_type = SkeletonModifier3DEnums::CONSTRAINT_COPY_TRANSFORM;
+	LocalVector<SkeletonModifier3DEnums::ConstraintSetting> settings;
+	String target_bone_name;
+	int target_bone = -1;
+	bool exclude = false;
+	double max_angular_velocity = Math::TAU;
+	LocalVector<SkeletonModifier3DEnums::BoneJoint> velocity_joints;
+	LocalVector<SkeletonModifier3DEnums::BoneRot> velocity_bones;
+	bool velocity_joints_dirty = false;
+	bool velocity_init_needed = true;
+	bool mutable_bone_axes = true;
+};
+
+struct PhysicalBoneSimulator3DState
+{
+	bool simulating = false;
+#ifndef DISABLE_DEPRECATED
+	bool is_compat = false;
+#endif
+};
+
+struct LookAtModifier3DState;
+struct RetargetModifier3DState;
+struct SpringBoneSimulator3DState;
+struct IKChainSetting;
+struct IKModifier3DState;
+struct XRBodyModifier3DState;
+
 class SkeletonModifier3D : public Node3D
 {
 	void rebind();
 
 public:
-	// For the case to indicate bone axis on basis without custom vector.
-	enum BoneAxis
-	{
-		BONE_AXIS_PLUS_X,
-		BONE_AXIS_MINUS_X,
-		BONE_AXIS_PLUS_Y,
-		BONE_AXIS_MINUS_Y,
-		BONE_AXIS_PLUS_Z,
-		BONE_AXIS_MINUS_Z,
-	};
+	using ModifierKind = SkeletonModifier3DEnums::ModifierKind;
+	static constexpr ModifierKind MODIFIER_BASE = SkeletonModifier3DEnums::MODIFIER_BASE;
+	static constexpr ModifierKind MODIFIER_BONE_CONSTRAINT = SkeletonModifier3DEnums::MODIFIER_BONE_CONSTRAINT;
+	static constexpr ModifierKind MODIFIER_PHYSICAL_BONE_SIMULATOR = SkeletonModifier3DEnums::MODIFIER_PHYSICAL_BONE_SIMULATOR;
+	static constexpr ModifierKind MODIFIER_LOOK_AT = SkeletonModifier3DEnums::MODIFIER_LOOK_AT;
+	static constexpr ModifierKind MODIFIER_RETARGET = SkeletonModifier3DEnums::MODIFIER_RETARGET;
+	static constexpr ModifierKind MODIFIER_SPRING_BONE_SIMULATOR = SkeletonModifier3DEnums::MODIFIER_SPRING_BONE_SIMULATOR;
+	static constexpr ModifierKind MODIFIER_IK = SkeletonModifier3DEnums::MODIFIER_IK;
+	static constexpr ModifierKind MODIFIER_XR_BODY = SkeletonModifier3DEnums::MODIFIER_XR_BODY;
 
+	using BoneAxis = SkeletonModifier3DEnums::BoneAxis;
+	static constexpr BoneAxis BONE_AXIS_PLUS_X = SkeletonModifier3DEnums::BONE_AXIS_PLUS_X;
+	static constexpr BoneAxis BONE_AXIS_MINUS_X = SkeletonModifier3DEnums::BONE_AXIS_MINUS_X;
+	static constexpr BoneAxis BONE_AXIS_PLUS_Y = SkeletonModifier3DEnums::BONE_AXIS_PLUS_Y;
+	static constexpr BoneAxis BONE_AXIS_MINUS_Y = SkeletonModifier3DEnums::BONE_AXIS_MINUS_Y;
+	static constexpr BoneAxis BONE_AXIS_PLUS_Z = SkeletonModifier3DEnums::BONE_AXIS_PLUS_Z;
+	static constexpr BoneAxis BONE_AXIS_MINUS_Z = SkeletonModifier3DEnums::BONE_AXIS_MINUS_Z;
 	static String get_hint_bone_axis() { return "+X,-X,+Y,-Y,+Z,-Z"; }
 
-	// For the case to indicate Head-Tail of the bone.
-	enum BoneDirection
-	{
-		BONE_DIRECTION_PLUS_X,
-		BONE_DIRECTION_MINUS_X,
-		BONE_DIRECTION_PLUS_Y,
-		BONE_DIRECTION_MINUS_Y,
-		BONE_DIRECTION_PLUS_Z,
-		BONE_DIRECTION_MINUS_Z,
-		BONE_DIRECTION_FROM_PARENT,
-	};
-
+	using BoneDirection = SkeletonModifier3DEnums::BoneDirection;
+	static constexpr BoneDirection BONE_DIRECTION_PLUS_X = SkeletonModifier3DEnums::BONE_DIRECTION_PLUS_X;
+	static constexpr BoneDirection BONE_DIRECTION_MINUS_X = SkeletonModifier3DEnums::BONE_DIRECTION_MINUS_X;
+	static constexpr BoneDirection BONE_DIRECTION_PLUS_Y = SkeletonModifier3DEnums::BONE_DIRECTION_PLUS_Y;
+	static constexpr BoneDirection BONE_DIRECTION_MINUS_Y = SkeletonModifier3DEnums::BONE_DIRECTION_MINUS_Y;
+	static constexpr BoneDirection BONE_DIRECTION_PLUS_Z = SkeletonModifier3DEnums::BONE_DIRECTION_PLUS_Z;
+	static constexpr BoneDirection BONE_DIRECTION_MINUS_Z = SkeletonModifier3DEnums::BONE_DIRECTION_MINUS_Z;
+	static constexpr BoneDirection BONE_DIRECTION_FROM_PARENT = SkeletonModifier3DEnums::BONE_DIRECTION_FROM_PARENT;
 	static String get_hint_bone_direction() { return "+X,-X,+Y,-Y,+Z,-Z,FromParent"; }
 
-	// For the case to define secondary axis of the bone local space.
-	enum SecondaryDirection
-	{
-		SECONDARY_DIRECTION_NONE,
-		SECONDARY_DIRECTION_PLUS_X,
-		SECONDARY_DIRECTION_MINUS_X,
-		SECONDARY_DIRECTION_PLUS_Y,
-		SECONDARY_DIRECTION_MINUS_Y,
-		SECONDARY_DIRECTION_PLUS_Z,
-		SECONDARY_DIRECTION_MINUS_Z,
-		SECONDARY_DIRECTION_CUSTOM,
-	};
-
+	using SecondaryDirection = SkeletonModifier3DEnums::SecondaryDirection;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_NONE = SkeletonModifier3DEnums::SECONDARY_DIRECTION_NONE;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_X = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_X;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_X = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_X;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_Y = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_Y;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_Y = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_Y;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_Z = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_Z;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_Z = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_Z;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_CUSTOM = SkeletonModifier3DEnums::SECONDARY_DIRECTION_CUSTOM;
 	static String get_hint_secondary_direction() { return "None,+X,-X,+Y,-Y,+Z,-Z,Custom"; }
 
-	// For the case to define rotation direction without identification plus/minus.
-	enum RotationAxis
-	{
-		ROTATION_AXIS_X,
-		ROTATION_AXIS_Y,
-		ROTATION_AXIS_Z,
-		ROTATION_AXIS_ALL,
-		ROTATION_AXIS_CUSTOM,
-	};
-
+	using RotationAxis = SkeletonModifier3DEnums::RotationAxis;
+	static constexpr RotationAxis ROTATION_AXIS_X = SkeletonModifier3DEnums::ROTATION_AXIS_X;
+	static constexpr RotationAxis ROTATION_AXIS_Y = SkeletonModifier3DEnums::ROTATION_AXIS_Y;
+	static constexpr RotationAxis ROTATION_AXIS_Z = SkeletonModifier3DEnums::ROTATION_AXIS_Z;
+	static constexpr RotationAxis ROTATION_AXIS_ALL = SkeletonModifier3DEnums::ROTATION_AXIS_ALL;
+	static constexpr RotationAxis ROTATION_AXIS_CUSTOM = SkeletonModifier3DEnums::ROTATION_AXIS_CUSTOM;
 	static String get_hint_rotation_axis() { return "X,Y,Z,All,Custom"; }
 
+	using ConstraintType = SkeletonModifier3DEnums::ConstraintType;
+	static constexpr ConstraintType CONSTRAINT_AIM = SkeletonModifier3DEnums::CONSTRAINT_AIM;
+	static constexpr ConstraintType CONSTRAINT_CONVERT_TRANSFORM = SkeletonModifier3DEnums::CONSTRAINT_CONVERT_TRANSFORM;
+	static constexpr ConstraintType CONSTRAINT_COPY_TRANSFORM = SkeletonModifier3DEnums::CONSTRAINT_COPY_TRANSFORM;
+	static constexpr ConstraintType CONSTRAINT_BONE_TARGET = SkeletonModifier3DEnums::CONSTRAINT_BONE_TARGET;
+	static constexpr ConstraintType CONSTRAINT_LIMIT_ANGULAR_VELOCITY = SkeletonModifier3DEnums::CONSTRAINT_LIMIT_ANGULAR_VELOCITY;
+	static constexpr ConstraintType CONSTRAINT_TWIST_DISPERSER = SkeletonModifier3DEnums::CONSTRAINT_TWIST_DISPERSER;
+	static constexpr ConstraintType TYPE_AIM = CONSTRAINT_AIM;
+	static constexpr ConstraintType TYPE_CONVERT_TRANSFORM = CONSTRAINT_CONVERT_TRANSFORM;
+	static constexpr ConstraintType TYPE_COPY_TRANSFORM = CONSTRAINT_COPY_TRANSFORM;
+	static constexpr ConstraintType TYPE_BONE_TARGET = CONSTRAINT_BONE_TARGET;
+	static constexpr ConstraintType TYPE_LIMIT_ANGULAR_VELOCITY = CONSTRAINT_LIMIT_ANGULAR_VELOCITY;
+	static constexpr ConstraintType TYPE_TWIST_DISPERSER = CONSTRAINT_TWIST_DISPERSER;
+
+	using ReferenceType = SkeletonModifier3DEnums::ReferenceType;
+	static constexpr ReferenceType REFERENCE_TYPE_BONE = SkeletonModifier3DEnums::REFERENCE_TYPE_BONE;
+	static constexpr ReferenceType REFERENCE_TYPE_NODE = SkeletonModifier3DEnums::REFERENCE_TYPE_NODE;
+
+	using TransformMode = SkeletonModifier3DEnums::TransformMode;
+	static constexpr TransformMode TRANSFORM_MODE_POSITION = SkeletonModifier3DEnums::TRANSFORM_MODE_POSITION;
+	static constexpr TransformMode TRANSFORM_MODE_ROTATION = SkeletonModifier3DEnums::TRANSFORM_MODE_ROTATION;
+	static constexpr TransformMode TRANSFORM_MODE_SCALE = SkeletonModifier3DEnums::TRANSFORM_MODE_SCALE;
+
+	using TransformFlag = SkeletonModifier3DEnums::TransformFlag;
+	static constexpr TransformFlag TRANSFORM_FLAG_POSITION = SkeletonModifier3DEnums::TRANSFORM_FLAG_POSITION;
+	static constexpr TransformFlag TRANSFORM_FLAG_ROTATION = SkeletonModifier3DEnums::TRANSFORM_FLAG_ROTATION;
+	static constexpr TransformFlag TRANSFORM_FLAG_SCALE = SkeletonModifier3DEnums::TRANSFORM_FLAG_SCALE;
+	static constexpr TransformFlag TRANSFORM_FLAG_ALL = SkeletonModifier3DEnums::TRANSFORM_FLAG_ALL;
+
+	using AxisFlag = SkeletonModifier3DEnums::AxisFlag;
+	static constexpr AxisFlag AXIS_FLAG_X = SkeletonModifier3DEnums::AXIS_FLAG_X;
+	static constexpr AxisFlag AXIS_FLAG_Y = SkeletonModifier3DEnums::AXIS_FLAG_Y;
+	static constexpr AxisFlag AXIS_FLAG_Z = SkeletonModifier3DEnums::AXIS_FLAG_Z;
+	static constexpr AxisFlag AXIS_FLAG_ALL = SkeletonModifier3DEnums::AXIS_FLAG_ALL;
+
+	using DisperseMode = SkeletonModifier3DEnums::DisperseMode;
+	static constexpr DisperseMode DISPERSE_MODE_EVEN = SkeletonModifier3DEnums::DISPERSE_MODE_EVEN;
+	static constexpr DisperseMode DISPERSE_MODE_WEIGHTED = SkeletonModifier3DEnums::DISPERSE_MODE_WEIGHTED;
+	static constexpr DisperseMode DISPERSE_MODE_CUSTOM = SkeletonModifier3DEnums::DISPERSE_MODE_CUSTOM;
+
+	using OriginFrom = SkeletonModifier3DEnums::OriginFrom;
+	static constexpr OriginFrom ORIGIN_FROM_SELF = SkeletonModifier3DEnums::ORIGIN_FROM_SELF;
+	static constexpr OriginFrom ORIGIN_FROM_SPECIFIC_BONE = SkeletonModifier3DEnums::ORIGIN_FROM_SPECIFIC_BONE;
+	static constexpr OriginFrom ORIGIN_FROM_EXTERNAL_NODE = SkeletonModifier3DEnums::ORIGIN_FROM_EXTERNAL_NODE;
+
+	using CenterFrom = SkeletonModifier3DEnums::CenterFrom;
+	static constexpr CenterFrom CENTER_FROM_WORLD_ORIGIN = SkeletonModifier3DEnums::CENTER_FROM_WORLD_ORIGIN;
+	static constexpr CenterFrom CENTER_FROM_NODE = SkeletonModifier3DEnums::CENTER_FROM_NODE;
+	static constexpr CenterFrom CENTER_FROM_BONE = SkeletonModifier3DEnums::CENTER_FROM_BONE;
+
+	using SolverType = SkeletonModifier3DEnums::SolverType;
+	static constexpr SolverType SOLVER_TWO_BONE = SkeletonModifier3DEnums::SOLVER_TWO_BONE;
+	static constexpr SolverType SOLVER_SPLINE = SkeletonModifier3DEnums::SOLVER_SPLINE;
+	static constexpr SolverType SOLVER_CCD = SkeletonModifier3DEnums::SOLVER_CCD;
+	static constexpr SolverType SOLVER_FABRIK = SkeletonModifier3DEnums::SOLVER_FABRIK;
+	static constexpr SolverType SOLVER_JACOBIAN = SkeletonModifier3DEnums::SOLVER_JACOBIAN;
+
+	using TargetMode = SkeletonModifier3DEnums::TargetMode;
+	static constexpr TargetMode TARGET_BODY = SkeletonModifier3DEnums::TARGET_BODY;
+	static constexpr TargetMode TARGET_HAND = SkeletonModifier3DEnums::TARGET_HAND;
+
+	using BodyUpdate = SkeletonModifier3DEnums::BodyUpdate;
+	static constexpr BodyUpdate BODY_UPDATE_UPPER_BODY = SkeletonModifier3DEnums::BODY_UPDATE_UPPER_BODY;
+	static constexpr BodyUpdate BODY_UPDATE_LOWER_BODY = SkeletonModifier3DEnums::BODY_UPDATE_LOWER_BODY;
+	static constexpr BodyUpdate BODY_UPDATE_HANDS = SkeletonModifier3DEnums::BODY_UPDATE_HANDS;
+
+	using BoneUpdate = SkeletonModifier3DEnums::BoneUpdate;
+	static constexpr BoneUpdate BONE_UPDATE_FULL = SkeletonModifier3DEnums::BONE_UPDATE_FULL;
+	static constexpr BoneUpdate BONE_UPDATE_ROTATION_ONLY = SkeletonModifier3DEnums::BONE_UPDATE_ROTATION_ONLY;
+	static constexpr BoneUpdate BONE_UPDATE_MAX = SkeletonModifier3DEnums::BONE_UPDATE_MAX;
+
+	using BoneJoint = SkeletonModifier3DEnums::BoneJoint;
+	using DisperseJointSetting = SkeletonModifier3DEnums::DisperseJointSetting;
+	using BoneRot = SkeletonModifier3DEnums::BoneRot;
+	using ConstraintSetting = SkeletonModifier3DEnums::ConstraintSetting;
+	using SpringBone3DJointSetting = SkeletonModifier3DEnums::SpringBone3DJointSetting;
+	using SpringBone3DSetting = SkeletonModifier3DEnums::SpringBone3DSetting;
+	using IKModifier3DSolverInfo = SkeletonModifier3DEnums::IKModifier3DSolverInfo;
+	using JointSetting = SkeletonModifier3DEnums::JointSetting;
+	using ChainSetting = IKChainSetting;
+	using JointData = Pair<int, int>;
+
+	static inline ConstraintSetting make_constraint_setting() {
+		return ConstraintSetting(1.0f, String(), -1, REFERENCE_TYPE_BONE, String(), -1, NodePath(), true, false, BONE_AXIS_PLUS_Y, false, Vector3::AXIS_X, true, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_FLAG_ALL, AXIS_FLAG_ALL, 0, BoneJoint(String(), -1), BoneJoint(String(), -1), false, DISPERSE_MODE_EVEN, true, Quaternion(), LocalVector<DisperseJointSetting>(), false, BONE_DIRECTION_FROM_PARENT, 0.5f, Ref<Curve>());
+	}
+	static inline bool _cs_is_relative_effective(const ConstraintSetting &p_s, ConstraintType p_type) {
+		if (p_type != CONSTRAINT_AIM && tuple_get<3>(p_s) == REFERENCE_TYPE_NODE) {
+			return false;
+		}
+		return tuple_get<7>(p_s);
+	}
+	static inline SpringBone3DJointSetting make_joint_setting() {
+		return SpringBone3DJointSetting(String(), -1, ROTATION_AXIS_ALL, Vector3(1, 0, 0), 0.1f, 1.0f, 0.0f, 0.0f, Vector3(0, -1, 0));
+	}
+	static inline Vector3 _joint_get_rotation_axis_vector(const SpringBone3DJointSetting& p_j) {
+		switch (tuple_get<2>(p_j)) {
+		case ROTATION_AXIS_X: return Vector3(1, 0, 0);
+		case ROTATION_AXIS_Y: return Vector3(0, 1, 0);
+		case ROTATION_AXIS_Z: return Vector3(0, 0, 1);
+		case ROTATION_AXIS_ALL: return Vector3(0, 0, 0);
+		case ROTATION_AXIS_CUSTOM: return tuple_get<3>(p_j);
+		}
+		return Vector3();
+	}
+	static Vector3 _js_get_rotation_axis_vector(const JointSetting &p_js);
+	static Vector3 _js_get_projected_rotation(const JointSetting &p_js, const Quaternion &p_offset, const Vector3 &p_vector);
+
+private:
+	SkeletonModifier3DState mod;
+	mutable BoneConstraint3DState* bc_state = nullptr;
+	mutable PhysicalBoneSimulator3DState* pbs_state = nullptr;
+	mutable LookAtModifier3DState* la_state = nullptr;
+	mutable RetargetModifier3DState* rt_state = nullptr;
+	mutable SpringBoneSimulator3DState* sb_state = nullptr;
+	mutable IKModifier3DState* ik_state = nullptr;
+	mutable XRBodyModifier3DState* xr_state = nullptr;
+
+	BoneConstraint3DState* _ensure_bone_constraint_state() const;
+	PhysicalBoneSimulator3DState* _ensure_physical_bone_state() const;
+	LookAtModifier3DState* _ensure_look_at_state() const;
+	RetargetModifier3DState* _ensure_retarget_state() const;
+	SpringBoneSimulator3DState* _ensure_spring_bone_state() const;
+	IKModifier3DState* _ensure_ik_state() const;
+	XRBodyModifier3DState* _ensure_xr_body_state() const;
+	void _ik_cleanup();
+	void _xr_cleanup();
+
+	// Per-kind lifecycle & overlapped dispatch targets
+	void _bc_notification(int p_what);
+	void _rt_notification(int p_what);
+	void _sb_notification(int p_what);
+	void _ik_notification(int p_what);
+	void _xr_notification(int p_what);
+
+	void _bc_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _pbs_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _rt_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _sb_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _ik_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _xr_skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+
+	void _bc_validate_bone_names();
+	void _sb_validate_bone_names();
+	void _ik_validate_bone_names();
+
+	void _bc_set_active(bool p_active);
+	void _pbs_set_active(bool p_active);
+	void _rt_set_active(bool p_active);
+
+	void _bc_process_modification(double p_delta);
+	void _la_process_modification(double p_delta);
+	void _rt_process_modification(double p_delta);
+	void _sb_process_modification(double p_delta);
+	void _ik_process_modification(double p_delta);
+	void _xr_process_modification(double p_delta);
+
+	PackedStringArray _bc_get_configuration_warnings() const;
+	PackedStringArray _la_get_configuration_warnings() const;
+	PackedStringArray _rt_get_configuration_warnings() const;
+	PackedStringArray _ik_get_configuration_warnings() const;
+	PackedStringArray _xr_get_configuration_warnings() const;
+
+	// Per-kind overlapped property helpers
+	void _bc_set_setting_count(int p_count); int _bc_get_setting_count() const; void _bc_clear_settings();
+	void _sb_set_setting_count(int p_count); int _sb_get_setting_count() const; void _sb_clear_settings();
+	void _ik_set_setting_count(int p_count); int _ik_get_setting_count() const; void _ik_clear_settings();
+
+	void _bc_set_mutable_bone_axes(bool p_enabled); bool _bc_are_bone_axes_mutable() const;
+	void _sb_set_mutable_bone_axes(bool p_enabled); bool _sb_are_bone_axes_mutable() const;
+	void _ik_set_mutable_bone_axes(bool p_enabled); bool _ik_are_bone_axes_mutable() const;
+
+	void _bc_set_root_bone_name(int p_index, const String& p_bone_name); String _bc_get_root_bone_name(int p_index) const;
+	void _bc_set_root_bone(int p_index, int p_bone); int _bc_get_root_bone(int p_index) const;
+	String _sb_get_root_bone_name(int p_index) const; int _sb_get_root_bone(int p_index) const;
+	void _ik_set_root_bone_name(int p_index, const String& p_bone_name); String _ik_get_root_bone_name(int p_index) const;
+	void _ik_set_root_bone(int p_index, int p_bone); int _ik_get_root_bone(int p_index) const;
+
+	void _bc_set_end_bone_name(int p_index, const String& p_bone_name); String _bc_get_end_bone_name(int p_index) const;
+	void _bc_set_end_bone(int p_index, int p_bone); int _bc_get_end_bone(int p_index) const;
+	String _sb_get_end_bone_name(int p_index) const; void _sb_set_end_bone(int p_index, int p_bone); int _sb_get_end_bone(int p_index) const;
+	void _ik_set_end_bone_name(int p_index, const String& p_bone_name); String _ik_get_end_bone_name(int p_index) const;
+	void _ik_set_end_bone(int p_index, int p_bone); int _ik_get_end_bone(int p_index) const;
+
+	void _bc_set_extend_end_bone(int p_index, bool p_enabled); bool _bc_is_end_bone_extended(int p_index) const;
+	void _sb_set_extend_end_bone(int p_index, bool p_enabled); bool _sb_is_end_bone_extended(int p_index) const;
+	void _ik_set_extend_end_bone(int p_index, bool p_enabled); bool _ik_is_end_bone_extended(int p_index) const;
+
+	void _bc_set_end_bone_direction(int p_index, BoneDirection p_dir); BoneDirection _bc_get_end_bone_direction(int p_index) const;
+	void _sb_set_end_bone_direction(int p_index, BoneDirection p_dir); BoneDirection _sb_get_end_bone_direction(int p_index) const;
+	void _ik_set_end_bone_direction(int p_index, BoneDirection p_dir); BoneDirection _ik_get_end_bone_direction(int p_index) const;
+
+	void _sb_set_end_bone_length(int p_index, float p_length); float _sb_get_end_bone_length(int p_index) const;
+	void _ik_set_end_bone_length(int p_index, float p_length); float _ik_get_end_bone_length(int p_index) const;
+
+	String _bc_get_joint_bone_name(int p_index, int p_joint) const; int _bc_get_joint_bone(int p_index, int p_joint) const;
+	void _bc_set_joint_count(int p_index, int p_count); int _bc_get_joint_count(int p_index) const;
+	String _sb_get_joint_bone_name(int p_index, int p_joint) const; int _sb_get_joint_bone(int p_index, int p_joint) const;
+	int _sb_get_joint_count(int p_index) const;
+	String _ik_get_joint_bone_name(int p_index, int p_joint) const; int _ik_get_joint_bone(int p_index, int p_joint) const;
+	void _ik_set_joint_count(int p_index, int p_count); int _ik_get_joint_count(int p_index) const;
+
+	void _sb_set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis);
+	RotationAxis _sb_get_joint_rotation_axis(int p_index, int p_joint) const;
+	Vector3 _sb_get_joint_rotation_axis_vector(int p_index, int p_joint) const;
+	void _ik_set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis);
+	RotationAxis _ik_get_joint_rotation_axis(int p_index, int p_joint) const;
+	Vector3 _ik_get_joint_rotation_axis_vector(int p_index, int p_joint) const;
+
+	String _bc_get_bone_name() const; int _bc_get_bone() const;
+	String _la_get_bone_name() const; int _la_get_bone() const;
+
+	// BoneConstraint3D internal helpers
+	void _process_aim(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Vector3 &p_target, float p_amount);
+	void _process_convert(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount);
+	void _process_copy(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount);
+	void _process_bone_target(Skeleton3D *p_skeleton);
+	void _process_limit_angular_velocity(Skeleton3D *p_skeleton, double p_delta);
+	void _process_twist_disperser(Skeleton3D *p_skeleton);
+	void _make_velocity_joints_dirty();
+	void _update_velocity_joints();
+	bool _is_velocity_joint_contained(int p_bone) const;
+	void _make_all_twist_joints_dirty();
+	void _make_twist_joints_dirty(int p_index);
+	void _update_twist_joints(int p_index);
+	void _update_twist_curve(int p_index);
+
+	// PhysicalBoneSimulator3D internal helpers
+	void _bone_pose_updated(Skeleton3D *skeleton, int p_bone_id);
+
+	// LookAtModifier3D internal helpers
+	float remap_damped(float p_from, float p_to, float p_damp_threshold, float p_value) const;
+	double get_bspline_y(const Vector2& p_from, const Vector2& p_control, const Vector2& p_to, double p_x) const;
+	bool is_intersecting_axis(const Vector3& p_prev, const Vector3& p_current, Vector3::Axis p_flipping_axis, Vector3::Axis p_check_axis, bool p_check_plane = false) const;
+	Transform3D look_at_with_axes(const Transform3D& p_rest);
+	void init_transition();
+
+	// RetargetModifier3D internal helpers
+	void _update_child_skeletons();
+	void _reset_child_skeleton_poses();
+	void _reset_child_skeletons();
+	void _retarget_global_pose();
+	void _retarget_pose();
+	void _profile_changed(Ref<SkeletonProfile> p_old, Ref<SkeletonProfile> p_new);
+
+	// SpringBoneSimulator3D internal helpers
+	void _find_collisions();
+	void _process_collisions();
+	void _make_collisions_dirty();
+	void _init_joints(Skeleton3D* p_skeleton, SpringBone3DSetting* p_setting);
+	void _make_joints_dirty(int p_index, bool p_reset = false);
+
+	// IKModifier3D internal helpers
+#ifdef TOOLS_ENABLED
+	void _sb_make_gizmo_dirty();
+	void _ik_make_gizmo_dirty();
+	void _make_gizmo_dirty();
+	void _update_mutable_info();
+#endif
+	void _make_all_joints_dirty();
+	void _init_joints(Skeleton3D *p_skeleton, int p_index);
+	void _update_joints(int p_index);
+	void _clear_joints(int p_index);
+	void _make_simulation_dirty(int p_index);
+	void _update_bone_axis(Skeleton3D *p_skeleton, int p_index);
+	void _validate_axes(Skeleton3D *p_skeleton) const;
+	void _validate_axis(Skeleton3D *p_skeleton, int p_index, int p_joint) const;
+	void _validate_pole_directions(Skeleton3D *p_skeleton) const;
+	void _validate_pole_direction(Skeleton3D *p_skeleton, int p_index) const;
+	Transform3D _get_two_bone_global_rest(Skeleton3D *p_skeleton, int p_bone, int p_root) const;
+	void _process_ik(Skeleton3D *p_skeleton, double p_delta);
+	void _process_iterate_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
+	void _solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
+	void _solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
+	void _solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
+	void _process_spline_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, Ref<Curve3D> p_curve, const Transform3D &p_curve_space);
+	void _process_two_bone_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination, const Vector3 &p_pole_destination);
+
+	// XRBodyModifier3D internal helpers
+	void _get_joint_data();
+	void _get_body_joint_data();
+	void _get_hand_joint_data();
+	void _process_body_modification(Skeleton3D *p_skeleton);
+	void _process_hand_modification(Skeleton3D *p_skeleton);
+	void _tracker_changed(const String &p_tracker_name, int p_tracker_type);
+
 protected:
-	bool active = true;
-	real_t influence = 1.0;
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SkeletonModifier3D, Node3D)
 
 	void _update_skeleton_path();
-
-	virtual void _skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
-	virtual void _validate_bone_names();
-
-	virtual void _set_active(bool p_active);
-	virtual void _process_modification(double p_delta);
+	void _skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new);
+	void _validate_bone_names();
+	void _set_active(bool p_active);
+	void _process_modification(double p_delta);
 	bool should_check_node_path();
 
 public:
+	ModifierKind get_modifier_kind() const { return mod.kind; }
 	virtual PackedStringArray get_configuration_warnings() const override;
 
 	Skeleton3D* get_skeleton() const;
-
-	virtual bool has_process() const
-	{
-		return false;
-	} // Return true if modifier needs to modify bone pose without external animation such as
-	  // physics, jiggle and etc.
-
+	bool has_process() const;
 	bool is_active() const;
 	void set_influence(real_t p_influence);
 	real_t get_influence() const;
-
 	void process_modification(double p_delta);
 
-	// Utility APIs.
 	static Vector3 get_vector_from_bone_axis(BoneAxis p_axis);
 	static Vector3 get_vector_from_axis(Vector3::Axis p_axis);
 	static Vector3::Axis get_axis_from_bone_axis(BoneAxis p_axis);
-
-	// 3D math.
-	static Vector3 limit_length(
-		const Vector3& p_origin, const Vector3& p_destination, float p_length);
-	static Quaternion get_local_pose_rotation(
-		Skeleton3D* p_skeleton, int p_bone, const Quaternion& p_global_pose_rotation);
-	static Quaternion get_from_to_rotation(
-		const Vector3& p_from, const Vector3& p_to, const Quaternion& p_prev_rot);
-	static Quaternion get_from_to_rotation_by_axis(
-		const Vector3& p_from, const Vector3& p_to, const Vector3& p_axis);
+	static Vector3 limit_length(const Vector3& p_origin, const Vector3& p_destination, float p_length);
+	static Quaternion get_local_pose_rotation(Skeleton3D* p_skeleton, int p_bone, const Quaternion& p_global_pose_rotation);
+	static Quaternion get_from_to_rotation(const Vector3& p_from, const Vector3& p_to, const Quaternion& p_prev_rot);
+	static Quaternion get_from_to_rotation_by_axis(const Vector3& p_from, const Vector3& p_to, const Vector3& p_axis);
 	static Quaternion get_swing(const Quaternion& p_rotation, const Vector3& p_axis);
 	static Vector3 snap_vector_to_plane(const Vector3& p_plane_normal, const Vector3& p_vector);
 	static double symmetrize_angle(double p_angle);
 	static double get_roll_angle(const Quaternion& p_rotation, const Vector3& p_roll_axis);
-	static Vector3 get_projected_normal(
-		const Vector3& p_a, const Vector3& p_b, const Vector3& p_point);
+	static Vector3 get_projected_normal(const Vector3& p_a, const Vector3& p_b, const Vector3& p_point);
+	static Vector3 get_bone_axis(Skeleton3D *p_skeleton, int p_end_bone, BoneDirection p_direction, bool p_mutable_bone_axes);
+	static Vector3::Axis get_secondary_rotation_axis(BoneAxis p_forward_axis, Vector3::Axis p_primary_rotation_axis);
+	static Vector3 get_basis_vector_from_bone_axis(const Basis& p_basis, BoneAxis p_axis);
+	static Vector2 get_projection_vector(const Vector3& p_vector, Vector3::Axis p_axis);
 
 #ifdef TOOLS_ENABLED
-	virtual bool is_processed_on_saving() const { return false; }
+	bool is_processed_on_saving() const;
+	static Transform3D get_bone_global_rest_mutable(Skeleton3D *p_skeleton, int p_bone);
+	Transform3D get_chain_root_global_rest(int p_index) const;
+	Vector3 get_bone_vector(int p_index, int p_joint) const;
 #endif
 
-	using BoneJoint = Pair<String, int>;
+	// Shared / dispatched modifier API
+	void set_setting_count(int p_count); int get_setting_count() const; void clear_settings();
+	void set_mutable_bone_axes(bool p_enabled); bool are_bone_axes_mutable() const;
+	void set_root_bone_name(int p_index, const String &p_bone_name); String get_root_bone_name(int p_index) const;
+	void set_root_bone(int p_index, int p_bone); int get_root_bone(int p_index) const;
+	void set_end_bone_name(int p_index, const String &p_bone_name); String get_end_bone_name(int p_index) const;
+	void set_end_bone(int p_index, int p_bone); int get_end_bone(int p_index) const;
+	void set_extend_end_bone(int p_index, bool p_enabled); bool is_end_bone_extended(int p_index) const;
+	void set_end_bone_direction(int p_index, BoneDirection p_bone_direction); BoneDirection get_end_bone_direction(int p_index) const;
+	void set_end_bone_length(int p_index, float p_length); float get_end_bone_length(int p_index) const;
+	String get_joint_bone_name(int p_index, int p_joint) const; int get_joint_bone(int p_index, int p_joint) const;
+	void set_joint_count(int p_index, int p_count); int get_joint_count(int p_index) const;
+	void set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis); RotationAxis get_joint_rotation_axis(int p_index, int p_joint) const;
+	void set_joint_rotation_axis_vector(int p_index, int p_joint, const Vector3 &p_vector); Vector3 get_joint_rotation_axis_vector(int p_index, int p_joint) const;
+	void set_bone_name(const String &p_bone_name); String get_bone_name() const;
+	void set_bone(int p_bone); int get_bone() const;
 
-	SkeletonModifier3D();
+	// BoneConstraint3D API
+	void set_constraint_type(ConstraintType p_type);
+	ConstraintType get_constraint_type() const { return _ensure_bone_constraint_state()->constraint_type; }
+	void set_amount(int p_index, float p_amount); float get_amount(int p_index) const;
+	void set_apply_bone_name(int p_index, const String &p_name); String get_apply_bone_name(int p_index) const;
+	void set_apply_bone(int p_index, int p_bone); int get_apply_bone(int p_index) const;
+	void set_reference_type(int p_index, ReferenceType p_type); ReferenceType get_reference_type(int p_index) const;
+	void set_reference_bone_name(int p_index, const String &p_name); String get_reference_bone_name(int p_index) const;
+	void set_reference_bone(int p_index, int p_bone); int get_reference_bone(int p_index) const;
+	void set_reference_node(int p_index, const NodePath &p_node); NodePath get_reference_node(int p_index) const;
+	void set_relative(int p_index, bool p_enabled); bool is_relative(int p_index) const;
+	void set_additive(int p_index, bool p_enabled); bool is_additive(int p_index) const;
+	void set_forward_axis(int p_index, BoneAxis p_axis); BoneAxis get_forward_axis(int p_index) const;
+	void set_use_euler(int p_index, bool p_enabled); bool is_using_euler(int p_index) const;
+	void set_primary_rotation_axis(int p_index, Vector3::Axis p_axis); Vector3::Axis get_primary_rotation_axis(int p_index) const;
+	void set_use_secondary_rotation(int p_index, bool p_enabled); bool is_using_secondary_rotation(int p_index) const;
+	void set_apply_transform_mode(int p_index, TransformMode p_transform_mode); TransformMode get_apply_transform_mode(int p_index) const;
+	void set_apply_axis(int p_index, Vector3::Axis p_axis); Vector3::Axis get_apply_axis(int p_index) const;
+	void set_apply_range_min(int p_index, float p_range_min); float get_apply_range_min(int p_index) const;
+	void set_apply_range_max(int p_index, float p_range_max); float get_apply_range_max(int p_index) const;
+	void set_reference_transform_mode(int p_index, TransformMode p_transform_mode); TransformMode get_reference_transform_mode(int p_index) const;
+	void set_reference_axis(int p_index, Vector3::Axis p_axis); Vector3::Axis get_reference_axis(int p_index) const;
+	void set_reference_range_min(int p_index, float p_range_min); float get_reference_range_min(int p_index) const;
+	void set_reference_range_max(int p_index, float p_range_max); float get_reference_range_max(int p_index) const;
+	void set_copy_flags(int p_index, uint32_t p_copy_flags); uint32_t get_copy_flags(int p_index) const;
+	void set_copy_position(int p_index, bool p_enabled); bool is_position_copying(int p_index) const;
+	void set_copy_rotation(int p_index, bool p_enabled); bool is_rotation_copying(int p_index) const;
+	void set_copy_scale(int p_index, bool p_enabled); bool is_scale_copying(int p_index) const;
+	void set_axis_flags(int p_index, uint32_t p_axis_flags); uint32_t get_axis_flags(int p_index) const;
+	void set_axis_x_enabled(int p_index, bool p_enabled); bool is_axis_x_enabled(int p_index) const;
+	void set_axis_y_enabled(int p_index, bool p_enabled); bool is_axis_y_enabled(int p_index) const;
+	void set_axis_z_enabled(int p_index, bool p_enabled); bool is_axis_z_enabled(int p_index) const;
+	void set_invert_flags(int p_index, uint32_t p_axis_flags); uint32_t get_invert_flags(int p_index) const;
+	void set_axis_x_inverted(int p_index, bool p_enabled); bool is_axis_x_inverted(int p_index) const;
+	void set_axis_y_inverted(int p_index, bool p_enabled); bool is_axis_y_inverted(int p_index) const;
+	void set_axis_z_inverted(int p_index, bool p_enabled); bool is_axis_z_inverted(int p_index) const;
+	void set_chain_count(int p_count); int get_chain_count() const; void clear_chains();
+	String get_joint_bone_name(int p_index) const; int get_joint_bone(int p_index) const;
+	int get_velocity_joint_count() const;
+	void set_max_angular_velocity(double p_angular_velocity); double get_max_angular_velocity() const;
+	void set_exclude(bool p_exclude); bool is_exclude() const;
+	void reset();
+	void set_twist_from_rest(int p_index, bool p_enabled); bool is_twist_from_rest(int p_index) const;
+	void set_twist_from(int p_index, const Quaternion &p_from); Quaternion get_twist_from(int p_index) const;
+	void set_disperse_mode(int p_index, DisperseMode p_disperse_mode); DisperseMode get_disperse_mode(int p_index) const;
+	void set_weight_position(int p_index, float p_position); float get_weight_position(int p_index) const;
+	void set_damping_curve(int p_index, const Ref<Curve> &p_damping_curve); Ref<Curve> get_damping_curve(int p_index) const;
+	void set_joint_twist_amount(int p_index, int p_joint, float p_amount); float get_joint_twist_amount(int p_index, int p_joint) const;
+
+	// PhysicalBoneSimulator3D API
+	bool is_simulating_physics() const;
+	int get_bone_count() const;
+	Transform3D get_bone_global_pose(int p_bone) const;
+	void set_bone_global_pose(int p_bone, const Transform3D &p_pose);
+	PhysicsBody3D *get_physical_bone(int p_bone);
+	PhysicsBody3D *get_physical_bone_parent(int p_bone);
+	void physical_bones_stop_simulation();
+	void physical_bones_start_simulation_on(const TypedArray<String> &p_bones);
+	void physical_bones_add_collision_exception(RID p_exception);
+	void physical_bones_remove_collision_exception(RID p_exception);
+
+	// LookAtModifier3D API
+	BoneAxis get_forward_axis() const;
+	Vector3::Axis get_primary_rotation_axis() const;
+	void set_use_secondary_rotation(bool p_enabled); bool is_using_secondary_rotation() const;
+	void set_relative(bool p_enabled); bool is_relative() const;
+	void set_origin_from(OriginFrom p_origin_from); OriginFrom get_origin_from() const;
+	String get_origin_bone_name() const; int get_origin_bone() const;
+	void set_origin_external_node(const NodePath& p_external_node); NodePath get_origin_external_node() const;
+	void set_origin_offset(const Vector3& p_offset); Vector3 get_origin_offset() const;
+	void set_origin_safe_margin(float p_margin); float get_origin_safe_margin() const;
+	void set_target_node(const NodePath& p_target_node); NodePath get_target_node() const;
+	void set_duration(float p_duration); float get_duration() const;
+	void set_transition_type(Tween::TransitionType p_transition_type); Tween::TransitionType get_transition_type() const;
+	void set_ease_type(Tween::EaseType p_ease_type); Tween::EaseType get_ease_type() const;
+	void set_use_angle_limitation(bool p_enabled); bool is_using_angle_limitation() const;
+	void set_symmetry_limitation(bool p_enabled); bool is_limitation_symmetry() const;
+	void set_primary_limit_angle(float p_angle); float get_primary_limit_angle() const;
+	void set_primary_damp_threshold(float p_power); float get_primary_damp_threshold() const;
+	void set_primary_positive_limit_angle(float p_angle); float get_primary_positive_limit_angle() const;
+	void set_primary_positive_damp_threshold(float p_power); float get_primary_positive_damp_threshold() const;
+	void set_primary_negative_limit_angle(float p_angle); float get_primary_negative_limit_angle() const;
+	void set_primary_negative_damp_threshold(float p_power); float get_primary_negative_damp_threshold() const;
+	void set_secondary_limit_angle(float p_angle); float get_secondary_limit_angle() const;
+	void set_secondary_damp_threshold(float p_power); float get_secondary_damp_threshold() const;
+	void set_secondary_positive_limit_angle(float p_angle); float get_secondary_positive_limit_angle() const;
+	void set_secondary_positive_damp_threshold(float p_power); float get_secondary_positive_damp_threshold() const;
+	void set_secondary_negative_limit_angle(float p_angle); float get_secondary_negative_limit_angle() const;
+	void set_secondary_negative_damp_threshold(float p_power); float get_secondary_negative_damp_threshold() const;
+	float get_interpolation_remaining() const;
+	bool is_interpolating() const;
+	bool is_target_within_limitation() const;
+
+	// RetargetModifier3D API
+	void set_use_global_pose(bool p_use_global_pose); bool is_using_global_pose() const;
+	void set_enable_flags(uint32_t p_enable_flags); uint32_t get_enable_flags() const;
+	void set_position_enabled(bool p_enabled); bool is_position_enabled() const;
+	void set_rotation_enabled(bool p_enabled); bool is_rotation_enabled() const;
+	void set_scale_enabled(bool p_enabled); bool is_scale_enabled() const;
+	void set_profile(Ref<SkeletonProfile> p_profile); Ref<SkeletonProfile> get_profile() const;
+
+	// SpringBoneSimulator3D API
+	void set_center_from(int p_index, CenterFrom p_center_from); CenterFrom get_center_from(int p_index) const;
+	void set_center_node(int p_index, const NodePath& p_node_path); NodePath get_center_node(int p_index) const;
+	String get_center_bone_name(int p_index) const; int get_center_bone(int p_index) const;
+	void set_rotation_axis(int p_index, RotationAxis p_axis); RotationAxis get_rotation_axis(int p_index) const;
+	void set_rotation_axis_vector(int p_index, const Vector3& p_vector); Vector3 get_rotation_axis_vector(int p_index) const;
+	void set_radius(int p_index, float p_radius); float get_radius(int p_index) const;
+	void set_radius_damping_curve(int p_index, const Ref<Curve>& p_damping_curve); Ref<Curve> get_radius_damping_curve(int p_index) const;
+	void set_stiffness(int p_index, float p_stiffness); float get_stiffness(int p_index) const;
+	void set_stiffness_damping_curve(int p_index, const Ref<Curve>& p_damping_curve); Ref<Curve> get_stiffness_damping_curve(int p_index) const;
+	void set_drag(int p_index, float p_drag); float get_drag(int p_index) const;
+	void set_drag_damping_curve(int p_index, const Ref<Curve>& p_damping_curve); Ref<Curve> get_drag_damping_curve(int p_index) const;
+	void set_gravity(int p_index, float p_gravity); float get_gravity(int p_index) const;
+	void set_gravity_damping_curve(int p_index, const Ref<Curve>& p_damping_curve); Ref<Curve> get_gravity_damping_curve(int p_index) const;
+	void set_gravity_direction(int p_index, const Vector3& p_gravity_direction); Vector3 get_gravity_direction(int p_index) const;
+	void set_individual_config(int p_index, bool p_enabled); bool is_config_individual(int p_index) const;
+	void set_joint_radius(int p_index, int p_joint, float p_radius); float get_joint_radius(int p_index, int p_joint) const;
+	void set_joint_stiffness(int p_index, int p_joint, float p_stiffness); float get_joint_stiffness(int p_index, int p_joint) const;
+	void set_joint_drag(int p_index, int p_joint, float p_drag); float get_joint_drag(int p_index, int p_joint) const;
+	void set_joint_gravity(int p_index, int p_joint, float p_gravity); float get_joint_gravity(int p_index, int p_joint) const;
+	void set_joint_gravity_direction(int p_index, int p_joint, const Vector3& p_gravity_direction); Vector3 get_joint_gravity_direction(int p_index, int p_joint) const;
+	void set_enable_all_child_collisions(int p_index, bool p_enabled); bool are_all_child_collisions_enabled(int p_index) const;
+	void set_exclude_collision_path(int p_index, int p_collision, const NodePath& p_node_path); NodePath get_exclude_collision_path(int p_index, int p_collision) const;
+	void set_exclude_collision_count(int p_index, int p_count); int get_exclude_collision_count(int p_index) const; void clear_exclude_collisions(int p_index);
+	void set_collision_path(int p_index, int p_collision, const NodePath& p_node_path); NodePath get_collision_path(int p_index, int p_collision) const;
+	void set_collision_count(int p_index, int p_count); int get_collision_count(int p_index) const; void clear_collisions(int p_index);
+	void set_external_force(const Vector3& p_force); Vector3 get_external_force() const;
+
+	// IKModifier3D API
+	void set_solver_type(SolverType p_solver_type); SolverType get_solver_type() const;
+	bool is_iterative_solver() const;
+	void set_max_iterations(int p_max_iterations); int get_max_iterations() const;
+	void set_min_distance(double p_min_distance); double get_min_distance() const;
+	void set_angular_delta_limit(double p_angular_delta_limit); double get_angular_delta_limit() const;
+	void set_deterministic(bool p_deterministic); bool is_deterministic() const;
+	void set_middle_bone_name(int p_index, const String &p_bone_name); String get_middle_bone_name(int p_index) const;
+	void set_middle_bone(int p_index, int p_bone); int get_middle_bone(int p_index) const;
+	void set_use_virtual_end(int p_index, bool p_enabled); bool is_using_virtual_end(int p_index) const;
+	void set_target_node(int p_index, const NodePath &p_target_node); NodePath get_target_node(int p_index) const;
+	void set_pole_node(int p_index, const NodePath &p_pole_node); NodePath get_pole_node(int p_index) const;
+	void set_pole_direction(int p_index, SecondaryDirection p_axis); SecondaryDirection get_pole_direction(int p_index) const;
+	void set_pole_direction_vector(int p_index, const Vector3 &p_vector); Vector3 get_pole_direction_vector(int p_index) const;
+	bool is_valid(int p_index) const;
+	void set_path_3d(int p_index, const NodePath &p_path_3d); NodePath get_path_3d(int p_index) const;
+	void set_tilt_enabled(int p_index, bool p_enabled); bool is_tilt_enabled(int p_index) const;
+	void set_tilt_fade_in(int p_index, int p_size); int get_tilt_fade_in(int p_index) const;
+	void set_tilt_fade_out(int p_index, int p_size); int get_tilt_fade_out(int p_index) const;
+
+	// XRBodyModifier3D API
+	void set_target_mode(TargetMode p_mode); TargetMode get_target_mode() const;
+	void set_tracker_name(const String &p_tracker_name); String get_tracker_name() const;
+	void set_body_tracker(const String &p_tracker_name); String get_body_tracker() const;
+	void set_hand_tracker(const String &p_tracker_name); String get_hand_tracker() const;
+	void set_body_update(uint32_t p_body_update); uint32_t get_body_update() const;
+	void set_bone_update(BoneUpdate p_bone_update); BoneUpdate get_bone_update() const;
+
+	SkeletonModifier3D(ModifierKind p_kind = MODIFIER_BASE);
+	SkeletonModifier3D(ConstraintType p_type);
+	SkeletonModifier3D(SolverType p_solver_type);
+	SkeletonModifier3D(TargetMode p_target_mode);
+	~SkeletonModifier3D();
 };
+
+using BoneConstraint3D = SkeletonModifier3D;
+using PhysicalBoneSimulator3D = SkeletonModifier3D;
+using LookAtModifier3D = SkeletonModifier3D;
+using RetargetModifier3D = SkeletonModifier3D;
+using SpringBoneSimulator3D = SkeletonModifier3D;
+using IKModifier3D = SkeletonModifier3D;
+using XRBodyModifier3D = SkeletonModifier3D;
+
+inline PhysicalBoneSimulator3D* node_as_physical_bone_simulator_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICAL_BONE_3D)) ? static_cast<PhysicalBoneSimulator3D*>(p_node) : nullptr; }
+inline const PhysicalBoneSimulator3D* node_as_physical_bone_simulator_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICAL_BONE_3D)) ? static_cast<const PhysicalBoneSimulator3D*>(p_node) : nullptr; }
+inline SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<SpringBoneSimulator3D*>(p_node) : nullptr; }
+inline const SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<const SpringBoneSimulator3D*>(p_node) : nullptr; }
 
 #include "scene/main/scene_3d_viewport_gui.hh"
 

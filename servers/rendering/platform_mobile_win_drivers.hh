@@ -1301,7 +1301,7 @@ namespace OS_Android
 /// ACCESS_FILESYSTEM and ACCESS_RESOURCES directory resources.
 /// The implementation use jni in order to comply with Android filesystem
 /// access restriction.
-class DirAccessJAndroid : public DirAccessUnix {
+struct DirAccessJAndroid {
 	static jobject dir_access_handler;
 	static jclass cls;
 
@@ -1319,33 +1319,41 @@ class DirAccessJAndroid : public DirAccessUnix {
 	static jmethodID _remove;
 	static jmethodID _current_is_hidden;
 
-public:
-	virtual Error list_dir_begin() override; ///< This starts dir listing
-	virtual String get_next() override;
-	virtual bool current_is_dir() const override;
-	virtual bool current_is_hidden() const override;
-	virtual void list_dir_end() override; ///<
+	DirAccess *_owner = nullptr;
+	String current_dir;
+	int id = 0;
 
-	virtual int get_drive_count() override;
-	virtual String get_drive(int p_drive) override;
-	virtual String get_current_dir(bool p_include_drive = true) const override; ///< return current dir location
+	DirAccess::AccessType get_access_type() const { return _owner ? _owner->get_access_type() : DirAccess::ACCESS_FILESYSTEM; }
+	String _get_root_path() const { return _owner ? _owner->_get_root_path() : String(); }
+	String _get_root_string() const;
+	String fix_path(const String &p_path) const { return DirAccess::fix_path(p_path, get_access_type()); }
 
-	virtual Error change_dir(String p_dir) override; ///< can be relative or absolute, return false on success
+	Error list_dir_begin();
+	String get_next();
+	bool current_is_dir() const;
+	bool current_is_hidden() const;
+	void list_dir_end();
 
-	virtual bool file_exists(String p_file) override;
-	virtual bool dir_exists(String p_dir) override;
+	int get_drive_count();
+	String get_drive(int p_drive);
+	String get_current_dir(bool p_include_drive = true) const;
 
-	virtual Error make_dir(String p_dir) override;
-	virtual Error make_dir_recursive(const String &p_dir) override;
+	Error change_dir(String p_dir);
 
-	virtual Error rename(String p_from, String p_to) override;
-	virtual Error remove(String p_name) override;
+	bool file_exists(String p_file);
+	bool dir_exists(String p_dir);
 
-	virtual bool is_link(String p_file) override { return false; }
-	virtual String read_link(String p_file) override { return p_file; }
-	virtual Error create_link(String p_source, String p_target) override { return ERR_UNAVAILABLE; }
+	Error make_dir(String p_dir);
+	Error make_dir_recursive(const String &p_dir);
 
-	virtual uint64_t get_space_left() override;
+	Error rename(String p_from, String p_to);
+	Error remove(String p_name);
+
+	bool is_link(String p_file) { return false; }
+	String read_link(String p_file) { return p_file; }
+	Error create_link(String p_source, String p_target) { return ERR_UNAVAILABLE; }
+
+	uint64_t get_space_left();
 
 	static void setup(jobject p_dir_access_handler);
 	static void terminate();
@@ -1353,12 +1361,9 @@ public:
 	DirAccessJAndroid();
 	~DirAccessJAndroid();
 
-protected:
-	String _get_root_string() const override;
+	static Ref<DirAccess> create();
 
 private:
-	int id = 0;
-
 	int dir_open(String p_path);
 	void dir_close(int p_id);
 	String get_absolute_path(String p_path);
@@ -1370,10 +1375,11 @@ private:
 #include <android/log.h>
 #include <jni.h>
 
-class FileAccessAndroid : public FileAccess {
+struct FileAccessAndroid {
 	static AAssetManager *asset_manager;
 	static jobject j_asset_manager;
 
+	FileAccess *_owner = nullptr;
 	mutable AAsset *asset = nullptr;
 	mutable uint64_t len = 0;
 	mutable uint64_t pos = 0;
@@ -1381,59 +1387,48 @@ class FileAccessAndroid : public FileAccess {
 	String absolute_path;
 	String path_src;
 
+	String fix_path(const String &p_path) const { return FileAccess::fix_path(p_path, _owner ? _owner->get_access_type() : FileAccess::ACCESS_RESOURCES); }
 	void _close();
 
-public:
-	virtual Error open_internal(const String &p_path, int p_mode_flags) override; // open a file
-	virtual bool is_open() const override; // true when file is open
+	Error open_internal(const String &p_path, int p_mode_flags);
+	bool is_open() const;
 
-	/// returns the path for the current open file
-	virtual String get_path() const override;
-	/// returns the absolute path for the current open file
-	virtual String get_path_absolute() const override;
+	String get_path() const;
+	String get_path_absolute() const;
 
-	virtual void seek(uint64_t p_position) override; // seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; // seek from the end of file
-	virtual uint64_t get_position() const override; // get position in the file
-	virtual uint64_t get_length() const override; // get size of the file
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
 
-	virtual bool eof_reached() const override; // reading passed EOF
+	bool eof_reached() const;
 
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
+	Error resize(int64_t p_length) { return ERR_UNAVAILABLE; }
+	uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const;
 
-	virtual Error get_error() const override; // get last error
+	Error get_error() const;
 
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t *p_src, uint64_t p_length) override;
+	void flush();
+	bool store_buffer(const uint8_t *p_src, uint64_t p_length);
 
-	virtual bool file_exists(const String &p_path) override; // return true if a file exists
+	bool file_exists(const String &p_path);
 
-	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }
-	virtual uint64_t _get_access_time(const String &p_file) override { return 0; }
-	virtual int64_t _get_size(const String &p_file) override;
-	virtual uint32_t _get_unix_permissions(const String &p_file) override { return 0; }
-	virtual Error _set_unix_permissions(const String &p_file, uint32_t p_permissions) override { return ERR_UNAVAILABLE; }
-
-	virtual bool _get_hidden_attribute(const String &p_file) override { return false; }
-	virtual Error _set_hidden_attribute(const String &p_file, bool p_hidden) override { return ERR_UNAVAILABLE; }
-	virtual bool _get_read_only_attribute(const String &p_file) override { return false; }
-	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override { return ERR_UNAVAILABLE; }
-
-	virtual void close() override;
+	int64_t _get_size(const String &p_file);
+	void close();
 
 	static void setup(jobject p_asset_manager);
-
 	static void terminate();
 
 	~FileAccessAndroid();
+
+	static Ref<FileAccess> create();
 };
 
 #include "core/io/file_access.hh"
 
 #include <jni.h>
 
-class FileAccessFilesystemJAndroid : public FileAccess {
+struct FileAccessFilesystemJAndroid {
 	static jobject file_access_handler;
 	static jclass cls;
 
@@ -1454,58 +1449,52 @@ class FileAccessFilesystemJAndroid : public FileAccess {
 	static jmethodID _file_resize;
 	static jmethodID _file_size;
 
-	int id;
+	FileAccess *_owner = nullptr;
+	int id = 0;
 	String absolute_path;
 	String path_src;
 
-	void _close(); ///< close a file
+	String fix_path(const String &p_path) const { return FileAccess::fix_path(p_path, _owner ? _owner->get_access_type() : FileAccess::ACCESS_FILESYSTEM); }
+	void _close();
 	void _set_eof(bool eof);
 
-public:
-	virtual Error open_internal(const String &p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
+	Error open_internal(const String &p_path, int p_mode_flags);
+	bool is_open() const;
 
-	/// returns the path for the current open file
-	virtual String get_path() const override;
-	/// returns the absolute path for the current open file
-	virtual String get_path_absolute() const override;
+	String get_path() const;
+	String get_path_absolute() const;
 
-	virtual void seek(uint64_t p_position) override; ///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override; ///< get position in the file
-	virtual uint64_t get_length() const override; ///< get size of the file
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
 
-	virtual bool eof_reached() const override; ///< reading passed EOF
+	bool eof_reached() const;
 
-	virtual Error resize(int64_t p_length) override;
-	virtual String get_line() const override; ///< get a line
-	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
+	Error resize(int64_t p_length);
+	String get_line() const;
+	uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const;
 
-	virtual Error get_error() const override; ///< get last error
+	Error get_error() const;
 
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t *p_src, uint64_t p_length) override;
+	void flush();
+	bool store_buffer(const uint8_t *p_src, uint64_t p_length);
 
-	virtual bool file_exists(const String &p_path) override; ///< return true if a file exists
+	bool file_exists(const String &p_path);
 
 	static void setup(jobject p_file_access_handler);
 	static void terminate();
 
-	virtual uint64_t _get_modified_time(const String &p_file) override;
-	virtual uint64_t _get_access_time(const String &p_file) override;
-	virtual int64_t _get_size(const String &p_file) override;
-	virtual uint32_t _get_unix_permissions(const String &p_file) override { return 0; }
-	virtual Error _set_unix_permissions(const String &p_file, uint32_t p_permissions) override { return ERR_UNAVAILABLE; }
+	uint64_t _get_modified_time(const String &p_file);
+	uint64_t _get_access_time(const String &p_file);
+	int64_t _get_size(const String &p_file);
 
-	virtual bool _get_hidden_attribute(const String &p_file) override { return false; }
-	virtual Error _set_hidden_attribute(const String &p_file, bool p_hidden) override { return ERR_UNAVAILABLE; }
-	virtual bool _get_read_only_attribute(const String &p_file) override { return false; }
-	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override { return ERR_UNAVAILABLE; }
-
-	virtual void close() override;
+	void close();
 
 	FileAccessFilesystemJAndroid();
 	~FileAccessFilesystemJAndroid();
+
+	static Ref<FileAccess> create();
 };
 
 #include <jni.h>
@@ -2394,7 +2383,7 @@ jclass jni_find_class(JNIEnv *p_env, const char *p_class_name);
 #endif
 #include "core/io/file_access.hh"
 
-class FileAccessPipe final : public FileAccess {
+struct FileAccessPipe {
 #ifdef WINDOWS_ENABLED
 	using PipeHandle = HANDLE;
 	HANDLE fd[2] = { nullptr, nullptr };
@@ -2408,36 +2397,59 @@ class FileAccessPipe final : public FileAccess {
 	String path_src;
 	void _close();
 
-public:
 	Error open_existing(PipeHandle p_rfd, PipeHandle p_wfd, bool p_blocking);
-	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
-	virtual bool is_open() const override;
-	virtual String get_path() const override;
-	virtual String get_path_absolute() const override;
-	virtual void seek(uint64_t p_position) override {}
-	virtual void seek_end(int64_t p_position = 0) override {}
-	virtual uint64_t get_position() const override { return 0; }
-	virtual uint64_t get_length() const override;
-	virtual bool eof_reached() const override { return false; }
-	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
-	virtual Error get_error() const override;
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-	virtual void flush() override {}
-	virtual bool store_buffer(const uint8_t *p_src, uint64_t p_length) override;
-	virtual bool file_exists(const String &p_name) override { return false; }
-	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }
-	virtual uint64_t _get_access_time(const String &p_file) override { return 0; }
-	virtual int64_t _get_size(const String &p_file) override { return -1; }
-	virtual uint32_t _get_unix_permissions(const String &p_file) override { return 0; }
-	virtual Error _set_unix_permissions(const String &p_file, uint32_t p_permissions) override { return ERR_UNAVAILABLE; }
-	virtual bool _get_hidden_attribute(const String &p_file) override { return false; }
-	virtual Error _set_hidden_attribute(const String &p_file, bool p_hidden) override { return ERR_UNAVAILABLE; }
-	virtual bool _get_read_only_attribute(const String &p_file) override { return false; }
-	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override { return ERR_UNAVAILABLE; }
-	virtual void close() override;
+	Error open_internal(const String &p_path, int p_mode_flags);
+	bool is_open() const;
+	String get_path() const;
+	String get_path_absolute() const;
+	void seek(uint64_t p_position) {}
+	void seek_end(int64_t p_position = 0) {}
+	uint64_t get_position() const { return 0; }
+	uint64_t get_length() const;
+	bool eof_reached() const { return false; }
+	uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const;
+	Error get_error() const;
+	Error resize(int64_t p_length) { return ERR_UNAVAILABLE; }
+	void flush() {}
+	bool store_buffer(const uint8_t *p_src, uint64_t p_length);
+	bool file_exists(const String &p_name) { return false; }
+	void close();
 
-	FileAccessPipe() {}
-	virtual ~FileAccessPipe();
+	FileAccessPipe() = default;
+	~FileAccessPipe();
+
+	static const FileAccessOps *_get_ops() {
+		static const FileAccessOps s_ops = []() {
+			FileAccessOps o;
+			o.open_internal = [](void *d, const String &p, int m) { return static_cast<FileAccessPipe *>(d)->open_internal(p, m); };
+			o.is_open = [](const void *d) { return static_cast<const FileAccessPipe *>(d)->is_open(); };
+			o.get_path = [](const void *d) { return static_cast<const FileAccessPipe *>(d)->get_path(); };
+			o.get_path_absolute = [](const void *d) { return static_cast<const FileAccessPipe *>(d)->get_path_absolute(); };
+			o.seek = [](void *, uint64_t) {};
+			o.seek_end = [](void *, int64_t) {};
+			o.get_position = [](const void *) -> uint64_t { return 0; };
+			o.get_length = [](const void *d) { return static_cast<const FileAccessPipe *>(d)->get_length(); };
+			o.eof_reached = [](const void *) { return false; };
+			o.get_buffer = [](const void *d, uint8_t *dst, uint64_t len) { return static_cast<const FileAccessPipe *>(d)->get_buffer(dst, len); };
+			o.get_error = [](const void *d) { return static_cast<const FileAccessPipe *>(d)->get_error(); };
+			o.store_buffer = [](void *d, const uint8_t *src, uint64_t len) { return static_cast<FileAccessPipe *>(d)->store_buffer(src, len); };
+			o.close = [](void *d) { static_cast<FileAccessPipe *>(d)->close(); };
+			o.file_exists = [](void *, const String &) { return false; };
+			o.destroy_backend = [](void *d) { memdelete(static_cast<FileAccessPipe *>(d)); };
+			return o;
+		}();
+		return &s_ops;
+	}
+
+	static Ref<FileAccess> create() {
+		return FileAccess::from_backend(_get_ops(), memnew(FileAccessPipe));
+	}
+
+	static Ref<FileAccess> create_existing(PipeHandle p_rfd, PipeHandle p_wfd, bool p_blocking) {
+		FileAccessPipe *backend = memnew(FileAccessPipe);
+		backend->open_existing(p_rfd, p_wfd, p_blocking);
+		return FileAccess::from_backend(_get_ops(), backend);
+	}
 };
 #endif // WINDOWS_ENABLED || UNIX_ENABLED
 
@@ -2915,70 +2927,127 @@ public:
 
 #include <cstdio>
 
-class FileAccessWindows : public FileAccess {
+struct FileAccessWindows {
+	static constexpr auto READ = FileAccess::READ;
+	static constexpr auto WRITE = FileAccess::WRITE;
+	static constexpr auto READ_WRITE = FileAccess::READ_WRITE;
+	static constexpr auto WRITE_READ = FileAccess::WRITE_READ;
+	static constexpr auto ACCESS_RESOURCES = FileAccess::ACCESS_RESOURCES;
+	static constexpr auto ACCESS_USERDATA = FileAccess::ACCESS_USERDATA;
+	static constexpr auto ACCESS_FILESYSTEM = FileAccess::ACCESS_FILESYSTEM;
+
+	FileAccess *_owner = nullptr;
 	FILE *f = nullptr;
 	int flags = 0;
-	void check_errors(bool p_write = false) const;
 	mutable int prev_op = 0;
 	mutable Error last_error = OK;
 	String path;
 	String path_src;
 	String save_path;
 
+	static HashSet<String> invalid_files;
+	static inline FileAccess::FileCloseFailNotify &close_fail_notify = FileAccess::close_fail_notify;
+
+	FileAccess::AccessType get_access_type() const { return _owner ? _owner->get_access_type() : FileAccess::ACCESS_FILESYSTEM; }
+	static bool is_backup_save_enabled() { return FileAccess::is_backup_save_enabled(); }
+
+	void check_errors(bool p_write = false) const;
 	void _close();
 
-	static HashSet<String> invalid_files;
-
-public:
 	static bool is_path_invalid(const String &p_path);
 
-	virtual String fix_path(const String &p_path) const override;
-	virtual Error open_internal(const String &p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
+	String fix_path(const String &p_path) const;
+	Error open_internal(const String &p_path, int p_mode_flags);
+	bool is_open() const;
 
-	virtual String get_path() const override; /// returns the path for the current open file
-	virtual String get_path_absolute() const override; /// returns the absolute path for the current open file
+	String get_path() const;
+	String get_path_absolute() const;
 
-	virtual void seek(uint64_t p_position) override; ///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override; ///< get position in the file
-	virtual uint64_t get_length() const override; ///< get size of the file
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
 
-	virtual bool eof_reached() const override; ///< reading passed EOF
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const;
+	Error get_error() const;
 
-	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
+	Error resize(int64_t p_length);
+	void flush();
+	bool store_buffer(const uint8_t *p_src, uint64_t p_length);
 
-	virtual Error get_error() const override; ///< get last error
+	bool file_exists(const String &p_name);
 
-	virtual Error resize(int64_t p_length) override;
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t *p_src, uint64_t p_length) override; ///< store an array of bytes
+	uint64_t _get_modified_time(const String &p_file);
+	uint64_t _get_access_time(const String &p_file);
+	int64_t _get_size(const String &p_file);
+	uint32_t _get_unix_permissions(const String &p_file);
+	Error _set_unix_permissions(const String &p_file, uint32_t p_permissions);
 
-	virtual bool file_exists(const String &p_name) override; ///< return true if a file exists
+	bool _get_hidden_attribute(const String &p_file);
+	Error _set_hidden_attribute(const String &p_file, bool p_hidden);
+	bool _get_read_only_attribute(const String &p_file);
+	Error _set_read_only_attribute(const String &p_file, bool p_ro);
 
-	uint64_t _get_modified_time(const String &p_file) override;
-	uint64_t _get_access_time(const String &p_file) override;
-	int64_t _get_size(const String &p_file) override;
-	virtual uint32_t _get_unix_permissions(const String &p_file) override;
-	virtual Error _set_unix_permissions(const String &p_file, uint32_t p_permissions) override;
+	PackedByteArray _get_extended_attribute(const String &p_file, const String &p_attribute_name);
+	Error _set_extended_attribute(const String &p_file, const String &p_attribute_name, const PackedByteArray &p_data);
+	Error _remove_extended_attribute(const String &p_file, const String &p_attribute_name);
+	PackedStringArray _get_extended_attributes_list(const String &p_file);
 
-	virtual bool _get_hidden_attribute(const String &p_file) override;
-	virtual Error _set_hidden_attribute(const String &p_file, bool p_hidden) override;
-	virtual bool _get_read_only_attribute(const String &p_file) override;
-	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override;
-
-	virtual PackedByteArray _get_extended_attribute(const String &p_file, const String &p_attribute_name) override;
-	virtual Error _set_extended_attribute(const String &p_file, const String &p_attribute_name, const PackedByteArray &p_data) override;
-	virtual Error _remove_extended_attribute(const String &p_file, const String &p_attribute_name) override;
-	virtual PackedStringArray _get_extended_attributes_list(const String &p_file) override;
-
-	virtual void close() override;
+	void close();
 
 	static void initialize();
 	static void finalize();
 
-	FileAccessWindows() {}
-	virtual ~FileAccessWindows();
+	FileAccessWindows() = default;
+	~FileAccessWindows();
+
+	static const FileAccessOps *_get_ops() {
+		static const FileAccessOps s_ops = []() {
+			FileAccessOps o;
+			o.open_internal = [](void *d, const String &p, int m) { return static_cast<FileAccessWindows *>(d)->open_internal(p, m); };
+			o.is_open = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->is_open(); };
+			o.get_path = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->get_path(); };
+			o.get_path_absolute = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->get_path_absolute(); };
+			o.seek = [](void *d, uint64_t p) { static_cast<FileAccessWindows *>(d)->seek(p); };
+			o.seek_end = [](void *d, int64_t p) { static_cast<FileAccessWindows *>(d)->seek_end(p); };
+			o.get_position = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->get_position(); };
+			o.get_length = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->get_length(); };
+			o.eof_reached = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->eof_reached(); };
+			o.get_buffer = [](const void *d, uint8_t *dst, uint64_t len) { return static_cast<const FileAccessWindows *>(d)->get_buffer(dst, len); };
+			o.get_error = [](const void *d) { return static_cast<const FileAccessWindows *>(d)->get_error(); };
+			o.resize = [](void *d, int64_t len) { return static_cast<FileAccessWindows *>(d)->resize(len); };
+			o.flush = [](void *d) { static_cast<FileAccessWindows *>(d)->flush(); };
+			o.store_buffer = [](void *d, const uint8_t *src, uint64_t len) { return static_cast<FileAccessWindows *>(d)->store_buffer(src, len); };
+			o.close = [](void *d) { static_cast<FileAccessWindows *>(d)->close(); };
+			o.file_exists = [](void *d, const String &n) { return static_cast<FileAccessWindows *>(d)->file_exists(n); };
+			o.get_modified_time = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_modified_time(f); };
+			o.get_access_time = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_access_time(f); };
+			o.get_size = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_size(f); };
+			o.get_unix_permissions = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_unix_permissions(f); };
+			o.set_unix_permissions = [](void *d, const String &f, uint32_t perm) { return static_cast<FileAccessWindows *>(d)->_set_unix_permissions(f, perm); };
+			o.get_hidden_attribute = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_hidden_attribute(f); };
+			o.set_hidden_attribute = [](void *d, const String &f, bool h) { return static_cast<FileAccessWindows *>(d)->_set_hidden_attribute(f, h); };
+			o.get_read_only_attribute = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_read_only_attribute(f); };
+			o.set_read_only_attribute = [](void *d, const String &f, bool ro) { return static_cast<FileAccessWindows *>(d)->_set_read_only_attribute(f, ro); };
+			o.get_extended_attribute = [](void *d, const String &f, const String &a) { return static_cast<FileAccessWindows *>(d)->_get_extended_attribute(f, a); };
+			o.set_extended_attribute = [](void *d, const String &f, const String &a, const Vector<uint8_t> &v) { return static_cast<FileAccessWindows *>(d)->_set_extended_attribute(f, a, v); };
+			o.remove_extended_attribute = [](void *d, const String &f, const String &a) { return static_cast<FileAccessWindows *>(d)->_remove_extended_attribute(f, a); };
+			o.get_extended_attributes_list = [](void *d, const String &f) { return static_cast<FileAccessWindows *>(d)->_get_extended_attributes_list(f); };
+			o.destroy_backend = [](void *d) { memdelete(static_cast<FileAccessWindows *>(d)); };
+			return o;
+		}();
+		return &s_ops;
+	}
+
+	static Ref<FileAccess> create() {
+		Ref<FileAccess> fa;
+		fa.instantiate();
+		FileAccessWindows *backend = memnew(FileAccessWindows);
+		backend->_owner = fa.ptr();
+		fa->_bind_backend(_get_ops(), backend);
+		return fa;
+	}
 };
 
 #endif // WINDOWS_ENABLED
@@ -2989,14 +3058,14 @@ public:
 
 #include <windows.h>
 
-class DirAccessWindows : public DirAccess {
+struct DirAccessWindows {
 	enum {
 		MAX_DRIVES = 26
 	};
 
+	DirAccess *_owner = nullptr;
 	HANDLE h = INVALID_HANDLE_VALUE;
 	WIN32_FIND_DATAW fu = {};
-	/* Windows stuff */
 
 	using DriveInfo = Pair<String, String>;
 
@@ -3004,47 +3073,87 @@ class DirAccessWindows : public DirAccess {
 	void _update_drives();
 
 	String current_dir;
-
 	bool _cisdir = false;
 	bool _cishidden = false;
 
-protected:
-	virtual String fix_path(const String &p_path) const override;
+	String _get_root_path() const { return _owner ? _owner->_get_root_path() : String(); }
+	String _get_root_string() const { return _owner ? _owner->_get_root_string() : String(); }
 
-public:
-	virtual Error list_dir_begin() override; ///< This starts dir listing
-	virtual String get_next() override;
-	virtual bool current_is_dir() const override;
-	virtual bool current_is_hidden() const override;
-	virtual void list_dir_end() override; ///<
+	String fix_path(const String &p_path) const;
 
-	virtual int get_drive_count() override;
-	virtual String get_drive(int p_drive) override;
-	virtual String get_drive_label(int p_drive) override;
+	Error list_dir_begin();
+	String get_next();
+	bool current_is_dir() const;
+	bool current_is_hidden() const;
+	void list_dir_end();
 
-	virtual Error change_dir(String p_dir) override; ///< can be relative or absolute, return false on success
-	virtual String get_current_dir(bool p_include_drive = true) const override; ///< return current dir location
+	int get_drive_count();
+	String get_drive(int p_drive);
+	String get_drive_label(int p_drive);
 
-	virtual bool file_exists(String p_file) override;
-	virtual bool dir_exists(String p_dir) override;
+	Error change_dir(String p_dir);
+	String get_current_dir(bool p_include_drive = true) const;
 
-	virtual Error make_dir(String p_dir) override;
+	bool file_exists(String p_file);
+	bool dir_exists(String p_dir);
 
-	virtual Error rename(String p_path, String p_new_path) override;
-	virtual Error remove(String p_path) override;
+	Error make_dir(String p_dir);
 
-	virtual bool is_link(String p_file) override;
-	virtual String read_link(String p_file) override;
-	virtual Error create_link(String p_source, String p_target) override;
+	Error rename(String p_path, String p_new_path);
+	Error remove(String p_path);
 
-	uint64_t get_space_left() override;
+	bool is_link(String p_file);
+	String read_link(String p_file);
+	Error create_link(String p_source, String p_target);
 
-	virtual String get_filesystem_type() const override;
-	virtual bool is_case_sensitive(const String &p_path) const override;
-	virtual bool is_equivalent(const String &p_path_a, const String &p_path_b) const override;
+	uint64_t get_space_left();
+
+	String get_filesystem_type() const;
+	bool is_case_sensitive(const String &p_path) const;
+	bool is_equivalent(const String &p_path_a, const String &p_path_b) const;
 
 	DirAccessWindows();
 	~DirAccessWindows();
+
+	static const DirAccessOps *_get_ops() {
+		static const DirAccessOps s_ops = []() {
+			DirAccessOps o;
+			o.list_dir_begin = [](void *d) { return static_cast<DirAccessWindows *>(d)->list_dir_begin(); };
+			o.get_next = [](void *d) { return static_cast<DirAccessWindows *>(d)->get_next(); };
+			o.current_is_dir = [](const void *d) { return static_cast<const DirAccessWindows *>(d)->current_is_dir(); };
+			o.current_is_hidden = [](const void *d) { return static_cast<const DirAccessWindows *>(d)->current_is_hidden(); };
+			o.list_dir_end = [](void *d) { static_cast<DirAccessWindows *>(d)->list_dir_end(); };
+			o.get_drive_count = [](void *d) { return static_cast<DirAccessWindows *>(d)->get_drive_count(); };
+			o.get_drive = [](void *d, int idx) { return static_cast<DirAccessWindows *>(d)->get_drive(idx); };
+			o.get_drive_label = [](void *d, int idx) { return static_cast<DirAccessWindows *>(d)->get_drive_label(idx); };
+			o.change_dir = [](void *d, String p) { return static_cast<DirAccessWindows *>(d)->change_dir(p); };
+			o.get_current_dir = [](const void *d, bool inc) { return static_cast<const DirAccessWindows *>(d)->get_current_dir(inc); };
+			o.make_dir = [](void *d, String p) { return static_cast<DirAccessWindows *>(d)->make_dir(p); };
+			o.file_exists = [](void *d, String p) { return static_cast<DirAccessWindows *>(d)->file_exists(p); };
+			o.dir_exists = [](void *d, String p) { return static_cast<DirAccessWindows *>(d)->dir_exists(p); };
+			o.get_space_left = [](void *d) { return static_cast<DirAccessWindows *>(d)->get_space_left(); };
+			o.rename = [](void *d, String from, String to) { return static_cast<DirAccessWindows *>(d)->rename(from, to); };
+			o.remove = [](void *d, String n) { return static_cast<DirAccessWindows *>(d)->remove(n); };
+			o.is_link = [](void *d, String f) { return static_cast<DirAccessWindows *>(d)->is_link(f); };
+			o.read_link = [](void *d, String f) { return static_cast<DirAccessWindows *>(d)->read_link(f); };
+			o.create_link = [](void *d, String s, String t) { return static_cast<DirAccessWindows *>(d)->create_link(s, t); };
+			o.get_filesystem_type = [](const void *d) { return static_cast<const DirAccessWindows *>(d)->get_filesystem_type(); };
+			o.is_case_sensitive = [](const void *d, const String &p) { return static_cast<const DirAccessWindows *>(d)->is_case_sensitive(p); };
+			o.is_equivalent = [](const void *d, const String &a, const String &b) { return static_cast<const DirAccessWindows *>(d)->is_equivalent(a, b); };
+			o.destroy_backend = [](void *d) { memdelete(static_cast<DirAccessWindows *>(d)); };
+			return o;
+		}();
+		return &s_ops;
+	}
+
+	static Ref<DirAccess> create() {
+		Ref<DirAccess> da;
+		da.instantiate();
+		DirAccessWindows *backend = memnew(DirAccessWindows);
+		backend->_owner = da.ptr();
+		da->_bind_backend(_get_ops(), backend);
+		return da;
+	}
 };
 
 #endif // WINDOWS_ENABLED

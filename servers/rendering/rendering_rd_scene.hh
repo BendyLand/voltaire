@@ -601,7 +601,7 @@ public:
 #define RB_TEX_BACK_COLOR SNAME("back_color")
 #define RB_TEX_BACK_DEPTH SNAME("back_depth")
 
-class RenderSceneBuffersRD : public RenderSceneBuffers
+class RenderSceneBuffersRD final : public RenderSceneBuffers
 {
 private:
 	bool can_be_storage = true;
@@ -687,7 +687,78 @@ private:
 	void update_sizes(NamedTexture& p_named_texture);
 	void free_named_texture(NamedTexture& p_named_texture);
 
-	using CustomDataEntry = Pair<Ref<RefCounted>, Pair<void (*)(RefCounted*, RenderSceneBuffersRD*), void (*)(RefCounted*)>>;
+	struct CustomDataHolder
+	{
+		void* raw_ptr = nullptr;
+		Ref<RefCounted> rc_ref;
+		void (*ref_fn)(void*) = nullptr;
+		void (*unref_fn)(void*) = nullptr;
+
+		void* ptr() const { return raw_ptr; }
+		operator const Ref<RefCounted>&() const { return rc_ref; }
+
+		CustomDataHolder() = default;
+
+		CustomDataHolder(const CustomDataHolder& p_other)
+			: raw_ptr(p_other.raw_ptr), rc_ref(p_other.rc_ref), ref_fn(p_other.ref_fn), unref_fn(p_other.unref_fn)
+		{
+			if (raw_ptr && ref_fn) {
+				ref_fn(raw_ptr);
+			}
+		}
+
+		CustomDataHolder(CustomDataHolder&& p_other) noexcept
+			: raw_ptr(p_other.raw_ptr), rc_ref(std::move(p_other.rc_ref)), ref_fn(p_other.ref_fn), unref_fn(p_other.unref_fn)
+		{
+			p_other.raw_ptr = nullptr;
+			p_other.ref_fn = nullptr;
+			p_other.unref_fn = nullptr;
+		}
+
+		CustomDataHolder& operator=(const CustomDataHolder& p_other)
+		{
+			if (this != &p_other) {
+				if (p_other.raw_ptr && p_other.ref_fn) {
+					p_other.ref_fn(p_other.raw_ptr);
+				}
+				if (raw_ptr && unref_fn) {
+					unref_fn(raw_ptr);
+				}
+				raw_ptr = p_other.raw_ptr;
+				rc_ref = p_other.rc_ref;
+				ref_fn = p_other.ref_fn;
+				unref_fn = p_other.unref_fn;
+			}
+			return *this;
+		}
+
+		CustomDataHolder& operator=(CustomDataHolder&& p_other) noexcept
+		{
+			if (this != &p_other) {
+				if (raw_ptr && unref_fn) {
+					unref_fn(raw_ptr);
+				}
+				raw_ptr = p_other.raw_ptr;
+				rc_ref = std::move(p_other.rc_ref);
+				ref_fn = p_other.ref_fn;
+				unref_fn = p_other.unref_fn;
+				p_other.raw_ptr = nullptr;
+				p_other.ref_fn = nullptr;
+				p_other.unref_fn = nullptr;
+			}
+			return *this;
+		}
+
+		~CustomDataHolder()
+		{
+			if (raw_ptr && unref_fn) {
+				unref_fn(raw_ptr);
+				raw_ptr = nullptr;
+			}
+		}
+	};
+
+	using CustomDataEntry = Pair<CustomDataHolder, Pair<void (*)(void*, RenderSceneBuffersRD*), void (*)(void*)>>;
 
 	// Data buffers
 	mutable HashMap<String, CustomDataEntry> data_buffers;
@@ -787,14 +858,23 @@ public:
 	template <typename T>
 	void set_custom_data(const String& p_name, const Ref<T>& p_data)
 	{
-		static_assert(std::is_base_of_v<RefCounted, T>, "Custom data must inherit RefCounted.");
 		if (p_data.is_valid()) {
+			CustomDataHolder holder;
+			holder.raw_ptr = p_data.ptr();
+			if constexpr (std::is_base_of_v<RefCounted, T>) {
+				holder.rc_ref = p_data;
+			}
+			else {
+				p_data->reference();
+				holder.ref_fn = +[](void* p_obj) { static_cast<T*>(p_obj)->reference(); };
+				holder.unref_fn = +[](void* p_obj) { static_cast<T*>(p_obj)->unreference(); };
+			}
 			data_buffers[p_name] = {
-				p_data,
-				{+[](RefCounted* p_obj, RenderSceneBuffersRD* p_rb) {
+				std::move(holder),
+				{+[](void* p_obj, RenderSceneBuffersRD* p_rb) {
 					static_cast<T*>(p_obj)->configure(p_rb);
 				},
-				+[](RefCounted* p_obj) { static_cast<T*>(p_obj)->free_data(); }}};
+				+[](void* p_obj) { static_cast<T*>(p_obj)->free_data(); }}};
 		}
 		else if (data_buffers.has(p_name)) {
 			data_buffers.erase(p_name);
@@ -802,6 +882,14 @@ public:
 	}
 
 	Ref<RefCounted> get_custom_data(const String& p_name) const;
+
+	template <typename Tag, typename DataType = typename Tag::RBScopeDataType>
+	Ref<DataType> get_custom_data(Tag p_tag) const
+	{
+		const String name = p_tag;
+		ERR_FAIL_COND_V(!data_buffers.has(name), Ref<DataType>());
+		return Ref<DataType>(static_cast<DataType*>(data_buffers[name].first.ptr()));
+	}
 
 	// Getters
 

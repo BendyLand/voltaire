@@ -7932,33 +7932,85 @@ Ref<Image> FastNoiseLite::get_image(
 
 void FastNoiseLite::_changed() { emit_changed(); }
 
-NoiseTexture2D::NoiseTexture2D()
+// Procedural 2D noise texture state (Texture2D::KIND_NOISE).
+struct NoiseTexture2DData
 {
-	noise = Ref<FastNoiseLite>();
+	Ref<Image> image;
 
-	_queue_update();
+	bool first_time = true;
+	bool update_queued = false;
+	bool regen_queued = false;
+
+	mutable RID texture;
+	uint32_t flags = 0;
+
+	Size2i size = Size2i(512, 512);
+	bool invert = false;
+	bool in_3d_space = false;
+	bool generate_mipmaps = true;
+	bool seamless = false;
+	real_t seamless_blend_skirt = 0.1;
+	bool as_normal_map = false;
+	float bump_strength = 8.0f;
+	bool normalize = true;
+
+	Ref<Gradient> color_ramp;
+	Ref<FastNoiseLite> noise;
+};
+
+NoiseTexture2DData* Texture2D::_ensure_noise_data()
+{
+	if (!noise_data) {
+		kind = KIND_NOISE;
+		noise_data = memnew(NoiseTexture2DData);
+		if (base_state.pending_width > 0) {
+			noise_data->size.x = base_state.pending_width;
+		}
+		if (base_state.pending_height > 0) {
+			noise_data->size.y = base_state.pending_height;
+		}
+		_noise_queue_update();
+	}
+	return noise_data;
 }
 
-void NoiseTexture2D::_set_texture_image(const Ref<Image>& p_image)
+void Texture2D::_free_noise_data()
 {
-	image = p_image;
-	if (image.is_valid()) {
-		if (texture.is_valid()) {
+	if (noise_data) {
+		if (noise_data->texture.is_valid()) {
+			if (Renderer::data) {
+				Renderer::free_rid(noise_data->texture);
+			}
+		}
+		memdelete(noise_data);
+		noise_data = nullptr;
+	}
+}
+
+void Texture2D::_noise_set_texture_image(const Ref<Image>& p_image)
+{
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	nd->image = p_image;
+	if (nd->image.is_valid()) {
+		if (nd->texture.is_valid()) {
 			RID new_texture = Renderer::texture_2d_create(p_image);
-			Renderer::texture_replace(texture, new_texture);
+			Renderer::texture_replace(nd->texture, new_texture);
 		}
 		else {
-			texture = Renderer::texture_2d_create(p_image);
+			nd->texture = Renderer::texture_2d_create(p_image);
 		}
-		Renderer::texture_set_path(texture, get_path());
+		Renderer::texture_set_path(nd->texture, get_path());
 	}
 	emit_changed();
 }
 
-Ref<Image> NoiseTexture2D::_generate_texture()
+Ref<Image> Texture2D::_noise_generate_texture()
 {
+	if (!noise_data) {
+		return Ref<Image>();
+	}
 	// Prevent memdelete due to unref() on other thread.
-	Ref<FastNoiseLite> ref_noise = noise;
+	Ref<FastNoiseLite> ref_noise = noise_data->noise;
 
 	if (ref_noise.is_null()) {
 		return Ref<Image>();
@@ -7966,27 +8018,29 @@ Ref<Image> NoiseTexture2D::_generate_texture()
 
 	Ref<Image> new_image;
 
-	if (seamless) {
-		new_image = ref_noise->get_seamless_image(
-			size.x, size.y, invert, in_3d_space, seamless_blend_skirt, normalize);
+	if (noise_data->seamless) {
+		new_image = ref_noise->get_seamless_image(noise_data->size.x, noise_data->size.y,
+			noise_data->invert, noise_data->in_3d_space, noise_data->seamless_blend_skirt,
+			noise_data->normalize);
 	}
 	else {
-		new_image = ref_noise->get_image(size.x, size.y, invert, in_3d_space, normalize);
+		new_image = ref_noise->get_image(noise_data->size.x, noise_data->size.y,
+			noise_data->invert, noise_data->in_3d_space, noise_data->normalize);
 	}
-	if (color_ramp.is_valid()) {
-		new_image = _modulate_with_gradient(new_image, color_ramp);
+	if (noise_data->color_ramp.is_valid()) {
+		new_image = _noise_modulate_with_gradient(new_image, noise_data->color_ramp);
 	}
-	if (as_normal_map) {
-		new_image->bump_map_to_normal_map(bump_strength);
+	if (noise_data->as_normal_map) {
+		new_image->bump_map_to_normal_map(noise_data->bump_strength);
 	}
-	if (generate_mipmaps) {
+	if (noise_data->generate_mipmaps) {
 		new_image->generate_mipmaps();
 	}
 
 	return new_image;
 }
 
-Ref<Image> NoiseTexture2D::_modulate_with_gradient(Ref<Image> p_image, Ref<Gradient> p_gradient)
+Ref<Image> Texture2D::_noise_modulate_with_gradient(Ref<Image> p_image, Ref<Gradient> p_gradient)
 {
 	int width = p_image->get_width();
 	int height = p_image->get_height();
@@ -8004,156 +8058,187 @@ Ref<Image> NoiseTexture2D::_modulate_with_gradient(Ref<Image> p_image, Ref<Gradi
 	return new_image;
 }
 
-void NoiseTexture2D::set_noise(Ref<FastNoiseLite> p_noise)
+void Texture2D::set_noise(Ref<FastNoiseLite> p_noise)
 {
-	if (noise == p_noise) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (nd->noise == p_noise) {
 		return;
 	}
-	noise = p_noise;
-	_queue_update();
+	nd->noise = p_noise;
+	_noise_queue_update();
 }
 
-Ref<FastNoiseLite> NoiseTexture2D::get_noise() { return noise; }
+Ref<FastNoiseLite> Texture2D::get_noise() const
+{
+	return noise_data ? noise_data->noise : Ref<FastNoiseLite>();
+}
 
-void NoiseTexture2D::set_width(int p_width)
+void Texture2D::_noise_set_width(int p_width)
 {
 	ERR_FAIL_COND(p_width <= 0);
-	if (p_width == size.x) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_width == nd->size.x) {
 		return;
 	}
-	size.x = p_width;
-	_queue_update();
+	nd->size.x = p_width;
+	_noise_queue_update();
 }
 
-void NoiseTexture2D::set_height(int p_height)
+void Texture2D::_noise_set_height(int p_height)
 {
 	ERR_FAIL_COND(p_height <= 0);
-	if (p_height == size.y) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_height == nd->size.y) {
 		return;
 	}
-	size.y = p_height;
-	_queue_update();
+	nd->size.y = p_height;
+	_noise_queue_update();
 }
 
-void NoiseTexture2D::set_invert(bool p_invert)
+void Texture2D::set_invert(bool p_invert)
 {
-	if (p_invert == invert) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_invert == nd->invert) {
 		return;
 	}
-	invert = p_invert;
-	_queue_update();
+	nd->invert = p_invert;
+	_noise_queue_update();
 }
 
-bool NoiseTexture2D::get_invert() const { return invert; }
+bool Texture2D::get_invert() const { return noise_data ? noise_data->invert : false; }
 
-void NoiseTexture2D::set_in_3d_space(bool p_enable)
+void Texture2D::set_in_3d_space(bool p_enable)
 {
-	if (p_enable == in_3d_space) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_enable == nd->in_3d_space) {
 		return;
 	}
-	in_3d_space = p_enable;
-	_queue_update();
+	nd->in_3d_space = p_enable;
+	_noise_queue_update();
 }
 
-bool NoiseTexture2D::is_in_3d_space() const { return in_3d_space; }
+bool Texture2D::is_in_3d_space() const { return noise_data ? noise_data->in_3d_space : false; }
 
-void NoiseTexture2D::set_generate_mipmaps(bool p_enable)
+void Texture2D::set_generate_mipmaps(bool p_enable)
 {
-	if (p_enable == generate_mipmaps) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_enable == nd->generate_mipmaps) {
 		return;
 	}
-	generate_mipmaps = p_enable;
-	_queue_update();
+	nd->generate_mipmaps = p_enable;
+	_noise_queue_update();
 }
 
-bool NoiseTexture2D::is_generating_mipmaps() const { return generate_mipmaps; }
-
-void NoiseTexture2D::set_seamless(bool p_seamless)
+bool Texture2D::is_generating_mipmaps() const
 {
-	if (p_seamless == seamless) {
-		return;
-	}
-	seamless = p_seamless;
-	_queue_update();
+	return noise_data ? noise_data->generate_mipmaps : true;
 }
 
-bool NoiseTexture2D::get_seamless() { return seamless; }
+void Texture2D::set_seamless(bool p_seamless)
+{
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_seamless == nd->seamless) {
+		return;
+	}
+	nd->seamless = p_seamless;
+	_noise_queue_update();
+}
 
-void NoiseTexture2D::set_seamless_blend_skirt(real_t p_blend_skirt)
+bool Texture2D::get_seamless() const { return noise_data ? noise_data->seamless : false; }
+
+void Texture2D::set_seamless_blend_skirt(real_t p_blend_skirt)
 {
 	ERR_FAIL_COND(p_blend_skirt < 0 || p_blend_skirt > 1);
-
-	if (p_blend_skirt == seamless_blend_skirt) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_blend_skirt == nd->seamless_blend_skirt) {
 		return;
 	}
-	seamless_blend_skirt = p_blend_skirt;
-	_queue_update();
+	nd->seamless_blend_skirt = p_blend_skirt;
+	_noise_queue_update();
 }
 
-real_t NoiseTexture2D::get_seamless_blend_skirt() { return seamless_blend_skirt; }
-
-void NoiseTexture2D::set_as_normal_map(bool p_as_normal_map)
+real_t Texture2D::get_seamless_blend_skirt() const
 {
-	if (p_as_normal_map == as_normal_map) {
+	return noise_data ? noise_data->seamless_blend_skirt : real_t(0.1);
+}
+
+void Texture2D::set_as_normal_map(bool p_as_normal_map)
+{
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_as_normal_map == nd->as_normal_map) {
 		return;
 	}
-	as_normal_map = p_as_normal_map;
-	_queue_update();
+	nd->as_normal_map = p_as_normal_map;
+	_noise_queue_update();
 }
 
-bool NoiseTexture2D::is_normal_map() { return as_normal_map; }
+bool Texture2D::is_normal_map() const { return noise_data ? noise_data->as_normal_map : false; }
 
-void NoiseTexture2D::set_bump_strength(float p_bump_strength)
+void Texture2D::set_bump_strength(float p_bump_strength)
 {
-	if (p_bump_strength == bump_strength) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (p_bump_strength == nd->bump_strength) {
 		return;
 	}
-	bump_strength = p_bump_strength;
-	if (as_normal_map) {
-		_queue_update();
+	nd->bump_strength = p_bump_strength;
+	if (nd->as_normal_map) {
+		_noise_queue_update();
 	}
 }
 
-float NoiseTexture2D::get_bump_strength() { return bump_strength; }
-
-void NoiseTexture2D::set_normalize(bool p_normalize)
+float Texture2D::get_bump_strength() const
 {
-	if (normalize == p_normalize) {
+	return noise_data ? noise_data->bump_strength : 8.0f;
+}
+
+void Texture2D::set_normalize(bool p_normalize)
+{
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (nd->normalize == p_normalize) {
 		return;
 	}
-	normalize = p_normalize;
-	_queue_update();
+	nd->normalize = p_normalize;
+	_noise_queue_update();
 }
 
-bool NoiseTexture2D::is_normalized() const { return normalize; }
+bool Texture2D::is_normalized() const { return noise_data ? noise_data->normalize : true; }
 
-void NoiseTexture2D::set_color_ramp(const Ref<Gradient>& p_gradient)
+void Texture2D::set_color_ramp(const Ref<Gradient>& p_gradient)
 {
-	if (color_ramp == p_gradient) {
+	NoiseTexture2DData* nd = _ensure_noise_data();
+	if (nd->color_ramp == p_gradient) {
 		return;
 	}
-	color_ramp = p_gradient;
-	_queue_update();
+	nd->color_ramp = p_gradient;
+	_noise_queue_update();
 }
 
-Ref<Gradient> NoiseTexture2D::get_color_ramp() const { return color_ramp; }
-
-int NoiseTexture2D::get_width() const { return size.x; }
-
-int NoiseTexture2D::get_height() const { return size.y; }
-
-RID NoiseTexture2D::get_rid() const
+Ref<Gradient> Texture2D::get_color_ramp() const
 {
-	if (!texture.is_valid()) {
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-
-	return texture;
+	return noise_data ? noise_data->color_ramp : Ref<Gradient>();
 }
 
-Ref<Image> NoiseTexture2D::get_image() const { return image; }
+int Texture2D::_noise_get_width() const { return noise_data ? noise_data->size.x : 512; }
 
-void NoiseTexture2D::_queue_update() {}
+int Texture2D::_noise_get_height() const { return noise_data ? noise_data->size.y : 512; }
+
+RID Texture2D::_noise_get_rid() const
+{
+	if (!noise_data) {
+		return RID();
+	}
+	if (!noise_data->texture.is_valid()) {
+		noise_data->texture = Renderer::texture_2d_placeholder_create();
+	}
+	return noise_data->texture;
+}
+
+Ref<Image> Texture2D::_noise_get_image() const
+{
+	return noise_data ? noise_data->image : Ref<Image>();
+}
+
+void Texture2D::_noise_queue_update() {}
 
 // Procedural 3D noise texture state (Texture3D::KIND_NOISE).
 struct Texture3D::NoiseData

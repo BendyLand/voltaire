@@ -36,8 +36,10 @@
 
 using PacketPeerDTLS = PacketPeer;
 
-class DTLSServer final : public RefCounted
+class DTLSServer final
 {
+	VOLTAIRE_REFCOUNT_BODY(DTLSServer)
+
 private:
 	MbedTLSState* data = nullptr;
 

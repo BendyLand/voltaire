@@ -1183,7 +1183,7 @@ void HTTPClientWeb::set_connection(const Ref<StreamPeer> &p_connection) {
 }
 
 Ref<StreamPeer> HTTPClientWeb::get_connection() const {
-	ERR_FAIL_V_MSG(Ref<RefCounted>(), "Accessing an HTTPClientWeb's StreamPeer is not supported for the Web platform.");
+	ERR_FAIL_V_MSG(Ref<StreamPeer>(), "Accessing an HTTPClientWeb's StreamPeer is not supported for the Web platform.");
 }
 
 Error HTTPClientWeb::request(Method p_method, const String &p_url, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_len) {
@@ -1428,11 +1428,10 @@ extern int godot_js_wrapper_object_is_buffer(int p_id);
 extern int godot_js_wrapper_object_transfer_buffer(int p_id, void *p_byte_arr, void *p_byte_arr_write, void *(*p_callback)(void *p_ptr, void *p_ptr2, int p_len));
 };
 
-class JavaScriptObjectImpl : public JavaScriptObject {
+class JavaScriptObject final {
+	VOLTAIRE_REFCOUNT_BODY(JavaScriptObject)
 
 private:
-	friend class JavaScriptBridge;
-
 	int _js_id = 0;
 	Callable _callable;
 
@@ -1441,25 +1440,30 @@ private:
 	WASM_EXPORT static Variant _js2variant(int p_type, godot_js_wrapper_ex *p_val);
 	WASM_EXPORT static void *_alloc_variants(int p_size);
 	WASM_EXPORT static void callback(void *p_ref, int p_arg_id, int p_argc);
-	static void _callback(const JavaScriptObjectImpl *obj, Variant arg);
-
-protected:
-	bool _set(const String &p_name, const Variant &p_value) override;
-	bool _get(const String &p_name, Variant &r_ret) const override;
-	void _get_property_list(List<PropertyInfo> *p_list) const override;
+	static void _callback(const JavaScriptObject *obj, Variant arg);
 
 public:
-	Variant getvar(const Variant &p_key, bool *r_valid = nullptr) const override;
-	void setvar(const Variant &p_key, const Variant &p_value, bool *r_valid = nullptr) override;
-	Variant callp(const String &p_method, const Variant **p_args, int p_argc, Callable::CallError &r_error) override;
-	JavaScriptObjectImpl() {}
-	JavaScriptObjectImpl(int p_id) { _js_id = p_id; }
-	~JavaScriptObjectImpl() {
+	bool _set(const String &p_name, const Variant &p_value);
+	bool _get(const String &p_name, Variant &r_ret) const;
+	void _get_property_list(List<PropertyInfo> *p_list) const;
+
+	Variant getvar(const Variant &p_key, bool *r_valid = nullptr) const;
+	void setvar(const Variant &p_key, const Variant &p_value, bool *r_valid = nullptr);
+	Variant callp(const String &p_method, const Variant **p_args, int p_argc, Callable::CallError &r_error);
+	int get_js_id() const { return _js_id; }
+	void set_js_id(int p_id) { _js_id = p_id; }
+	void set_callable(const Callable &p_callable) { _callable = p_callable; }
+
+	JavaScriptObject() = default;
+	explicit JavaScriptObject(int p_id) : _js_id(p_id) {}
+	~JavaScriptObject() {
 		if (_js_id) {
 			godot_js_wrapper_object_unref(_js_id);
 		}
 	}
 };
+
+using JavaScriptObjectImpl = JavaScriptObject;
 
 bool JavaScriptObjectImpl::_set(const String &p_name, const Variant &p_value) {
 	ERR_FAIL_COND_V_MSG(!_js_id, false, "Invalid JS instance");
@@ -1654,8 +1658,8 @@ void JavaScriptObjectImpl::_callback(const JavaScriptObjectImpl *obj, Variant ar
 
 Ref<JavaScriptObject> JavaScriptBridge::create_callback(const Callable &p_callable) {
 	Ref<JavaScriptObjectImpl> out = memnew(JavaScriptObjectImpl);
-	out->_callable = p_callable;
-	out->_js_id = godot_js_wrapper_create_cb(out.ptr(), JavaScriptObjectImpl::callback);
+	out->set_callable(p_callable);
+	out->set_js_id(godot_js_wrapper_create_cb(out.ptr(), JavaScriptObjectImpl::callback));
 	return out;
 }
 
@@ -1734,21 +1738,19 @@ Variant JavaScriptBridge::eval(const String &p_code, bool p_use_global_exec_cont
 }
 
 bool JavaScriptBridge::is_js_buffer(Ref<JavaScriptObject> p_js_obj) {
-	Ref<JavaScriptObjectImpl> obj = p_js_obj;
-	if (obj.is_null()) {
+	if (p_js_obj.is_null()) {
 		return false;
 	}
-	return godot_js_wrapper_object_is_buffer(obj->_js_id);
+	return godot_js_wrapper_object_is_buffer(p_js_obj->get_js_id());
 }
 
 PackedByteArray JavaScriptBridge::js_buffer_to_packed_byte_array(Ref<JavaScriptObject> p_js_obj) {
 	ERR_FAIL_COND_V_MSG(!is_js_buffer(p_js_obj), PackedByteArray(), "The JavaScript object is not a buffer.");
-	Ref<JavaScriptObjectImpl> obj = p_js_obj;
 
 	PackedByteArray arr;
 	VectorWriteProxy<uint8_t> arr_write;
 
-	godot_js_wrapper_object_transfer_buffer(obj->_js_id, &arr, &arr_write, resize_PackedByteArray_and_open_write);
+	godot_js_wrapper_object_transfer_buffer(p_js_obj->get_js_id(), &arr, &arr_write, resize_PackedByteArray_and_open_write);
 
 	arr_write = VectorWriteProxy<uint8_t>();
 	return arr;

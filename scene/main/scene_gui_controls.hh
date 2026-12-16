@@ -324,7 +324,6 @@ public:
 };
 
 class Button;
-class Popup;
 
 class TabContainer : public Control
 {
@@ -525,138 +524,103 @@ class Panel;
 class LineEdit;
 class Timer;
 
-class PopupMenu : public Window
+struct PopupMenuItem
 {
+	mutable RID accessibility_item_element;
+	mutable bool accessibility_item_dirty = true;
 
-public:
-	using HideReason = PopupTracker::HideReason;
-	static constexpr HideReason HIDE_REASON_NONE = PopupTracker::HIDE_REASON_NONE;
-	static constexpr HideReason HIDE_REASON_CANCELED = PopupTracker::HIDE_REASON_CANCELED;
-	static constexpr HideReason HIDE_REASON_UNFOCUSED = PopupTracker::HIDE_REASON_UNFOCUSED;
+	Ref<Texture2D> icon;
+	int icon_max_width = 0;
+	Color icon_modulate = Color(1, 1, 1, 1);
+	String text;
+	String xl_text;
+	Ref<TextLine> text_buf;
+	Ref<TextLine> accel_text_buf;
 
-private:
-	PopupTracker::State tracker = {{}, {false, HIDE_REASON_NONE}};
+	String language;
+	Control::TextDirection text_direction = Control::TEXT_DIRECTION_AUTO;
+	Node::AutoTranslateMode auto_translate_mode = Node::AUTO_TRANSLATE_MODE_INHERIT;
 
-	static HashMap<NativeMenu::SystemMenus, PopupMenu*> system_menus;
+	bool checked = false;
+	bool visible = true;
 
-	struct Item
+	enum CheckableType
 	{
-		mutable RID accessibility_item_element;
-		mutable bool accessibility_item_dirty = true;
+		CHECKABLE_TYPE_NONE,
+		CHECKABLE_TYPE_CHECK_BOX,
+		CHECKABLE_TYPE_RADIO_BUTTON,
+	} checkable_type = CHECKABLE_TYPE_NONE;
 
-		Ref<Texture2D> icon;
-		int icon_max_width = 0;
-		Color icon_modulate = Color(1, 1, 1, 1);
-		String text;
-		String xl_text;
-		Ref<TextLine> text_buf;
-		Ref<TextLine> accel_text_buf;
+	int max_states = 0;
+	int state = 0;
+	bool separator = false;
+	bool disabled = false;
+	bool indeterminate = false;
+	bool dirty = true;
+	int id = 0;
+	String submenu_name;
+	PopupMenu* submenu = nullptr;
+	String tooltip;
+	Key accel = Key::NONE;
+	int _ofs_cache = 0;
+	int _height_cache = 0;
+	int indent = 0;
+	Ref<Shortcut> shortcut;
+	bool shortcut_is_global = false;
+	bool shortcut_is_disabled = false;
+	bool allow_echo = false;
+	bool submenu_bound = false;
 
-		String language;
-		Control::TextDirection text_direction = Control::TEXT_DIRECTION_AUTO;
-		AutoTranslateMode auto_translate_mode = AUTO_TRANSLATE_MODE_INHERIT;
+	Size2 get_icon_size() const { return icon.is_null() ? Size2() : icon->get_size(); }
 
-		bool checked = false;
-		bool visible = true;
+	PopupMenuItem()
+	{
+		text_buf.instantiate();
+		accel_text_buf.instantiate();
+		checkable_type = CHECKABLE_TYPE_NONE;
+	}
 
-		enum
-		{
-			CHECKABLE_TYPE_NONE,
-			CHECKABLE_TYPE_CHECK_BOX,
-			CHECKABLE_TYPE_RADIO_BUTTON,
-		} checkable_type = CHECKABLE_TYPE_NONE;
+	PopupMenuItem(bool p_dummy) { (void)p_dummy; }
+};
 
-		int max_states = 0;
-		int state = 0;
-		bool separator = false;
-		bool disabled = false;
-		bool indeterminate = false;
-		bool dirty = true;
-		int id = 0;
-		String submenu_name; // Compatibility.
-		PopupMenu* submenu = nullptr;
-		String tooltip;
-		Key accel = Key::NONE;
-		int _ofs_cache = 0;
-		int _height_cache = 0;
-		int indent = 0;
-		Ref<Shortcut> shortcut;
-		bool shortcut_is_global = false;
-		bool shortcut_is_disabled = false;
-		bool allow_echo = false;
-		bool submenu_bound = false;
-
-		// Returns (0,0) if icon is null.
-		Size2 get_icon_size() const { return icon.is_null() ? Size2() : icon->get_size(); }
-
-		Item()
-		{
-			text_buf.instantiate();
-			accel_text_buf.instantiate();
-			checkable_type = CHECKABLE_TYPE_NONE;
-		}
-
-		Item(bool p_dummy) {}
-	};
-
-	RID accessibility_scroll_element;
-
-	mutable Rect2i pre_popup_rect;
-	void _update_shadow_offsets() const;
-
+struct PopupMenuState
+{
 	static inline PropertyListHelper base_property_helper;
-	PropertyListHelper property_helper;
+	static constexpr float CLOSE_SUSPENDED_TIMER_DELAY = 0.5f;
+	static constexpr float DEFAULT_GAMEPAD_EVENT_DELAY_MS = 0.5f;
+	static constexpr float GAMEPAD_EVENT_REPEAT_RATE_MS = 1.0f / 20.0f;
 
-	// To make Item available.
-	friend class OptionButton;
-	friend class MenuButton;
+	PopupTracker::State tracker = {{}, {false, PopupTracker::HIDE_REASON_NONE}};
+	RID accessibility_scroll_element;
+	mutable Rect2i pre_popup_rect;
+	PropertyListHelper property_helper;
 
 	RID global_menu;
 	RID system_menu;
 	NativeMenu::SystemMenus system_menu_id = NativeMenu::INVALID_MENU_ID;
 	bool prefer_native = false;
-
 	bool activated_by_keyboard = false;
 
 	Timer* close_suspended_timer = nullptr;
 	bool close_was_suspended = false;
 	Timer* submenu_timer = nullptr;
 	List<Rect2> autohide_areas;
-	mutable Vector<Item> items;
+	mutable Vector<PopupMenuItem> items;
 	uint32_t initial_button_mask = 0;
 	bool during_grabbed_click = false;
 	bool is_scrolling = false;
 	int mouse_over = -1;
 	int prev_mouse_over = -1;
 	int submenu_over = -1;
-	int this_submenu_index =
-		-1; // Always -1 for the parent popup, and always a positive int for every open submenu.
-	int active_submenu_index = -1; // A positive int for the parent popup if any submenu is open.
+	int this_submenu_index = -1;
+	int active_submenu_index = -1;
 	bool is_active_submenu_left = false;
 	Vector<Point2> active_submenu_target_line;
 	Point2 last_submenu_mouse_position;
 	int submenu_mouse_exited_ticks_msec = -1;
 	bool mouse_movement_was_tested = false;
 	Point2 panel_offset_start;
-	float submenu_timer_popup_delay = 0.2;
-	const float CLOSE_SUSPENDED_TIMER_DELAY = 0.5;
-	String _get_accel_text(const Item& p_item) const;
-	int _get_mouse_over(const Point2& p_over) const;
-	void _mouse_over_update(const Point2& p_over);
-	virtual Size2 _get_contents_minimum_size() const override;
-
-	int _get_item_height(int p_idx) const;
-	int _get_items_total_height() const;
-	Size2 _get_item_icon_size(int p_idx) const;
-
-	void _shape_item(int p_idx) const;
-
-	void _activate_submenu(int p_over, bool p_by_keyboard = false);
-	void _submenu_timeout();
-	bool _is_mouse_moving_toward_submenu(const Vector2& p_relative, bool p_is_submenu_left,
-		const Vector2& p_mouse_position, const Vector<Point2>& p_active_submenu_target_line) const;
-	void _close_or_suspend();
-	void _close_suspended_timeout();
+	float submenu_timer_popup_delay = 0.2f;
 
 	uint64_t popup_time_msec = 0;
 	bool hide_on_item_selection = true;
@@ -665,11 +629,6 @@ private:
 	Vector2 moved;
 
 	HashMap<Ref<Shortcut>, int> shortcut_refcount;
-
-	void _ref_shortcut(Ref<Shortcut> p_sc);
-	void _unref_shortcut(Ref<Shortcut> p_sc);
-
-	void _shortcut_changed();
 
 	bool allow_search = true;
 	uint64_t search_time_msec = 0;
@@ -684,284 +643,56 @@ private:
 	LineEdit* search_bar = nullptr;
 	ScrollContainer* scroll_container = nullptr;
 
-	const float DEFAULT_GAMEPAD_EVENT_DELAY_MS = 0.5;
-	const float GAMEPAD_EVENT_REPEAT_RATE_MS = 1.0 / 20;
 	float gamepad_event_delay_ms = DEFAULT_GAMEPAD_EVENT_DELAY_MS;
 	bool joypad_event_process = false;
 
-		Ref<StyleBox> tc_panel_style;
-		Ref<StyleBox> tc_hover_style;
+	Ref<StyleBox> tc_panel_style;
+	Ref<StyleBox> tc_hover_style;
+	Ref<StyleBox> tc_separator_style;
+	Ref<StyleBox> tc_labeled_separator_left;
+	Ref<StyleBox> tc_labeled_separator_right;
 
-		Ref<StyleBox> tc_separator_style;
-		Ref<StyleBox> tc_labeled_separator_left;
-		Ref<StyleBox> tc_labeled_separator_right;
+	int tc_v_separation = 0;
+	int tc_h_separation = 0;
+	int tc_search_bar_separation = 0;
+	int tc_indent = 0;
+	int tc_item_start_padding = 0;
+	int tc_item_end_padding = 0;
+	int tc_icon_max_width = 0;
+	int tc_gutter_compact = 0;
 
-		int tc_v_separation = 0;
-		int tc_h_separation = 0;
-		int tc_search_bar_separation = 0;
-		int tc_indent = 0;
-		int tc_item_start_padding = 0;
-		int tc_item_end_padding = 0;
-		int tc_icon_max_width = 0;
-		int tc_gutter_compact = 0;
+	Ref<Texture2D> tc_checked;
+	Ref<Texture2D> tc_checked_disabled;
+	Ref<Texture2D> tc_unchecked;
+	Ref<Texture2D> tc_unchecked_disabled;
+	Ref<Texture2D> tc_indeterminate;
+	Ref<Texture2D> tc_indeterminate_disabled;
+	Ref<Texture2D> tc_radio_checked;
+	Ref<Texture2D> tc_radio_checked_disabled;
+	Ref<Texture2D> tc_radio_unchecked;
+	Ref<Texture2D> tc_radio_unchecked_disabled;
+	Ref<Texture2D> tc_search;
+	Ref<Texture2D> tc_submenu;
+	Ref<Texture2D> tc_submenu_mirrored;
 
-		Ref<Texture2D> tc_checked;
-		Ref<Texture2D> tc_checked_disabled;
-		Ref<Texture2D> tc_unchecked;
-		Ref<Texture2D> tc_unchecked_disabled;
-		Ref<Texture2D> tc_indeterminate;
-		Ref<Texture2D> tc_indeterminate_disabled;
-		Ref<Texture2D> tc_radio_checked;
-		Ref<Texture2D> tc_radio_checked_disabled;
-		Ref<Texture2D> tc_radio_unchecked;
-		Ref<Texture2D> tc_radio_unchecked_disabled;
+	Ref<Font> tc_font;
+	int tc_font_size = 0;
+	Ref<Font> tc_font_separator;
+	int tc_font_separator_size = 0;
 
-		Ref<Texture2D> tc_search;
-		Ref<Texture2D> tc_submenu;
-		Ref<Texture2D> tc_submenu_mirrored;
+	Color tc_font_color;
+	Color tc_font_hover_color;
+	Color tc_font_disabled_color;
+	Color tc_font_accelerator_color;
+	int tc_font_outline_size = 0;
+	Color tc_font_outline_color;
 
-		Ref<Font> tc_font;
-		int tc_font_size = 0;
-		Ref<Font> tc_font_separator;
-		int tc_font_separator_size = 0;
-
-		Color tc_font_color;
-		Color tc_font_hover_color;
-		Color tc_font_disabled_color;
-		Color tc_font_accelerator_color;
-		int tc_font_outline_size = 0;
-		Color tc_font_outline_color;
-
-		Color tc_font_separator_color;
-		int tc_font_separator_outline_size = 0;
-		Color tc_font_separator_outline_color;
-
-	void _draw_items();
-	void _update_search_bar_visibility();
-	void _items_focus_entered();
-	void _search_bar_text_changed(const String& p_new_text);
-	void _search_bar_focus_entered();
-	void _filter_items(const String& p_query);
-
-	void _close_pressed();
-	void _menu_changed();
-	void _input_from_window_internal(const InputEvent& p_event);
-	bool _set_item_accelerator(int p_index, const InputEvent& p_ie);
-	void _set_item_checkable_type(int p_index, int p_checkable_type);
-	int _get_item_checkable_type(int p_index) const;
-	void _native_popup(const Rect2i& p_rect);
-	String _atr(int p_idx, const String& p_text) const;
-	void _submenu_hidden();
+	Color tc_font_separator_color;
+	int tc_font_separator_outline_size = 0;
+	Color tc_font_separator_outline_color;
 
 	bool shrink_height = true;
 	bool shrink_width = true;
-
-protected:
-	virtual void _pre_popup(const Size2i& p_size) override;
-	virtual void _post_popup() override;
-	virtual Rect2i _popup_adjust_rect() const override;
-
-	virtual void add_child_notify(Node* p_child) override;
-	virtual void remove_child_notify(Node* p_child) override;
-	virtual void _input_from_window(const InputEvent& p_event) override;
-
-	virtual void _popup_base(const Rect2i& p_bounds = Rect2i()) override;
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(PopupMenu, Window)
-
-	bool _property_can_revert(const String& p_name) const
-	{
-		return property_helper.property_can_revert(p_name);
-	}
-
-	virtual String _get_accessibility_name() const override;
-
-#ifndef DISABLE_DEPRECATED
-	void _add_shortcut_bind_compat_36493(
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void _add_icon_shortcut_bind_compat_36493(const Ref<Texture2D>& p_icon,
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void _clear_bind_compat_79965();
-
-	void _set_system_menu_root_bind_compat_87452(const String& p_special);
-	String _get_system_menu_root_bind_compat_87452() const;
-
-	static void _bind_compatibility_methods();
-#endif
-
-public:
-	// ATTENTION: This is used by the POT generator's scene parser. If the number of properties
-	// returned by `_get_items()` ever changes, this value should be updated to reflect the new
-	// size.
-	static const int ITEM_PROPERTY_SIZE = 10;
-
-	virtual RID get_focused_accessibility_element() const override;
-
-	HideReason get_hide_reason() const { return tracker.second.second; }
-
-	void _parent_focused();
-
-	RID bind_global_menu();
-	void unbind_global_menu();
-	bool is_system_menu() const;
-
-	void set_system_menu(NativeMenu::SystemMenus p_system_menu_id);
-	NativeMenu::SystemMenus get_system_menu() const;
-
-	void add_item(const String& p_label, int p_id = -1, Key p_accel = Key::NONE);
-	void add_icon_item(const Ref<Texture2D>& p_icon, const String& p_label, int p_id = -1,
-		Key p_accel = Key::NONE);
-	void add_check_item(const String& p_label, int p_id = -1, Key p_accel = Key::NONE);
-	void add_icon_check_item(const Ref<Texture2D>& p_icon, const String& p_label, int p_id = -1,
-		Key p_accel = Key::NONE);
-	void add_radio_check_item(const String& p_label, int p_id = -1, Key p_accel = Key::NONE);
-	void add_icon_radio_check_item(const Ref<Texture2D>& p_icon, const String& p_label,
-		int p_id = -1, Key p_accel = Key::NONE);
-
-	void add_multistate_item(const String& p_label, int p_max_states, int p_default_state = 0,
-		int p_id = -1, Key p_accel = Key::NONE);
-
-	void add_shortcut(const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false,
-		bool p_allow_echo = false);
-	void add_icon_shortcut(const Ref<Texture2D>& p_icon, const Ref<Shortcut>& p_shortcut,
-		int p_id = -1, bool p_global = false, bool p_allow_echo = false);
-	void add_check_shortcut(const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void add_icon_check_shortcut(const Ref<Texture2D>& p_icon, const Ref<Shortcut>& p_shortcut,
-		int p_id = -1, bool p_global = false);
-	void add_radio_check_shortcut(
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void add_icon_radio_check_shortcut(const Ref<Texture2D>& p_icon,
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-
-	void add_submenu_item(const String& p_label, const String& p_submenu, int p_id = -1);
-	void add_submenu_node_item(const String& p_label, PopupMenu* p_submenu, int p_id = -1);
-
-	void set_item_text(int p_idx, const String& p_text);
-
-	void set_item_text_direction(int p_idx, Control::TextDirection p_text_direction);
-	void set_item_language(int p_idx, const String& p_language);
-	void set_item_auto_translate_mode(int p_idx, AutoTranslateMode p_mode);
-	void set_item_icon(int p_idx, const Ref<Texture2D>& p_icon);
-	void set_item_icon_max_width(int p_idx, int p_width);
-	void set_item_icon_modulate(int p_idx, const Color& p_modulate);
-	void set_item_checked(int p_idx, bool p_checked);
-	void set_item_indeterminate(int p_idx, bool p_indeterminate);
-	void set_item_id(int p_idx, int p_id);
-	void set_item_accelerator(int p_idx, Key p_accel);
-	void set_item_disabled(int p_idx, bool p_disabled);
-	void set_item_submenu(int p_idx, const String& p_submenu);
-	void set_item_submenu_node(int p_idx, PopupMenu* p_submenu);
-	void set_item_as_separator(int p_idx, bool p_separator);
-	void set_item_as_checkable(int p_idx, bool p_checkable);
-	void set_item_as_radio_checkable(int p_idx, bool p_radio_checkable);
-	void set_item_tooltip(int p_idx, const String& p_tooltip);
-	void set_item_shortcut(int p_idx, const Ref<Shortcut>& p_shortcut, bool p_global = false);
-	void set_item_indent(int p_idx, int p_indent);
-	void set_item_max_states(int p_idx, int p_max_states);
-	void set_item_multistate(int p_idx, int p_state);
-	void toggle_item_multistate(int p_idx);
-	void set_item_shortcut_disabled(int p_idx, bool p_disabled);
-	void set_item_index(int p_idx, int p_target_idx);
-
-	void toggle_item_checked(int p_idx);
-
-	String get_item_text(int p_idx) const;
-	String get_item_xl_text(int p_idx) const;
-	Control::TextDirection get_item_text_direction(int p_idx) const;
-	String get_item_language(int p_idx) const;
-	AutoTranslateMode get_item_auto_translate_mode(int p_idx) const;
-	int get_item_idx_from_text(const String& text) const;
-	Ref<Texture2D> get_item_icon(int p_idx) const;
-	int get_item_icon_max_width(int p_idx) const;
-	Color get_item_icon_modulate(int p_idx) const;
-	bool is_item_checked(int p_idx) const;
-	bool is_item_indeterminate(int p_idx) const;
-	int get_item_id(int p_idx) const;
-	int get_item_index(int p_id) const;
-	Key get_item_accelerator(int p_idx) const;
-	bool is_item_disabled(int p_idx) const;
-	String get_item_submenu(int p_idx) const;
-	PopupMenu* get_item_submenu_node(int p_idx) const;
-	bool is_item_separator(int p_idx) const;
-	bool is_item_checkable(int p_idx) const;
-	bool is_item_radio_checkable(int p_idx) const;
-	bool is_item_shortcut_disabled(int p_idx) const;
-	bool is_item_shortcut_global(int p_idx) const;
-	String get_item_tooltip(int p_idx) const;
-	Ref<Shortcut> get_item_shortcut(int p_idx) const;
-	int get_item_indent(int p_idx) const;
-	int get_item_max_states(int p_idx) const;
-	int get_item_state(int p_idx) const;
-
-	void set_focused_item(int p_idx);
-	int get_focused_item() const;
-
-	void set_item_count(int p_count);
-	int get_item_count() const;
-
-	void set_prefer_native_menu(bool p_enabled);
-	bool is_prefer_native_menu() const;
-
-	void set_search_bar_enabled(bool p_enabled);
-	bool is_search_bar_enabled() const;
-
-	void set_search_bar_min_item_count(int p_count);
-	int get_search_bar_min_item_count() const;
-
-	void set_search_bar_fuzzy_search_enabled(bool p_enabled);
-	bool is_search_bar_fuzzy_search_enabled() const;
-
-	void set_search_bar_fuzzy_search_max_misses(int p_max_misses);
-	int get_search_bar_fuzzy_search_max_misses() const;
-
-	bool is_native_menu() const;
-
-	void scroll_to_item(int p_idx);
-
-	bool activate_item_by_event(const InputEvent& p_event, bool p_for_global_only = false);
-	void activate_item(int p_idx);
-
-	void _about_to_popup();
-	void _about_to_close();
-
-	void remove_item(int p_idx);
-
-	void add_separator(const String& p_text = String(), int p_id = -1);
-
-	void clear(bool p_free_submenus = true);
-
-#ifdef TOOLS_ENABLED
-	PackedStringArray get_configuration_warnings() const override;
-#endif
-
-	void add_autohide_area(const Rect2& p_area);
-	void clear_autohide_areas();
-
-	void set_hide_on_item_selection(bool p_enabled);
-	bool is_hide_on_item_selection() const;
-
-	void set_hide_on_checkable_item_selection(bool p_enabled);
-	bool is_hide_on_checkable_item_selection() const;
-
-	void set_hide_on_multistate_item_selection(bool p_enabled);
-	bool is_hide_on_multistate_item_selection() const;
-
-	void set_submenu_popup_delay(float p_time);
-	float get_submenu_popup_delay() const;
-
-	void set_allow_search(bool p_allow);
-	bool get_allow_search() const;
-
-	void set_shrink_height(bool p_shrink);
-	bool get_shrink_height() const;
-
-	void set_shrink_width(bool p_shrink);
-	bool get_shrink_width() const;
-
-	virtual void set_visible(bool p_visible) override;
-
-	PopupMenu();
-	~PopupMenu();
 };
 
 
@@ -2097,61 +1828,11 @@ void dlg_chrome_set_autowrap(DialogChrome& r_c, bool p_autowrap);
 bool dlg_chrome_has_autowrap(const DialogChrome& r_c);
 void dlg_chrome_set_ok_button_text(DialogChrome& r_c, Window* p_owner, const String& p_ok_button_text);
 
-class Dialog : public Window
+struct DialogState
 {
 	DialogChrome chrome = make_dialog_chrome(false);
 
-	void _parent_focused();
-	void _text_submitted(const String& p_text);
-	void _ok_pressed();
-	void _cancel_pressed();
-	void _update_child_rects() { dlg_chrome_update_child_rects(chrome, this); }
-
-protected:
-	virtual void _input_from_window(const InputEvent& p_event) override;
-	virtual Size2 _get_contents_minimum_size() const override;
-	virtual void _post_popup() override;
-
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(Dialog, Window)
-
-public:
-	Label* get_label() { return tuple_get<2>(chrome); }
-
-	Button* get_ok_button() { return tuple_get<4>(chrome); }
-	Button* get_cancel_button() { return tuple_get<5>(chrome); }
-
-	void set_cancel_button_enabled(bool p_enabled) { tuple_get<6>(chrome) = p_enabled; }
-	bool is_cancel_button_enabled() const { return tuple_get<6>(chrome); }
-
-	void set_cancel_button_text(String p_cancel_button_text)
-	{
-		dlg_chrome_set_cancel_button_text(chrome, p_cancel_button_text);
-	}
-	String get_cancel_button_text() const { return dlg_chrome_get_cancel_button_text(chrome); }
-
-	static void set_swap_cancel_ok(bool p_swap);
-
-	void set_hide_on_ok(bool p_hide) { tuple_get<10>(chrome) = p_hide; }
-	bool get_hide_on_ok() const { return tuple_get<10>(chrome); }
-
-	void set_close_on_escape(bool p_enable) { tuple_get<11>(chrome) = p_enable; }
-	bool get_close_on_escape() const { return tuple_get<11>(chrome); }
-
-	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
-	String get_text() const { return dlg_chrome_get_text(chrome); }
-
-	void set_autowrap(bool p_autowrap) { dlg_chrome_set_autowrap(chrome, p_autowrap); }
-	bool has_autowrap() const { return dlg_chrome_has_autowrap(chrome); }
-
-	void set_ok_button_text(String p_ok_button_text)
-	{
-		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
-	}
-	String get_ok_button_text() const { return tuple_get<8>(chrome); }
-
-	Dialog(bool p_with_cancel = false);
-	~Dialog() = default;
+	explicit DialogState(bool p_with_cancel = false) : chrome(make_dialog_chrome(p_with_cancel)) {}
 };
 
 #include "core/io/net_socket.hh"
@@ -2161,108 +1842,28 @@ class ItemList;
 class LineEdit;
 class MenuButton;
 class OptionButton;
-class PopupMenu;
 class Separator;
 
-class FileDialog : public Window
+struct FileDialogState
 {
-	inline static constexpr int MAX_RECENTS = 20;
-
-	DialogChrome chrome = make_dialog_chrome(true);
-
 	using Option = Pair<String, Pair<Vector<String>, int>>;
 
-
-
-	enum class FileSortOption
-	{
-		NAME,
-		NAME_REVERSE,
-		TYPE,
-		TYPE_REVERSE,
-		MODIFIED_TIME,
-		MODIFIED_TIME_REVERSE,
-		MAX
-	};
-
-public:
-	enum Access
-	{
-		ACCESS_RESOURCES,
-		ACCESS_USERDATA,
-		ACCESS_FILESYSTEM,
-	};
-
-	enum FileMode
-	{
-		FILE_MODE_OPEN_FILE,
-		FILE_MODE_OPEN_FILES,
-		FILE_MODE_OPEN_DIR,
-		FILE_MODE_OPEN_ANY,
-		FILE_MODE_SAVE_FILE,
-	};
-
-	enum DisplayMode
-	{
-		DISPLAY_THUMBNAILS,
-		DISPLAY_LIST,
-		DISPLAY_MAX
-	};
-
-	enum ItemMenu
-	{
-		ITEM_MENU_COPY_PATH,
-		ITEM_MENU_DELETE,
-		ITEM_MENU_REFRESH,
-		ITEM_MENU_NEW_FOLDER,
-		ITEM_MENU_SHOW_IN_EXPLORER,
-		ITEM_MENU_SHOW_BUNDLE_CONTENT,
-		// Not in the menu, only for shortcuts.
-		ITEM_MENU_GO_UP,
-		ITEM_MENU_TOGGLE_HIDDEN,
-		ITEM_MENU_FIND,
-		ITEM_MENU_FOCUS_PATH,
-	};
-
-	enum Customization
-	{
-		CUSTOMIZATION_HIDDEN_FILES,
-		CUSTOMIZATION_CREATE_FOLDER,
-		CUSTOMIZATION_FILE_FILTER,
-		CUSTOMIZATION_FILE_SORT,
-		CUSTOMIZATION_FAVORITES,
-		CUSTOMIZATION_RECENT,
-		CUSTOMIZATION_LAYOUT,
-		CUSTOMIZATION_OVERWRITE_WARNING,
-		CUSTOMIZATION_DELETE,
-		CUSTOMIZATION_MAX
-	};
-
-	typedef void (*RegisterFunc)(FileDialog*);
-
-	inline static RegisterFunc register_func = nullptr;
-	inline static RegisterFunc unregister_func = nullptr;
-
-private:
 	static inline PropertyListHelper base_property_helper;
+
+	DialogChrome chrome = make_dialog_chrome(true);
 	PropertyListHelper property_helper;
 
-	inline static bool default_show_hidden_files = false;
-	static inline DisplayMode default_display_mode = DISPLAY_THUMBNAILS;
 	bool show_hidden_files = false;
 	bool use_native_dialog = false;
 	bool can_create_folders = true;
-	bool customization_flags[CUSTOMIZATION_MAX]; // Initialized to true in the constructor.
+	bool customization_flags[ViewportEnums::CUSTOMIZATION_MAX];
 
-	HashMap<ItemMenu, Ref<Shortcut>> action_shortcuts;
+	HashMap<ViewportEnums::ItemMenu, Ref<Shortcut>> action_shortcuts;
 
-	inline static LocalVector<String> global_favorites;
-	inline static LocalVector<String> global_recents;
-
-	Access access = ACCESS_RESOURCES;
-	FileMode mode = FILE_MODE_SAVE_FILE;
-	DisplayMode display_mode = DISPLAY_THUMBNAILS;
-	FileSortOption file_sort = FileSortOption::NAME;
+	ViewportEnums::Access access = ViewportEnums::ACCESS_RESOURCES;
+	ViewportEnums::FileMode mode = ViewportEnums::FILE_MODE_SAVE_FILE;
+	ViewportEnums::DisplayMode display_mode = ViewportEnums::DISPLAY_THUMBNAILS;
+	ViewportEnums::FileSortOption file_sort = ViewportEnums::FileSortOption::NAME;
 
 	Vector<String> filters;
 	Vector<String> processed_filters;
@@ -2338,251 +1939,52 @@ private:
 	Dialog* exterr = nullptr;
 	Dialog* confirm_save = nullptr;
 
-		int tc_thumbnail_size = 64;
+	int tc_thumbnail_size = 64;
 
-		Ref<Texture2D> tc_parent_folder;
-		Ref<Texture2D> tc_forward_folder;
-		Ref<Texture2D> tc_back_folder;
-		Ref<Texture2D> tc_reload;
-		Ref<Texture2D> tc_toggle_hidden;
-		Ref<Texture2D> tc_toggle_filename_filter;
-		Ref<Texture2D> tc_thumbnail_mode;
-		Ref<Texture2D> tc_list_mode;
-		Ref<Texture2D> tc_folder;
-		Ref<Texture2D> tc_file;
-		Ref<Texture2D> tc_create_folder;
-		Ref<Texture2D> tc_sort;
-		Ref<Texture2D> tc_favorite;
-		Ref<Texture2D> tc_favorite_up;
-		Ref<Texture2D> tc_favorite_down;
-		Ref<Texture2D> tc_file_thumbnail;
-		Ref<Texture2D> tc_folder_thumbnail;
+	Ref<Texture2D> tc_parent_folder;
+	Ref<Texture2D> tc_forward_folder;
+	Ref<Texture2D> tc_back_folder;
+	Ref<Texture2D> tc_reload;
+	Ref<Texture2D> tc_toggle_hidden;
+	Ref<Texture2D> tc_toggle_filename_filter;
+	Ref<Texture2D> tc_thumbnail_mode;
+	Ref<Texture2D> tc_list_mode;
+	Ref<Texture2D> tc_folder;
+	Ref<Texture2D> tc_file;
+	Ref<Texture2D> tc_create_folder;
+	Ref<Texture2D> tc_sort;
+	Ref<Texture2D> tc_favorite;
+	Ref<Texture2D> tc_favorite_up;
+	Ref<Texture2D> tc_favorite_down;
+	Ref<Texture2D> tc_file_thumbnail;
+	Ref<Texture2D> tc_folder_thumbnail;
 
-		Ref<Texture2D> tc_menu_copy_path;
-		Ref<Texture2D> tc_menu_delete;
-		Ref<Texture2D> tc_menu_refresh;
-		Ref<Texture2D> tc_menu_new_folder;
-		Ref<Texture2D> tc_menu_show_in_file_manager;
-		Ref<Texture2D> tc_menu_open_bundle;
+	Ref<Texture2D> tc_menu_copy_path;
+	Ref<Texture2D> tc_menu_delete;
+	Ref<Texture2D> tc_menu_refresh;
+	Ref<Texture2D> tc_menu_new_folder;
+	Ref<Texture2D> tc_menu_show_in_file_manager;
+	Ref<Texture2D> tc_menu_open_bundle;
 
-		Color tc_folder_icon_color;
-		Color tc_file_icon_color;
-		Color tc_file_disabled_color;
+	Color tc_folder_icon_color;
+	Color tc_file_icon_color;
+	Color tc_file_disabled_color;
 
-		Color tc_icon_normal_color;
-		Color tc_icon_hover_color;
-		Color tc_icon_focus_color;
-		Color tc_icon_pressed_color;
+	Color tc_icon_normal_color;
+	Color tc_icon_hover_color;
+	Color tc_icon_focus_color;
+	Color tc_icon_pressed_color;
 
-
-	void update_dir();
-	void update_file_name();
-	void update_file_list();
-	void update_filename_filter();
-	void update_filters();
-
-	void _empty_clicked(const Vector2& p_pos, MouseButton p_button);
-	void _item_clicked(int p_item, const Vector2& p_pos, MouseButton p_button);
-	void _popup_menu(const Vector2& p_pos, int p_for_item);
-
-	void _focus_file_text();
-
-	int _get_selected_file_idx();
-	String _get_item_path(int p_idx) const;
-	void _file_list_multi_selected(int p_item, bool p_selected);
-	void _file_list_selected(int p_item);
-	void _file_list_item_activated(int p_item);
-
-	void _select_drive(int p_idx);
-	void _dir_submitted(String p_dir);
-	void _action_pressed();
-	void _save_confirm_pressed();
-	void _cancel_pressed();
-	void _filter_selected(int);
-	void _filename_filter_changed();
-	void _filename_filter_selected();
-	void _file_list_select_first();
-	void _delete_confirm();
-	void _make_dir_confirm();
-	void _go_up();
-	void _go_back();
-	void _go_forward();
-	void _push_history();
-
-	void _change_dir(const String& p_new_dir);
-	void _update_drives(bool p_select = true);
-
-	void _favorite_selected(int p_item);
-	void _favorite_pressed();
-	void _favorite_move_up();
-	void _favorite_move_down();
-	void _update_favorite_list();
-	void _update_fav_buttons();
-
-	void _recent_selected(int p_item);
-	void _save_to_recent();
-	void _update_recent_list();
-	bool _path_matches_access(const String& p_path) const;
-
-	void _invalidate();
-	void _setup_button(Button* p_button, const Ref<Texture2D>& p_icon);
-
-	void _native_popup();
-	void _native_dialog_cb(bool p_ok, const Vector<String>& p_files, int p_filter);
-
-	bool _is_open_should_be_disabled();
-	void _thumbnail_callback(const Ref<Texture2D>& p_texture, const String& p_path);
-
-	void _update_option_controls();
-	void _option_changed_checkbox_toggled(bool p_pressed, const String& p_name);
-	void _option_changed_item_selected(int p_idx, const String& p_name);
-
-protected:
 	Ref<DirAccess> dir_access;
-
 	bool favorites_changed = false;
 	bool recents_changed = false;
 
-	bool _can_use_native_popup() const;
-	virtual bool _should_use_native_popup() const;
-
-	virtual void _item_menu_id_pressed(int p_option);
-
-	virtual void _dir_contents_changed() {}
-
-	virtual bool _should_hide_file(const String& p_file) const { return false; }
-
-	virtual Color _get_folder_color(const String& p_path) const
+	FileDialogState()
 	{
-		return tc_folder_icon_color;
+		for (int i = 0; i < ViewportEnums::CUSTOMIZATION_MAX; i++) {
+			customization_flags[i] = true;
+		}
 	}
-
-	Vector2i _get_list_mode_icon_size() const;
-
-	virtual void _input_from_window(const InputEvent& p_event) override;
-	virtual void _post_popup() override;
-	virtual void _popup_base(const Rect2i& p_screen_rect = Rect2i()) override;
-	void _clear_changed_status();
-
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(FileDialog, Window)
-
-	bool _property_can_revert(const String& p_name) const
-	{
-		return property_helper.property_can_revert(p_name);
-	}
-
-#ifndef DISABLE_DEPRECATED
-	void _add_filter_bind_compat_111439(const String& p_filter, const String& p_description = "");
-
-	static void _bind_compatibility_methods();
-#endif
-
-public:
-	Label* get_label() { return tuple_get<2>(chrome); }
-	Button* get_ok_button() { return tuple_get<4>(chrome); }
-	Button* get_cancel_button() { return tuple_get<5>(chrome); }
-
-	void set_ok_button_text(String p_ok_button_text)
-	{
-		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
-	}
-	String get_ok_button_text() const { return tuple_get<8>(chrome); }
-
-	void set_cancel_button_text(String p_cancel_button_text)
-	{
-		dlg_chrome_set_cancel_button_text(chrome, p_cancel_button_text);
-	}
-	String get_cancel_button_text() const { return dlg_chrome_get_cancel_button_text(chrome); }
-
-	void set_hide_on_ok(bool p_hide) { tuple_get<10>(chrome) = p_hide; }
-	bool get_hide_on_ok() const { return tuple_get<10>(chrome); }
-
-	void set_close_on_escape(bool p_enable) { tuple_get<11>(chrome) = p_enable; }
-	bool get_close_on_escape() const { return tuple_get<11>(chrome); }
-
-	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
-	String get_text() const { return dlg_chrome_get_text(chrome); }
-
-	void set_autowrap(bool p_autowrap) { dlg_chrome_set_autowrap(chrome, p_autowrap); }
-	bool has_autowrap() const { return dlg_chrome_has_autowrap(chrome); }
-
-	virtual void set_visible(bool p_visible) override;
-
-	void popup_file_dialog();
-	void clear_filters();
-	void add_filter(
-		const String& p_filter, const String& p_description = "", const String& p_mime = "");
-	void set_filters(const Vector<String>& p_filters);
-	Vector<String> get_filters() const;
-	void set_filename_filter(const String& p_filename_filter);
-	String get_filename_filter() const;
-
-	Vector<String> get_selected_files() const;
-
-	String get_current_dir() const;
-	String get_current_file() const;
-	String get_current_path() const;
-	void set_current_dir(const String& p_dir);
-	void set_current_file(const String& p_file);
-	void set_current_path(const String& p_path);
-
-	String get_option_name(int p_option) const;
-	Vector<String> get_option_values(int p_option) const;
-	int get_option_default(int p_option) const;
-	void set_option_name(int p_option, const String& p_name);
-	void set_option_values(int p_option, const Vector<String>& p_values);
-	void set_option_default(int p_option, int p_index);
-
-	void add_option(const String& p_name, const Vector<String>& p_values, int p_index);
-
-	void set_option_count(int p_count);
-	int get_option_count() const;
-
-	void set_root_subfolder(const String& p_root);
-	String get_root_subfolder() const;
-
-	void set_mode_overrides_title(bool p_override);
-	bool is_mode_overriding_title() const;
-
-	void set_use_native_dialog(bool p_native);
-	bool get_use_native_dialog() const;
-
-	void set_file_mode(FileMode p_mode);
-	FileMode get_file_mode() const;
-
-	DisplayMode get_display_mode() const;
-
-	static void set_favorite_list(const PackedStringArray& p_favorites);
-	static PackedStringArray get_favorite_list();
-
-	static void set_recent_list(const PackedStringArray& p_recents);
-	static PackedStringArray get_recent_list();
-
-	bool is_customization_flag_enabled(Customization p_flag) const;
-
-	Control* get_vbox() { return main_vbox; }
-
-	LineEdit* get_line_edit() { return filename_edit; }
-
-	ItemList* get_file_item_list() { return file_list; }
-
-	void set_access(Access p_access);
-	Access get_access() const;
-
-	bool is_showing_hidden_files() const;
-	void set_show_filename_filter(bool p_show);
-	bool get_show_filename_filter() const;
-
-	static void set_default_show_hidden_files(bool p_show);
-	static void set_default_display_mode(DisplayMode p_mode);
-
-	void invalidate();
-
-	void deselect_all();
-
-	FileDialog();
-	~FileDialog();
 };
 
 #include "core/io/ip.hh"
@@ -2866,8 +2268,9 @@ public:
 class GraphEdit : public Control
 {
 public:
-	struct Connection : RefCounted
+	struct Connection
 	{
+		VOLTAIRE_REFCOUNT_BODY(Connection)
 		String from_node;
 		String to_node;
 		int from_port = 0;
@@ -3252,12 +2655,10 @@ public:
 };
 
 
-class FileDialog;
 class Label;
 class LineEdit;
 class MenuButton;
 class OptionButton;
-class PopupMenu;
 class Slider;
 class SpinBox;
 class TextureRect;
@@ -4067,7 +3468,6 @@ namespace EditorScale
 #define EDSCALE (EditorScale::get_scale())
 #endif
 
-class PopupMenu;
 class ScrollBar;
 class Texture2D;
 class Timer;

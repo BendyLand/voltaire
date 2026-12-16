@@ -3080,7 +3080,7 @@ MenuButton::MenuButton(const String& p_text)
 	button->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
 	add_child(button, false, INTERNAL_MODE_FRONT);
 
-	popup = memnew(PopupMenu);
+	popup = memnew(Viewport(Viewport::VIEWPORT_POPUP_MENU));
 	popup->hide();
 	add_child(popup, false, INTERNAL_MODE_FRONT);
 }
@@ -3385,7 +3385,7 @@ OptionButton::OptionButton(const String& p_text)
 	button->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
 	add_child(button, false, INTERNAL_MODE_FRONT);
 
-	popup = memnew(PopupMenu);
+	popup = memnew(Viewport(Viewport::VIEWPORT_POPUP_MENU));
 	popup->hide();
 	add_child(popup, false, INTERNAL_MODE_FRONT);
 }
@@ -6936,7 +6936,7 @@ void Tree::_text_editor_gui_input(const InputEvent& p_event)
 void Tree::_update_popup_menu(const TreeItem::Cell& p_cell)
 {
 	if (popup_menu == nullptr) {
-		popup_menu = memnew(PopupMenu);
+		popup_menu = memnew(Viewport(Viewport::VIEWPORT_POPUP_MENU));
 		popup_menu->set_shrink_width(false);
 		popup_menu->hide();
 		add_child(popup_menu, false, INTERNAL_MODE_FRONT);

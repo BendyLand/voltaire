@@ -1058,7 +1058,7 @@ void OS_Unix::initialize()
 #endif
 
 String DirAccessUnix::fix_path(const String &p_path) const {
-	return DirAccess::fix_path(p_path).simplify_path();
+	return DirAccess::fix_path(p_path, _owner ? _owner->get_access_type() : DirAccess::ACCESS_FILESYSTEM).simplify_path();
 }
 
 Error DirAccessUnix::list_dir_begin() {
@@ -1371,7 +1371,7 @@ Error DirAccessUnix::change_dir(String p_dir) {
 		return ERR_INVALID_PARAMETER;
 	}
 
-	String base = _get_root_path();
+	String base = _owner ? _owner->_get_root_path() : String();
 	if (!base.is_empty() && !try_dir.begins_with(base)) {
 		ERR_FAIL_NULL_V(getcwd(real_current_dir_name, 2048), ERR_BUG);
 		String new_dir;
@@ -1389,13 +1389,14 @@ Error DirAccessUnix::change_dir(String p_dir) {
 }
 
 String DirAccessUnix::get_current_dir(bool p_include_drive) const {
-	String base = _get_root_path();
+	String base = _owner ? _owner->_get_root_path() : String();
 	if (!base.is_empty()) {
+		String root_str = _owner ? _owner->_get_root_string() : String();
 		String bd = current_dir.replace_first(base, "");
 		if (bd.begins_with("/")) {
-			return _get_root_string() + bd.substr(1);
+			return root_str + bd.substr(1);
 		} else {
-			return _get_root_string() + bd;
+			return root_str + bd;
 		}
 	}
 	return current_dir;
@@ -1422,8 +1423,7 @@ Error DirAccessUnix::rename(String p_path, String p_new_path) {
 
 	int res = ::rename(p_path.utf8().get_data(), p_new_path.utf8().get_data());
 	if (res != 0 && errno == EXDEV) { // Cross-device move, use copy and remove.
-		Error err = OK;
-		err = copy(p_path, p_new_path);
+		Error err = _owner ? _owner->copy(p_path, p_new_path) : DirAccess::copy_absolute(p_path, p_new_path);
 		if (err != OK) {
 			return err;
 		}
@@ -1733,7 +1733,7 @@ bool DirAccessUnix::is_equivalent(const String &p_path_a, const String &p_path_b
 	return (st1.st_dev == st2.st_dev) && (st1.st_ino == st2.st_ino);
 }
 
-DirAccessUnix::DirAccessUnix() {
+DirAccessUnix::DirAccessUnix(DirAccess *p_owner) : _owner(p_owner) {
 	dir_stream = nullptr;
 	_cisdir = false;
 
@@ -1756,6 +1756,51 @@ DirAccessUnix::~DirAccessUnix() {
 	list_dir_end();
 }
 
+static const DirAccessOps *_get_dir_access_unix_ops() {
+	static const DirAccessOps s_ops = []() {
+		DirAccessOps o;
+		o.list_dir_begin = [](void *d) { return static_cast<DirAccessUnix *>(d)->list_dir_begin(); };
+		o.get_next = [](void *d) { return static_cast<DirAccessUnix *>(d)->get_next(); };
+		o.current_is_dir = [](const void *d) { return static_cast<const DirAccessUnix *>(d)->current_is_dir(); };
+		o.current_is_hidden = [](const void *d) { return static_cast<const DirAccessUnix *>(d)->current_is_hidden(); };
+		o.list_dir_end = [](void *d) { static_cast<DirAccessUnix *>(d)->list_dir_end(); };
+		o.get_drive_count = [](void *d) { return static_cast<DirAccessUnix *>(d)->get_drive_count(); };
+		o.get_drive = [](void *d, int idx) { return static_cast<DirAccessUnix *>(d)->get_drive(idx); };
+		o.get_current_drive = [](void *d) { return static_cast<DirAccessUnix *>(d)->get_current_drive(); };
+		o.drives_are_shortcuts = [](void *d) { return static_cast<DirAccessUnix *>(d)->drives_are_shortcuts(); };
+		o.change_dir = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->change_dir(p); };
+		o.get_current_dir = [](const void *d, bool inc) { return static_cast<const DirAccessUnix *>(d)->get_current_dir(inc); };
+		o.make_dir = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->make_dir(p); };
+		o.file_exists = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->file_exists(p); };
+		o.dir_exists = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->dir_exists(p); };
+		o.is_readable = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->is_readable(p); };
+		o.is_writable = [](void *d, String p) { return static_cast<DirAccessUnix *>(d)->is_writable(p); };
+		o.get_space_left = [](void *d) { return static_cast<DirAccessUnix *>(d)->get_space_left(); };
+		o.rename = [](void *d, String from, String to) { return static_cast<DirAccessUnix *>(d)->rename(from, to); };
+		o.remove = [](void *d, String n) { return static_cast<DirAccessUnix *>(d)->remove(n); };
+		o.is_link = [](void *d, String f) { return static_cast<DirAccessUnix *>(d)->is_link(f); };
+		o.read_link = [](void *d, String f) { return static_cast<DirAccessUnix *>(d)->read_link(f); };
+		o.create_link = [](void *d, String s, String t) { return static_cast<DirAccessUnix *>(d)->create_link(s, t); };
+		o.get_filesystem_type = [](const void *d) { return static_cast<const DirAccessUnix *>(d)->get_filesystem_type(); };
+		o.is_case_sensitive = [](const void *d, const String &p) { return static_cast<const DirAccessUnix *>(d)->is_case_sensitive(p); };
+#ifdef MACOS_ENABLED
+		o.is_bundle = [](const void *d, const String &f) { return static_cast<const DirAccessUnix *>(d)->is_bundle(f); };
+#endif
+		o.is_equivalent = [](const void *d, const String &a, const String &b) { return static_cast<const DirAccessUnix *>(d)->is_equivalent(a, b); };
+		o.destroy_backend = [](void *d) { memdelete(static_cast<DirAccessUnix *>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<DirAccess> DirAccessUnix::create() {
+	Ref<DirAccess> da;
+	da.instantiate();
+	DirAccessUnix *backend = memnew(DirAccessUnix(da.ptr()));
+	da->_bind_backend(_get_dir_access_unix_ops(), backend);
+	return da;
+}
+
 #endif // UNIX_ENABLED
 
 // ---------------------------------------------------------------------------
@@ -1774,6 +1819,10 @@ DirAccessUnix::~DirAccessUnix() {
 
 #include <cerrno>
 #include <cstdlib>
+
+String FileAccessUnix::fix_path(const String &p_path) const {
+	return FileAccess::fix_path(p_path, _owner ? _owner->get_access_type() : FileAccess::ACCESS_FILESYSTEM);
+}
 
 void FileAccessUnix::check_errors(bool p_write) const {
 	ERR_FAIL_NULL_MSG(f, "File must be opened before use.");
@@ -1800,13 +1849,13 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 	ERR_FAIL_COND_V_MSG(f, ERR_ALREADY_IN_USE, "File is already in use.");
 	const char *mode_string;
 
-	if (p_mode_flags == READ) {
+	if (p_mode_flags == FileAccess::READ) {
 		mode_string = "rb";
-	} else if (p_mode_flags == WRITE) {
+	} else if (p_mode_flags == FileAccess::WRITE) {
 		mode_string = "wb";
-	} else if (p_mode_flags == READ_WRITE) {
+	} else if (p_mode_flags == FileAccess::READ_WRITE) {
 		mode_string = "rb+";
-	} else if (p_mode_flags == WRITE_READ) {
+	} else if (p_mode_flags == FileAccess::WRITE_READ) {
 		mode_string = "wb+";
 	} else {
 		return ERR_INVALID_PARAMETER;
@@ -1828,7 +1877,7 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 	}
 
 #if defined(TOOLS_ENABLED)
-	if (p_mode_flags & READ) {
+	if (p_mode_flags & FileAccess::READ) {
 		String real_path = get_real_path();
 		if (real_path != path) {
 			// Don't warn on symlinks, since they can be used to simply share addons on multiple projects.
@@ -1843,7 +1892,7 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 	}
 #endif
 
-	if (is_backup_save_enabled() && (p_mode_flags == WRITE)) {
+	if (FileAccess::is_backup_save_enabled() && (p_mode_flags == FileAccess::WRITE)) {
 		// Set save path to the symlink target, not the link itself.
 		String link;
 		bool is_link = false;
@@ -1938,8 +1987,8 @@ void FileAccessUnix::_close() {
 	if (!save_path.is_empty()) {
 		int rename_error = rename(path.utf8().get_data(), save_path.utf8().get_data());
 
-		if (rename_error && close_fail_notify) {
-			close_fail_notify(save_path);
+		if (rename_error && FileAccess::close_fail_notify) {
+			FileAccess::close_fail_notify(save_path);
 		}
 
 		save_path = "";
@@ -2356,6 +2405,56 @@ FileAccessUnix::CloseNotificationFunc FileAccessUnix::close_notification_func = 
 
 FileAccessUnix::~FileAccessUnix() {
 	_close();
+}
+
+static const FileAccessOps *_get_file_access_unix_ops() {
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void *d, const String &p, int m) { return static_cast<FileAccessUnix *>(d)->open_internal(p, m); };
+		o.is_open = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->is_open(); };
+		o.get_path = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_path(); };
+		o.get_path_absolute = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_path_absolute(); };
+#if defined(TOOLS_ENABLED)
+		o.get_real_path = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_real_path(); };
+#endif
+		o.seek = [](void *d, uint64_t p) { static_cast<FileAccessUnix *>(d)->seek(p); };
+		o.seek_end = [](void *d, int64_t p) { static_cast<FileAccessUnix *>(d)->seek_end(p); };
+		o.get_position = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_position(); };
+		o.get_length = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_length(); };
+		o.eof_reached = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->eof_reached(); };
+		o.get_buffer = [](const void *d, uint8_t *dst, uint64_t len) { return static_cast<const FileAccessUnix *>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void *d) { return static_cast<const FileAccessUnix *>(d)->get_error(); };
+		o.resize = [](void *d, int64_t len) { return static_cast<FileAccessUnix *>(d)->resize(len); };
+		o.flush = [](void *d) { static_cast<FileAccessUnix *>(d)->flush(); };
+		o.store_buffer = [](void *d, const uint8_t *src, uint64_t len) { return static_cast<FileAccessUnix *>(d)->store_buffer(src, len); };
+		o.close = [](void *d) { static_cast<FileAccessUnix *>(d)->close(); };
+		o.file_exists = [](void *d, const String &n) { return static_cast<FileAccessUnix *>(d)->file_exists(n); };
+		o.get_modified_time = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_modified_time(f); };
+		o.get_access_time = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_access_time(f); };
+		o.get_size = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_size(f); };
+		o.get_unix_permissions = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_unix_permissions(f); };
+		o.set_unix_permissions = [](void *d, const String &f, uint32_t perm) { return static_cast<FileAccessUnix *>(d)->_set_unix_permissions(f, perm); };
+		o.get_hidden_attribute = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_hidden_attribute(f); };
+		o.set_hidden_attribute = [](void *d, const String &f, bool h) { return static_cast<FileAccessUnix *>(d)->_set_hidden_attribute(f, h); };
+		o.get_read_only_attribute = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_read_only_attribute(f); };
+		o.set_read_only_attribute = [](void *d, const String &f, bool ro) { return static_cast<FileAccessUnix *>(d)->_set_read_only_attribute(f, ro); };
+		o.get_extended_attribute = [](void *d, const String &f, const String &a) { return static_cast<FileAccessUnix *>(d)->_get_extended_attribute(f, a); };
+		o.set_extended_attribute = [](void *d, const String &f, const String &a, const Vector<uint8_t> &v) { return static_cast<FileAccessUnix *>(d)->_set_extended_attribute(f, a, v); };
+		o.remove_extended_attribute = [](void *d, const String &f, const String &a) { return static_cast<FileAccessUnix *>(d)->_remove_extended_attribute(f, a); };
+		o.get_extended_attributes_list = [](void *d, const String &f) { return static_cast<FileAccessUnix *>(d)->_get_extended_attributes_list(f); };
+		o.destroy_backend = [](void *d) { memdelete(static_cast<FileAccessUnix *>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessUnix::create() {
+	Ref<FileAccess> fa;
+	fa.instantiate();
+	FileAccessUnix *backend = memnew(FileAccessUnix);
+	backend->_owner = fa.ptr();
+	fa->_bind_backend(_get_file_access_unix_ops(), backend);
+	return fa;
 }
 
 #endif // UNIX_ENABLED

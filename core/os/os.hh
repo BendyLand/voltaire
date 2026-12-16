@@ -2793,8 +2793,10 @@ public:
 	~Translation();
 };
 
-class TranslationDomain : public RefCounted
+class TranslationDomain
 {
+	VOLTAIRE_REFCOUNT_BODY(TranslationDomain)
+
 	bool enabled = true;
 
 	String locale_override;
@@ -3065,8 +3067,10 @@ inline FuzzyTokenMatch make_fuzzy_token_match()
 	return FuzzyTokenMatch();
 }
 
-class FuzzySearchMatch : public RefCounted
+class FuzzySearchMatch
 {
+	VOLTAIRE_REFCOUNT_BODY(FuzzySearchMatch)
+
 	friend class FuzzySearch;
 
 	String target;
@@ -3105,8 +3109,10 @@ public:
 	Vector<Vector2i> get_matched_substrings() const;
 };
 
-class FuzzySearch : public RefCounted
+class FuzzySearch
 {
+	VOLTAIRE_REFCOUNT_BODY(FuzzySearch)
+
 	int start_offset = 0;
 	int max_results = 100;
 	int max_misses = 2;
@@ -3180,8 +3186,10 @@ public:
 		const String& p_query, const PackedStringArray& p_targets) const;
 };
 
-class RegExMatch final : public RefCounted
+class RegExMatch final
 {
+	VOLTAIRE_REFCOUNT_BODY(RegExMatch)
+
 	using Range = Pair<int, int>;
 
 	String subject;
@@ -3198,8 +3206,10 @@ public:
 	Vector<String> get_strings() const;
 };
 
-class RegEx final : public RefCounted
+class RegEx final
 {
+	VOLTAIRE_REFCOUNT_BODY(RegEx)
+
 	void* general_ctx = nullptr;
 	void* code = nullptr;
 	String pattern;

@@ -117,8 +117,10 @@ psa_algorithm_t psa_alg_from_hashtype(HashingContext::HashType p_hash_type, int&
 mbedtls_md_type_t md_type_from_hashtype(HashingContext::HashType p_hash_type, int& r_size);
 } // namespace MbedTLSModule
 
-class TLSContextMbedTLS final : public RefCounted
+class TLSContextMbedTLS final
 {
+	VOLTAIRE_REFCOUNT_BODY(TLSContextMbedTLS)
+
 private:
 	bool inited = false;
 	bool cookie_inited = false;
@@ -7619,6 +7621,12 @@ void CameraFeed::set_ycbcr_images(Ref<Image> const&, Ref<Image> const&) {}
 
 CameraFeed::~CameraFeed()
 {
+	if (backend_hooks.destroy) {
+		if (is_active()) {
+			deactivate_feed();
+		}
+		backend_hooks.destroy(this);
+	}
 #if defined(MODULE_CAMERA_ENABLED) && (defined(LINUXBSD_ENABLED) || defined(ANDROID_ENABLED))
 	if (impl) {
 		if (is_active()) {
@@ -7646,6 +7654,9 @@ String CameraFeed::get_device_name() const
 
 bool CameraFeed::activate_feed()
 {
+	if (backend_hooks.activate) {
+		return backend_hooks.activate(this);
+	}
 #if defined(MODULE_CAMERA_ENABLED) && (defined(LINUXBSD_ENABLED) || defined(ANDROID_ENABLED))
 	if (impl) {
 		return impl->activate();
@@ -7656,6 +7667,10 @@ bool CameraFeed::activate_feed()
 
 void CameraFeed::deactivate_feed()
 {
+	if (backend_hooks.deactivate) {
+		backend_hooks.deactivate(this);
+		return;
+	}
 #if defined(MODULE_CAMERA_ENABLED) && (defined(LINUXBSD_ENABLED) || defined(ANDROID_ENABLED))
 	if (impl) {
 		impl->deactivate();

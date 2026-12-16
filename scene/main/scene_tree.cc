@@ -3213,7 +3213,12 @@ void Node::move_child_notify(Node* p_child)
 
 void Node::owner_changed_notify() {}
 
-void Node::_physics_interpolated_changed() {}
+void Node::_physics_interpolated_changed()
+{
+	if ((node_type_flags & NODE_FLAG_CANVAS_ITEM) && canvas_item.is_valid()) {
+		Renderer::canvas_item_set_interpolated(canvas_item, is_physics_interpolated());
+	}
+}
 
 void Node::set_physics_process(bool p_process)
 {
@@ -4969,6 +4974,13 @@ Node::~Node()
 		memdelete(data.path_cache);
 		data.path_cache = nullptr;
 	}
+	if (ci_state) {
+		if (Renderer::data && canvas_item.is_valid()) {
+			Renderer::free_rid(canvas_item);
+		}
+		memdelete(ci_state);
+		ci_state = nullptr;
+	}
 	data.grouped.clear();
 	data.owned.clear();
 	data.children.clear();
@@ -6191,130 +6203,134 @@ Rect2 StatusIndicator::get_rect() const
 #endif // XR_DISABLED
 
 // ---------------------------------------------------------------------------
-// ViewportTexture
+// ViewportTexture (flattened into Texture2D)
 // ---------------------------------------------------------------------------
 
-void ViewportTexture::reset_local_to_scene()
+void Texture2D::_viewport_reset_local_to_scene()
 {
-	vp_changed = true;
-
-	if (vp) {
-		vp->viewport_textures.erase(this);
-		vp = nullptr;
+	if (!viewport_data) {
+		return;
 	}
-
-	if (proxy.is_valid() && proxy_ph.is_null()) {
-		proxy_ph = Renderer::texture_2d_placeholder_create();
-		Renderer::texture_proxy_update(proxy, proxy_ph);
+	if (viewport_data->vp) {
+		viewport_data->vp->vp.viewport_textures.erase(this);
+		viewport_data->vp = nullptr;
+	}
+	if (viewport_data->proxy.is_valid() && viewport_data->proxy_ph.is_null()) {
+		viewport_data->proxy_ph = Renderer::texture_2d_placeholder_create();
+		Renderer::texture_proxy_update(viewport_data->proxy, viewport_data->proxy_ph);
 	}
 }
 
-void ViewportTexture::set_viewport_path_in_scene(const NodePath& p_path)
+void Texture2D::set_viewport_path_in_scene(const NodePath& p_path)
 {
-	if (path == p_path) {
+	ViewportTextureData* vd = _ensure_viewport_data();
+	if (vd->path == p_path) {
 		return;
 	}
 
-	path = p_path;
+	vd->path = p_path;
 
 	reset_local_to_scene();
 
-	if (get_local_scene() && !path.is_empty()) {
+	if (get_local_scene() && !vd->path.is_empty()) {
 		setup_local_to_scene();
 	}
 	else {
-		if (path.is_empty()) {
-			vp_changed = false;
-		}
 		emit_changed();
 	}
 }
 
-NodePath ViewportTexture::get_viewport_path_in_scene() const { return path; }
-
-int ViewportTexture::get_width() const
+NodePath Texture2D::get_viewport_path_in_scene() const
 {
-	if (!vp) {
+	return viewport_data ? viewport_data->path : NodePath();
+}
+
+int Texture2D::_viewport_get_width() const
+{
+	if (!viewport_data || !viewport_data->vp) {
 		_err_print_viewport_not_set();
 		return 0;
 	}
-	if (vp->is_sub_viewport()) {
-		return vp->size.width;
+	Viewport* v = viewport_data->vp;
+	if (v->is_sub_viewport()) {
+		return v->vp.size.width;
 	}
-	return vp->size.width * vp->get_stretch_transform().get_scale().width;
+	return v->vp.size.width * v->get_stretch_transform().get_scale().width;
 }
 
-int ViewportTexture::get_height() const
+int Texture2D::_viewport_get_height() const
 {
-	if (!vp) {
+	if (!viewport_data || !viewport_data->vp) {
 		_err_print_viewport_not_set();
 		return 0;
 	}
-	if (vp->is_sub_viewport()) {
-		return vp->size.height;
+	Viewport* v = viewport_data->vp;
+	if (v->is_sub_viewport()) {
+		return v->vp.size.height;
 	}
-	return vp->size.height * vp->get_stretch_transform().get_scale().height;
+	return v->vp.size.height * v->get_stretch_transform().get_scale().height;
 }
 
-Size2 ViewportTexture::get_size() const
+Size2 Texture2D::_viewport_get_size() const
 {
-	if (!vp) {
+	if (!viewport_data || !viewport_data->vp) {
 		_err_print_viewport_not_set();
 		return Size2();
 	}
-	if (vp->is_sub_viewport()) {
-		return vp->size;
+	Viewport* v = viewport_data->vp;
+	if (v->is_sub_viewport()) {
+		return v->vp.size;
 	}
-	Size2 scale = vp->get_stretch_transform().get_scale();
-	return Size2(vp->size.width * scale.width, vp->size.height * scale.height).ceil();
+	Size2 scale = v->get_stretch_transform().get_scale();
+	return Size2(v->vp.size.width * scale.width, v->vp.size.height * scale.height).ceil();
 }
 
-RID ViewportTexture::get_rid() const
+RID Texture2D::_viewport_get_rid() const
 {
-	if (proxy.is_null()) {
-		proxy_ph = Renderer::texture_2d_placeholder_create();
-		proxy = Renderer::texture_proxy_create(proxy_ph);
+	ViewportTextureData* vd = viewport_data ? viewport_data : const_cast<Texture2D*>(this)->_ensure_viewport_data();
+	if (vd->proxy.is_null()) {
+		vd->proxy_ph = Renderer::texture_2d_placeholder_create();
+		vd->proxy = Renderer::texture_proxy_create(vd->proxy_ph);
 	}
-	return proxy;
+	return vd->proxy;
 }
 
-bool ViewportTexture::has_alpha() const { return false; }
-
-Ref<Image> ViewportTexture::get_image() const
+Ref<Image> Texture2D::_viewport_get_image() const
 {
-	if (!vp) {
+	if (!viewport_data || !viewport_data->vp) {
 		_err_print_viewport_not_set();
 		return Ref<Image>();
 	}
-	return Renderer::texture_2d_get(vp->texture_rid);
+	return Renderer::texture_2d_get(viewport_data->vp->vp.texture_rid);
 }
 
-void ViewportTexture::_err_print_viewport_not_set() const
+void Texture2D::_err_print_viewport_not_set() const
 {
-	if (!vp_pending && !vp_changed) {
-		ERR_PRINT("Viewport Texture must be set to use it.");
-	}
+	ERR_PRINT("Viewport Texture must be set to use it.");
 }
 
-ViewportTexture::ViewportTexture() { set_local_to_scene(true); }
-
-ViewportTexture::~ViewportTexture()
+void Texture2D::_viewport_cleanup()
 {
-	if (vp) {
-		vp->viewport_textures.erase(this);
+	if (!viewport_data) {
+		return;
 	}
-
-	ERR_FAIL_NULL(Renderer::data);
-
-	if (proxy_ph.is_valid()) {
-		Renderer::free_rid(proxy_ph);
+	if (viewport_data->vp) {
+		viewport_data->vp->vp.viewport_textures.erase(this);
+		viewport_data->vp = nullptr;
 	}
-	if (proxy.is_valid()) {
-		Renderer::free_rid(proxy);
+	if (Renderer::data) {
+		if (viewport_data->proxy_ph.is_valid()) {
+			Renderer::free_rid(viewport_data->proxy_ph);
+			viewport_data->proxy_ph = RID();
+		}
+		if (viewport_data->proxy.is_valid()) {
+			Renderer::free_rid(viewport_data->proxy);
+			viewport_data->proxy = RID();
+		}
 	}
+	memdelete(viewport_data);
+	viewport_data = nullptr;
 }
-
-void ViewportTexture::setup_local_to_scene() {}
 
 // ---------------------------------------------------------------------------
 // Viewport
@@ -6322,64 +6338,64 @@ void ViewportTexture::setup_local_to_scene() {}
 
 void Viewport::_sub_window_update_order()
 {
-	if (gui_sub_windows.size() < 2) {
+	if (vp.gui_sub_windows.size() < 2) {
 		return;
 	}
 
 	// Reorder 'always on top' windows.
-	int last_index = gui_sub_windows.size() - 1;
+	int last_index = vp.gui_sub_windows.size() - 1;
 	for (int index = last_index, insert_index = last_index; index >= 0; index--) {
-		SubWindow sw = gui_sub_windows[index];
+		SubWindow sw = vp.gui_sub_windows[index];
 		Window* parent_window = sw.first.first->get_parent_visible_window();
 		bool parent_is_always_on_top =
 			(parent_window != nullptr) && parent_window->get_flag(Window::FLAG_ALWAYS_ON_TOP);
 		if (sw.first.first->get_flag(Window::FLAG_ALWAYS_ON_TOP) ||
 			(parent_is_always_on_top && sw.first.first->is_exclusive())) {
 			if (index != insert_index) {
-				gui_sub_windows.remove_at(index);
-				gui_sub_windows.insert(insert_index, sw);
+				vp.gui_sub_windows.remove_at(index);
+				vp.gui_sub_windows.insert(insert_index, sw);
 			}
 			insert_index--;
 		}
 	}
 
 	// Reorder exclusive children.
-	for (int parent_index = 0; parent_index < gui_sub_windows.size(); parent_index++) {
-		Window* exclusive_child = gui_sub_windows[parent_index].first.first->get_exclusive_child();
+	for (int parent_index = 0; parent_index < vp.gui_sub_windows.size(); parent_index++) {
+		Window* exclusive_child = vp.gui_sub_windows[parent_index].first.first->get_exclusive_child();
 		if (exclusive_child != nullptr && exclusive_child->is_visible()) {
 			int child_index = _sub_window_find(exclusive_child);
 			if (child_index < parent_index) {
-				SubWindow sw = gui_sub_windows[child_index];
-				gui_sub_windows.remove_at(child_index);
-				gui_sub_windows.insert(parent_index, sw);
+				SubWindow sw = vp.gui_sub_windows[child_index];
+				vp.gui_sub_windows.remove_at(child_index);
+				vp.gui_sub_windows.insert(parent_index, sw);
 			}
 		}
 	}
 
-	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		Renderer::canvas_item_set_draw_index(gui_sub_windows[i].first.second, i);
+	for (int i = 0; i < vp.gui_sub_windows.size(); i++) {
+		Renderer::canvas_item_set_draw_index(vp.gui_sub_windows[i].first.second, i);
 	}
 }
 
 void Viewport::_sub_window_register(Window* p_window)
 {
 	ERR_FAIL_COND(!is_inside_tree());
-	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		ERR_FAIL_COND(gui_sub_windows[i].first.first == p_window);
+	for (int i = 0; i < vp.gui_sub_windows.size(); i++) {
+		ERR_FAIL_COND(vp.gui_sub_windows[i].first.first == p_window);
 	}
 
-	if (gui_sub_windows.is_empty()) {
-		subwindow_canvas = Renderer::canvas_create();
-		Renderer::viewport_attach_canvas(viewport, subwindow_canvas);
-		Renderer::viewport_set_canvas_stacking(viewport, subwindow_canvas, SUBWINDOW_CANVAS_LAYER, 0);
+	if (vp.gui_sub_windows.is_empty()) {
+		vp.subwindow_canvas = Renderer::canvas_create();
+		Renderer::viewport_attach_canvas(vp.viewport, vp.subwindow_canvas);
+		Renderer::viewport_set_canvas_stacking(vp.viewport, vp.subwindow_canvas, SUBWINDOW_CANVAS_LAYER, 0);
 	}
 	SubWindow sw;
 	sw.first.second = Renderer::canvas_item_create();
-	Renderer::canvas_item_set_parent(sw.first.second, subwindow_canvas);
+	Renderer::canvas_item_set_parent(sw.first.second, vp.subwindow_canvas);
 	sw.first.first = p_window;
-	gui_sub_windows.push_back(sw);
+	vp.gui_sub_windows.push_back(sw);
 
-	if (gui_subwindow_drag == SUB_WINDOW_DRAG_DISABLED) {
+	if (vp.gui_subwindow_drag == SUB_WINDOW_DRAG_DISABLED) {
 		if (p_window->get_flag(Window::FLAG_NO_FOCUS)) {
 			_sub_window_update_order();
 		}
@@ -6388,14 +6404,14 @@ void Viewport::_sub_window_register(Window* p_window)
 		}
 	}
 	else {
-		int index = _sub_window_find(gui_currently_dragged_subwindow);
-		sw = gui_sub_windows[index];
-		gui_sub_windows.remove_at(index);
-		gui_sub_windows.push_back(sw);
+		int index = _sub_window_find(vp.gui_currently_dragged_subwindow);
+		sw = vp.gui_sub_windows[index];
+		vp.gui_sub_windows.remove_at(index);
+		vp.gui_sub_windows.push_back(sw);
 		_sub_window_update_order();
 	}
 
-	Renderer::viewport_set_parent_viewport(p_window->viewport, viewport);
+	Renderer::viewport_set_parent_viewport(p_window->vp.viewport, vp.viewport);
 }
 
 void Viewport::_sub_window_update(Window* p_window)
@@ -6409,7 +6425,7 @@ void Viewport::_sub_window_update(Window* p_window)
 		return;
 	}
 
-	SubWindow& sw = gui_sub_windows.write[index];
+	SubWindow& sw = vp.gui_sub_windows.write[index];
 	sw.second.second = false;
 
 	Renderer::canvas_item_clear(sw.first.second);
@@ -6418,18 +6434,18 @@ void Viewport::_sub_window_update(Window* p_window)
 	if (!p_window->get_flag(Window::FLAG_BORDERLESS)) {
 		TextServer::set_current_drawn_item_oversampling(get_oversampling());
 
-		Ref<StyleBox> panel = gui_subwindow_focused == p_window
-								  ? p_window->tc_embedded_border
-								  : p_window->tc_embedded_unfocused_border;
+		Ref<StyleBox> panel = vp.gui_subwindow_focused == p_window
+								  ? p_window->_ensure_window_state()->tc_embedded_border
+								  : p_window->_ensure_window_state()->tc_embedded_unfocused_border;
 		panel->draw(sw.first.second, r);
 
 		// Draw the title bar text.
-		Ref<Font> title_font = p_window->tc_title_font;
-		int font_size = p_window->tc_title_font_size;
-		Color title_color = p_window->tc_title_color;
-		int title_height = p_window->tc_title_height;
-		int close_h_ofs = p_window->tc_close_h_offset;
-		int close_v_ofs = p_window->tc_close_v_offset;
+		Ref<Font> title_font = p_window->_ensure_window_state()->tc_title_font;
+		int font_size = p_window->_ensure_window_state()->tc_title_font_size;
+		Color title_color = p_window->_ensure_window_state()->tc_title_color;
+		int title_height = p_window->_ensure_window_state()->tc_title_height;
+		int close_h_ofs = p_window->_ensure_window_state()->tc_close_h_offset;
+		int close_v_ofs = p_window->_ensure_window_state()->tc_close_v_offset;
 
 		const real_t title_space = r.size.width - panel->get_minimum_size().x - close_h_ofs;
 		if (title_space > 0) {
@@ -6440,8 +6456,8 @@ void Viewport::_sub_window_update(Window* p_window)
 			int x = (r.size.width - title_text.get_size().x) / 2;
 			int y = (-title_height - title_text.get_size().y) / 2;
 
-			Color font_outline_color = p_window->tc_title_outline_modulate;
-			int outline_size = p_window->tc_title_outline_size;
+			Color font_outline_color = p_window->_ensure_window_state()->tc_title_outline_modulate;
+			int outline_size = p_window->_ensure_window_state()->tc_title_outline_size;
 			if (outline_size > 0 && font_outline_color.a > 0) {
 				title_text.draw_outline(
 					sw.first.second, r.position + Point2(x, y), outline_size, font_outline_color);
@@ -6449,18 +6465,18 @@ void Viewport::_sub_window_update(Window* p_window)
 			title_text.draw(sw.first.second, r.position + Point2(x, y), title_color);
 		}
 
-		bool pressed = gui_subwindow_focused == sw.first.first &&
-					   gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
-					   gui_subwindow_drag_close_inside;
+		bool pressed = vp.gui_subwindow_focused == sw.first.first &&
+					   vp.gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
+					   vp.gui_subwindow_drag_close_inside;
 		Ref<Texture2D> close_icon =
-			pressed ? p_window->tc_close_pressed : p_window->tc_close;
+			pressed ? p_window->_ensure_window_state()->tc_close_pressed : p_window->_ensure_window_state()->tc_close;
 		close_icon->draw(
 			sw.first.second, r.position + Vector2(r.size.width - close_h_ofs, -close_v_ofs));
 
 		TextServer::set_current_drawn_item_oversampling(0.0);
 	}
 
-	const Transform2D xform = sw.first.first->window_transform * sw.first.first->stretch_transform;
+	const Transform2D xform = sw.first.first->_ensure_window_state()->window_transform * sw.first.first->vp.stretch_transform;
 	Rect2 vr = xform.xform(sw.first.first->get_visible_rect());
 	vr.position += p_window->get_position();
 	if (vr != r) {
@@ -6471,8 +6487,8 @@ void Viewport::_sub_window_update(Window* p_window)
 
 int Viewport::_sub_window_find(Window* p_window) const
 {
-	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		if (gui_sub_windows[i].first.first == p_window) {
+	for (int i = 0; i < vp.gui_sub_windows.size(); i++) {
+		if (vp.gui_sub_windows[i].first.first == p_window) {
 			return i;
 		}
 	}
@@ -6486,10 +6502,10 @@ void Viewport::_update_viewport_path()
 		return;
 	}
 
-	for (ViewportTexture* E : viewport_textures) {
+	for (ViewportTexture* E : vp.viewport_textures) {
 		Node* loc_scene = E->get_local_scene();
 		if (loc_scene && loc_scene->is_inside_tree()) {
-			E->path = loc_scene->get_path_to(this);
+			E->_ensure_viewport_data()->path = loc_scene->get_path_to(this);
 		}
 	}
 }
@@ -6503,46 +6519,46 @@ bool Viewport::_can_hide_focus_state()
 RID Viewport::get_viewport_rid() const
 {
 	ERR_READ_THREAD_GUARD_V(RID());
-	return viewport;
+	return vp.viewport;
 }
 
 void Viewport::set_use_oversampling(bool p_oversampling)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (use_font_oversampling == p_oversampling) {
+	if (vp.use_font_oversampling == p_oversampling) {
 		return;
 	}
-	use_font_oversampling = p_oversampling;
+	vp.use_font_oversampling = p_oversampling;
 	_set_size(_get_size(), _get_view_count(), _get_size_2d_override(), _is_size_allocated());
 }
 
 bool Viewport::is_using_oversampling() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_font_oversampling;
+	return vp.use_font_oversampling;
 }
 
 void Viewport::set_oversampling_override(float p_oversampling)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (font_oversampling_override == p_oversampling) {
+	if (vp.font_oversampling_override == p_oversampling) {
 		return;
 	}
-	font_oversampling_override = p_oversampling;
+	vp.font_oversampling_override = p_oversampling;
 	_set_size(_get_size(), _get_view_count(), _get_size_2d_override(), _is_size_allocated());
 }
 
 float Viewport::get_oversampling_override() const
 {
 	ERR_READ_THREAD_GUARD_V(0.0);
-	return font_oversampling_override;
+	return vp.font_oversampling_override;
 }
 
 void Viewport::_check_xr_size()
 {
 #ifndef XR_DISABLED
 	// If our viewport has the use_xr flag set, our size and layout is managed by the XRServer.
-	if (use_xr && XRServer::is_initialized()) {
+	if (vp.use_xr && XRServer::is_initialized()) {
 		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
 		if (xr_interface.is_valid() && xr_interface->is_initialized()) {
 			Size2 xr_size = xr_interface->get_render_target_size();
@@ -6560,28 +6576,28 @@ void Viewport::_check_xr_size()
 #endif // XR_DISABLED
 }
 
-Size2i Viewport::_get_size() const { return size; }
+Size2i Viewport::_get_size() const { return vp.size; }
 
-Size2 Viewport::_get_size_2d_override() const { return size_2d_override; }
+Size2 Viewport::_get_size_2d_override() const { return vp.size_2d_override; }
 
-int Viewport::_get_view_count() const { return view_count; }
+int Viewport::_get_view_count() const { return vp.view_count; }
 
-bool Viewport::_is_size_allocated() const { return size_allocated; }
+bool Viewport::_is_size_allocated() const { return vp.size_allocated; }
 
 Rect2 Viewport::get_visible_rect() const
 {
 	ERR_READ_THREAD_GUARD_V(Rect2());
 	Rect2 r;
 
-	if (size == Size2()) {
+	if (vp.size == Size2()) {
 		r = Rect2(Point2(), DisplayServer::window_get_size());
 	}
 	else {
-		r = Rect2(Point2(), size);
+		r = Rect2(Point2(), vp.size);
 	}
 
-	if (size_2d_override != Size2()) {
-		r.size = size_2d_override;
+	if (vp.size_2d_override != Size2()) {
+		r.size = vp.size_2d_override;
 	}
 	return r;
 }
@@ -6589,29 +6605,29 @@ Rect2 Viewport::get_visible_rect() const
 void Viewport::set_canvas_transform(const Transform2D& p_transform)
 {
 	ERR_MAIN_THREAD_GUARD;
-	canvas_transform = p_transform;
+	vp.canvas_transform = p_transform;
 
 	Renderer::viewport_set_canvas_transform(
-		viewport, find_world_2d()->get_canvas(), canvas_transform);
+		vp.viewport, find_world_2d()->get_canvas(), vp.canvas_transform);
 }
 
 Transform2D Viewport::get_canvas_transform() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
-	return canvas_transform;
+	return vp.canvas_transform;
 }
 
 void Viewport::_update_global_transform()
 {
-	Transform2D sxform = stretch_transform * global_canvas_transform;
+	Transform2D sxform = vp.stretch_transform * vp.global_canvas_transform;
 
-	Renderer::viewport_set_global_canvas_transform(viewport, sxform);
+	Renderer::viewport_set_global_canvas_transform(vp.viewport, sxform);
 }
 
 void Viewport::set_global_canvas_transform(const Transform2D& p_transform)
 {
 	ERR_MAIN_THREAD_GUARD;
-	global_canvas_transform = p_transform;
+	vp.global_canvas_transform = p_transform;
 
 	_update_global_transform();
 }
@@ -6619,89 +6635,89 @@ void Viewport::set_global_canvas_transform(const Transform2D& p_transform)
 Transform2D Viewport::get_global_canvas_transform() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
-	return global_canvas_transform;
+	return vp.global_canvas_transform;
 }
 
 void Viewport::_canvas_layer_add(CanvasLayer* p_canvas_layer)
 {
-	canvas_layers.insert(p_canvas_layer);
+	vp.canvas_layers.insert(p_canvas_layer);
 }
 
 void Viewport::_canvas_layer_remove(CanvasLayer* p_canvas_layer)
 {
-	canvas_layers.erase(p_canvas_layer);
+	vp.canvas_layers.erase(p_canvas_layer);
 }
 
 void Viewport::set_transparent_background(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	transparent_bg = p_enable;
-	Renderer::viewport_set_transparent_background(viewport, p_enable);
+	vp.transparent_bg = p_enable;
+	Renderer::viewport_set_transparent_background(vp.viewport, p_enable);
 }
 
 bool Viewport::has_transparent_background() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return transparent_bg;
+	return vp.transparent_bg;
 }
 
 void Viewport::set_use_hdr_2d(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	use_hdr_2d = p_enable;
-	Renderer::viewport_set_use_hdr_2d(viewport, p_enable);
+	vp.use_hdr_2d = p_enable;
+	Renderer::viewport_set_use_hdr_2d(vp.viewport, p_enable);
 }
 
 bool Viewport::is_using_hdr_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_hdr_2d;
+	return vp.use_hdr_2d;
 }
 
 void Viewport::set_world_2d(const Ref<World2D>& p_world_2d)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (world_2d == p_world_2d) {
+	if (vp.world_2d == p_world_2d) {
 		return;
 	}
 
 	if (is_inside_tree()) {
-		Renderer::viewport_remove_canvas(viewport, current_canvas);
+		Renderer::viewport_remove_canvas(vp.viewport, vp.current_canvas);
 	}
 
-	if (world_2d.is_valid()) {
-		world_2d->remove_viewport(this);
+	if (vp.world_2d.is_valid()) {
+		vp.world_2d->remove_viewport(this);
 	}
 
 	if (p_world_2d.is_valid()) {
-		bool do_propagate = world_2d.is_valid() && is_inside_tree();
-		world_2d = p_world_2d;
+		bool do_propagate = vp.world_2d.is_valid() && is_inside_tree();
+		vp.world_2d = p_world_2d;
 		if (do_propagate) {
 			_propagate_world_2d_changed(this);
 		}
 	}
 	else {
 		WARN_PRINT("Invalid world_2d");
-		world_2d.instantiate();
+		vp.world_2d.instantiate();
 	}
 
-	world_2d->register_viewport(this);
+	vp.world_2d->register_viewport(this);
 	_update_audio_listener_2d();
 
 	if (is_inside_tree()) {
-		current_canvas = find_world_2d()->get_canvas();
-		Renderer::viewport_attach_canvas(viewport, current_canvas);
+		vp.current_canvas = find_world_2d()->get_canvas();
+		Renderer::viewport_attach_canvas(vp.viewport, vp.current_canvas);
 	}
 }
 
 Ref<World2D> Viewport::find_world_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<World2D>());
-	if (world_2d.is_valid()) {
-		return world_2d;
+	if (vp.world_2d.is_valid()) {
+		return vp.world_2d;
 	}
-	else if (parent) {
-		return parent->find_world_2d();
+	else if (vp.parent) {
+		return vp.parent->find_world_2d();
 	}
 	else {
 		return Ref<World2D>();
@@ -6711,53 +6727,56 @@ Ref<World2D> Viewport::find_world_2d() const
 Ref<World2D> Viewport::get_world_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<World2D>());
-	return world_2d;
+	return vp.world_2d;
 }
 
-Transform2D Viewport::get_stretch_transform() const { return stretch_transform; }
+Transform2D Viewport::get_stretch_transform() const { return vp.stretch_transform; }
 
 Transform2D Viewport::get_final_transform() const
 {
 	ERR_READ_THREAD_GUARD_V(Transform2D());
-	return stretch_transform * global_canvas_transform;
+	if (vp_kind != VIEWPORT_SUB_VIEWPORT) {
+		return _ensure_window_state()->window_transform * vp.stretch_transform * vp.global_canvas_transform;
+	}
+	return vp.stretch_transform * vp.global_canvas_transform;
 }
 
 Ref<ViewportTexture> Viewport::get_texture() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<ViewportTexture>());
-	return default_texture;
+	return vp.default_texture;
 }
 
 void Viewport::set_positional_shadow_atlas_size(int p_size)
 {
 	ERR_MAIN_THREAD_GUARD;
-	positional_shadow_atlas_size = p_size;
+	vp.positional_shadow_atlas_size = p_size;
 	Renderer::viewport_set_positional_shadow_atlas_size(
-		viewport, p_size, positional_shadow_atlas_16_bits);
+		vp.viewport, p_size, vp.positional_shadow_atlas_16_bits);
 }
 
 int Viewport::get_positional_shadow_atlas_size() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return positional_shadow_atlas_size;
+	return vp.positional_shadow_atlas_size;
 }
 
 void Viewport::set_positional_shadow_atlas_16_bits(bool p_16_bits)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (positional_shadow_atlas_16_bits == p_16_bits) {
+	if (vp.positional_shadow_atlas_16_bits == p_16_bits) {
 		return;
 	}
 
-	positional_shadow_atlas_16_bits = p_16_bits;
+	vp.positional_shadow_atlas_16_bits = p_16_bits;
 	Renderer::viewport_set_positional_shadow_atlas_size(
-		viewport, positional_shadow_atlas_size, positional_shadow_atlas_16_bits);
+		vp.viewport, vp.positional_shadow_atlas_size, vp.positional_shadow_atlas_16_bits);
 }
 
 bool Viewport::get_positional_shadow_atlas_16_bits() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return positional_shadow_atlas_16_bits;
+	return vp.positional_shadow_atlas_16_bits;
 }
 
 void Viewport::set_positional_shadow_atlas_quadrant_subdiv(
@@ -6767,15 +6786,15 @@ void Viewport::set_positional_shadow_atlas_quadrant_subdiv(
 	ERR_FAIL_INDEX(p_quadrant, 4);
 	ERR_FAIL_INDEX(p_subdiv, SHADOW_ATLAS_QUADRANT_SUBDIV_MAX);
 
-	if (positional_shadow_atlas_quadrant_subdiv[p_quadrant] == p_subdiv) {
+	if (vp.positional_shadow_atlas_quadrant_subdiv[p_quadrant] == p_subdiv) {
 		return;
 	}
 
-	positional_shadow_atlas_quadrant_subdiv[p_quadrant] = p_subdiv;
+	vp.positional_shadow_atlas_quadrant_subdiv[p_quadrant] = p_subdiv;
 	static const int subdiv[SHADOW_ATLAS_QUADRANT_SUBDIV_MAX] = {0, 1, 4, 16, 64, 256, 1024};
 
 	Renderer::viewport_set_positional_shadow_atlas_quadrant_subdivision(
-		viewport, p_quadrant, subdiv[p_subdiv]);
+		vp.viewport, p_quadrant, subdiv[p_subdiv]);
 }
 
 Viewport::PositionalShadowAtlasQuadrantSubdiv Viewport::get_positional_shadow_atlas_quadrant_subdiv(
@@ -6783,7 +6802,7 @@ Viewport::PositionalShadowAtlasQuadrantSubdiv Viewport::get_positional_shadow_at
 {
 	ERR_READ_THREAD_GUARD_V(SHADOW_ATLAS_QUADRANT_SUBDIV_DISABLED);
 	ERR_FAIL_INDEX_V(p_quadrant, 4, SHADOW_ATLAS_QUADRANT_SUBDIV_DISABLED);
-	return positional_shadow_atlas_quadrant_subdiv[p_quadrant];
+	return vp.positional_shadow_atlas_quadrant_subdiv[p_quadrant];
 }
 
 Vector2 Viewport::get_mouse_position() const
@@ -6792,7 +6811,7 @@ Vector2 Viewport::get_mouse_position() const
 	if (get_section_root_viewport() != SceneTree::get_root()) {
 		// Rely on the most recent mouse coordinate from an InputEventMouse in push_input.
 		// In this case get_screen_transform is not applicable, because it is ambiguous.
-		return gui_last_mouse_pos;
+		return vp.gui_last_mouse_pos;
 	}
 	else if (DisplayServer::has_feature(DisplayServerEnums::FEATURE_MOUSE)) {
 		Transform2D xform = get_screen_transform_internal(true);
@@ -6856,15 +6875,15 @@ Point2 Viewport::wrap_mouse_in_rect(const Vector2& p_relative, const Rect2& p_re
 
 void Viewport::_gui_cancel_tooltip()
 {
-	gui_tooltip_control = nullptr;
-	gui_tooltip_text = "";
+	vp.gui_tooltip_control = nullptr;
+	vp.gui_tooltip_text = "";
 
-	if (gui_tooltip_timer.is_valid()) {
-		gui_tooltip_timer->release_connections();
-		gui_tooltip_timer = Ref<SceneTreeTimer>();
+	if (vp.gui_tooltip_timer.is_valid()) {
+		vp.gui_tooltip_timer->release_connections();
+		vp.gui_tooltip_timer = Ref<SceneTreeTimer>();
 	}
-	if (gui_tooltip_popup) {
-		gui_tooltip_popup->queue_free();
+	if (vp.gui_tooltip_popup) {
+		vp.gui_tooltip_popup->queue_free();
 	}
 }
 
@@ -6876,15 +6895,15 @@ void Viewport::show_tooltip(Control* p_control)
 		return;
 	}
 
-	if (gui_tooltip_timer.is_valid()) {
-		gui_tooltip_timer->release_connections();
-		gui_tooltip_timer = Ref<SceneTreeTimer>();
+	if (vp.gui_tooltip_timer.is_valid()) {
+		vp.gui_tooltip_timer->release_connections();
+		vp.gui_tooltip_timer = Ref<SceneTreeTimer>();
 	}
-	gui_tooltip_control = p_control;
+	vp.gui_tooltip_control = p_control;
 	_gui_show_tooltip_at(p_control->get_size() / 2);
 }
 
-void Viewport::_gui_show_tooltip() { _gui_show_tooltip_at(gui_last_mouse_pos); }
+void Viewport::_gui_show_tooltip() { _gui_show_tooltip_at(vp.gui_last_mouse_pos); }
 
 // `gui_find_control` doesn't take embedded windows into account. So the caller of this function
 // needs to make sure, that there is no embedded window at the specified position.
@@ -6894,7 +6913,7 @@ Control* Viewport::gui_find_control(const Point2& p_global)
 
 	_gui_sort_roots();
 
-	for (List<Control*>::Element* E = gui_roots.back(); E; E = E->prev()) {
+	for (List<Control*>::Element* E = vp.gui_roots.back(); E; E = E->prev()) {
 		Control* sw = E->get();
 		if (!sw->is_visible_in_tree()) {
 			continue;
@@ -6925,34 +6944,34 @@ void Viewport::_perform_drop(Control* p_control)
 
 List<Control*>::Element* Viewport::_gui_add_root_control(Control* p_control)
 {
-	gui_roots_order_dirty = true;
-	return gui_roots.push_back(p_control);
+	vp.gui_roots_order_dirty = true;
+	return vp.gui_roots.push_back(p_control);
 }
 
 void Viewport::gui_set_root_order_dirty()
 {
 	ERR_MAIN_THREAD_GUARD;
-	gui_roots_order_dirty = true;
+	vp.gui_roots_order_dirty = true;
 }
 
 void Viewport::_gui_force_drag_start()
 {
 	Viewport* section_root = get_section_root_viewport();
-	section_root->gui_global_dragging = true;
+	section_root->vp.gui_global_dragging = true;
 }
 
 void Viewport::_gui_force_drag_cancel()
 {
 	Viewport* section_root = get_section_root_viewport();
-	section_root->gui_global_dragging = false;
+	section_root->vp.gui_global_dragging = false;
 }
 
-void Viewport::_gui_remove_root_control(List<Control*>::Element* RI) { gui_roots.erase(RI); }
+void Viewport::_gui_remove_root_control(List<Control*>::Element* RI) { vp.gui_roots.erase(RI); }
 
 void Viewport::_gui_unfocus_control(Control* p_control)
 {
-	if (gui_key_focus == p_control) {
-		gui_key_focus->release_focus();
+	if (vp.gui_key_focus == p_control) {
+		vp.gui_key_focus->release_focus();
 	}
 }
 
@@ -6967,7 +6986,7 @@ void Viewport::_gui_remove_focus_for_window(Node* p_window)
 
 bool Viewport::_gui_control_has_focus(const Control* p_control, bool p_ignore_hidden_focus)
 {
-	return (!p_ignore_hidden_focus || !gui_hide_focus) && gui_key_focus == p_control;
+	return (!p_ignore_hidden_focus || !vp.gui_hide_focus) && vp.gui_key_focus == p_control;
 }
 
 void Viewport::_gui_accept_event()
@@ -6989,7 +7008,7 @@ Viewport::SubWindowResize Viewport::_sub_window_get_resize_margin(
 
 	Rect2i r = Rect2i(p_subwindow->get_position(), p_subwindow->get_size());
 
-	int title_height = p_subwindow->tc_title_height;
+	int title_height = p_subwindow->_ensure_window_state()->tc_title_height;
 
 	r.position.y -= title_height;
 	r.size.y += title_height;
@@ -7007,7 +7026,7 @@ Viewport::SubWindowResize Viewport::_sub_window_get_resize_margin(
 			? (p_point.y - r.position.y)
 			: (p_point.y > (r.position.y + r.size.y) ? (p_point.y - (r.position.y + r.size.y)) : 0);
 
-	int limit = p_subwindow->tc_resize_margin;
+	int limit = p_subwindow->_ensure_window_state()->tc_resize_margin;
 
 	if (Math::abs(dist_x) > limit) {
 		return SUB_WINDOW_RESIZE_DISABLED;
@@ -7054,59 +7073,59 @@ Viewport::SubWindowResize Viewport::_sub_window_get_resize_margin(
 
 bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 {
-	if (gui_subwindow_drag != SUB_WINDOW_DRAG_DISABLED) {
-		ERR_FAIL_NULL_V(gui_currently_dragged_subwindow, false);
+	if (vp.gui_subwindow_drag != SUB_WINDOW_DRAG_DISABLED) {
+		ERR_FAIL_NULL_V(vp.gui_currently_dragged_subwindow, false);
 
 		if (p_event.type == InputEventType::MOUSE_BUTTON && !p_event.is_pressed() &&
 			p_event.mouse_button.button_index == MouseButton::LEFT) {
-			if (gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE) {
-				if (gui_subwindow_drag_close_rect.has_point(p_event.mouse_button.position)) {
+			if (vp.gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE) {
+				if (vp.gui_subwindow_drag_close_rect.has_point(p_event.mouse_button.position)) {
 					// Close window.
-					gui_currently_dragged_subwindow->_event_callback(
+					vp.gui_currently_dragged_subwindow->_event_callback(
 						DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST);
 				}
 			}
-			gui_subwindow_drag = SUB_WINDOW_DRAG_DISABLED;
-			if (gui_currently_dragged_subwindow != nullptr) { // May have been erased.
-				_sub_window_update(gui_currently_dragged_subwindow);
-				gui_currently_dragged_subwindow = nullptr;
+			vp.gui_subwindow_drag = SUB_WINDOW_DRAG_DISABLED;
+			if (vp.gui_currently_dragged_subwindow != nullptr) { // May have been erased.
+				_sub_window_update(vp.gui_currently_dragged_subwindow);
+				vp.gui_currently_dragged_subwindow = nullptr;
 			}
 		}
 
 		if (p_event.type == InputEventType::MOUSE_MOTION) {
 			const Vector2 mm_pos = p_event.mouse_motion.position;
-			if (gui_subwindow_drag == SUB_WINDOW_DRAG_MOVE) {
-				Vector2 diff = mm_pos - gui_subwindow_drag_from;
+			if (vp.gui_subwindow_drag == SUB_WINDOW_DRAG_MOVE) {
+				Vector2 diff = mm_pos - vp.gui_subwindow_drag_from;
 				Rect2i new_rect(
-					gui_subwindow_drag_pos + diff, gui_currently_dragged_subwindow->get_size());
+					vp.gui_subwindow_drag_pos + diff, vp.gui_currently_dragged_subwindow->get_size());
 
-				if (gui_currently_dragged_subwindow->is_clamped_to_embedder()) {
-					new_rect = gui_currently_dragged_subwindow->fit_rect_in_parent(
+				if (vp.gui_currently_dragged_subwindow->is_clamped_to_embedder()) {
+					new_rect = vp.gui_currently_dragged_subwindow->fit_rect_in_parent(
 						new_rect, get_visible_rect());
 				}
 
-				gui_currently_dragged_subwindow->_rect_changed_callback(new_rect);
+				vp.gui_currently_dragged_subwindow->_rect_changed_callback(new_rect);
 
 				if (DisplayServer::has_feature(DisplayServerEnums::FEATURE_CURSOR_SHAPE)) {
 					DisplayServer::cursor_set_shape(DisplayServerEnums::CURSOR_MOVE);
 				}
 			}
-			if (gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE) {
-				gui_subwindow_drag_close_inside = gui_subwindow_drag_close_rect.has_point(mm_pos);
+			if (vp.gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE) {
+				vp.gui_subwindow_drag_close_inside = vp.gui_subwindow_drag_close_rect.has_point(mm_pos);
 			}
-			if (gui_subwindow_drag == SUB_WINDOW_DRAG_RESIZE) {
-				Vector2i diff = mm_pos - gui_subwindow_drag_from;
-				Size2i min_size = gui_currently_dragged_subwindow->get_min_size();
+			if (vp.gui_subwindow_drag == SUB_WINDOW_DRAG_RESIZE) {
+				Vector2i diff = mm_pos - vp.gui_subwindow_drag_from;
+				Size2i min_size = vp.gui_currently_dragged_subwindow->get_min_size();
 				Size2i min_size_clamped =
-					gui_currently_dragged_subwindow->get_clamped_minimum_size();
+					vp.gui_currently_dragged_subwindow->get_clamped_minimum_size();
 
 				min_size_clamped = min_size_clamped.maxi(1);
 
-				Rect2i r = gui_subwindow_resize_from_rect;
+				Rect2i r = vp.gui_subwindow_resize_from_rect;
 
 				Size2i limit = r.size - min_size_clamped;
 
-				switch (gui_subwindow_resize_mode) {
+				switch (vp.gui_subwindow_resize_mode) {
 				case SUB_WINDOW_RESIZE_TOP_LEFT: {
 					diff.x = MIN(diff.x, limit.x);
 					diff.y = MIN(diff.y, limit.y);
@@ -7159,7 +7178,7 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 				}
 				}
 
-				Size2i max_size = gui_currently_dragged_subwindow->get_max_size();
+				Size2i max_size = vp.gui_currently_dragged_subwindow->get_max_size();
 				if ((max_size.x > 0 || max_size.y > 0) &&
 					(max_size.x >= min_size.x && max_size.y >= min_size.y)) {
 					max_size = max_size.maxi(1);
@@ -7172,11 +7191,11 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 					}
 				}
 
-				gui_currently_dragged_subwindow->_rect_changed_callback(r);
+				vp.gui_currently_dragged_subwindow->_rect_changed_callback(r);
 			}
 
-			if (gui_currently_dragged_subwindow) { // May have been erased.
-				_sub_window_update(gui_currently_dragged_subwindow);
+			if (vp.gui_currently_dragged_subwindow) { // May have been erased.
+				_sub_window_update(vp.gui_currently_dragged_subwindow);
 			}
 		}
 
@@ -7187,8 +7206,8 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 		p_event.mouse_button.button_index == MouseButton::LEFT) {
 		const Vector2 mb_pos = p_event.mouse_button.position;
 		Window* click_on_window = nullptr;
-		for (int i = gui_sub_windows.size() - 1; i >= 0; i--) {
-			SubWindow sw = gui_sub_windows.write[i];
+		for (int i = vp.gui_sub_windows.size() - 1; i >= 0; i--) {
+			SubWindow sw = vp.gui_sub_windows.write[i];
 
 			// Clicked inside window?
 
@@ -7196,7 +7215,7 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 
 			if (!sw.first.first->get_flag(Window::FLAG_BORDERLESS)) {
 				// Check top bar.
-				int title_height = sw.first.first->tc_title_height;
+				int title_height = sw.first.first->_ensure_window_state()->tc_title_height;
 				Rect2i title_bar = r;
 				title_bar.position.y -= title_height;
 				title_bar.size.y = title_height;
@@ -7204,57 +7223,57 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 				if (title_bar.size.y > 0 && title_bar.has_point(mb_pos)) {
 					click_on_window = sw.first.first;
 
-					int close_h_ofs = sw.first.first->tc_close_h_offset;
-					int close_v_ofs = sw.first.first->tc_close_v_offset;
-					bool pressed = gui_subwindow_focused == sw.first.first &&
-								   gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
-								   gui_subwindow_drag_close_inside;
-					Ref<Texture2D> close_icon = pressed ? sw.first.first->tc_close_pressed
-														: sw.first.first->tc_close;
+					int close_h_ofs = sw.first.first->_ensure_window_state()->tc_close_h_offset;
+					int close_v_ofs = sw.first.first->_ensure_window_state()->tc_close_v_offset;
+					bool pressed = vp.gui_subwindow_focused == sw.first.first &&
+								   vp.gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
+								   vp.gui_subwindow_drag_close_inside;
+					Ref<Texture2D> close_icon = pressed ? sw.first.first->_ensure_window_state()->tc_close_pressed
+														: sw.first.first->_ensure_window_state()->tc_close;
 
 					Rect2 close_rect;
 					close_rect.position =
 						Vector2(r.position.x + r.size.x - close_h_ofs, r.position.y - close_v_ofs);
 					close_rect.size = close_icon->get_size();
 
-					if (gui_subwindow_focused != sw.first.first) {
+					if (vp.gui_subwindow_focused != sw.first.first) {
 						// Refocus.
 						_sub_window_grab_focus(sw.first.first);
 					}
 
 					if (close_rect.has_point(mb_pos)) {
-						gui_subwindow_drag = SUB_WINDOW_DRAG_CLOSE;
-						gui_subwindow_drag_close_inside = true; // Starts inside.
-						gui_subwindow_drag_close_rect = close_rect;
+						vp.gui_subwindow_drag = SUB_WINDOW_DRAG_CLOSE;
+						vp.gui_subwindow_drag_close_inside = true; // Starts inside.
+						vp.gui_subwindow_drag_close_rect = close_rect;
 					}
 					else {
-						gui_subwindow_drag = SUB_WINDOW_DRAG_MOVE;
+						vp.gui_subwindow_drag = SUB_WINDOW_DRAG_MOVE;
 					}
 
-					gui_subwindow_drag_from = mb_pos;
-					gui_subwindow_drag_pos = sw.first.first->get_position();
+					vp.gui_subwindow_drag_from = mb_pos;
+					vp.gui_subwindow_drag_pos = sw.first.first->get_position();
 
 					_sub_window_update(sw.first.first);
 				}
 				else {
-					gui_subwindow_resize_mode =
+					vp.gui_subwindow_resize_mode =
 						_sub_window_get_resize_margin(sw.first.first, mb_pos);
-					if (gui_subwindow_resize_mode != SUB_WINDOW_RESIZE_DISABLED) {
-						if (gui_subwindow_focused != sw.first.first) {
+					if (vp.gui_subwindow_resize_mode != SUB_WINDOW_RESIZE_DISABLED) {
+						if (vp.gui_subwindow_focused != sw.first.first) {
 							// Refocus.
 							_sub_window_grab_focus(sw.first.first);
 						}
 
-						gui_subwindow_resize_from_rect = r;
-						gui_subwindow_drag_from = mb_pos;
-						gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
+						vp.gui_subwindow_resize_from_rect = r;
+						vp.gui_subwindow_drag_from = mb_pos;
+						vp.gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
 						click_on_window = sw.first.first;
 					}
 				}
 			}
 			if (!click_on_window && r.has_point(mb_pos)) {
 				// Clicked, see if it needs to fetch focus.
-				if (gui_subwindow_focused != sw.first.first) {
+				if (vp.gui_subwindow_focused != sw.first.first) {
 					// Refocus.
 					_sub_window_grab_focus(sw.first.first);
 				}
@@ -7267,17 +7286,17 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 			}
 		}
 
-		gui_currently_dragged_subwindow = click_on_window;
+		vp.gui_currently_dragged_subwindow = click_on_window;
 
-		if (!click_on_window && gui_subwindow_focused) {
+		if (!click_on_window && vp.gui_subwindow_focused) {
 			// No window found and clicked, remove focus.
 			_sub_window_grab_focus(nullptr);
 		}
 	}
 
-	if (gui_subwindow_focused && p_event.type == InputEventType::MOUSE_MOTION) {
+	if (vp.gui_subwindow_focused && p_event.type == InputEventType::MOUSE_MOTION) {
 		SubWindowResize resize = _sub_window_get_resize_margin(
-			gui_subwindow_focused, p_event.mouse_motion.position);
+			vp.gui_subwindow_focused, p_event.mouse_motion.position);
 		if (resize != SUB_WINDOW_RESIZE_DISABLED) {
 			DisplayServerEnums::CursorShape shapes[SUB_WINDOW_RESIZE_MAX] = {
 				DisplayServerEnums::CURSOR_ARROW, DisplayServerEnums::CURSOR_FDIAGSIZE,
@@ -7294,16 +7313,16 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 		}
 	}
 
-	if (gui_subwindow_drag != SUB_WINDOW_DRAG_DISABLED) {
+	if (vp.gui_subwindow_drag != SUB_WINDOW_DRAG_DISABLED) {
 		return true; // Dragging, don't pass the event.
 	}
 
-	if (!gui_subwindow_focused) {
+	if (!vp.gui_subwindow_focused) {
 		// No window focus, check for unfocusable windows under the cursor.
 		if (p_event.is_mouse()) {
 			const Vector2 me_pos = p_event.get_mouse_position();
-			for (int i = gui_sub_windows.size() - 1; i >= 0; i--) {
-				const SubWindow& sw = gui_sub_windows[i];
+			for (int i = vp.gui_sub_windows.size() - 1; i >= 0; i--) {
+				const SubWindow& sw = vp.gui_sub_windows[i];
 				if (!sw.first.first->get_flag(Window::FLAG_NO_FOCUS) ||
 					sw.first.first->get_flag(Window::FLAG_MOUSE_PASSTHROUGH)) {
 					continue;
@@ -7322,11 +7341,11 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 	}
 
 	Transform2D window_ofs;
-	window_ofs.set_origin(-gui_subwindow_focused->get_position());
+	window_ofs.set_origin(-vp.gui_subwindow_focused->get_position());
 
 	InputEvent ev = p_event.xformed_by(window_ofs);
 
-	gui_subwindow_focused->_window_input(ev);
+	vp.gui_subwindow_focused->_window_input(ev);
 
 	return true;
 }
@@ -7336,17 +7355,17 @@ void Viewport::_window_start_drag(Window* p_window)
 	int index = _sub_window_find(p_window);
 	ERR_FAIL_COND(index == -1);
 
-	SubWindow sw = gui_sub_windows.write[index];
+	SubWindow sw = vp.gui_sub_windows.write[index];
 
-	if (gui_subwindow_focused != sw.first.first) {
+	if (vp.gui_subwindow_focused != sw.first.first) {
 		// Refocus.
 		_sub_window_grab_focus(sw.first.first);
 	}
 
-	gui_subwindow_drag = SUB_WINDOW_DRAG_MOVE;
-	gui_subwindow_drag_from = get_mouse_position();
-	gui_subwindow_drag_pos = sw.first.first->get_position();
-	gui_currently_dragged_subwindow = sw.first.first;
+	vp.gui_subwindow_drag = SUB_WINDOW_DRAG_MOVE;
+	vp.gui_subwindow_drag_from = get_mouse_position();
+	vp.gui_subwindow_drag_pos = sw.first.first->get_position();
+	vp.gui_currently_dragged_subwindow = sw.first.first;
 
 	_sub_window_update(sw.first.first);
 }
@@ -7356,20 +7375,20 @@ void Viewport::_window_start_resize(SubWindowResize p_edge, Window* p_window)
 	int index = _sub_window_find(p_window);
 	ERR_FAIL_COND(index == -1);
 
-	SubWindow sw = gui_sub_windows.write[index];
+	SubWindow sw = vp.gui_sub_windows.write[index];
 	Rect2i r = Rect2i(sw.first.first->get_position(), sw.first.first->get_size());
 
-	if (gui_subwindow_focused != sw.first.first) {
+	if (vp.gui_subwindow_focused != sw.first.first) {
 		// Refocus.
 		_sub_window_grab_focus(sw.first.first);
 	}
 
-	gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
-	gui_subwindow_resize_mode = p_edge;
-	gui_subwindow_resize_from_rect = r;
-	gui_subwindow_drag_from = get_mouse_position();
-	gui_subwindow_drag_pos = sw.first.first->get_position();
-	gui_currently_dragged_subwindow = sw.first.first;
+	vp.gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
+	vp.gui_subwindow_resize_mode = p_edge;
+	vp.gui_subwindow_resize_from_rect = r;
+	vp.gui_subwindow_drag_from = get_mouse_position();
+	vp.gui_subwindow_drag_pos = sw.first.first->get_position();
+	vp.gui_currently_dragged_subwindow = sw.first.first;
 
 	_sub_window_update(sw.first.first);
 }
@@ -7385,7 +7404,7 @@ void Viewport::_update_mouse_over(const InputEvent& p_mm)
 		_update_mouse_over(mm_pos);
 	}
 	else {
-		Window* receiving_window = SceneTree::get_root()->gui_windowmanager_window_over;
+		Window* receiving_window = SceneTree::get_root()->vp.gui_windowmanager_window_over;
 		if (!receiving_window) {
 			return;
 		}
@@ -7408,9 +7427,9 @@ void Viewport::push_unhandled_input(const InputEvent& p_event, bool p_local_coor
 		R"*(The "push_unhandled_input()" method is deprecated, use "push_input()" instead.)*");
 	ERR_FAIL_COND(!is_inside_tree());
 
-	local_input_handled = false;
+	vp.local_input_handled = false;
 
-	if (disable_input || disable_input_override || !_can_consume_input_events()) {
+	if (vp.disable_input || vp.disable_input_override || !_can_consume_input_events()) {
 		return;
 	}
 
@@ -7426,7 +7445,7 @@ void Viewport::push_unhandled_input(const InputEvent& p_event, bool p_local_coor
 
 void Viewport::notify_mouse_exited()
 {
-	if (!gui_mouse_in_viewport) {
+	if (!vp.gui_mouse_in_viewport) {
 		WARN_PRINT_ED("The Viewport was previously notified that the mouse has left its area. "
 					  "There is no need to notify it at this time.");
 		return;
@@ -7438,12 +7457,12 @@ void Viewport::notify_mouse_exited()
 void Viewport::set_physics_object_picking(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	physics_object_picking = p_enable;
-	if (physics_object_picking) {
+	vp.physics_object_picking = p_enable;
+	if (vp.physics_object_picking) {
 		add_to_group("_picking_viewports");
 	}
 	else {
-		physics_picking_events.clear();
+		vp.physics_picking_events.clear();
 		if (is_in_group("_picking_viewports")) {
 			remove_from_group("_picking_viewports");
 		}
@@ -7453,292 +7472,280 @@ void Viewport::set_physics_object_picking(bool p_enable)
 bool Viewport::get_physics_object_picking()
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return physics_object_picking;
+	return vp.physics_object_picking;
 }
 
 void Viewport::set_physics_object_picking_sort(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	physics_object_picking_sort = p_enable;
+	vp.physics_object_picking_sort = p_enable;
 }
 
 bool Viewport::get_physics_object_picking_sort()
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return physics_object_picking_sort;
+	return vp.physics_object_picking_sort;
 }
 
 void Viewport::set_physics_object_picking_first_only(bool p_enable)
 {
-	physics_object_picking_first_only = p_enable;
+	vp.physics_object_picking_first_only = p_enable;
 }
 
-bool Viewport::get_physics_object_picking_first_only() { return physics_object_picking_first_only; }
+bool Viewport::get_physics_object_picking_first_only() { return vp.physics_object_picking_first_only; }
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 
 Vector2 Viewport::get_camera_coords(const Vector2& p_viewport_coords) const
 {
 	ERR_READ_THREAD_GUARD_V(Vector2());
-	Transform2D xf = stretch_transform * global_canvas_transform;
+	Transform2D xf = vp.stretch_transform * vp.global_canvas_transform;
 	return xf.xform(p_viewport_coords);
 }
 
 Vector2 Viewport::get_camera_rect_size() const
 {
 	ERR_READ_THREAD_GUARD_V(Vector2());
-	return size;
+	return vp.size;
 }
 
 void Viewport::set_disable_input(bool p_disable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (p_disable == disable_input) {
+	if (p_disable == vp.disable_input) {
 		return;
 	}
-	if (p_disable && !disable_input_override) {
+	if (p_disable && !vp.disable_input_override) {
 		_drop_mouse_focus();
 		_mouse_leave_viewport();
 		_gui_cancel_tooltip();
 	}
-	disable_input = p_disable;
+	vp.disable_input = p_disable;
 }
 
 bool Viewport::is_input_disabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return disable_input;
+	return vp.disable_input;
 }
 
 void Viewport::set_disable_input_override(bool p_disable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (p_disable == disable_input_override) {
+	if (p_disable == vp.disable_input_override) {
 		return;
 	}
-	if (p_disable && !disable_input) {
+	if (p_disable && !vp.disable_input) {
 		_drop_mouse_focus();
 		_mouse_leave_viewport();
 		_gui_cancel_tooltip();
 	}
-	disable_input_override = p_disable;
+	vp.disable_input_override = p_disable;
 }
 
 String Viewport::gui_get_drag_description() const
 {
 	ERR_READ_THREAD_GUARD_V(String());
-	if (get_section_root_viewport()->gui_drag_description.is_empty()) {
+	if (get_section_root_viewport()->vp.gui_drag_description.is_empty()) {
 		return RTR("Drag-and-drop data");
 	}
 	else {
-		return get_section_root_viewport()->gui_drag_description;
+		return get_section_root_viewport()->vp.gui_drag_description;
 	}
 }
 
 void Viewport::gui_set_drag_description(const String& p_description)
 {
-	gui_drag_description = p_description;
-}
-
-PackedStringArray Viewport::get_configuration_warnings() const
-{
-	ERR_MAIN_THREAD_GUARD_V(PackedStringArray());
-	PackedStringArray warnings = Node::get_configuration_warnings();
-
-	if (size.x <= 1 || size.y <= 1) {
-		warnings.push_back(RTR("The Viewport size must be greater than or equal to 2 pixels on "
-							   "both dimensions to render anything."));
-	}
-	return warnings;
+	vp.gui_drag_description = p_description;
 }
 
 void Viewport::gui_reset_canvas_sort_index()
 {
 	ERR_MAIN_THREAD_GUARD;
-	gui_canvas_sort_index = 0;
+	vp.gui_canvas_sort_index = 0;
 }
 
 int Viewport::gui_get_canvas_sort_index()
 {
 	ERR_MAIN_THREAD_GUARD_V(0);
-	return gui_canvas_sort_index++;
+	return vp.gui_canvas_sort_index++;
 }
 
 Control* Viewport::gui_get_focus_owner() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return gui_key_focus;
+	return vp.gui_key_focus;
 }
 
 void Viewport::set_msaa_2d(MSAA p_msaa)
 {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_msaa, MSAA_MAX);
-	if (msaa_2d == p_msaa) {
+	if (vp.msaa_2d == p_msaa) {
 		return;
 	}
-	msaa_2d = p_msaa;
-	Renderer::viewport_set_msaa_2d(viewport, RSE::ViewportMSAA(p_msaa));
+	vp.msaa_2d = p_msaa;
+	Renderer::viewport_set_msaa_2d(vp.viewport, RSE::ViewportMSAA(p_msaa));
 }
 
 Viewport::MSAA Viewport::get_msaa_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(MSAA_DISABLED);
-	return msaa_2d;
+	return vp.msaa_2d;
 }
 
 void Viewport::set_msaa_3d(MSAA p_msaa)
 {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_msaa, MSAA_MAX);
-	if (msaa_3d == p_msaa) {
+	if (vp.msaa_3d == p_msaa) {
 		return;
 	}
-	msaa_3d = p_msaa;
-	Renderer::viewport_set_msaa_3d(viewport, RSE::ViewportMSAA(p_msaa));
+	vp.msaa_3d = p_msaa;
+	Renderer::viewport_set_msaa_3d(vp.viewport, RSE::ViewportMSAA(p_msaa));
 }
 
 Viewport::MSAA Viewport::get_msaa_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(MSAA_DISABLED);
-	return msaa_3d;
+	return vp.msaa_3d;
 }
 
 void Viewport::set_screen_space_aa(ScreenSpaceAA p_screen_space_aa)
 {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_screen_space_aa, SCREEN_SPACE_AA_MAX);
-	if (screen_space_aa == p_screen_space_aa) {
+	if (vp.screen_space_aa == p_screen_space_aa) {
 		return;
 	}
-	screen_space_aa = p_screen_space_aa;
-	Renderer::viewport_set_screen_space_aa(viewport, RSE::ViewportScreenSpaceAA(p_screen_space_aa));
+	vp.screen_space_aa = p_screen_space_aa;
+	Renderer::viewport_set_screen_space_aa(vp.viewport, RSE::ViewportScreenSpaceAA(p_screen_space_aa));
 }
 
 Viewport::ScreenSpaceAA Viewport::get_screen_space_aa() const
 {
 	ERR_READ_THREAD_GUARD_V(SCREEN_SPACE_AA_DISABLED);
-	return screen_space_aa;
+	return vp.screen_space_aa;
 }
 
 void Viewport::set_use_taa(bool p_use_taa)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (use_taa == p_use_taa) {
+	if (vp.use_taa == p_use_taa) {
 		return;
 	}
-	use_taa = p_use_taa;
-	Renderer::viewport_set_use_taa(viewport, p_use_taa);
+	vp.use_taa = p_use_taa;
+	Renderer::viewport_set_use_taa(vp.viewport, p_use_taa);
 }
 
 bool Viewport::is_using_taa() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_taa;
+	return vp.use_taa;
 }
 
 void Viewport::set_use_debanding(bool p_use_debanding)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (use_debanding == p_use_debanding) {
+	if (vp.use_debanding == p_use_debanding) {
 		return;
 	}
-	use_debanding = p_use_debanding;
-	Renderer::viewport_set_use_debanding(viewport, p_use_debanding);
+	vp.use_debanding = p_use_debanding;
+	Renderer::viewport_set_use_debanding(vp.viewport, p_use_debanding);
 }
 
 bool Viewport::is_using_debanding() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_debanding;
+	return vp.use_debanding;
 }
 
 void Viewport::set_mesh_lod_threshold(float p_pixels)
 {
 	ERR_MAIN_THREAD_GUARD;
-	mesh_lod_threshold = p_pixels;
-	Renderer::viewport_set_mesh_lod_threshold(viewport, mesh_lod_threshold);
+	vp.mesh_lod_threshold = p_pixels;
+	Renderer::viewport_set_mesh_lod_threshold(vp.viewport, vp.mesh_lod_threshold);
 }
 
 float Viewport::get_mesh_lod_threshold() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return mesh_lod_threshold;
+	return vp.mesh_lod_threshold;
 }
 
 bool Viewport::is_using_occlusion_culling() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_occlusion_culling;
+	return vp.use_occlusion_culling;
 }
 
 void Viewport::set_debug_draw(DebugDraw p_debug_draw)
 {
 	ERR_MAIN_THREAD_GUARD;
-	debug_draw = p_debug_draw;
-	Renderer::viewport_set_debug_draw(viewport, RSE::ViewportDebugDraw(p_debug_draw));
+	vp.debug_draw = p_debug_draw;
+	Renderer::viewport_set_debug_draw(vp.viewport, RSE::ViewportDebugDraw(p_debug_draw));
 }
 
 Viewport::DebugDraw Viewport::get_debug_draw() const
 {
 	ERR_READ_THREAD_GUARD_V(DEBUG_DRAW_DISABLED);
-	return debug_draw;
+	return vp.debug_draw;
 }
 
 int Viewport::get_render_info(RenderInfoType p_type, RenderInfo p_info)
 {
 	ERR_READ_THREAD_GUARD_V(0);
 	return Renderer::viewport_get_render_info(
-		viewport, RSE::ViewportRenderInfoType(p_type), RSE::ViewportRenderInfo(p_info));
+		vp.viewport, RSE::ViewportRenderInfoType(p_type), RSE::ViewportRenderInfo(p_info));
 }
 
 void Viewport::set_snap_controls_to_pixels(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	snap_controls_to_pixels = p_enable;
+	vp.snap_controls_to_pixels = p_enable;
 }
 
 bool Viewport::is_snap_controls_to_pixels_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return snap_controls_to_pixels;
+	return vp.snap_controls_to_pixels;
 }
 
 void Viewport::set_snap_2d_transforms_to_pixel(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	snap_2d_transforms_to_pixel = p_enable;
-	Renderer::viewport_set_snap_2d_transforms_to_pixel(viewport, snap_2d_transforms_to_pixel);
+	vp.snap_2d_transforms_to_pixel = p_enable;
+	Renderer::viewport_set_snap_2d_transforms_to_pixel(vp.viewport, vp.snap_2d_transforms_to_pixel);
 }
 
 bool Viewport::is_snap_2d_transforms_to_pixel_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return snap_2d_transforms_to_pixel;
+	return vp.snap_2d_transforms_to_pixel;
 }
 
 void Viewport::set_snap_2d_vertices_to_pixel(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	snap_2d_vertices_to_pixel = p_enable;
-	Renderer::viewport_set_snap_2d_vertices_to_pixel(viewport, snap_2d_vertices_to_pixel);
+	vp.snap_2d_vertices_to_pixel = p_enable;
+	Renderer::viewport_set_snap_2d_vertices_to_pixel(vp.viewport, vp.snap_2d_vertices_to_pixel);
 }
 
 bool Viewport::is_snap_2d_vertices_to_pixel_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return snap_2d_vertices_to_pixel;
+	return vp.snap_2d_vertices_to_pixel;
 }
 
 bool Viewport::gui_is_dragging() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return get_section_root_viewport()->gui_global_dragging;
+	return get_section_root_viewport()->vp.gui_global_dragging;
 }
 
 bool Viewport::gui_is_drag_successful() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return gui_drag_successful;
+	return vp.gui_drag_successful;
 }
 
 void Viewport::gui_cancel_drag()
@@ -7752,25 +7759,25 @@ void Viewport::gui_cancel_drag()
 void Viewport::set_handle_input_locally(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	handle_input_locally = p_enable;
+	vp.handle_input_locally = p_enable;
 }
 
 bool Viewport::is_handling_input_locally() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return handle_input_locally;
+	return vp.handle_input_locally;
 }
 
 void Viewport::set_propagate_shortcuts_to_parent(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	propagate_shortcuts_to_parent = p_enable;
+	vp.propagate_shortcuts_to_parent = p_enable;
 }
 
 bool Viewport::gui_shortcut_use_focus_owner() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return shortcut_use_focus_owner;
+	return vp.shortcut_use_focus_owner;
 }
 
 void Viewport::set_default_canvas_item_texture_filter(DefaultCanvasItemTextureFilter p_filter)
@@ -7778,24 +7785,17 @@ void Viewport::set_default_canvas_item_texture_filter(DefaultCanvasItemTextureFi
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_filter, DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_MAX);
 
-	if (default_canvas_item_texture_filter == p_filter) {
+	if (vp.default_canvas_item_texture_filter == p_filter) {
 		return;
 	}
-	default_canvas_item_texture_filter = p_filter;
+	vp.default_canvas_item_texture_filter = p_filter;
 	_update_texture_filter_changed(true);
 }
 
 Viewport::DefaultCanvasItemTextureFilter Viewport::get_default_canvas_item_texture_filter() const
 {
 	ERR_READ_THREAD_GUARD_V(DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST);
-	return default_canvas_item_texture_filter;
-}
-
-RenderingServerEnums::CanvasItemTextureFilter Viewport::get_texture_filter_in_tree() const
-{
-	ERR_READ_THREAD_GUARD_V(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR);
-	_refresh_texture_filter_cache();
-	return default_canvas_item_texture_filter_cache;
+	return vp.default_canvas_item_texture_filter;
 }
 
 void Viewport::set_default_canvas_item_texture_repeat(DefaultCanvasItemTextureRepeat p_repeat)
@@ -7803,47 +7803,40 @@ void Viewport::set_default_canvas_item_texture_repeat(DefaultCanvasItemTextureRe
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_repeat, DEFAULT_CANVAS_ITEM_TEXTURE_REPEAT_MAX);
 
-	if (default_canvas_item_texture_repeat == p_repeat) {
+	if (vp.default_canvas_item_texture_repeat == p_repeat) {
 		return;
 	}
 
-	default_canvas_item_texture_repeat = p_repeat;
+	vp.default_canvas_item_texture_repeat = p_repeat;
 	_update_texture_repeat_changed(true);
 }
 
 Viewport::DefaultCanvasItemTextureRepeat Viewport::get_default_canvas_item_texture_repeat() const
 {
 	ERR_READ_THREAD_GUARD_V(DEFAULT_CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-	return default_canvas_item_texture_repeat;
-}
-
-RenderingServerEnums::CanvasItemTextureRepeat Viewport::get_texture_repeat_in_tree() const
-{
-	ERR_READ_THREAD_GUARD_V(RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-	_refresh_texture_repeat_cache();
-	return default_canvas_item_texture_repeat_cache;
+	return vp.default_canvas_item_texture_repeat;
 }
 
 Viewport::VRSMode Viewport::get_vrs_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(VRS_DISABLED);
-	return vrs_mode;
+	return vp.vrs_mode;
 }
 
 void Viewport::set_vrs_update_mode(VRSUpdateMode p_vrs_update_mode)
 {
 	ERR_MAIN_THREAD_GUARD;
 
-	vrs_update_mode = p_vrs_update_mode;
+	vp.vrs_update_mode = p_vrs_update_mode;
 	switch (p_vrs_update_mode) {
 	case VRS_UPDATE_ONCE: {
-		Renderer::viewport_set_vrs_update_mode(viewport, RSE::VIEWPORT_VRS_UPDATE_ONCE);
+		Renderer::viewport_set_vrs_update_mode(vp.viewport, RSE::VIEWPORT_VRS_UPDATE_ONCE);
 	} break;
 	case VRS_UPDATE_ALWAYS: {
-		Renderer::viewport_set_vrs_update_mode(viewport, RSE::VIEWPORT_VRS_UPDATE_ALWAYS);
+		Renderer::viewport_set_vrs_update_mode(vp.viewport, RSE::VIEWPORT_VRS_UPDATE_ALWAYS);
 	} break;
 	default: {
-		Renderer::viewport_set_vrs_update_mode(viewport, RSE::VIEWPORT_VRS_UPDATE_DISABLED);
+		Renderer::viewport_set_vrs_update_mode(vp.viewport, RSE::VIEWPORT_VRS_UPDATE_DISABLED);
 	} break;
 	}
 }
@@ -7851,35 +7844,31 @@ void Viewport::set_vrs_update_mode(VRSUpdateMode p_vrs_update_mode)
 Viewport::VRSUpdateMode Viewport::get_vrs_update_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(VRS_UPDATE_DISABLED);
-	return vrs_update_mode;
+	return vp.vrs_update_mode;
 }
 
 void Viewport::set_vrs_texture(Ref<Texture2D> p_texture)
 {
 	ERR_MAIN_THREAD_GUARD;
-	vrs_texture = p_texture;
+	vp.vrs_texture = p_texture;
 
 	// TODO need to add something here in case the RID changes
 	RID tex = p_texture.is_valid() ? p_texture->get_rid() : RID();
-	Renderer::viewport_set_vrs_texture(viewport, tex);
+	Renderer::viewport_set_vrs_texture(vp.viewport, tex);
 }
 
 Ref<Texture2D> Viewport::get_vrs_texture() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<Texture2D>());
-	return vrs_texture;
-}
-
-DisplayServerEnums::WindowID Viewport::get_window_id() const
-{
-	ERR_READ_THREAD_GUARD_V(DisplayServerEnums::INVALID_WINDOW_ID);
-	return DisplayServerEnums::MAIN_WINDOW_ID;
+	return vp.vrs_texture;
 }
 
 Viewport* Viewport::get_parent_viewport() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	ERR_FAIL_COND_V(!is_inside_tree(), nullptr);
+	if (vp_kind == VIEWPORT_SUB_VIEWPORT) {
+		ERR_FAIL_COND_V(!is_inside_tree(), nullptr);
+	}
 	if (!get_parent()) {
 		return nullptr; // root viewport
 	}
@@ -7890,7 +7879,7 @@ Viewport* Viewport::get_parent_viewport() const
 void Viewport::set_embedding_subwindows(bool p_embed)
 {
 	ERR_THREAD_GUARD;
-	if (gui_embed_subwindows_hint == p_embed) {
+	if (vp.gui_embed_subwindows_hint == p_embed) {
 		return;
 	}
 
@@ -7899,23 +7888,23 @@ void Viewport::set_embedding_subwindows(bool p_embed)
 	if (!is_inside_tree()) {
 		// Change can happen since no child window is displayed.
 	}
-	else if (gui_embed_subwindows_hint) {
-		if (!gui_sub_windows.is_empty()) {
+	else if (vp.gui_embed_subwindows_hint) {
+		if (!vp.gui_sub_windows.is_empty()) {
 			// Prevent change when this viewport has embedded windows.
 			allow_change = false;
 		}
 	}
 	else {
-		Viewport* vp = this;
+		Viewport* cur_vp = this;
 		while (true) {
-			if (!vp->get_parent()) {
+			if (!cur_vp->get_parent()) {
 				// Root window reached.
 				break;
 			}
-			vp = vp->get_parent()->get_viewport();
-			if (vp->is_embedding_subwindows()) {
-				for (int i = 0; i < vp->gui_sub_windows.size(); i++) {
-					if (is_ancestor_of(vp->gui_sub_windows[i].first.first)) {
+			cur_vp = cur_vp->get_parent()->get_viewport();
+			if (cur_vp->is_embedding_subwindows()) {
+				for (int i = 0; i < cur_vp->vp.gui_sub_windows.size(); i++) {
+					if (is_ancestor_of(cur_vp->vp.gui_sub_windows[i].first.first)) {
 						// Prevent change when this viewport has child windows that are displayed in
 						// an ancestor viewport.
 						allow_change = false;
@@ -7941,7 +7930,7 @@ void Viewport::set_embedding_subwindows(bool p_embed)
 	}
 
 	if (allow_change) {
-		gui_embed_subwindows_hint = p_embed;
+		vp.gui_embed_subwindows_hint = p_embed;
 	}
 	else {
 		WARN_PRINT("Can't change \"gui_embed_subwindows\" while a child window is displayed. "
@@ -7952,19 +7941,19 @@ void Viewport::set_embedding_subwindows(bool p_embed)
 bool Viewport::is_embedding_subwindows() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return gui_embed_subwindows_hint;
+	return vp.gui_embed_subwindows_hint;
 }
 
 void Viewport::set_drag_threshold(int p_threshold)
 {
 	ERR_MAIN_THREAD_GUARD
-	gui_drag_threshold = p_threshold;
+	vp.gui_drag_threshold = p_threshold;
 }
 
 int Viewport::get_drag_threshold() const
 {
 	ERR_READ_THREAD_GUARD_V(10);
-	return gui_drag_threshold;
+	return vp.gui_drag_threshold;
 }
 
 void Viewport::subwindow_set_popup_safe_rect(Window* p_window, const Rect2i& p_rect)
@@ -7972,7 +7961,7 @@ void Viewport::subwindow_set_popup_safe_rect(Window* p_window, const Rect2i& p_r
 	int index = _sub_window_find(p_window);
 	ERR_FAIL_COND(index == -1);
 
-	gui_sub_windows.write[index].second.first = p_rect;
+	vp.gui_sub_windows.write[index].second.first = p_rect;
 }
 
 Rect2i Viewport::subwindow_get_popup_safe_rect(Window* p_window) const
@@ -7984,37 +7973,37 @@ Rect2i Viewport::subwindow_get_popup_safe_rect(Window* p_window) const
 		return Rect2i();
 	}
 
-	return gui_sub_windows[index].second.first;
+	return vp.gui_sub_windows[index].second.first;
 }
 
 void Viewport::set_sdf_oversize(SDFOversize p_sdf_oversize)
 {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_sdf_oversize, SDF_OVERSIZE_MAX);
-	sdf_oversize = p_sdf_oversize;
+	vp.sdf_oversize = p_sdf_oversize;
 	Renderer::viewport_set_sdf_oversize_and_scale(
-		viewport, RSE::ViewportSDFOversize(sdf_oversize), RSE::ViewportSDFScale(sdf_scale));
+		vp.viewport, RSE::ViewportSDFOversize(vp.sdf_oversize), RSE::ViewportSDFScale(vp.sdf_scale));
 }
 
 Viewport::SDFOversize Viewport::get_sdf_oversize() const
 {
 	ERR_READ_THREAD_GUARD_V(SDF_OVERSIZE_100_PERCENT);
-	return sdf_oversize;
+	return vp.sdf_oversize;
 }
 
 void Viewport::set_sdf_scale(SDFScale p_sdf_scale)
 {
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_INDEX(p_sdf_scale, SDF_SCALE_MAX);
-	sdf_scale = p_sdf_scale;
+	vp.sdf_scale = p_sdf_scale;
 	Renderer::viewport_set_sdf_oversize_and_scale(
-		viewport, RSE::ViewportSDFOversize(sdf_oversize), RSE::ViewportSDFScale(sdf_scale));
+		vp.viewport, RSE::ViewportSDFOversize(vp.sdf_oversize), RSE::ViewportSDFScale(vp.sdf_scale));
 }
 
 Viewport::SDFScale Viewport::get_sdf_scale() const
 {
 	ERR_READ_THREAD_GUARD_V(SDF_SCALE_100_PERCENT);
-	return sdf_scale;
+	return vp.sdf_scale;
 }
 
 Transform2D Viewport::get_screen_transform() const
@@ -8023,33 +8012,17 @@ Transform2D Viewport::get_screen_transform() const
 	return get_screen_transform_internal();
 }
 
-Transform2D Viewport::get_screen_transform_internal(bool p_absolute_position) const
-{
-	ERR_READ_THREAD_GUARD_V(Transform2D());
-	return get_final_transform();
-}
-
-void Viewport::update_mouse_cursor_state()
-{
-	// Updates need to happen in Window, because SubViewportContainers might be hidden behind other
-	// Controls.
-	Window* base_window = get_base_window();
-	if (base_window) {
-		base_window->update_mouse_cursor_state();
-	}
-}
-
 void Viewport::set_canvas_cull_mask(uint32_t p_canvas_cull_mask)
 {
 	ERR_MAIN_THREAD_GUARD;
-	canvas_cull_mask = p_canvas_cull_mask;
-	Renderer::viewport_set_canvas_cull_mask(viewport, canvas_cull_mask);
+	vp.canvas_cull_mask = p_canvas_cull_mask;
+	Renderer::viewport_set_canvas_cull_mask(vp.viewport, vp.canvas_cull_mask);
 }
 
 uint32_t Viewport::get_canvas_cull_mask() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return canvas_cull_mask;
+	return vp.canvas_cull_mask;
 }
 
 void Viewport::set_canvas_cull_mask_bit(uint32_t p_layer, bool p_enable)
@@ -8057,10 +8030,10 @@ void Viewport::set_canvas_cull_mask_bit(uint32_t p_layer, bool p_enable)
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_UNSIGNED_INDEX(p_layer, 32);
 	if (p_enable) {
-		set_canvas_cull_mask(canvas_cull_mask | (1 << p_layer));
+		set_canvas_cull_mask(vp.canvas_cull_mask | (1 << p_layer));
 	}
 	else {
-		set_canvas_cull_mask(canvas_cull_mask & (~(1 << p_layer)));
+		set_canvas_cull_mask(vp.canvas_cull_mask & (~(1 << p_layer)));
 	}
 }
 
@@ -8068,7 +8041,7 @@ bool Viewport::get_canvas_cull_mask_bit(uint32_t p_layer) const
 {
 	ERR_READ_THREAD_GUARD_V(false);
 	ERR_FAIL_UNSIGNED_INDEX_V(p_layer, 32, false);
-	return (canvas_cull_mask & (1 << p_layer));
+	return (vp.canvas_cull_mask & (1 << p_layer));
 }
 
 void Viewport::_update_audio_listener_2d()
@@ -8080,54 +8053,54 @@ void Viewport::_update_audio_listener_2d()
 
 void Viewport::_audio_listener_2d_set(AudioListener2D* p_audio_listener)
 {
-	if (audio_listener_2d == p_audio_listener) {
+	if (vp.audio_listener_2d == p_audio_listener) {
 		return;
 	}
-	else if (audio_listener_2d) {
-		audio_listener_2d->clear_current();
+	else if (vp.audio_listener_2d) {
+		vp.audio_listener_2d->clear_current();
 	}
-	audio_listener_2d = p_audio_listener;
+	vp.audio_listener_2d = p_audio_listener;
 }
 
 void Viewport::_audio_listener_2d_remove(AudioListener2D* p_audio_listener)
 {
-	if (audio_listener_2d == p_audio_listener) {
-		audio_listener_2d = nullptr;
+	if (vp.audio_listener_2d == p_audio_listener) {
+		vp.audio_listener_2d = nullptr;
 	}
 }
 
 void Viewport::_camera_2d_set(Camera2D* p_camera_2d)
 {
-	camera_2d = p_camera_2d;
+	vp.camera_2d = p_camera_2d;
 }
 
 AudioListener2D* Viewport::get_audio_listener_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return audio_listener_2d;
+	return vp.audio_listener_2d;
 }
 
 void Viewport::set_as_audio_listener_2d(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (p_enable == is_audio_listener_2d_enabled) {
+	if (p_enable == vp.is_audio_listener_2d_enabled) {
 		return;
 	}
 
-	is_audio_listener_2d_enabled = p_enable;
+	vp.is_audio_listener_2d_enabled = p_enable;
 	_update_audio_listener_2d();
 }
 
 bool Viewport::is_audio_listener_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return is_audio_listener_2d_enabled;
+	return vp.is_audio_listener_2d_enabled;
 }
 
 Camera2D* Viewport::get_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return camera_2d;
+	return vp.camera_2d;
 }
 
 #if DEBUG_ENABLED
@@ -8156,24 +8129,24 @@ Camera2D* Viewport::get_override_camera_2d() const
 AudioListener3D* Viewport::get_audio_listener_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return audio_listener_3d;
+	return vp.audio_listener_3d;
 }
 
 void Viewport::set_as_audio_listener_3d(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (p_enable == is_audio_listener_3d_enabled) {
+	if (p_enable == vp.is_audio_listener_3d_enabled) {
 		return;
 	}
 
-	is_audio_listener_3d_enabled = p_enable;
+	vp.is_audio_listener_3d_enabled = p_enable;
 	_update_audio_listener_3d();
 }
 
 bool Viewport::is_audio_listener_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return is_audio_listener_3d_enabled;
+	return vp.is_audio_listener_3d_enabled;
 }
 
 void Viewport::_update_audio_listener_3d()
@@ -8187,11 +8160,11 @@ void Viewport::_listener_transform_3d_changed_notify() {}
 
 void Viewport::_audio_listener_3d_set(AudioListener3D* p_listener)
 {
-	if (audio_listener_3d == p_listener) {
+	if (vp.audio_listener_3d == p_listener) {
 		return;
 	}
 
-	audio_listener_3d = p_listener;
+	vp.audio_listener_3d = p_listener;
 
 	_update_audio_listener_3d();
 	_listener_transform_3d_changed_notify();
@@ -8199,29 +8172,29 @@ void Viewport::_audio_listener_3d_set(AudioListener3D* p_listener)
 
 bool Viewport::_audio_listener_3d_add(AudioListener3D* p_listener)
 {
-	audio_listener_3d_set.insert(p_listener);
-	return audio_listener_3d_set.size() == 1;
+	vp.audio_listener_3d_set.insert(p_listener);
+	return vp.audio_listener_3d_set.size() == 1;
 }
 
 void Viewport::_audio_listener_3d_remove(AudioListener3D* p_listener)
 {
-	audio_listener_3d_set.erase(p_listener);
-	if (audio_listener_3d == p_listener) {
-		audio_listener_3d = nullptr;
+	vp.audio_listener_3d_set.erase(p_listener);
+	if (vp.audio_listener_3d == p_listener) {
+		vp.audio_listener_3d = nullptr;
 	}
 }
 
 void Viewport::_audio_listener_3d_make_next_current(AudioListener3D* p_exclude)
 {
-	if (audio_listener_3d_set.size() > 0) {
-		for (AudioListener3D* E : audio_listener_3d_set) {
+	if (vp.audio_listener_3d_set.size() > 0) {
+		for (AudioListener3D* E : vp.audio_listener_3d_set) {
 			if (p_exclude == E) {
 				continue;
 			}
 			if (!E->is_inside_tree()) {
 				continue;
 			}
-			if (audio_listener_3d != nullptr) {
+			if (vp.audio_listener_3d != nullptr) {
 				return;
 			}
 
@@ -8230,7 +8203,7 @@ void Viewport::_audio_listener_3d_make_next_current(AudioListener3D* p_exclude)
 	}
 	else {
 		// Attempt to reset listener to the camera position.
-		if (camera_3d != nullptr) {
+		if (vp.camera_3d != nullptr) {
 			_update_audio_listener_3d();
 			_camera_3d_transform_changed_notify();
 		}
@@ -8240,35 +8213,35 @@ void Viewport::_audio_listener_3d_make_next_current(AudioListener3D* p_exclude)
 Camera3D* Viewport::get_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	return camera_3d;
+	return vp.camera_3d;
 }
 
 void Viewport::_camera_3d_transform_changed_notify() {}
 
 bool Viewport::_camera_3d_add(Camera3D* p_camera)
 {
-	camera_3d_set.insert(p_camera);
-	return camera_3d_set.size() == 1;
+	vp.camera_3d_set.insert(p_camera);
+	return vp.camera_3d_set.size() == 1;
 }
 
 void Viewport::_camera_3d_remove(Camera3D* p_camera)
 {
-	camera_3d_set.erase(p_camera);
-	if (camera_3d == p_camera) {
+	vp.camera_3d_set.erase(p_camera);
+	if (vp.camera_3d == p_camera) {
 		_camera_3d_set(nullptr);
 	}
 }
 
 void Viewport::_camera_3d_make_next_current(Camera3D* p_exclude)
 {
-	for (Camera3D* E : camera_3d_set) {
+	for (Camera3D* E : vp.camera_3d_set) {
 		if (p_exclude == E) {
 			continue;
 		}
 		if (!E->is_inside_tree()) {
 			continue;
 		}
-		if (camera_3d != nullptr) {
+		if (vp.camera_3d != nullptr) {
 			return;
 		}
 
@@ -8301,33 +8274,33 @@ Camera3D* Viewport::get_override_camera_3d() const
 void Viewport::set_disable_3d(bool p_disable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	disable_3d = p_disable;
-	Renderer::viewport_set_disable_3d(viewport, disable_3d);
+	vp.disable_3d = p_disable;
+	Renderer::viewport_set_disable_3d(vp.viewport, vp.disable_3d);
 }
 
 bool Viewport::is_3d_disabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return disable_3d;
+	return vp.disable_3d;
 }
 
 Ref<World3D> Viewport::get_world_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<World3D>());
-	return world_3d;
+	return vp.world_3d;
 }
 
 Ref<World3D> Viewport::find_world_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(Ref<World3D>());
-	if (own_world_3d.is_valid()) {
-		return own_world_3d;
+	if (vp.own_world_3d.is_valid()) {
+		return vp.own_world_3d;
 	}
-	else if (world_3d.is_valid()) {
-		return world_3d;
+	else if (vp.world_3d.is_valid()) {
+		return vp.world_3d;
 	}
-	else if (parent) {
-		return parent->find_world_3d();
+	else if (vp.parent) {
+		return vp.parent->find_world_3d();
 	}
 	else {
 		return Ref<World3D>();
@@ -8336,8 +8309,8 @@ Ref<World3D> Viewport::find_world_3d() const
 
 void Viewport::_own_world_3d_changed()
 {
-	ERR_FAIL_COND(world_3d.is_null());
-	ERR_FAIL_COND(own_world_3d.is_null());
+	ERR_FAIL_COND(vp.world_3d.is_null());
+	ERR_FAIL_COND(vp.own_world_3d.is_null());
 
 	if (is_inside_tree()) {
 		_propagate_exit_world_3d(this);
@@ -8348,7 +8321,7 @@ void Viewport::_own_world_3d_changed()
 	}
 
 	if (is_inside_tree()) {
-		Renderer::viewport_set_scenario(viewport, find_world_3d()->get_scenario());
+		Renderer::viewport_set_scenario(vp.viewport, find_world_3d()->get_scenario());
 	}
 
 	_update_audio_listener_3d();
@@ -8357,7 +8330,7 @@ void Viewport::_own_world_3d_changed()
 bool Viewport::is_using_own_world_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return own_world_3d.is_valid();
+	return vp.own_world_3d.is_valid();
 }
 
 #ifndef XR_DISABLED
@@ -8365,25 +8338,25 @@ bool Viewport::is_using_own_world_3d() const
 bool Viewport::is_using_xr() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return use_xr;
+	return vp.use_xr;
 }
 #endif // XR_DISABLED
 
 void Viewport::set_scaling_3d_mode(Scaling3DMode p_scaling_3d_mode)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (scaling_3d_mode == p_scaling_3d_mode) {
+	if (vp.scaling_3d_mode == p_scaling_3d_mode) {
 		return;
 	}
 
-	scaling_3d_mode = p_scaling_3d_mode;
-	Renderer::viewport_set_scaling_3d_mode(viewport, (RSE::ViewportScaling3DMode)(int)p_scaling_3d_mode);
+	vp.scaling_3d_mode = p_scaling_3d_mode;
+	Renderer::viewport_set_scaling_3d_mode(vp.viewport, (RSE::ViewportScaling3DMode)(int)p_scaling_3d_mode);
 }
 
 Viewport::Scaling3DMode Viewport::get_scaling_3d_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(SCALING_3D_MODE_BILINEAR);
-	return scaling_3d_mode;
+	return vp.scaling_3d_mode;
 }
 
 void Viewport::set_scaling_3d_scale(float p_scaling_3d_scale)
@@ -8392,21 +8365,21 @@ void Viewport::set_scaling_3d_scale(float p_scaling_3d_scale)
 	// Clamp to reasonable values that are actually useful.
 	// Values above 2.0 don't serve a practical purpose since the viewport
 	// isn't displayed with mipmaps.
-	scaling_3d_scale = CLAMP(p_scaling_3d_scale, 0.1, 2.0);
+	vp.scaling_3d_scale = CLAMP(p_scaling_3d_scale, 0.1, 2.0);
 
-	Renderer::viewport_set_scaling_3d_scale(viewport, scaling_3d_scale);
+	Renderer::viewport_set_scaling_3d_scale(vp.viewport, vp.scaling_3d_scale);
 }
 
 float Viewport::get_scaling_3d_scale() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return scaling_3d_scale;
+	return vp.scaling_3d_scale;
 }
 
 void Viewport::set_fsr_sharpness(float p_fsr_sharpness)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (fsr_sharpness == p_fsr_sharpness) {
+	if (vp.fsr_sharpness == p_fsr_sharpness) {
 		return;
 	}
 
@@ -8414,64 +8387,161 @@ void Viewport::set_fsr_sharpness(float p_fsr_sharpness)
 		p_fsr_sharpness = 0.0f;
 	}
 
-	fsr_sharpness = p_fsr_sharpness;
-	Renderer::viewport_set_fsr_sharpness(viewport, p_fsr_sharpness);
+	vp.fsr_sharpness = p_fsr_sharpness;
+	Renderer::viewport_set_fsr_sharpness(vp.viewport, p_fsr_sharpness);
 }
 
 float Viewport::get_fsr_sharpness() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return fsr_sharpness;
+	return vp.fsr_sharpness;
 }
 
 void Viewport::set_texture_mipmap_bias(float p_texture_mipmap_bias)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (texture_mipmap_bias == p_texture_mipmap_bias) {
+	if (vp.texture_mipmap_bias == p_texture_mipmap_bias) {
 		return;
 	}
 
-	texture_mipmap_bias = p_texture_mipmap_bias;
-	Renderer::viewport_set_texture_mipmap_bias(viewport, p_texture_mipmap_bias);
+	vp.texture_mipmap_bias = p_texture_mipmap_bias;
+	Renderer::viewport_set_texture_mipmap_bias(vp.viewport, p_texture_mipmap_bias);
 }
 
 float Viewport::get_texture_mipmap_bias() const
 {
 	ERR_READ_THREAD_GUARD_V(0);
-	return texture_mipmap_bias;
+	return vp.texture_mipmap_bias;
 }
 
 void Viewport::set_anisotropic_filtering_level(AnisotropicFiltering p_anisotropic_filtering_level)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (anisotropic_filtering_level == p_anisotropic_filtering_level) {
+	if (vp.anisotropic_filtering_level == p_anisotropic_filtering_level) {
 		return;
 	}
 
-	anisotropic_filtering_level = p_anisotropic_filtering_level;
+	vp.anisotropic_filtering_level = p_anisotropic_filtering_level;
 	Renderer::viewport_set_anisotropic_filtering_level(
-		viewport, (RSE::ViewportAnisotropicFiltering)(int)p_anisotropic_filtering_level);
+		vp.viewport, (RSE::ViewportAnisotropicFiltering)(int)p_anisotropic_filtering_level);
 }
 
 Viewport::AnisotropicFiltering Viewport::get_anisotropic_filtering_level() const
 {
 	ERR_READ_THREAD_GUARD_V(ANISOTROPY_DISABLED);
-	return anisotropic_filtering_level;
+	return vp.anisotropic_filtering_level;
 }
 
 #endif // _3D_DISABLED
 
+SubViewportState* Viewport::_ensure_sub_vp_state() const
+{
+	if (!sub_vp_state) {
+		sub_vp_state = memnew(SubViewportState);
+	}
+	return sub_vp_state;
+}
+
+WindowState* Viewport::_ensure_window_state() const
+{
+	if (!win_state) {
+		win_state = memnew(WindowState);
+	}
+	return win_state;
+}
+
+PopupState* Viewport::_ensure_popup_state() const
+{
+	if (!popup_state) {
+		popup_state = memnew(PopupState);
+	}
+	return popup_state;
+}
+
+PopupMenuState* Viewport::_ensure_popup_menu_state() const
+{
+	if (!popup_menu_state) {
+		popup_menu_state = memnew(PopupMenuState);
+	}
+	return popup_menu_state;
+}
+
+DialogState* Viewport::_ensure_dialog_state() const
+{
+	if (!dialog_state) {
+		dialog_state = memnew(DialogState);
+	}
+	return dialog_state;
+}
+
+FileDialogState* Viewport::_ensure_file_dialog_state() const
+{
+	if (!file_dialog_state) {
+		file_dialog_state = memnew(FileDialogState);
+	}
+	return file_dialog_state;
+}
+
+void Viewport::_init_window_kind()
+{
+	node_type_flags |= NODE_FLAG_WINDOW;
+	WindowState* ws = _ensure_window_state();
+	if (Renderer::data) {
+		ws->max_size = Renderer::get_maximum_viewport_size();
+		ws->max_size_used = ws->max_size;
+	}
+	ws->theme_owner = memnew(ThemeOwner(this));
+	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_DISABLED);
+}
+
 Viewport::~Viewport()
 {
-	// Erase itself from viewport textures.
-	for (ViewportTexture* E : viewport_textures) {
-		E->vp = nullptr;
+	if (vp_kind == VIEWPORT_FILE_DIALOG && unregister_func) {
+		unregister_func(this);
 	}
-	if (world_2d.is_valid()) {
-		world_2d->remove_viewport(this);
+	if (vp_kind == VIEWPORT_POPUP_MENU && popup_menu_state) {
+		unbind_global_menu();
+	}
+	if (file_dialog_state) {
+		memdelete(file_dialog_state);
+		file_dialog_state = nullptr;
+	}
+	if (dialog_state) {
+		memdelete(dialog_state);
+		dialog_state = nullptr;
+	}
+	if (popup_menu_state) {
+		memdelete(popup_menu_state);
+		popup_menu_state = nullptr;
+	}
+	if (popup_state) {
+		memdelete(popup_state);
+		popup_state = nullptr;
+	}
+	if (sub_vp_state) {
+		memdelete(sub_vp_state);
+		sub_vp_state = nullptr;
+	}
+	if (win_state) {
+		if (win_state->theme_owner) {
+			memdelete(win_state->theme_owner);
+			win_state->theme_owner = nullptr;
+		}
+		memdelete(win_state);
+		win_state = nullptr;
+	}
+
+	// Erase itself from viewport textures.
+	for (ViewportTexture* E : vp.viewport_textures) {
+		if (E->viewport_data) {
+			E->viewport_data->vp = nullptr;
+		}
+	}
+	if (vp.world_2d.is_valid()) {
+		vp.world_2d->remove_viewport(this);
 	}
 	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(viewport);
+	Renderer::free_rid(vp.viewport);
 }
 
 void Viewport::_sub_window_grab_focus(Window* p_window) {}
@@ -8479,49 +8549,49 @@ void Viewport::_sub_window_grab_focus(Window* p_window) {}
 bool Viewport::_set_size(
 	const Size2i& p_size, const int p_view_count, const Size2& p_size_2d_override, bool p_allocated)
 {
-	const bool size_changed = (size != p_size || view_count != p_view_count ||
-		size_2d_override != p_size_2d_override || size_allocated != p_allocated);
+	const bool size_changed = (vp.size != p_size || vp.view_count != p_view_count ||
+		vp.size_2d_override != p_size_2d_override || vp.size_allocated != p_allocated);
 
-	size = p_size;
-	view_count = p_view_count;
-	size_2d_override = p_size_2d_override;
-	size_allocated = p_allocated;
+	vp.size = p_size;
+	vp.view_count = p_view_count;
+	vp.size_2d_override = p_size_2d_override;
+	vp.size_allocated = p_allocated;
 
-	Renderer::viewport_set_size(viewport, p_size.width, p_size.height, p_view_count);
+	Renderer::viewport_set_size(vp.viewport, p_size.width, p_size.height, p_view_count);
 
-	stretch_transform = Transform2D();
-	if (is_size_2d_override_stretch_enabled() && size_2d_override.width > 0.0f &&
-		size_2d_override.height > 0.0f) {
-		stretch_transform.scale(Vector2(p_size) / size_2d_override);
+	vp.stretch_transform = Transform2D();
+	if (is_size_2d_override_stretch_enabled() && vp.size_2d_override.width > 0.0f &&
+		vp.size_2d_override.height > 0.0f) {
+		vp.stretch_transform.scale(Vector2(p_size) / vp.size_2d_override);
 	}
 	_update_global_transform();
 
 	float new_oversampling = 1.0f;
-	if (use_font_oversampling) {
-		if (font_oversampling_override > 0.0f) {
-			new_oversampling = font_oversampling_override;
+	if (vp.use_font_oversampling) {
+		if (vp.font_oversampling_override > 0.0f) {
+			new_oversampling = vp.font_oversampling_override;
 		}
 		else {
-			Size2 s = stretch_transform.get_scale();
+			Size2 s = vp.stretch_transform.get_scale();
 			new_oversampling = MAX(s.x, s.y);
 			if (new_oversampling <= 0.0f) {
 				new_oversampling = 1.0f;
 			}
 		}
 	}
-	font_oversampling = new_oversampling;
+	vp.font_oversampling = new_oversampling;
 
 	return size_changed;
 }
 
-void Viewport::set_input_as_handled() { local_input_handled = true; }
+void Viewport::set_input_as_handled() { vp.local_input_handled = true; }
 
-bool Viewport::is_input_handled() const { return local_input_handled; }
+bool Viewport::is_input_handled() const { return vp.local_input_handled; }
 
 void Viewport::_camera_3d_set(Camera3D* p_camera)
 {
-	camera_3d = p_camera;
-	Renderer::viewport_attach_camera(viewport, p_camera ? p_camera->get_camera() : RID());
+	vp.camera_3d = p_camera;
+	Renderer::viewport_attach_camera(vp.viewport, p_camera ? p_camera->get_camera() : RID());
 }
 
 bool Viewport::is_visible_subviewport() const { return false; }
@@ -8540,39 +8610,58 @@ Window* Viewport::get_base_window()
 	return nullptr;
 }
 
-void Viewport::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ENTER_TREE: {
-		if (get_parent()) {
-			parent = get_parent()->get_viewport();
-			Renderer::viewport_set_parent_viewport(viewport, parent ? parent->get_viewport_rid() : RID());
-		}
-	} break;
-	case NOTIFICATION_EXIT_TREE: {
-		Renderer::viewport_set_parent_viewport(viewport, RID());
-		parent = nullptr;
-	} break;
-	}
-}
+Viewport::Viewport(ViewportKind p_kind) : Viewport(p_kind, false) {}
 
-Viewport::Viewport()
+Viewport::Viewport(ViewportKind p_kind, bool p_flag)
 {
+	vp_kind = p_kind;
 	node_type_flags |= NODE_FLAG_VIEWPORT;
-	viewport = Renderer::viewport_create();
-	world_2d.instantiate();
-	world_2d->register_viewport(this);
-	current_canvas = world_2d->get_canvas();
-	Renderer::viewport_attach_canvas(viewport, current_canvas);
+	vp.viewport = Renderer::viewport_create();
+	vp.world_2d.instantiate();
+	vp.world_2d->register_viewport(this);
+	vp.current_canvas = vp.world_2d->get_canvas();
+	Renderer::viewport_attach_canvas(vp.viewport, vp.current_canvas);
 #ifndef _3D_DISABLED
-	world_3d.instantiate();
-	Renderer::viewport_set_scenario(viewport, world_3d->get_scenario());
+	vp.world_3d.instantiate();
+	Renderer::viewport_set_scenario(vp.viewport, vp.world_3d->get_scenario());
 #endif
 	String vp_id = itos((uint64_t)(uintptr_t)this);
-	input_group = "_vp_input" + vp_id;
-	shortcut_input_group = "_vp_shortcut_input" + vp_id;
-	unhandled_input_group = "_vp_unhandled_input" + vp_id;
-	unhandled_key_input_group = "_vp_unhandled_key_input" + vp_id;
+	vp.input_group = "_vp_input" + vp_id;
+	vp.shortcut_input_group = "_vp_shortcut_input" + vp_id;
+	vp.unhandled_input_group = "_vp_unhandled_input" + vp_id;
+	vp.unhandled_key_input_group = "_vp_unhandled_key_input" + vp_id;
+
+	if (p_kind == VIEWPORT_SUB_VIEWPORT) {
+		_ensure_sub_vp_state();
+		Renderer::viewport_set_size(
+			get_viewport_rid(), get_size().width, get_size().height, get_view_count());
+	}
+	else {
+		_init_window_kind();
+		switch (p_kind) {
+		case VIEWPORT_POPUP: {
+			_ensure_popup_state();
+			PopupTracker::configure_window(this);
+			if (p_flag) {
+				set_panel_enabled(true);
+			}
+		} break;
+		case VIEWPORT_POPUP_MENU: {
+			_ensure_popup_menu_state();
+			PopupTracker::configure_window(this);
+		} break;
+		case VIEWPORT_DIALOG: {
+			dialog_state = memnew(DialogState(p_flag));
+			dlg_chrome_init_controls(dialog_state->chrome, this);
+		} break;
+		case VIEWPORT_FILE_DIALOG: {
+			FileDialogState* fds = _ensure_file_dialog_state();
+			dlg_chrome_init_controls(fds->chrome, this);
+		} break;
+		default:
+			break;
+		}
+	}
 }
 
 void Viewport::_push_text_input(String const&, bool) {}
@@ -8597,29 +8686,29 @@ void Viewport::_push_unhandled_input_internal(const InputEvent& p_event)
 {
 	if (p_event.type == InputEventType::KEY && !is_input_handled()) {
 		SceneTree::_call_input_pause(
-			unhandled_key_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_KEY_INPUT, p_event, this);
+			vp.unhandled_key_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_KEY_INPUT, p_event, this);
 	}
 	if (!is_input_handled()) {
 		SceneTree::_call_input_pause(
-			unhandled_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_INPUT, p_event, this);
+			vp.unhandled_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_INPUT, p_event, this);
 	}
 }
 
 void Viewport::push_input(const InputEvent& p_event, bool p_local_coords)
 {
-	if (disable_input || disable_input_override || !is_inside_tree()) {
+	if (vp.disable_input || vp.disable_input_override || !is_inside_tree()) {
 		return;
 	}
-	event_count++;
-	local_input_handled = false;
+	vp.event_count++;
+	vp.local_input_handled = false;
 	InputEvent ev = p_local_coords ? p_event : _make_input_local(p_event);
 
-	SceneTree::_call_input_pause(input_group, SceneTree::CALL_INPUT_TYPE_INPUT, ev, this);
+	SceneTree::_call_input_pause(vp.input_group, SceneTree::CALL_INPUT_TYPE_INPUT, ev, this);
 	if (is_input_handled()) {
 		return;
 	}
 	SceneTree::_call_input_pause(
-		shortcut_input_group, SceneTree::CALL_INPUT_TYPE_SHORTCUT_INPUT, ev, this);
+		vp.shortcut_input_group, SceneTree::CALL_INPUT_TYPE_SHORTCUT_INPUT, ev, this);
 	if (is_input_handled()) {
 		return;
 	}
@@ -8631,8 +8720,6 @@ void Viewport::_propagate_world_2d_changed(Node*) {}
 void Viewport::_propagate_exit_world_3d(Node*) {}
 
 void Viewport::_propagate_enter_world_3d(Node*) {}
-
-void Viewport::_mouse_leave_viewport() {}
 
 void Viewport::_update_mouse_over(Vector2 p_pos) {}
 
@@ -8671,138 +8758,90 @@ void Viewport::_bind_compatibility_methods() {}
 #endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
-// SubViewport
+// SubViewport (flattened into Viewport)
 // ---------------------------------------------------------------------------
 
-void SubViewport::set_size(const Size2i& p_size)
+void Viewport::set_size_force(const Size2i& p_size)
 {
 	ERR_MAIN_THREAD_GUARD;
-	_internal_set_size(p_size, _get_view_count());
-}
-
-void SubViewport::set_size_force(const Size2i& p_size)
-{
-	ERR_MAIN_THREAD_GUARD;
-	// Use only for setting the size from the parent SubViewportContainer with enabled stretch mode.
-	// Don't expose function to scripting.
 	_internal_set_size(p_size, _get_view_count(), true);
 }
 
-Size2i SubViewport::get_size() const
-{
-	ERR_READ_THREAD_GUARD_V(Size2());
-	return _get_size();
-}
-
-void SubViewport::set_view_count(const int p_view_count)
+void Viewport::set_view_count(const int p_view_count)
 {
 	ERR_MAIN_THREAD_GUARD;
-
-	// Q: add `, _get_size_2d_override(), true` ?
 	_internal_set_size(_get_size(), p_view_count);
 }
 
-int SubViewport::get_view_count() const
+int Viewport::get_view_count() const
 {
 	ERR_READ_THREAD_GUARD_V(1);
-
 	return _get_view_count();
 }
 
-void SubViewport::set_size_2d_override(const Size2i& p_size)
+void Viewport::set_size_2d_override(const Size2i& p_size)
 {
 	ERR_MAIN_THREAD_GUARD;
 	_set_size(_get_size(), _get_view_count(), p_size, true);
 }
 
-Size2i SubViewport::get_size_2d_override() const
+Size2i Viewport::get_size_2d_override() const
 {
 	ERR_READ_THREAD_GUARD_V(Size2i());
-	// Rounding will cause offset issues with the
-	// exact positioning of subwindows, but changing the
-	// type of size_2d_override would break compatibility.
 	return Size2i((_get_size_2d_override() + Size2(0.5, 0.5)).floor());
 }
 
-void SubViewport::set_size_2d_override_stretch(bool p_enable)
+void Viewport::set_size_2d_override_stretch(bool p_enable)
 {
 	ERR_MAIN_THREAD_GUARD;
-	if (p_enable == size_2d_override_stretch) {
+	SubViewportState* svs = _ensure_sub_vp_state();
+	if (p_enable == svs->size_2d_override_stretch) {
 		return;
 	}
 
-	size_2d_override_stretch = p_enable;
+	svs->size_2d_override_stretch = p_enable;
 	_set_size(_get_size(), _get_view_count(), _get_size_2d_override(), true);
 }
 
-bool SubViewport::is_size_2d_override_stretch_enabled() const
+bool Viewport::is_size_2d_override_stretch_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return size_2d_override_stretch;
+	if (vp_kind == VIEWPORT_SUB_VIEWPORT) {
+		return _ensure_sub_vp_state()->size_2d_override_stretch;
+	}
+	return true;
 }
 
-void SubViewport::set_update_mode(UpdateMode p_mode)
+void Viewport::set_update_mode(UpdateMode p_mode)
 {
 	ERR_MAIN_THREAD_GUARD;
-	update_mode = p_mode;
+	_ensure_sub_vp_state()->update_mode = p_mode;
 	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::ViewportUpdateMode(p_mode));
 }
 
-SubViewport::UpdateMode SubViewport::get_update_mode() const
+Viewport::UpdateMode Viewport::get_update_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(UPDATE_DISABLED);
-	return update_mode;
+	return _ensure_sub_vp_state()->update_mode;
 }
 
-void SubViewport::set_clear_mode(ClearMode p_mode)
+void Viewport::set_clear_mode(ClearMode p_mode)
 {
 	ERR_MAIN_THREAD_GUARD;
-	clear_mode = p_mode;
+	_ensure_sub_vp_state()->clear_mode = p_mode;
 	Renderer::viewport_set_clear_mode(get_viewport_rid(), RSE::ViewportClearMode(p_mode));
 }
 
-SubViewport::ClearMode SubViewport::get_clear_mode() const
+Viewport::ClearMode Viewport::get_clear_mode() const
 {
 	ERR_READ_THREAD_GUARD_V(CLEAR_MODE_ALWAYS);
-	return clear_mode;
+	return _ensure_sub_vp_state()->clear_mode;
 }
 
-DisplayServerEnums::WindowID SubViewport::get_window_id() const
-{
-	ERR_READ_THREAD_GUARD_V(DisplayServerEnums::INVALID_WINDOW_ID);
-	return DisplayServerEnums::INVALID_WINDOW_ID;
-}
-
-SubViewport::SubViewport()
-{
-	Renderer::viewport_set_size(
-		get_viewport_rid(), get_size().width, get_size().height, get_view_count());
-}
-
-void SubViewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool p_force)
+void Viewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool p_force)
 {
 	_set_size(p_size, p_view_count, _get_size_2d_override(), p_force);
 }
-
-void SubViewport::_notification(int p_what)
-{
-	if (p_what == NOTIFICATION_ENTER_TREE) {
-		Renderer::viewport_set_active(get_viewport_rid(), update_mode != UPDATE_DISABLED);
-	} else if (p_what == NOTIFICATION_EXIT_TREE) {
-		Renderer::viewport_set_active(get_viewport_rid(), false);
-	}
-}
-
-Transform2D SubViewport::get_screen_transform_internal(bool p_include_canvas_transform) const
-{
-	return Transform2D();
-}
-
-Transform2D SubViewport::get_popup_base_transform() const { return Transform2D(); }
-
-Viewport* SubViewport::get_section_root_viewport() const { return nullptr; }
-
-bool SubViewport::is_attached_in_viewport() const { return false; }
 
 #include "servers/display/display_server.hh"
 

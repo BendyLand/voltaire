@@ -69,246 +69,121 @@
 
 class Curve3D;
 
-class IKModifier3D : public SkeletonModifier3D {
-public:
-	enum SolverType {
-		SOLVER_TWO_BONE,
-		SOLVER_SPLINE,
-		SOLVER_CCD,
-		SOLVER_FABRIK,
-		SOLVER_JACOBIAN,
-	};
+struct IKChainSetting {
+	using BoneJoint = SkeletonModifier3DEnums::BoneJoint;
+	using BoneDirection = SkeletonModifier3DEnums::BoneDirection;
+	using SecondaryDirection = SkeletonModifier3DEnums::SecondaryDirection;
+	using RotationAxis = SkeletonModifier3DEnums::RotationAxis;
+	using JointSetting = SkeletonModifier3DEnums::JointSetting;
+	using IKModifier3DSolverInfo = SkeletonModifier3DEnums::IKModifier3DSolverInfo;
 
-	using IKModifier3DSolverInfo = FlatTuple<Quaternion, Quaternion, Quaternion, Quaternion, Vector3, Vector3, float>;
+	static constexpr BoneDirection BONE_DIRECTION_FROM_PARENT = SkeletonModifier3DEnums::BONE_DIRECTION_FROM_PARENT;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_NONE = SkeletonModifier3DEnums::SECONDARY_DIRECTION_NONE;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_X = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_X;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_X = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_X;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_Y = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_Y;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_Y = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_Y;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_PLUS_Z = SkeletonModifier3DEnums::SECONDARY_DIRECTION_PLUS_Z;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_MINUS_Z = SkeletonModifier3DEnums::SECONDARY_DIRECTION_MINUS_Z;
+	static constexpr SecondaryDirection SECONDARY_DIRECTION_CUSTOM = SkeletonModifier3DEnums::SECONDARY_DIRECTION_CUSTOM;
+	static constexpr RotationAxis ROTATION_AXIS_ALL = SkeletonModifier3DEnums::ROTATION_AXIS_ALL;
 
-	using JointSetting = Pair<RotationAxis, Vector3>;
-	static Vector3 _js_get_rotation_axis_vector(const JointSetting &p_js);
-	static Vector3 _js_get_projected_rotation(const JointSetting &p_js, const Quaternion &p_offset, const Vector3 &p_vector);
+	static Quaternion get_swing(const Quaternion &p_rot, const Vector3 &p_axis) { return SkeletonModifier3D::get_swing(p_rot, p_axis); }
+	static Quaternion get_from_to_rotation_by_axis(const Vector3 &p_from, const Vector3 &p_to, const Vector3 &p_axis) { return SkeletonModifier3D::get_from_to_rotation_by_axis(p_from, p_to, p_axis); }
+	static Vector3 snap_vector_to_plane(const Vector3 &p_normal, const Vector3 &p_vec) { return SkeletonModifier3D::snap_vector_to_plane(p_normal, p_vec); }
+	static Vector3 get_projected_normal(const Vector3 &p_a, const Vector3 &p_b, const Vector3 &p_point) { return SkeletonModifier3D::get_projected_normal(p_a, p_b, p_point); }
 
-	struct ChainSetting {
-		bool simulation_dirty = true;
-		bool joints_dirty = false;
-		bool simulated = false;
+	bool simulation_dirty = true;
+	bool joints_dirty = false;
+	bool simulated = false;
 
 #ifdef TOOLS_ENABLED
-		Transform3D root_global_rest;
+	Transform3D root_global_rest;
 #endif // TOOLS_ENABLED
 
-		BoneJoint root_bone = {String(), -1};
-		BoneJoint middle_bone = {String(), -1}; // Used by SOLVER_TWO_BONE.
-		BoneJoint end_bone = {String(), -1};
+	BoneJoint root_bone = {String(), -1};
+	BoneJoint middle_bone = {String(), -1};
+	BoneJoint end_bone = {String(), -1};
 
-		bool use_virtual_end = false;
-		bool extend_end_bone = false;
-		BoneDirection end_bone_direction = BONE_DIRECTION_FROM_PARENT;
-		float end_bone_length = 0.0f;
+	bool use_virtual_end = false;
+	bool extend_end_bone = false;
+	BoneDirection end_bone_direction = BONE_DIRECTION_FROM_PARENT;
+	float end_bone_length = 0.0f;
 
-		// Target & Pole (IterateIK / TwoBoneIK).
-		NodePath target_node;
-		NodePath pole_node;
-		SecondaryDirection pole_direction = SECONDARY_DIRECTION_NONE;
-		Vector3 pole_direction_vector;
+	NodePath target_node;
+	NodePath pole_node;
+	SecondaryDirection pole_direction = SECONDARY_DIRECTION_NONE;
+	Vector3 pole_direction_vector;
 
-		// Spline (SplineIK).
-		NodePath path_3d;
-		bool tilt_enabled = true;
-		int tilt_fade_in = 1;
-		int tilt_fade_out = 1;
-		LocalVector<double> chain_length_accum;
-		LocalVector<double> twists;
+	NodePath path_3d;
+	bool tilt_enabled = true;
+	int tilt_fade_in = 1;
+	int tilt_fade_out = 1;
+	LocalVector<double> chain_length_accum;
+	LocalVector<double> twists;
 
-		// Chain joints & solver info (IterateIK / SplineIK).
-		LocalVector<BoneJoint> joints;
-		LocalVector<JointSetting> joint_settings;
-		LocalVector<IKModifier3DSolverInfo *> solver_info_list;
-		LocalVector<Vector3> chain;
+	LocalVector<BoneJoint> joints;
+	LocalVector<JointSetting> joint_settings;
+	LocalVector<IKModifier3DSolverInfo *> solver_info_list;
+	LocalVector<Vector3> chain;
 
-		// Two-bone state (TwoBoneIK).
-		IKModifier3DSolverInfo *root_joint_solver_info = nullptr;
-		IKModifier3DSolverInfo *mid_joint_solver_info = nullptr;
-		Vector3 root_pos;
-		Vector3 mid_pos;
-		Vector3 end_pos;
-		double cached_length_sq = 0.0;
+	IKModifier3DSolverInfo *root_joint_solver_info = nullptr;
+	IKModifier3DSolverInfo *mid_joint_solver_info = nullptr;
+	Vector3 root_pos;
+	Vector3 mid_pos;
+	Vector3 end_pos;
+	double cached_length_sq = 0.0;
 
-		bool is_two_bone_valid() const { return root_joint_solver_info && mid_joint_solver_info; }
-		bool is_two_bone_end_valid() const {
-			return (!use_virtual_end && end_bone.second != -1) || (use_virtual_end && !Math::is_zero_approx(end_bone_length));
-		}
-		int get_two_bone_end_bone() const { return use_virtual_end ? middle_bone.second : end_bone.second; }
-		Vector3 get_pole_direction_vector() const;
+	bool is_two_bone_valid() const { return root_joint_solver_info && mid_joint_solver_info; }
+	bool is_two_bone_end_valid() const {
+		return (!use_virtual_end && end_bone.second != -1) || (use_virtual_end && !Math::is_zero_approx(end_bone_length));
+	}
+	int get_two_bone_end_bone() const { return use_virtual_end ? middle_bone.second : end_bone.second; }
+	Vector3 get_pole_direction_vector() const;
 
-		void clear_solver_info();
+	void clear_solver_info();
 
-		void update_chain_coordinate(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
-		void update_chain_coordinate_bw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
-		void update_chain_coordinate_fw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
-		void cache_current_vector(Skeleton3D *p_skeleton, int p_index);
-		void cache_current_vectors(Skeleton3D *p_skeleton);
-		void init_current_joint_rotations(Skeleton3D *p_skeleton);
+	void update_chain_coordinate(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
+	void update_chain_coordinate_bw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
+	void update_chain_coordinate_fw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position);
+	void cache_current_vector(Skeleton3D *p_skeleton, int p_index);
+	void cache_current_vectors(Skeleton3D *p_skeleton);
+	void init_current_joint_rotations(Skeleton3D *p_skeleton);
 
-		void cache_iterate_joint_rotations(Skeleton3D *p_skeleton, double p_angular_delta_limit = Math::PI);
-		void init_iterate_joints(Skeleton3D *p_skeleton, bool p_mutable_bone_axes);
+	void cache_iterate_joint_rotations(Skeleton3D *p_skeleton, double p_angular_delta_limit = Math::PI);
+	void init_iterate_joints(Skeleton3D *p_skeleton, bool p_mutable_bone_axes);
 
-		int32_t find_nearest_point(const Vector3 &p_origin, double p_length_sq, const PackedVector3Array &p_points, bool p_is_path_closed, uint32_t p_first, double *r_ret) const;
-		void cache_spline_joint_rotations(Skeleton3D *p_skeleton, bool p_use_tilt = false);
+	int32_t find_nearest_point(const Vector3 &p_origin, double p_length_sq, const PackedVector3Array &p_points, bool p_is_path_closed, uint32_t p_first, double *r_ret) const;
+	void cache_spline_joint_rotations(Skeleton3D *p_skeleton, bool p_use_tilt = false);
 
-		void cache_two_bone_vectors(Skeleton3D *p_skeleton);
-		void init_two_bone_joint_rotations(Skeleton3D *p_skeleton);
-		void cache_two_bone_joint_rotations(Skeleton3D *p_skeleton, const Vector3 &p_pole_destination);
+	void cache_two_bone_vectors(Skeleton3D *p_skeleton);
+	void init_two_bone_joint_rotations(Skeleton3D *p_skeleton);
+	void cache_two_bone_joint_rotations(Skeleton3D *p_skeleton, const Vector3 &p_pole_destination);
 
-		~ChainSetting() { clear_solver_info(); }
-	};
+	~IKChainSetting() { clear_solver_info(); }
+};
 
-protected:
+struct IKModifier3DState {
 #ifdef TOOLS_ENABLED
 	bool saving = false;
 	bool gizmo_dirty = false;
-	void _make_gizmo_dirty();
-	void _update_mutable_info();
 #endif // TOOLS_ENABLED
-
-	SolverType solver_type = SOLVER_FABRIK;
+	SkeletonModifier3DEnums::SolverType solver_type = SkeletonModifier3DEnums::SOLVER_FABRIK;
 	bool mutable_bone_axes = true;
 	Transform3D cached_space;
 	bool joints_dirty = false;
-
-	// Iterative solver settings (CCD / FABRIK / Jacobian).
 	int max_iterations = 4;
 	double min_distance = 0.001;
-	double min_distance_squared = min_distance * min_distance;
+	double min_distance_squared = 0.001 * 0.001;
 	double angular_delta_limit = Math::deg_to_rad(2.0);
 	bool deterministic = false;
-
-	LocalVector<ChainSetting *> settings;
-
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(IKModifier3D, SkeletonModifier3D)
-	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
-	virtual void _validate_bone_names() override;
-	virtual void _process_modification(double p_delta) override;
-
-	void _make_all_joints_dirty();
-	void _init_joints(Skeleton3D *p_skeleton, int p_index);
-	void _update_joints(int p_index);
-	void _clear_joints(int p_index);
-	void _make_simulation_dirty(int p_index);
-	void _update_bone_axis(Skeleton3D *p_skeleton, int p_index);
-
-	void _validate_axes(Skeleton3D *p_skeleton) const;
-	void _validate_axis(Skeleton3D *p_skeleton, int p_index, int p_joint) const;
-	void _validate_pole_directions(Skeleton3D *p_skeleton) const;
-	void _validate_pole_direction(Skeleton3D *p_skeleton, int p_index) const;
-	Transform3D _get_two_bone_global_rest(Skeleton3D *p_skeleton, int p_bone, int p_root) const;
-
-	void _process_ik(Skeleton3D *p_skeleton, double p_delta);
-	void _process_iterate_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
-	void _solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
-	void _solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
-	void _solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination);
-	void _process_spline_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, Ref<Curve3D> p_curve, const Transform3D &p_curve_space);
-	void _process_two_bone_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination, const Vector3 &p_pole_destination);
-
-public:
-	IKModifier3D(SolverType p_solver_type = SOLVER_FABRIK);
-	~IKModifier3D();
-
-	void set_solver_type(SolverType p_solver_type);
-	SolverType get_solver_type() const { return solver_type; }
-	bool is_iterative_solver() const {
-		return solver_type == SOLVER_CCD || solver_type == SOLVER_FABRIK || solver_type == SOLVER_JACOBIAN;
-	}
-
-	virtual PackedStringArray get_configuration_warnings() const override;
-
-	int get_setting_count() const;
-	void set_setting_count(int p_count);
-	void clear_settings();
-
-	void set_mutable_bone_axes(bool p_enabled);
-	bool are_bone_axes_mutable() const;
-
-	// Iterative solver settings.
-	void set_max_iterations(int p_max_iterations);
-	int get_max_iterations() const;
-	void set_min_distance(double p_min_distance);
-	double get_min_distance() const;
-	void set_angular_delta_limit(double p_angular_delta_limit);
-	double get_angular_delta_limit() const;
-	void set_deterministic(bool p_deterministic);
-	bool is_deterministic() const;
-
-	// Chain / TwoBone bone configuration.
-	void set_root_bone_name(int p_index, const String &p_bone_name);
-	String get_root_bone_name(int p_index) const;
-	void set_root_bone(int p_index, int p_bone);
-	int get_root_bone(int p_index) const;
-
-	void set_middle_bone_name(int p_index, const String &p_bone_name);
-	String get_middle_bone_name(int p_index) const;
-	void set_middle_bone(int p_index, int p_bone);
-	int get_middle_bone(int p_index) const;
-
-	void set_end_bone_name(int p_index, const String &p_bone_name);
-	String get_end_bone_name(int p_index) const;
-	void set_end_bone(int p_index, int p_bone);
-	int get_end_bone(int p_index) const;
-
-	void set_use_virtual_end(int p_index, bool p_enabled);
-	bool is_using_virtual_end(int p_index) const;
-	void set_extend_end_bone(int p_index, bool p_enabled);
-	bool is_end_bone_extended(int p_index) const;
-	void set_end_bone_direction(int p_index, BoneDirection p_direction);
-	BoneDirection get_end_bone_direction(int p_index) const;
-	void set_end_bone_length(int p_index, float p_length);
-	float get_end_bone_length(int p_index) const;
-
-	// Target / Pole / Path3D settings.
-	void set_target_node(int p_index, const NodePath &p_target_node);
-	NodePath get_target_node(int p_index) const;
-
-	void set_pole_node(int p_index, const NodePath &p_pole_node);
-	NodePath get_pole_node(int p_index) const;
-	void set_pole_direction(int p_index, SecondaryDirection p_axis);
-	SecondaryDirection get_pole_direction(int p_index) const;
-	void set_pole_direction_vector(int p_index, const Vector3 &p_vector);
-	Vector3 get_pole_direction_vector(int p_index) const;
-	bool is_valid(int p_index) const;
-
-	void set_path_3d(int p_index, const NodePath &p_path_3d);
-	NodePath get_path_3d(int p_index) const;
-	void set_tilt_enabled(int p_index, bool p_enabled);
-	bool is_tilt_enabled(int p_index) const;
-	void set_tilt_fade_in(int p_index, int p_size);
-	int get_tilt_fade_in(int p_index) const;
-	void set_tilt_fade_out(int p_index, int p_size);
-	int get_tilt_fade_out(int p_index) const;
-
-	// Individual joints.
-	String get_joint_bone_name(int p_index, int p_joint) const;
-	int get_joint_bone(int p_index, int p_joint) const;
-	void set_joint_count(int p_index, int p_count);
-	int get_joint_count(int p_index) const;
-
-	void set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis);
-	RotationAxis get_joint_rotation_axis(int p_index, int p_joint) const;
-	void set_joint_rotation_axis_vector(int p_index, int p_joint, const Vector3 &p_vector);
-	Vector3 get_joint_rotation_axis_vector(int p_index, int p_joint) const;
-
-#ifdef TOOLS_ENABLED
-	static Transform3D get_bone_global_rest_mutable(Skeleton3D *p_skeleton, int p_bone);
-	Transform3D get_chain_root_global_rest(int p_index) const;
-	Vector3 get_bone_vector(int p_index, int p_joint) const;
-#endif // TOOLS_ENABLED
-
-	static Quaternion get_local_pose_rotation(Skeleton3D *p_skeleton, int p_bone, const Quaternion &p_global_pose_rotation);
-	static Vector3 get_bone_axis(Skeleton3D *p_skeleton, int p_end_bone, BoneDirection p_direction, bool p_mutable_bone_axes);
+	LocalVector<IKChainSetting *> settings;
 };
 
 #include "servers/display/display_server.hh"
 
 // JointSetting.
-Vector3 IKModifier3D::_js_get_rotation_axis_vector(const JointSetting &p_js) {
+Vector3 SkeletonModifier3D::_js_get_rotation_axis_vector(const JointSetting &p_js) {
 	switch (p_js.first) {
 		case ROTATION_AXIS_X:
 			return Vector3(1, 0, 0);
@@ -324,7 +199,7 @@ Vector3 IKModifier3D::_js_get_rotation_axis_vector(const JointSetting &p_js) {
 	return Vector3(0, 0, 0);
 }
 
-Vector3 IKModifier3D::_js_get_projected_rotation(const JointSetting &p_js, const Quaternion &p_offset, const Vector3 &p_vector) {
+Vector3 SkeletonModifier3D::_js_get_projected_rotation(const JointSetting &p_js, const Quaternion &p_offset, const Vector3 &p_vector) {
 	ERR_FAIL_COND_V(p_js.first == ROTATION_AXIS_ALL, p_vector);
 	const double ALMOST_ONE = 1.0 - CMP_EPSILON;
 	Vector3 axis = _js_get_rotation_axis_vector(p_js).normalized();
@@ -341,7 +216,7 @@ Vector3 IKModifier3D::_js_get_projected_rotation(const JointSetting &p_js, const
 }
 
 // ChainSetting.
-Vector3 IKModifier3D::ChainSetting::get_pole_direction_vector() const {
+Vector3 IKChainSetting::get_pole_direction_vector() const {
 	switch (pole_direction) {
 		case SECONDARY_DIRECTION_NONE:
 			return Vector3(0, 0, 0);
@@ -363,7 +238,7 @@ Vector3 IKModifier3D::ChainSetting::get_pole_direction_vector() const {
 	return Vector3(0, 0, 0);
 }
 
-void IKModifier3D::ChainSetting::clear_solver_info() {
+void IKChainSetting::clear_solver_info() {
 	for (uint32_t i = 0; i < solver_info_list.size(); i++) {
 		if (solver_info_list[i]) {
 			memdelete(solver_info_list[i]);
@@ -381,7 +256,7 @@ void IKModifier3D::ChainSetting::clear_solver_info() {
 	}
 }
 
-void IKModifier3D::ChainSetting::update_chain_coordinate(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
+void IKChainSetting::update_chain_coordinate(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
 	if (Math::is_zero_approx(chain[p_index].distance_to(p_position))) {
 		return;
 	}
@@ -389,7 +264,7 @@ void IKModifier3D::ChainSetting::update_chain_coordinate(Skeleton3D *p_skeleton,
 	cache_current_vector(p_skeleton, p_index);
 }
 
-void IKModifier3D::ChainSetting::update_chain_coordinate_bw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
+void IKChainSetting::update_chain_coordinate_bw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
 	if (Math::is_zero_approx(chain[p_index].distance_to(p_position))) {
 		return;
 	}
@@ -411,7 +286,7 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_bw(Skeleton3D *p_skelet
 	cache_current_vector(p_skeleton, p_index);
 }
 
-void IKModifier3D::ChainSetting::update_chain_coordinate_fw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
+void IKChainSetting::update_chain_coordinate_fw(Skeleton3D *p_skeleton, int p_index, const Vector3 &p_position) {
 	if (Math::is_zero_approx(chain[p_index].distance_to(p_position))) {
 		return;
 	}
@@ -433,7 +308,7 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_fw(Skeleton3D *p_skelet
 	cache_current_vector(p_skeleton, p_index);
 }
 
-void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, int p_index) {
+void IKChainSetting::cache_current_vector(Skeleton3D *p_skeleton, int p_index) {
 	int cur_head = p_index - 1;
 	int cur_tail = p_index;
 	if (cur_head >= 0 && cur_head < (int)solver_info_list.size()) {
@@ -452,7 +327,7 @@ void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, in
 	}
 }
 
-void IKModifier3D::ChainSetting::cache_current_vectors(Skeleton3D *p_skeleton) {
+void IKChainSetting::cache_current_vectors(Skeleton3D *p_skeleton) {
 	for (uint32_t i = 0; i < joints.size(); i++) {
 		int HEAD = i;
 		int TAIL = i + 1;
@@ -467,7 +342,7 @@ void IKModifier3D::ChainSetting::cache_current_vectors(Skeleton3D *p_skeleton) {
 	}
 }
 
-void IKModifier3D::ChainSetting::init_current_joint_rotations(Skeleton3D *p_skeleton) {
+void IKChainSetting::init_current_joint_rotations(Skeleton3D *p_skeleton) {
 	if (root_bone.second < 0) {
 		return;
 	}
@@ -491,7 +366,7 @@ void IKModifier3D::ChainSetting::init_current_joint_rotations(Skeleton3D *p_skel
 	cache_current_vectors(p_skeleton);
 }
 
-void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_skeleton, double p_angular_delta_limit) {
+void IKChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_skeleton, double p_angular_delta_limit) {
 	Transform3D parent_gpose_tr;
 	int parent = p_skeleton->get_bone_parent(root_bone.second);
 	if (parent >= 0) {
@@ -514,7 +389,7 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 		if (joint_settings[HEAD].first == ROTATION_AXIS_ALL) {
 			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
 		} else {
-			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_from_to_rotation_by_axis(from, to, IKModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
+			tuple_get<0>(*(solver_info)) = tuple_get<1>(*(solver_info)) * get_from_to_rotation_by_axis(from, to, SkeletonModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
 		}
 		double diff = prev.angle_to(tuple_get<0>(*(solver_info)));
 		if (!Math::is_zero_approx(diff)) {
@@ -541,21 +416,21 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 	cache_current_vectors(p_skeleton);
 }
 
-void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, bool p_mutable_bone_axes) {
+void IKChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, bool p_mutable_bone_axes) {
 	chain.clear();
 	bool extends_end = extend_end_bone && end_bone_length > 0;
 	for (uint32_t i = 0; i < joints.size(); i++) {
 		chain.push_back(p_skeleton->get_bone_global_pose(joints[i].second).origin);
 		bool last = i == joints.size() - 1;
 		if (last && extends_end) {
-			Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, end_bone.second, end_bone_direction, p_mutable_bone_axes);
+			Vector3 axis = SkeletonModifier3D::get_bone_axis(p_skeleton, end_bone.second, end_bone_direction, p_mutable_bone_axes);
 			if (axis.is_zero_approx()) {
 				continue;
 			}
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(SkeletonModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
 			tuple_get<6>(*(solver_info_list[i])) = end_bone_length;
 			chain.push_back(p_skeleton->get_bone_global_pose(joints[i].second).xform(axis * end_bone_length));
 		} else if (!last) {
@@ -566,14 +441,14 @@ void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, boo
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			tuple_get<5>(*(solver_info_list[i])) = snap_vector_to_plane(SkeletonModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
 			tuple_get<6>(*(solver_info_list[i])) = axis.length();
 		}
 	}
 	init_current_joint_rotations(p_skeleton);
 }
 
-int32_t IKModifier3D::ChainSetting::find_nearest_point(const Vector3 &p_origin, double p_length_sq, const PackedVector3Array &p_points, bool p_is_path_closed, uint32_t p_first, double *r_ret) const {
+int32_t IKChainSetting::find_nearest_point(const Vector3 &p_origin, double p_length_sq, const PackedVector3Array &p_points, bool p_is_path_closed, uint32_t p_first, double *r_ret) const {
 	ERR_FAIL_COND_V(p_first >= p_points.size(), p_points.size() - 1);
 	uint32_t i = p_first;
 	if (p_is_path_closed) {
@@ -607,7 +482,7 @@ int32_t IKModifier3D::ChainSetting::find_nearest_point(const Vector3 &p_origin, 
 	return i - 1;
 }
 
-void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skeleton, bool p_use_tilt) {
+void IKChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skeleton, bool p_use_tilt) {
 	Transform3D parent_gpose_tr;
 	int parent = p_skeleton->get_bone_parent(root_bone.second);
 	if (parent >= 0) {
@@ -661,7 +536,7 @@ void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skel
 	cache_current_vectors(p_skeleton);
 }
 
-void IKModifier3D::ChainSetting::cache_two_bone_vectors(Skeleton3D *p_skeleton) {
+void IKChainSetting::cache_two_bone_vectors(Skeleton3D *p_skeleton) {
 	if (!is_two_bone_valid()) {
 		return;
 	}
@@ -669,7 +544,7 @@ void IKModifier3D::ChainSetting::cache_two_bone_vectors(Skeleton3D *p_skeleton) 
 	tuple_get<4>(*(mid_joint_solver_info)) = (end_pos - mid_pos).normalized();
 }
 
-void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_skeleton) {
+void IKChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_skeleton) {
 	if (!is_two_bone_valid()) {
 		return;
 	}
@@ -696,7 +571,7 @@ void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_ske
 	cache_two_bone_vectors(p_skeleton);
 }
 
-void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_skeleton, const Vector3 &p_pole_destination) {
+void IKChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_skeleton, const Vector3 &p_pole_destination) {
 	if (!is_two_bone_valid()) {
 		return;
 	}
@@ -779,35 +654,57 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 	}
 }
 
-// IKModifier3D.
-IKModifier3D::IKModifier3D(SolverType p_solver_type) :
-		solver_type(p_solver_type) {
+// IKModifier3D (flattened into SkeletonModifier3D).
+IKModifier3DState *SkeletonModifier3D::_ensure_ik_state() const {
+	if (!ik_state) {
+		ik_state = memnew(IKModifier3DState);
+	}
+	return ik_state;
 }
 
-IKModifier3D::~IKModifier3D() {
-	clear_settings();
-}
-
-void IKModifier3D::set_solver_type(SolverType p_solver_type) {
-	if (solver_type == p_solver_type) {
+void SkeletonModifier3D::_ik_cleanup() {
+	if (!ik_state) {
 		return;
 	}
-	solver_type = p_solver_type;
-	for (uint32_t i = 0; i < settings.size(); i++) {
+	_ik_clear_settings();
+	memdelete(ik_state);
+	ik_state = nullptr;
+}
+
+SkeletonModifier3D::SkeletonModifier3D(SolverType p_solver_type) {
+	mod.kind = MODIFIER_IK;
+	_ensure_ik_state()->solver_type = p_solver_type;
+}
+
+SkeletonModifier3D::SolverType SkeletonModifier3D::get_solver_type() const {
+	return _ensure_ik_state()->solver_type;
+}
+
+bool SkeletonModifier3D::is_iterative_solver() const {
+	SolverType st = _ensure_ik_state()->solver_type;
+	return st == SOLVER_CCD || st == SOLVER_FABRIK || st == SOLVER_JACOBIAN;
+}
+
+void SkeletonModifier3D::set_solver_type(SolverType p_solver_type) {
+	if (_ensure_ik_state()->solver_type == p_solver_type) {
+		return;
+	}
+	_ensure_ik_state()->solver_type = p_solver_type;
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
 		_make_simulation_dirty(i);
 	}
 	update_configuration_warnings();
 }
 
 #ifdef TOOLS_ENABLED
-void IKModifier3D::_make_gizmo_dirty() {
-	gizmo_dirty = true;
+void SkeletonModifier3D::_ik_make_gizmo_dirty() {
+	_ensure_ik_state()->gizmo_dirty = true;
 }
 
-void IKModifier3D::_update_mutable_info() {}
+void SkeletonModifier3D::_update_mutable_info() {}
 #endif // TOOLS_ENABLED
 
-void IKModifier3D::_notification(int p_what) {
+void SkeletonModifier3D::_ik_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 #ifdef TOOLS_ENABLED
@@ -815,37 +712,37 @@ void IKModifier3D::_notification(int p_what) {
 				set_notify_local_transform(true);
 			}
 			_update_mutable_info();
-			_make_gizmo_dirty();
+			_ik_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
 			_make_all_joints_dirty();
 		} break;
 #ifdef TOOLS_ENABLED
 		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
-			_make_gizmo_dirty();
+			_ik_make_gizmo_dirty();
 		} break;
 #endif // TOOLS_ENABLED
 	}
 }
 
-PackedStringArray IKModifier3D::get_configuration_warnings() const {
-	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
-	if (solver_type == SOLVER_SPLINE) {
-		for (uint32_t i = 0; i < settings.size(); i++) {
-			if (settings[i]->path_3d.is_empty()) {
+PackedStringArray SkeletonModifier3D::_ik_get_configuration_warnings() const {
+	PackedStringArray warnings;
+	if (_ensure_ik_state()->solver_type == SOLVER_SPLINE) {
+		for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+			if (_ensure_ik_state()->settings[i]->path_3d.is_empty()) {
 				warnings.push_back(RTR("Detecting settings with no Path3D set! Spline IK must have a Path3D to work."));
 				break;
 			}
 		}
 	} else {
-		for (uint32_t i = 0; i < settings.size(); i++) {
-			if (settings[i]->target_node.is_empty()) {
+		for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+			if (_ensure_ik_state()->settings[i]->target_node.is_empty()) {
 				warnings.push_back(RTR("Detecting settings with no target set! IKModifier3D must have a target to work."));
 				break;
 			}
 		}
-		if (solver_type == SOLVER_TWO_BONE) {
-			for (uint32_t i = 0; i < settings.size(); i++) {
-				if (settings[i]->pole_node.is_empty()) {
+		if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
+			for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+				if (_ensure_ik_state()->settings[i]->pole_node.is_empty()) {
 					warnings.push_back(RTR("Detecting settings with no pole target set! Two-Bone IK must have a pole target to work."));
 					break;
 				}
@@ -855,34 +752,34 @@ PackedStringArray IKModifier3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-int IKModifier3D::get_setting_count() const {
-	return settings.size();
+int SkeletonModifier3D::_ik_get_setting_count() const {
+	return _ensure_ik_state()->settings.size();
 }
 
-void IKModifier3D::set_setting_count(int p_count) {
+void SkeletonModifier3D::_ik_set_setting_count(int p_count) {
 	ERR_FAIL_COND(p_count < 0);
-	int delta = p_count - (int)settings.size();
+	int delta = p_count - (int)_ensure_ik_state()->settings.size();
 	if (delta < 0) {
 		for (int i = delta; i < 0; i++) {
-			memdelete(settings[settings.size() + i]);
-			settings[settings.size() + i] = nullptr;
+			memdelete(_ensure_ik_state()->settings[_ensure_ik_state()->settings.size() + i]);
+			_ensure_ik_state()->settings[_ensure_ik_state()->settings.size() + i] = nullptr;
 		}
 	}
-	settings.resize(p_count);
+	_ensure_ik_state()->settings.resize(p_count);
 	if (delta > 0) {
 		for (int i = 1; i <= delta; i++) {
-			settings[p_count - i] = memnew(ChainSetting);
+			_ensure_ik_state()->settings[p_count - i] = memnew(ChainSetting);
 		}
 	}
 }
 
-void IKModifier3D::clear_settings() {
-	set_setting_count(0);
+void SkeletonModifier3D::_ik_clear_settings() {
+	_ik_set_setting_count(0);
 }
 
-void IKModifier3D::set_mutable_bone_axes(bool p_enabled) {
-	mutable_bone_axes = p_enabled;
-	for (uint32_t i = 0; i < settings.size(); i++) {
+void SkeletonModifier3D::_ik_set_mutable_bone_axes(bool p_enabled) {
+	_ensure_ik_state()->mutable_bone_axes = p_enabled;
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
 		_make_simulation_dirty(i);
 	}
 #ifdef TOOLS_ENABLED
@@ -890,352 +787,344 @@ void IKModifier3D::set_mutable_bone_axes(bool p_enabled) {
 #endif // TOOLS_ENABLED
 }
 
-bool IKModifier3D::are_bone_axes_mutable() const {
-	return mutable_bone_axes;
+bool SkeletonModifier3D::_ik_are_bone_axes_mutable() const {
+	return _ensure_ik_state()->mutable_bone_axes;
 }
 
-void IKModifier3D::set_max_iterations(int p_max_iterations) {
-	max_iterations = p_max_iterations;
+void SkeletonModifier3D::set_max_iterations(int p_max_iterations) {
+	_ensure_ik_state()->max_iterations = p_max_iterations;
 }
 
-int IKModifier3D::get_max_iterations() const {
-	return max_iterations;
+int SkeletonModifier3D::get_max_iterations() const {
+	return _ensure_ik_state()->max_iterations;
 }
 
-void IKModifier3D::set_min_distance(double p_min_distance) {
-	min_distance = p_min_distance;
-	min_distance_squared = min_distance * min_distance;
+void SkeletonModifier3D::set_min_distance(double p_min_distance) {
+	_ensure_ik_state()->min_distance = p_min_distance;
+	_ensure_ik_state()->min_distance_squared = _ensure_ik_state()->min_distance * _ensure_ik_state()->min_distance;
 }
 
-double IKModifier3D::get_min_distance() const {
-	return min_distance;
+double SkeletonModifier3D::get_min_distance() const {
+	return _ensure_ik_state()->min_distance;
 }
 
-void IKModifier3D::set_angular_delta_limit(double p_angular_delta_limit) {
-	angular_delta_limit = p_angular_delta_limit;
+void SkeletonModifier3D::set_angular_delta_limit(double p_angular_delta_limit) {
+	_ensure_ik_state()->angular_delta_limit = p_angular_delta_limit;
 }
 
-double IKModifier3D::get_angular_delta_limit() const {
-	return angular_delta_limit;
+double SkeletonModifier3D::get_angular_delta_limit() const {
+	return _ensure_ik_state()->angular_delta_limit;
 }
 
-void IKModifier3D::set_deterministic(bool p_deterministic) {
-	deterministic = p_deterministic;
+void SkeletonModifier3D::set_deterministic(bool p_deterministic) {
+	_ensure_ik_state()->deterministic = p_deterministic;
 }
 
-bool IKModifier3D::is_deterministic() const {
-	return deterministic;
+bool SkeletonModifier3D::is_deterministic() const {
+	return _ensure_ik_state()->deterministic;
 }
 
 // Bone getters & setters.
 
-void IKModifier3D::set_root_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->root_bone.first = p_bone_name;
+void SkeletonModifier3D::_ik_set_root_bone_name(int p_index, const String &p_bone_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->root_bone.first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		set_root_bone(p_index, sk->find_bone(p_bone_name));
+		_ik_set_root_bone(p_index, sk->find_bone(p_bone_name));
 	}
 }
 
-String IKModifier3D::get_root_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->root_bone.first;
+String SkeletonModifier3D::_ik_get_root_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), String());
+	return _ensure_ik_state()->settings[p_index]->root_bone.first;
 }
 
-void IKModifier3D::set_root_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->root_bone.second = p_bone;
+void SkeletonModifier3D::_ik_set_root_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->root_bone.second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index]->root_bone.first = sk->get_bone_name(p_bone);
+		_ensure_ik_state()->settings[p_index]->root_bone.first = sk->get_bone_name(p_bone);
 	}
 	_update_joints(p_index);
 }
 
-int IKModifier3D::get_root_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->root_bone.second;
+int SkeletonModifier3D::_ik_get_root_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	return _ensure_ik_state()->settings[p_index]->root_bone.second;
 }
 
-void IKModifier3D::set_middle_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->middle_bone.first = p_bone_name;
+void SkeletonModifier3D::set_middle_bone_name(int p_index, const String &p_bone_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->middle_bone.first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
 		set_middle_bone(p_index, sk->find_bone(p_bone_name));
 	}
 }
 
-String IKModifier3D::get_middle_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->middle_bone.first;
+String SkeletonModifier3D::get_middle_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), String());
+	return _ensure_ik_state()->settings[p_index]->middle_bone.first;
 }
 
-void IKModifier3D::set_middle_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->middle_bone.second = p_bone;
+void SkeletonModifier3D::set_middle_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->middle_bone.second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index]->middle_bone.first = sk->get_bone_name(p_bone);
+		_ensure_ik_state()->settings[p_index]->middle_bone.first = sk->get_bone_name(p_bone);
 	}
 	_make_simulation_dirty(p_index);
 }
 
-int IKModifier3D::get_middle_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->middle_bone.second;
+int SkeletonModifier3D::get_middle_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	return _ensure_ik_state()->settings[p_index]->middle_bone.second;
 }
 
-void IKModifier3D::set_end_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->end_bone.first = p_bone_name;
+void SkeletonModifier3D::_ik_set_end_bone_name(int p_index, const String &p_bone_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->end_bone.first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		set_end_bone(p_index, sk->find_bone(p_bone_name));
+		_ik_set_end_bone(p_index, sk->find_bone(p_bone_name));
 	}
 }
 
-String IKModifier3D::get_end_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->end_bone.first;
+String SkeletonModifier3D::_ik_get_end_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), String());
+	return _ensure_ik_state()->settings[p_index]->end_bone.first;
 }
 
-void IKModifier3D::set_end_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->end_bone.second = p_bone;
+void SkeletonModifier3D::_ik_set_end_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->end_bone.second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index]->end_bone.first = sk->get_bone_name(p_bone);
+		_ensure_ik_state()->settings[p_index]->end_bone.first = sk->get_bone_name(p_bone);
 	}
 	_update_joints(p_index);
 }
 
-int IKModifier3D::get_end_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	if (solver_type == SOLVER_TWO_BONE) {
-		return settings[p_index]->get_two_bone_end_bone();
+int SkeletonModifier3D::_ik_get_end_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
+		return _ensure_ik_state()->settings[p_index]->get_two_bone_end_bone();
 	}
-	return settings[p_index]->end_bone.second;
+	return _ensure_ik_state()->settings[p_index]->end_bone.second;
 }
 
-void IKModifier3D::set_use_virtual_end(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->use_virtual_end = p_enabled;
+void SkeletonModifier3D::set_use_virtual_end(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->use_virtual_end = p_enabled;
 	_make_simulation_dirty(p_index);
 }
 
-bool IKModifier3D::is_using_virtual_end(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->use_virtual_end;
+bool SkeletonModifier3D::is_using_virtual_end(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), false);
+	return _ensure_ik_state()->settings[p_index]->use_virtual_end;
 }
 
-void IKModifier3D::set_extend_end_bone(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->extend_end_bone = p_enabled;
+void SkeletonModifier3D::_ik_set_extend_end_bone(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->extend_end_bone = p_enabled;
 	_make_simulation_dirty(p_index);
 }
 
-bool IKModifier3D::is_end_bone_extended(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->extend_end_bone;
+bool SkeletonModifier3D::_ik_is_end_bone_extended(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), false);
+	return _ensure_ik_state()->settings[p_index]->extend_end_bone;
 }
 
-void IKModifier3D::set_end_bone_direction(int p_index, BoneDirection p_direction) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->end_bone_direction = p_direction;
+void SkeletonModifier3D::_ik_set_end_bone_direction(int p_index, BoneDirection p_direction) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->end_bone_direction = p_direction;
 	_make_simulation_dirty(p_index);
 }
 
-SkeletonModifier3D::BoneDirection IKModifier3D::get_end_bone_direction(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return settings[p_index]->end_bone_direction;
+SkeletonModifier3D::BoneDirection SkeletonModifier3D::_ik_get_end_bone_direction(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), BONE_DIRECTION_FROM_PARENT);
+	return _ensure_ik_state()->settings[p_index]->end_bone_direction;
 }
 
-void IKModifier3D::set_end_bone_length(int p_index, float p_length) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	float old = settings[p_index]->end_bone_length;
-	settings[p_index]->end_bone_length = p_length;
+void SkeletonModifier3D::_ik_set_end_bone_length(int p_index, float p_length) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	float old = _ensure_ik_state()->settings[p_index]->end_bone_length;
+	_ensure_ik_state()->settings[p_index]->end_bone_length = p_length;
 #ifdef TOOLS_ENABLED
-	_make_gizmo_dirty();
+	_ik_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
-	if (mutable_bone_axes && Math::is_zero_approx(old) == Math::is_zero_approx(p_length)) {
+	if (_ensure_ik_state()->mutable_bone_axes && Math::is_zero_approx(old) == Math::is_zero_approx(p_length)) {
 		return;
 	}
 	_make_simulation_dirty(p_index);
 }
 
-float IKModifier3D::get_end_bone_length(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index]->end_bone_length;
+float SkeletonModifier3D::_ik_get_end_bone_length(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), 0.0f);
+	return _ensure_ik_state()->settings[p_index]->end_bone_length;
 }
 
-void IKModifier3D::set_target_node(int p_index, const NodePath &p_target_node) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->target_node = p_target_node;
+void SkeletonModifier3D::set_target_node(int p_index, const NodePath &p_target_node) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->target_node = p_target_node;
 	update_configuration_warnings();
 }
 
-NodePath IKModifier3D::get_target_node(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return settings[p_index]->target_node;
+NodePath SkeletonModifier3D::get_target_node(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), NodePath());
+	return _ensure_ik_state()->settings[p_index]->target_node;
 }
 
-void IKModifier3D::set_pole_node(int p_index, const NodePath &p_pole_node) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->pole_node = p_pole_node;
+void SkeletonModifier3D::set_pole_node(int p_index, const NodePath &p_pole_node) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->pole_node = p_pole_node;
 	update_configuration_warnings();
 }
 
-NodePath IKModifier3D::get_pole_node(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return settings[p_index]->pole_node;
+NodePath SkeletonModifier3D::get_pole_node(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), NodePath());
+	return _ensure_ik_state()->settings[p_index]->pole_node;
 }
 
-void IKModifier3D::set_pole_direction(int p_index, SecondaryDirection p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->pole_direction = p_axis;
+void SkeletonModifier3D::set_pole_direction(int p_index, SecondaryDirection p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->pole_direction = p_axis;
 }
 
-SkeletonModifier3D::SecondaryDirection IKModifier3D::get_pole_direction(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), SECONDARY_DIRECTION_NONE);
-	return settings[p_index]->pole_direction;
+SkeletonModifier3D::SecondaryDirection SkeletonModifier3D::get_pole_direction(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), SECONDARY_DIRECTION_NONE);
+	return _ensure_ik_state()->settings[p_index]->pole_direction;
 }
 
-void IKModifier3D::set_pole_direction_vector(int p_index, const Vector3 &p_vector) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->pole_direction_vector = p_vector;
+void SkeletonModifier3D::set_pole_direction_vector(int p_index, const Vector3 &p_vector) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->pole_direction_vector = p_vector;
 }
 
-Vector3 IKModifier3D::get_pole_direction_vector(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	return settings[p_index]->get_pole_direction_vector();
+Vector3 SkeletonModifier3D::get_pole_direction_vector(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), Vector3());
+	return _ensure_ik_state()->settings[p_index]->get_pole_direction_vector();
 }
 
-bool IKModifier3D::is_valid(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	if (solver_type == SOLVER_TWO_BONE) {
-		return settings[p_index]->root_bone.second != -1 &&
-				settings[p_index]->middle_bone.second != -1 &&
-				settings[p_index]->is_two_bone_end_valid();
+bool SkeletonModifier3D::is_valid(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), false);
+	if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
+		return _ensure_ik_state()->settings[p_index]->root_bone.second != -1 &&
+				_ensure_ik_state()->settings[p_index]->middle_bone.second != -1 &&
+				_ensure_ik_state()->settings[p_index]->is_two_bone_end_valid();
 	}
-	return settings[p_index]->root_bone.second != -1 && settings[p_index]->end_bone.second != -1;
+	return _ensure_ik_state()->settings[p_index]->root_bone.second != -1 && _ensure_ik_state()->settings[p_index]->end_bone.second != -1;
 }
 
-void IKModifier3D::set_path_3d(int p_index, const NodePath &p_path_3d) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->path_3d = p_path_3d;
+void SkeletonModifier3D::set_path_3d(int p_index, const NodePath &p_path_3d) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->path_3d = p_path_3d;
 	update_configuration_warnings();
 }
 
-NodePath IKModifier3D::get_path_3d(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return settings[p_index]->path_3d;
+NodePath SkeletonModifier3D::get_path_3d(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), NodePath());
+	return _ensure_ik_state()->settings[p_index]->path_3d;
 }
 
-void IKModifier3D::set_tilt_enabled(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->tilt_enabled = p_enabled;
+void SkeletonModifier3D::set_tilt_enabled(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->tilt_enabled = p_enabled;
 }
 
-bool IKModifier3D::is_tilt_enabled(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->tilt_enabled;
+bool SkeletonModifier3D::is_tilt_enabled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), false);
+	return _ensure_ik_state()->settings[p_index]->tilt_enabled;
 }
 
-void IKModifier3D::set_tilt_fade_in(int p_index, int p_size) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->tilt_fade_in = p_size;
+void SkeletonModifier3D::set_tilt_fade_in(int p_index, int p_size) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->tilt_fade_in = p_size;
 }
 
-int IKModifier3D::get_tilt_fade_in(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->tilt_fade_in;
+int SkeletonModifier3D::get_tilt_fade_in(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	return _ensure_ik_state()->settings[p_index]->tilt_fade_in;
 }
 
-void IKModifier3D::set_tilt_fade_out(int p_index, int p_size) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->tilt_fade_out = p_size;
+void SkeletonModifier3D::set_tilt_fade_out(int p_index, int p_size) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	_ensure_ik_state()->settings[p_index]->tilt_fade_out = p_size;
 }
 
-int IKModifier3D::get_tilt_fade_out(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->tilt_fade_out;
+int SkeletonModifier3D::get_tilt_fade_out(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	return _ensure_ik_state()->settings[p_index]->tilt_fade_out;
 }
 
 // Individual joints.
 
-String IKModifier3D::get_joint_bone_name(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<BoneJoint> &joints = settings[p_index]->joints;
+String SkeletonModifier3D::_ik_get_joint_bone_name(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), String());
+	const LocalVector<BoneJoint> &joints = _ensure_ik_state()->settings[p_index]->joints;
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
 	return joints[p_joint].first;
 }
 
-int IKModifier3D::get_joint_bone(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<BoneJoint> &joints = settings[p_index]->joints;
+int SkeletonModifier3D::_ik_get_joint_bone(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), -1);
+	const LocalVector<BoneJoint> &joints = _ensure_ik_state()->settings[p_index]->joints;
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
 	return joints[p_joint].second;
 }
 
-void IKModifier3D::set_joint_count(int p_index, int p_count) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::_ik_set_joint_count(int p_index, int p_count) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
 	ERR_FAIL_COND(p_count < 0);
-	uint32_t old_size = settings[p_index]->joints.size();
-	settings[p_index]->joints.resize(p_count);
-	settings[p_index]->joint_settings.resize(p_count);
+	uint32_t old_size = _ensure_ik_state()->settings[p_index]->joints.size();
+	_ensure_ik_state()->settings[p_index]->joints.resize(p_count);
+	_ensure_ik_state()->settings[p_index]->joint_settings.resize(p_count);
 	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-		settings[p_index]->joints[i].second = -1;
-		settings[p_index]->joint_settings[i] = JointSetting(ROTATION_AXIS_ALL, Vector3(1, 0, 0));
+		_ensure_ik_state()->settings[p_index]->joints[i].second = -1;
+		_ensure_ik_state()->settings[p_index]->joint_settings[i] = JointSetting(ROTATION_AXIS_ALL, Vector3(1, 0, 0));
 	}
-	settings[p_index]->twists.resize(p_count);
-	settings[p_index]->chain_length_accum.resize(p_count);
+	_ensure_ik_state()->settings[p_index]->twists.resize(p_count);
+	_ensure_ik_state()->settings[p_index]->chain_length_accum.resize(p_count);
 	_make_simulation_dirty(p_index);
 }
 
-int IKModifier3D::get_joint_count(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->joints.size();
+int SkeletonModifier3D::_ik_get_joint_count(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), 0);
+	return _ensure_ik_state()->settings[p_index]->joints.size();
 }
 
-void IKModifier3D::set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	ERR_FAIL_INDEX(p_joint, (int)settings[p_index]->joint_settings.size());
-	settings[p_index]->joint_settings[p_joint].first = p_axis;
+void SkeletonModifier3D::_ik_set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	ERR_FAIL_INDEX(p_joint, (int)_ensure_ik_state()->settings[p_index]->joint_settings.size());
+	_ensure_ik_state()->settings[p_index]->joint_settings[p_joint].first = p_axis;
 	_make_simulation_dirty(p_index);
 }
 
-SkeletonModifier3D::RotationAxis IKModifier3D::get_joint_rotation_axis(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	const LocalVector<JointSetting> &js = settings[p_index]->joint_settings;
+SkeletonModifier3D::RotationAxis SkeletonModifier3D::_ik_get_joint_rotation_axis(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), ROTATION_AXIS_ALL);
+	const LocalVector<JointSetting> &js = _ensure_ik_state()->settings[p_index]->joint_settings;
 	ERR_FAIL_INDEX_V(p_joint, (int)js.size(), ROTATION_AXIS_ALL);
 	return js[p_joint].first;
 }
 
-void IKModifier3D::set_joint_rotation_axis_vector(int p_index, int p_joint, const Vector3 &p_vector) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	ERR_FAIL_INDEX(p_joint, (int)settings[p_index]->joint_settings.size());
-	settings[p_index]->joint_settings[p_joint].second = p_vector;
+void SkeletonModifier3D::set_joint_rotation_axis_vector(int p_index, int p_joint, const Vector3 &p_vector) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	ERR_FAIL_INDEX(p_joint, (int)_ensure_ik_state()->settings[p_index]->joint_settings.size());
+	_ensure_ik_state()->settings[p_index]->joint_settings[p_joint].second = p_vector;
 	_make_simulation_dirty(p_index);
 }
 
-Vector3 IKModifier3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	const LocalVector<JointSetting> &js = settings[p_index]->joint_settings;
+Vector3 SkeletonModifier3D::_ik_get_joint_rotation_axis_vector(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), Vector3());
+	const LocalVector<JointSetting> &js = _ensure_ik_state()->settings[p_index]->joint_settings;
 	ERR_FAIL_INDEX_V(p_joint, (int)js.size(), Vector3());
 	return _js_get_rotation_axis_vector(js[p_joint]);
 }
 
-Quaternion IKModifier3D::get_local_pose_rotation(Skeleton3D *p_skeleton, int p_bone, const Quaternion &p_global_pose_rotation) {
-	int parent = p_skeleton->get_bone_parent(p_bone);
-	if (parent < 0) {
-		return p_global_pose_rotation;
-	}
-	return p_skeleton->get_bone_global_pose(parent).basis.get_rotation_quaternion().inverse() * p_global_pose_rotation;
-}
-
-Vector3 IKModifier3D::get_bone_axis(Skeleton3D *p_skeleton, int p_end_bone, BoneDirection p_direction, bool p_mutable_bone_axes) {
+Vector3 SkeletonModifier3D::get_bone_axis(Skeleton3D *p_skeleton, int p_end_bone, BoneDirection p_direction, bool p_mutable_bone_axes) {
 	if (!p_skeleton || !p_skeleton->is_inside_tree()) {
 		return Vector3();
 	}
@@ -1250,7 +1139,7 @@ Vector3 IKModifier3D::get_bone_axis(Skeleton3D *p_skeleton, int p_end_bone, Bone
 }
 
 #ifdef TOOLS_ENABLED
-Transform3D IKModifier3D::get_bone_global_rest_mutable(Skeleton3D *p_skeleton, int p_bone) {
+Transform3D SkeletonModifier3D::get_bone_global_rest_mutable(Skeleton3D *p_skeleton, int p_bone) {
 	int current = p_bone;
 	Transform3D accum;
 	int parent = p_skeleton->get_bone_parent(current);
@@ -1263,14 +1152,14 @@ Transform3D IKModifier3D::get_bone_global_rest_mutable(Skeleton3D *p_skeleton, i
 	return accum;
 }
 
-Transform3D IKModifier3D::get_chain_root_global_rest(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Transform3D());
-	return settings[p_index]->root_global_rest;
+Transform3D SkeletonModifier3D::get_chain_root_global_rest(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), Transform3D());
+	return _ensure_ik_state()->settings[p_index]->root_global_rest;
 }
 
-Vector3 IKModifier3D::get_bone_vector(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	const LocalVector<IKModifier3DSolverInfo *> &infos = settings[p_index]->solver_info_list;
+Vector3 SkeletonModifier3D::get_bone_vector(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_ik_state()->settings.size(), Vector3());
+	const LocalVector<IKModifier3DSolverInfo *> &infos = _ensure_ik_state()->settings[p_index]->solver_info_list;
 	ERR_FAIL_INDEX_V(p_joint, (int)infos.size(), Vector3());
 	if (!infos[p_joint]) {
 		return Vector3();
@@ -1281,17 +1170,19 @@ Vector3 IKModifier3D::get_bone_vector(int p_index, int p_joint) const {
 
 // Internal lifecycle & validation.
 
-void IKModifier3D::_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+void SkeletonModifier3D::_ik_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+	(void)p_old;
+	(void)p_new;
 	_make_all_joints_dirty();
 }
 
-void IKModifier3D::_validate_bone_names() {
+void SkeletonModifier3D::_ik_validate_bone_names() {
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
 	}
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		ChainSetting *s = settings[i];
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+		ChainSetting *s = _ensure_ik_state()->settings[i];
 		if (!s->root_bone.first.is_empty()) {
 			s->root_bone.second = sk->find_bone(s->root_bone.first);
 		}
@@ -1305,21 +1196,21 @@ void IKModifier3D::_validate_bone_names() {
 	}
 }
 
-void IKModifier3D::_make_all_joints_dirty() {
-	for (uint32_t i = 0; i < settings.size(); i++) {
+void SkeletonModifier3D::_make_all_joints_dirty() {
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
 		_update_joints(i);
 	}
 }
 
-void IKModifier3D::_update_joints(int p_index) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	ChainSetting *s = settings[p_index];
+void SkeletonModifier3D::_update_joints(int p_index) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_ik_state()->settings.size());
+	ChainSetting *s = _ensure_ik_state()->settings[p_index];
 	Skeleton3D *sk = get_skeleton();
 	if (!sk || s->root_bone.second < 0 || s->end_bone.second < 0) {
 		_make_simulation_dirty(p_index);
 		return;
 	}
-	if (solver_type != SOLVER_TWO_BONE) {
+	if (_ensure_ik_state()->solver_type != SOLVER_TWO_BONE) {
 		LocalVector<int> chain_bones;
 		int cur = s->end_bone.second;
 		while (cur >= 0) {
@@ -1343,8 +1234,8 @@ void IKModifier3D::_update_joints(int p_index) {
 	_make_simulation_dirty(p_index);
 }
 
-void IKModifier3D::_clear_joints(int p_index) {
-	ChainSetting *setting = settings[p_index];
+void SkeletonModifier3D::_clear_joints(int p_index) {
+	ChainSetting *setting = _ensure_ik_state()->settings[p_index];
 	if (!setting) {
 		return;
 	}
@@ -1352,43 +1243,43 @@ void IKModifier3D::_clear_joints(int p_index) {
 	setting->root_pos = Vector3();
 	setting->mid_pos = Vector3();
 	setting->end_pos = Vector3();
-	if (solver_type != SOLVER_TWO_BONE) {
+	if (_ensure_ik_state()->solver_type != SOLVER_TWO_BONE) {
 		setting->solver_info_list.resize_initialized(setting->joints.size());
 	}
 }
 
-void IKModifier3D::_make_simulation_dirty(int p_index) {
-	ChainSetting *setting = settings[p_index];
+void SkeletonModifier3D::_make_simulation_dirty(int p_index) {
+	ChainSetting *setting = _ensure_ik_state()->settings[p_index];
 	if (!setting) {
 		return;
 	}
 	setting->simulation_dirty = true;
 #ifdef TOOLS_ENABLED
-	if (!mutable_bone_axes) {
+	if (!_ensure_ik_state()->mutable_bone_axes) {
 		_make_gizmo_dirty();
 	}
 #endif // TOOLS_ENABLED
 }
 
-void IKModifier3D::_validate_axes(Skeleton3D *p_skeleton) const {
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		for (uint32_t j = 0; j < settings[i]->joints.size(); j++) {
+void SkeletonModifier3D::_validate_axes(Skeleton3D *p_skeleton) const {
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+		for (uint32_t j = 0; j < _ensure_ik_state()->settings[i]->joints.size(); j++) {
 			_validate_axis(p_skeleton, i, j);
 		}
 	}
 }
 
-void IKModifier3D::_validate_axis(Skeleton3D *p_skeleton, int p_index, int p_joint) const {
-	RotationAxis axis = settings[p_index]->joint_settings[p_joint].first;
+void SkeletonModifier3D::_validate_axis(Skeleton3D *p_skeleton, int p_index, int p_joint) const {
+	RotationAxis axis = _ensure_ik_state()->settings[p_index]->joint_settings[p_joint].first;
 	if (axis == ROTATION_AXIS_ALL) {
 		return;
 	}
 	Vector3 rot = get_joint_rotation_axis_vector(p_index, p_joint).normalized();
 	Vector3 fwd;
-	if (p_joint < (int)settings[p_index]->joints.size() - 1) {
-		fwd = p_skeleton->get_bone_rest(settings[p_index]->joints[p_joint + 1].second).origin;
-	} else if (settings[p_index]->extend_end_bone) {
-		fwd = IKModifier3D::get_bone_axis(p_skeleton, settings[p_index]->end_bone.second, settings[p_index]->end_bone_direction, mutable_bone_axes);
+	if (p_joint < (int)_ensure_ik_state()->settings[p_index]->joints.size() - 1) {
+		fwd = p_skeleton->get_bone_rest(_ensure_ik_state()->settings[p_index]->joints[p_joint + 1].second).origin;
+	} else if (_ensure_ik_state()->settings[p_index]->extend_end_bone) {
+		fwd = SkeletonModifier3D::get_bone_axis(p_skeleton, _ensure_ik_state()->settings[p_index]->end_bone.second, _ensure_ik_state()->settings[p_index]->end_bone_direction, _ensure_ik_state()->mutable_bone_axes);
 		if (fwd.is_zero_approx()) {
 			return;
 		}
@@ -1399,21 +1290,21 @@ void IKModifier3D::_validate_axis(Skeleton3D *p_skeleton, int p_index, int p_joi
 	}
 }
 
-void IKModifier3D::_validate_pole_directions(Skeleton3D *p_skeleton) const {
-	for (uint32_t i = 0; i < settings.size(); i++) {
+void SkeletonModifier3D::_validate_pole_directions(Skeleton3D *p_skeleton) const {
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
 		_validate_pole_direction(p_skeleton, i);
 	}
 }
 
-void IKModifier3D::_validate_pole_direction(Skeleton3D *p_skeleton, int p_index) const {
-	ChainSetting *setting = settings[p_index];
+void SkeletonModifier3D::_validate_pole_direction(Skeleton3D *p_skeleton, int p_index) const {
+	ChainSetting *setting = _ensure_ik_state()->settings[p_index];
 	SecondaryDirection dir = setting->pole_direction;
 	if (!is_valid(p_index) || dir == SECONDARY_DIRECTION_NONE) {
 		return;
 	}
 	Vector3 kv = get_pole_direction_vector(p_index).normalized();
 	int valid_end_bone = setting->get_two_bone_end_bone();
-	Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, valid_end_bone, setting->end_bone_direction, mutable_bone_axes);
+	Vector3 axis = SkeletonModifier3D::get_bone_axis(p_skeleton, valid_end_bone, setting->end_bone_direction, _ensure_ik_state()->mutable_bone_axes);
 	Vector3 global_rest_origin;
 	if (setting->extend_end_bone && setting->end_bone_length > 0 && !axis.is_zero_approx()) {
 		global_rest_origin = p_skeleton->get_bone_global_rest(valid_end_bone).xform(axis * setting->end_bone_length);
@@ -1430,8 +1321,8 @@ void IKModifier3D::_validate_pole_direction(Skeleton3D *p_skeleton, int p_index)
 	}
 }
 
-Transform3D IKModifier3D::_get_two_bone_global_rest(Skeleton3D *p_skeleton, int p_bone, int p_root) const {
-	if (!mutable_bone_axes) {
+Transform3D SkeletonModifier3D::_get_two_bone_global_rest(Skeleton3D *p_skeleton, int p_bone, int p_root) const {
+	if (!_ensure_ik_state()->mutable_bone_axes) {
 		return p_skeleton->get_bone_global_rest(p_bone);
 	}
 	Transform3D tr = p_skeleton->get_bone_global_rest(p_root);
@@ -1447,16 +1338,16 @@ Transform3D IKModifier3D::_get_two_bone_global_rest(Skeleton3D *p_skeleton, int 
 	return tr;
 }
 
-void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
-	ChainSetting *setting = settings[p_index];
+void SkeletonModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
+	ChainSetting *setting = _ensure_ik_state()->settings[p_index];
 	if (!setting) {
 		return;
 	}
-	cached_space = p_skeleton->get_global_transform_interpolated();
+	_ensure_ik_state()->cached_space = p_skeleton->get_global_transform_interpolated();
 
-	if (solver_type == SOLVER_TWO_BONE) {
+	if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
 		if (!setting->simulation_dirty) {
-			if (mutable_bone_axes) {
+			if (_ensure_ik_state()->mutable_bone_axes) {
 				_update_bone_axis(p_skeleton, p_index);
 			}
 			return;
@@ -1470,9 +1361,9 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 		return;
 	}
 
-	if (solver_type == SOLVER_SPLINE) {
+	if (_ensure_ik_state()->solver_type == SOLVER_SPLINE) {
 		if (!setting->simulation_dirty) {
-			if (mutable_bone_axes) {
+			if (_ensure_ik_state()->mutable_bone_axes) {
 				_update_bone_axis(p_skeleton, p_index);
 			}
 			return;
@@ -1485,7 +1376,7 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 			setting->chain.push_back(p_skeleton->get_bone_global_pose(setting->joints[i].second).origin);
 			bool last = i == setting->joints.size() - 1;
 			if (last && extends_end) {
-				Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, mutable_bone_axes);
+				Vector3 axis = SkeletonModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, _ensure_ik_state()->mutable_bone_axes);
 				if (axis.is_zero_approx()) {
 					setting->chain_length_accum[i] = accum;
 					continue;
@@ -1509,7 +1400,7 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 			}
 			setting->chain_length_accum[i] = accum;
 		}
-		if (mutable_bone_axes) {
+		if (_ensure_ik_state()->mutable_bone_axes) {
 			_update_bone_axis(p_skeleton, p_index);
 #ifdef TOOLS_ENABLED
 		} else {
@@ -1524,13 +1415,13 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 	// Iterative solvers (CCD, FABRIK, Jacobian).
 	if (setting->simulation_dirty) {
 		_clear_joints(p_index);
-		setting->init_iterate_joints(p_skeleton, mutable_bone_axes);
+		setting->init_iterate_joints(p_skeleton, _ensure_ik_state()->mutable_bone_axes);
 		setting->simulation_dirty = false;
-	} else if (deterministic) {
-		setting->init_iterate_joints(p_skeleton, mutable_bone_axes);
+	} else if (_ensure_ik_state()->deterministic) {
+		setting->init_iterate_joints(p_skeleton, _ensure_ik_state()->mutable_bone_axes);
 	}
 
-	if (mutable_bone_axes) {
+	if (_ensure_ik_state()->mutable_bone_axes) {
 #ifdef TOOLS_ENABLED
 		_update_mutable_info();
 #endif // TOOLS_ENABLED
@@ -1539,13 +1430,13 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 	setting->simulated = false;
 }
 
-void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
-	ChainSetting *setting = settings[p_index];
+void SkeletonModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
+	ChainSetting *setting = _ensure_ik_state()->settings[p_index];
 	if (!setting) {
 		return;
 	}
 
-	if (solver_type == SOLVER_TWO_BONE) {
+	if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
 		if (!setting->mid_joint_solver_info) {
 			setting->mid_joint_solver_info = memnew(IKModifier3DSolverInfo);
 		}
@@ -1553,7 +1444,7 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 			setting->root_joint_solver_info = memnew(IKModifier3DSolverInfo);
 		}
 		int valid_end_bone = setting->get_two_bone_end_bone();
-		Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, valid_end_bone, setting->end_bone_direction, mutable_bone_axes);
+		Vector3 axis = SkeletonModifier3D::get_bone_axis(p_skeleton, valid_end_bone, setting->end_bone_direction, _ensure_ik_state()->mutable_bone_axes);
 		Vector3 global_rest_origin;
 		if (setting->extend_end_bone && setting->end_bone_length > 0 && !axis.is_zero_approx()) {
 			setting->end_pos = p_skeleton->get_bone_global_pose(valid_end_bone).xform(axis * setting->end_bone_length);
@@ -1606,17 +1497,17 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 			continue;
 		}
 		if (use_rot_axis) {
-			tuple_get<5>(*(solver_info_list[j])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
+			tuple_get<5>(*(solver_info_list[j])) = snap_vector_to_plane(SkeletonModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
 		} else {
 			tuple_get<5>(*(solver_info_list[j])) = axis.normalized();
 		}
 		tuple_get<6>(*(solver_info_list[j])) = axis.length();
 	}
 	if (setting->extend_end_bone && len >= 0 && solver_info_list[len]) {
-		Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, mutable_bone_axes);
+		Vector3 axis = SkeletonModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, _ensure_ik_state()->mutable_bone_axes);
 		if (!axis.is_zero_approx()) {
 			if (use_rot_axis) {
-				tuple_get<5>(*(solver_info_list[len])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
+				tuple_get<5>(*(solver_info_list[len])) = snap_vector_to_plane(SkeletonModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
 			} else {
 				tuple_get<5>(*(solver_info_list[len])) = axis.normalized();
 			}
@@ -1625,7 +1516,7 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 	}
 }
 
-void IKModifier3D::_process_modification(double p_delta) {
+void SkeletonModifier3D::_ik_process_modification(double p_delta) {
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
@@ -1633,16 +1524,16 @@ void IKModifier3D::_process_modification(double p_delta) {
 	_process_ik(sk, p_delta);
 }
 
-void IKModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
+void SkeletonModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
 	Transform3D skel_inv = p_skeleton->get_global_transform_interpolated().affine_inverse();
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		ChainSetting *setting = settings[i];
+	for (uint32_t i = 0; i < _ensure_ik_state()->settings.size(); i++) {
+		ChainSetting *setting = _ensure_ik_state()->settings[i];
 		if (!setting) {
 			continue;
 		}
 		_init_joints(p_skeleton, i);
 
-		if (solver_type == SOLVER_TWO_BONE) {
+		if (_ensure_ik_state()->solver_type == SOLVER_TWO_BONE) {
 			if (!setting->is_two_bone_valid()) {
 				continue;
 			}
@@ -1657,7 +1548,7 @@ void IKModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
 				pole_dest = skel_inv.xform(pole->get_global_transform_interpolated().origin);
 			}
 			_process_two_bone_joints(p_delta, p_skeleton, setting, dest, pole_dest);
-		} else if (solver_type == SOLVER_SPLINE) {
+		} else if (_ensure_ik_state()->solver_type == SOLVER_SPLINE) {
 			Path3D *path = node_as_path_3d(get_node_or_null(setting->path_3d));
 			if (!path || path->get_curve().is_null() || path->get_curve()->get_point_count() == 0) {
 				continue;
@@ -1678,7 +1569,7 @@ void IKModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
 	}
 }
 
-void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
+void SkeletonModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
 	double distance_to_target_sq = INFINITY;
 	int iteration_count = 0;
 
@@ -1686,8 +1577,8 @@ void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleto
 		distance_to_target_sq = p_setting->chain[p_setting->chain.size() - 1].distance_squared_to(p_destination);
 	}
 
-	while (distance_to_target_sq > min_distance_squared && iteration_count < max_iterations) {
-		switch (solver_type) {
+	while (distance_to_target_sq > _ensure_ik_state()->min_distance_squared && iteration_count < _ensure_ik_state()->max_iterations) {
+		switch (_ensure_ik_state()->solver_type) {
 			case SOLVER_CCD:
 				_solve_ccd_iteration(p_skeleton, p_setting, p_destination);
 				break;
@@ -1700,7 +1591,7 @@ void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleto
 			default:
 				break;
 		}
-		p_setting->cache_iterate_joint_rotations(p_skeleton, angular_delta_limit);
+		p_setting->cache_iterate_joint_rotations(p_skeleton, _ensure_ik_state()->angular_delta_limit);
 		distance_to_target_sq = p_setting->chain[p_setting->chain.size() - 1].distance_squared_to(p_destination);
 		iteration_count++;
 	}
@@ -1716,7 +1607,7 @@ void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleto
 	p_setting->simulated = true;
 }
 
-void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
+void SkeletonModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
 	int joint_size = (int)p_setting->joints.size();
 	int chain_size = (int)p_setting->chain.size();
 
@@ -1744,13 +1635,13 @@ void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_
 			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, current_head + to_rot.xform(to_tail));
 
 			if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + SkeletonModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 			}
 		}
 	}
 }
 
-void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
+void SkeletonModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
 	int joint_size = (int)p_setting->joints.size();
 
 	// Backwards.
@@ -1771,7 +1662,7 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 		p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, limit_length(p_setting->chain[TAIL], p_setting->chain[HEAD], tuple_get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[HEAD] - p_setting->chain[TAIL]));
+			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + SkeletonModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[HEAD] - p_setting->chain[TAIL]));
 		}
 	}
 
@@ -1793,12 +1684,12 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 		p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[TAIL], tuple_get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + SkeletonModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], tuple_get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 		}
 	}
 }
 
-void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
+void SkeletonModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination) {
 	int joint_size = (int)p_setting->joints.size();
 	int chain_size = (int)p_setting->chain.size();
 
@@ -1820,7 +1711,7 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 			continue;
 		}
 
-		Quaternion to_rot = Quaternion(axis.normalized(), MIN(axis.length() / MAX(CMP_EPSILON, head_to_effector.length_squared()), angular_delta_limit));
+		Quaternion to_rot = Quaternion(axis.normalized(), MIN(axis.length() / MAX(CMP_EPSILON, head_to_effector.length_squared()), _ensure_ik_state()->angular_delta_limit));
 
 		for (int j = TAIL; j < chain_size; j++) {
 			Vector3 to_tail = p_setting->chain[j] - current_head;
@@ -1828,13 +1719,13 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 
 			int k = j - 1;
 			if (p_setting->joint_settings[k].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], tuple_get<3>(*(solver_info)), p_setting->chain[j] - p_setting->chain[k]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + SkeletonModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], tuple_get<3>(*(solver_info)), p_setting->chain[j] - p_setting->chain[k]));
 			}
 		}
 	}
 }
 
-void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, Ref<Curve3D> p_curve, const Transform3D &p_curve_space) {
+void SkeletonModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, Ref<Curve3D> p_curve, const Transform3D &p_curve_space) {
 	if (p_setting->solver_info_list.is_empty()) {
 		return;
 	}
@@ -1993,7 +1884,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 	}
 }
 
-void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination, const Vector3 &p_pole_destination) {
+void SkeletonModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skeleton, ChainSetting *p_setting, const Vector3 &p_destination, const Vector3 &p_pole_destination) {
 	Vector3 destination = p_destination;
 	p_setting->root_pos = p_skeleton->get_bone_global_pose(p_setting->root_bone.second).origin;
 	Vector3 root_to_destination = destination - p_setting->root_pos;
@@ -3225,212 +3116,180 @@ class Skeleton3D;
 	data from an XRTracker instance.
  */
 
-class XRBodyModifier3D final : public SkeletonModifier3D {
-public:
-	enum TargetMode {
-		TARGET_BODY,
-		TARGET_HAND,
-	};
-
-	enum BodyUpdate {
-		BODY_UPDATE_UPPER_BODY = 1,
-		BODY_UPDATE_LOWER_BODY = 2,
-		BODY_UPDATE_HANDS = 4,
-	};
-
-	enum BoneUpdate {
-		BONE_UPDATE_FULL,
-		BONE_UPDATE_ROTATION_ONLY,
-		BONE_UPDATE_MAX,
-	};
-
-	XRBodyModifier3D(TargetMode p_mode = TARGET_BODY);
-
-	void set_target_mode(TargetMode p_mode);
-	TargetMode get_target_mode() const { return target_mode; }
-
-	void set_tracker_name(const String &p_tracker_name);
-	String get_tracker_name() const;
-
-	void set_body_tracker(const String &p_tracker_name);
-	String get_body_tracker() const;
-
-	void set_hand_tracker(const String &p_tracker_name);
-	String get_hand_tracker() const;
-
-	void set_body_update(uint32_t p_body_update);
-	uint32_t get_body_update() const;
-
-	void set_bone_update(BoneUpdate p_bone_update);
-	BoneUpdate get_bone_update() const;
-
-	virtual PackedStringArray get_configuration_warnings() const override;
-
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(XRBodyModifier3D, SkeletonModifier3D)
-
-protected:
-	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
-	virtual void _process_modification(double p_delta) override;
-
-private:
+struct XRBodyModifier3DState {
 	using JointData = Pair<int, int>;
 
-	TargetMode target_mode = TARGET_BODY;
+	SkeletonModifier3DEnums::TargetMode target_mode = SkeletonModifier3DEnums::TARGET_BODY;
 	String tracker_name = "/user/body_tracker";
-	uint32_t body_update = BODY_UPDATE_UPPER_BODY | BODY_UPDATE_LOWER_BODY | BODY_UPDATE_HANDS;
-	BoneUpdate bone_update = BONE_UPDATE_FULL;
+	uint32_t body_update = SkeletonModifier3DEnums::BODY_UPDATE_UPPER_BODY | SkeletonModifier3DEnums::BODY_UPDATE_LOWER_BODY | SkeletonModifier3DEnums::BODY_UPDATE_HANDS;
+	SkeletonModifier3DEnums::BoneUpdate bone_update = SkeletonModifier3DEnums::BONE_UPDATE_FULL;
 	JointData body_joints[XRTracker::JOINT_MAX];
 	JointData hand_joints[XRTracker::HAND_JOINT_MAX];
 
 	bool has_stored_previous_transforms = false;
 	Vector<Transform3D> previous_relative_transforms;
-
-	void _get_joint_data();
-	void _get_body_joint_data();
-	void _get_hand_joint_data();
-	void _process_body_modification(Skeleton3D *p_skeleton);
-	void _process_hand_modification(Skeleton3D *p_skeleton);
-	void _tracker_changed(const String &p_tracker_name, XRServer::TrackerType p_tracker_type);
 };
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
-XRBodyModifier3D::XRBodyModifier3D(TargetMode p_mode) :
-		target_mode(p_mode) {
-	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
-		body_joints[i] = JointData(-1, -1);
+XRBodyModifier3DState *SkeletonModifier3D::_ensure_xr_body_state() const {
+	if (!xr_state) {
+		xr_state = memnew(XRBodyModifier3DState);
 	}
-	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
-		hand_joints[i] = JointData(-1, -1);
-	}
-	if (p_mode == TARGET_HAND) {
-		tracker_name = "/user/hand_tracker/left";
-	} else {
-		tracker_name = "/user/body_tracker";
+	return xr_state;
+}
+
+void SkeletonModifier3D::_xr_cleanup() {
+	if (xr_state) {
+		memdelete(xr_state);
+		xr_state = nullptr;
 	}
 }
 
-void XRBodyModifier3D::set_target_mode(TargetMode p_mode) {
-	if (target_mode == p_mode) {
+SkeletonModifier3D::SkeletonModifier3D(TargetMode p_mode) {
+	mod.kind = MODIFIER_XR_BODY;
+	XRBodyModifier3DState *xs = _ensure_xr_body_state();
+	xs->target_mode = p_mode;
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		xs->body_joints[i] = JointData(-1, -1);
+	}
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		xs->hand_joints[i] = JointData(-1, -1);
+	}
+	if (p_mode == TARGET_HAND) {
+		xs->tracker_name = "/user/hand_tracker/left";
+	} else {
+		xs->tracker_name = "/user/body_tracker";
+	}
+}
+
+SkeletonModifier3D::TargetMode SkeletonModifier3D::get_target_mode() const {
+	return _ensure_xr_body_state()->target_mode;
+}
+
+void SkeletonModifier3D::set_target_mode(TargetMode p_mode) {
+	if (_ensure_xr_body_state()->target_mode == p_mode) {
 		return;
 	}
-	target_mode = p_mode;
-	if (target_mode == TARGET_HAND && tracker_name == "/user/body_tracker") {
-		tracker_name = "/user/hand_tracker/left";
-	} else if (target_mode == TARGET_BODY && tracker_name.begins_with("/user/hand_tracker")) {
-		tracker_name = "/user/body_tracker";
+	_ensure_xr_body_state()->target_mode = p_mode;
+	if (_ensure_xr_body_state()->target_mode == TARGET_HAND && _ensure_xr_body_state()->tracker_name == "/user/body_tracker") {
+		_ensure_xr_body_state()->tracker_name = "/user/hand_tracker/left";
+	} else if (_ensure_xr_body_state()->target_mode == TARGET_BODY && _ensure_xr_body_state()->tracker_name.begins_with("/user/hand_tracker")) {
+		_ensure_xr_body_state()->tracker_name = "/user/body_tracker";
 	}
-	has_stored_previous_transforms = false;
-	previous_relative_transforms.clear();
+	_ensure_xr_body_state()->has_stored_previous_transforms = false;
+	_ensure_xr_body_state()->previous_relative_transforms.clear();
 	if (is_inside_tree()) {
 		_get_joint_data();
 	}
 	update_configuration_warnings();
 }
 
-void XRBodyModifier3D::set_tracker_name(const String &p_tracker_name) {
-	tracker_name = p_tracker_name;
+void SkeletonModifier3D::set_tracker_name(const String &p_tracker_name) {
+	_ensure_xr_body_state()->tracker_name = p_tracker_name;
 	if (is_inside_tree()) {
 		_get_joint_data();
 	}
 }
 
-String XRBodyModifier3D::get_tracker_name() const {
-	return tracker_name;
+String SkeletonModifier3D::get_tracker_name() const {
+	return _ensure_xr_body_state()->tracker_name;
 }
 
-void XRBodyModifier3D::set_body_tracker(const String &p_tracker_name) {
+void SkeletonModifier3D::set_body_tracker(const String &p_tracker_name) {
 	set_tracker_name(p_tracker_name);
 }
 
-String XRBodyModifier3D::get_body_tracker() const {
-	return tracker_name;
+String SkeletonModifier3D::get_body_tracker() const {
+	return _ensure_xr_body_state()->tracker_name;
 }
 
-void XRBodyModifier3D::set_hand_tracker(const String &p_tracker_name) {
+void SkeletonModifier3D::set_hand_tracker(const String &p_tracker_name) {
 	set_tracker_name(p_tracker_name);
 }
 
-String XRBodyModifier3D::get_hand_tracker() const {
-	return tracker_name;
+String SkeletonModifier3D::get_hand_tracker() const {
+	return _ensure_xr_body_state()->tracker_name;
 }
 
-void XRBodyModifier3D::set_body_update(uint32_t p_body_update) {
-	body_update = p_body_update;
+void SkeletonModifier3D::set_body_update(uint32_t p_body_update) {
+	_ensure_xr_body_state()->body_update = p_body_update;
 	if (is_inside_tree()) {
 		_get_joint_data();
 	}
 }
 
-uint32_t XRBodyModifier3D::get_body_update() const {
-	return body_update;
+uint32_t SkeletonModifier3D::get_body_update() const {
+	return _ensure_xr_body_state()->body_update;
 }
 
-void XRBodyModifier3D::set_bone_update(BoneUpdate p_bone_update) {
+void SkeletonModifier3D::set_bone_update(BoneUpdate p_bone_update) {
 	ERR_FAIL_INDEX(p_bone_update, BONE_UPDATE_MAX);
-	bone_update = p_bone_update;
+	_ensure_xr_body_state()->bone_update = p_bone_update;
 }
 
-XRBodyModifier3D::BoneUpdate XRBodyModifier3D::get_bone_update() const {
-	return bone_update;
+SkeletonModifier3D::BoneUpdate SkeletonModifier3D::get_bone_update() const {
+	return _ensure_xr_body_state()->bone_update;
 }
 
-PackedStringArray XRBodyModifier3D::get_configuration_warnings() const {
-	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
-	if (tracker_name.is_empty()) {
+PackedStringArray SkeletonModifier3D::_xr_get_configuration_warnings() const {
+	PackedStringArray warnings;
+	if (_ensure_xr_body_state()->tracker_name.is_empty()) {
 		warnings.push_back(RTR("No XR tracker name specified."));
 	}
 	return warnings;
 }
 
-void XRBodyModifier3D::_notification(int p_what) {
+void SkeletonModifier3D::_xr_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			_get_joint_data();
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
-				body_joints[i].first = -1;
-				body_joints[i].second = -1;
+				_ensure_xr_body_state()->body_joints[i].first = -1;
+				_ensure_xr_body_state()->body_joints[i].second = -1;
 			}
 			for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
-				hand_joints[i].first = -1;
-				hand_joints[i].second = -1;
+				_ensure_xr_body_state()->hand_joints[i].first = -1;
+				_ensure_xr_body_state()->hand_joints[i].second = -1;
 			}
-			has_stored_previous_transforms = false;
-			previous_relative_transforms.clear();
+			_ensure_xr_body_state()->has_stored_previous_transforms = false;
+			_ensure_xr_body_state()->previous_relative_transforms.clear();
 		} break;
 		default:
 			break;
 	}
 }
 
-void XRBodyModifier3D::_tracker_changed(const String &p_tracker_name, XRServer::TrackerType p_tracker_type) {
-	if (tracker_name == p_tracker_name) {
+void SkeletonModifier3D::_tracker_changed(const String &p_tracker_name, int p_tracker_type) {
+	(void)p_tracker_type;
+	if (_ensure_xr_body_state()->tracker_name == p_tracker_name) {
 		_get_joint_data();
 	}
 }
 
-void XRBodyModifier3D::_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
-	has_stored_previous_transforms = false;
-	previous_relative_transforms.clear();
+void SkeletonModifier3D::_xr_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+	(void)p_old;
+	(void)p_new;
+	_ensure_xr_body_state()->has_stored_previous_transforms = false;
+	_ensure_xr_body_state()->previous_relative_transforms.clear();
 	_get_joint_data();
 }
 
-void XRBodyModifier3D::_get_joint_data() {
-	if (target_mode == TARGET_HAND) {
+void SkeletonModifier3D::_get_joint_data() {
+	if (_ensure_xr_body_state()->target_mode == TARGET_HAND) {
 		_get_hand_joint_data();
 	} else {
 		_get_body_joint_data();
 	}
 }
 
-void XRBodyModifier3D::_get_body_joint_data() {
+void SkeletonModifier3D::_get_body_joint_data() {
 	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
-		body_joints[i].first = -1;
-		body_joints[i].second = -1;
+		_ensure_xr_body_state()->body_joints[i].first = -1;
+		_ensure_xr_body_state()->body_joints[i].second = -1;
 	}
 
 	const Skeleton3D *skeleton = get_skeleton();
@@ -3540,7 +3399,7 @@ void XRBodyModifier3D::_get_body_joint_data() {
 
 	bones[XRTracker::JOINT_ROOT] = skeleton->find_bone(bone_names[XRTracker::JOINT_ROOT]);
 
-	if (body_update & BODY_UPDATE_UPPER_BODY) {
+	if (_ensure_xr_body_state()->body_update & BODY_UPDATE_UPPER_BODY) {
 		for (int i = XRTracker::JOINT_HIPS; i <= XRTracker::JOINT_RIGHT_LOWER_ARM; i++) {
 			bones[i] = skeleton->find_bone(bone_names[i]);
 		}
@@ -3551,7 +3410,7 @@ void XRBodyModifier3D::_get_body_joint_data() {
 		bones[XRTracker::JOINT_RIGHT_WRIST_TWIST] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_WRIST_TWIST]);
 	}
 
-	if (body_update & BODY_UPDATE_LOWER_BODY) {
+	if (_ensure_xr_body_state()->body_update & BODY_UPDATE_LOWER_BODY) {
 		for (int i = XRTracker::JOINT_LEFT_UPPER_LEG; i <= XRTracker::JOINT_RIGHT_TOES; i++) {
 			bones[i] = skeleton->find_bone(bone_names[i]);
 		}
@@ -3563,7 +3422,7 @@ void XRBodyModifier3D::_get_body_joint_data() {
 		bones[XRTracker::JOINT_RIGHT_MIDDLE_FOOT] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_MIDDLE_FOOT]);
 	}
 
-	if (body_update & BODY_UPDATE_HANDS) {
+	if (_ensure_xr_body_state()->body_update & BODY_UPDATE_HANDS) {
 		for (int i = XRTracker::JOINT_LEFT_HAND; i <= XRTracker::JOINT_RIGHT_PINKY_FINGER_TIP; i++) {
 			bones[i] = skeleton->find_bone(bone_names[i]);
 		}
@@ -3574,13 +3433,13 @@ void XRBodyModifier3D::_get_body_joint_data() {
 		if (b == -1) {
 			continue;
 		}
-		body_joints[i].first = b;
+		_ensure_xr_body_state()->body_joints[i].first = b;
 		int parent_bone = skeleton->get_bone_parent(b);
 		while (parent_bone != -1) {
 			bool found = false;
 			for (int j = 0; j < XRTracker::JOINT_MAX; j++) {
 				if (bones[j] == parent_bone) {
-					body_joints[i].second = j;
+					_ensure_xr_body_state()->body_joints[i].second = j;
 					found = true;
 					break;
 				}
@@ -3593,10 +3452,10 @@ void XRBodyModifier3D::_get_body_joint_data() {
 	}
 }
 
-void XRBodyModifier3D::_get_hand_joint_data() {
+void SkeletonModifier3D::_get_hand_joint_data() {
 	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
-		hand_joints[i].first = -1;
-		hand_joints[i].second = -1;
+		_ensure_xr_body_state()->hand_joints[i].first = -1;
+		_ensure_xr_body_state()->hand_joints[i].second = -1;
 	}
 
 	const Skeleton3D *skeleton = get_skeleton();
@@ -3662,7 +3521,7 @@ void XRBodyModifier3D::_get_hand_joint_data() {
 		"RightLittleTip",
 	};
 
-	const bool is_right = tracker_name.contains("right");
+	const bool is_right = _ensure_xr_body_state()->tracker_name.contains("right");
 	const char *const *names = is_right ? right_hand_names : left_hand_names;
 
 	int bones[XRTracker::HAND_JOINT_MAX];
@@ -3675,13 +3534,13 @@ void XRBodyModifier3D::_get_hand_joint_data() {
 		if (b == -1) {
 			continue;
 		}
-		hand_joints[i].first = b;
+		_ensure_xr_body_state()->hand_joints[i].first = b;
 		int parent_bone = skeleton->get_bone_parent(b);
 		while (parent_bone != -1) {
 			bool found = false;
 			for (int j = 0; j < XRTracker::HAND_JOINT_MAX; j++) {
 				if (bones[j] == parent_bone) {
-					hand_joints[i].second = j;
+					_ensure_xr_body_state()->hand_joints[i].second = j;
 					found = true;
 					break;
 				}
@@ -3694,21 +3553,22 @@ void XRBodyModifier3D::_get_hand_joint_data() {
 	}
 }
 
-void XRBodyModifier3D::_process_modification(double p_delta) {
+void SkeletonModifier3D::_xr_process_modification(double p_delta) {
+	(void)p_delta;
 	Skeleton3D *skeleton = get_skeleton();
 	if (!skeleton || !XRServer::is_initialized()) {
 		return;
 	}
 
-	if (target_mode == TARGET_HAND) {
+	if (_ensure_xr_body_state()->target_mode == TARGET_HAND) {
 		_process_hand_modification(skeleton);
 	} else {
 		_process_body_modification(skeleton);
 	}
 }
 
-void XRBodyModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
-	const Ref<XRTracker> tracker = XRServer::get_tracker(tracker_name);
+void SkeletonModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
+	const Ref<XRTracker> tracker = XRServer::get_tracker(_ensure_xr_body_state()->tracker_name);
 	if (tracker.is_null() || tracker->get_tracker_type() != XRServer::TRACKER_BODY || !tracker->get_has_tracking_data()) {
 		return;
 	}
@@ -3733,11 +3593,11 @@ void XRBodyModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
 	}
 
 	for (int joint = 0; joint < XRTracker::JOINT_MAX; joint++) {
-		const int b = body_joints[joint].first;
+		const int b = _ensure_xr_body_state()->body_joints[joint].first;
 		if (b == -1 || !valid[joint]) {
 			continue;
 		}
-		const int parent_joint = body_joints[joint].second;
+		const int parent_joint = _ensure_xr_body_state()->body_joints[joint].second;
 		Transform3D rel_transform;
 		if (parent_joint != -1 && valid[parent_joint]) {
 			rel_transform = inv_transforms[parent_joint] * transforms[joint];
@@ -3746,30 +3606,30 @@ void XRBodyModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
 		}
 
 		p_skeleton->set_bone_pose_rotation(b, Quaternion(rel_transform.basis));
-		if (bone_update == BONE_UPDATE_FULL) {
+		if (_ensure_xr_body_state()->bone_update == BONE_UPDATE_FULL) {
 			p_skeleton->set_bone_pose_position(b, rel_transform.origin);
 		}
 	}
 }
 
-void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
-	const Ref<XRTracker> tracker = XRServer::get_tracker(tracker_name);
+void SkeletonModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
+	const Ref<XRTracker> tracker = XRServer::get_tracker(_ensure_xr_body_state()->tracker_name);
 	if (tracker.is_null() || tracker->get_tracker_type() != XRServer::TRACKER_HAND) {
 		return;
 	}
 
 	if (!tracker->get_has_tracking_data()) {
-		if (!has_stored_previous_transforms) {
+		if (!_ensure_xr_body_state()->has_stored_previous_transforms) {
 			return;
 		}
 		for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
-			const int b = hand_joints[joint].first;
+			const int b = _ensure_xr_body_state()->hand_joints[joint].first;
 			if (b == -1) {
 				continue;
 			}
-			p_skeleton->set_bone_pose_rotation(b, Quaternion(previous_relative_transforms[joint].basis));
-			if (bone_update == BONE_UPDATE_FULL) {
-				p_skeleton->set_bone_pose_position(b, previous_relative_transforms[joint].origin);
+			p_skeleton->set_bone_pose_rotation(b, Quaternion(_ensure_xr_body_state()->previous_relative_transforms[joint].basis));
+			if (_ensure_xr_body_state()->bone_update == BONE_UPDATE_FULL) {
+				p_skeleton->set_bone_pose_position(b, _ensure_xr_body_state()->previous_relative_transforms[joint].origin);
 			}
 		}
 		return;
@@ -3780,7 +3640,7 @@ void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 	Transform3D inv_transforms[XRTracker::HAND_JOINT_MAX];
 	bool valid[XRTracker::HAND_JOINT_MAX] = {};
 
-	previous_relative_transforms.resize(XRTracker::HAND_JOINT_MAX);
+	_ensure_xr_body_state()->previous_relative_transforms.resize(XRTracker::HAND_JOINT_MAX);
 
 	for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
 		uint32_t flags = tracker->get_hand_joint_flags(static_cast<XRTracker::HandJoint>(joint));
@@ -3799,11 +3659,11 @@ void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 	const Transform3D skel_inv = p_skeleton->get_global_transform_interpolated().affine_inverse();
 
 	for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
-		const int b = hand_joints[joint].first;
+		const int b = _ensure_xr_body_state()->hand_joints[joint].first;
 		if (b == -1 || !valid[joint]) {
 			continue;
 		}
-		const int parent_joint = hand_joints[joint].second;
+		const int parent_joint = _ensure_xr_body_state()->hand_joints[joint].second;
 		Transform3D rel_transform;
 		if (parent_joint != -1 && valid[parent_joint]) {
 			rel_transform = inv_transforms[parent_joint] * transforms[joint];
@@ -3811,14 +3671,14 @@ void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 			rel_transform = skel_inv * transforms[joint];
 		}
 
-		previous_relative_transforms.write[joint] = rel_transform;
+		_ensure_xr_body_state()->previous_relative_transforms.write[joint] = rel_transform;
 		p_skeleton->set_bone_pose_rotation(b, Quaternion(rel_transform.basis));
-		if (bone_update == BONE_UPDATE_FULL) {
+		if (_ensure_xr_body_state()->bone_update == BONE_UPDATE_FULL) {
 			p_skeleton->set_bone_pose_position(b, rel_transform.origin);
 		}
 	}
 
-	has_stored_previous_transforms = true;
+	_ensure_xr_body_state()->has_stored_previous_transforms = true;
 }
 
 #include "servers/display/display_server.hh"

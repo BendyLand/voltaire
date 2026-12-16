@@ -133,21 +133,57 @@ inline constexpr bool is_zero_constructible_v<IPAddress> = true;
 #ifndef REF_H
 #define REF_H
 
+struct RefCount
+{
+	mutable Atomic<uint32_t> count{0};
+	mutable Atomic<uint32_t> init{0};
+};
+
+_FORCE_INLINE_ bool refcount_reference(const RefCount* p_rc)
+{
+	uint32_t c = p_rc->count.fetch_add(1, ATOMIC_MEM_RELAXED);
+	return c > 0 || p_rc->init.exchange(1, ATOMIC_MEM_ACQ_REL) == 0;
+}
+
+_FORCE_INLINE_ bool refcount_unreference(const RefCount* p_rc)
+{
+	return p_rc->count.fetch_sub(1, ATOMIC_MEM_ACQ_REL) == 1;
+}
+
+_FORCE_INLINE_ uint32_t refcount_get(const RefCount* p_rc)
+{
+	return p_rc->count.load(ATOMIC_MEM_RELAXED);
+}
+
+#define VOLTAIRE_REFCOUNT_BODY(m_type)                                                             \
+private:                                                                                           \
+	RefCount _ref_count_state;                                                                     \
+                                                                                                   \
+public:                                                                                            \
+	_FORCE_INLINE_ bool reference() const { return refcount_reference(&_ref_count_state); }        \
+	_FORCE_INLINE_ bool unreference() const                                                        \
+	{                                                                                              \
+		if (refcount_unreference(&_ref_count_state)) {                                             \
+			memdelete(const_cast<m_type*>(this));                                                  \
+			return true;                                                                           \
+		}                                                                                          \
+		return false;                                                                              \
+	}                                                                                              \
+	_FORCE_INLINE_ uint32_t get_reference_count() const                                            \
+	{                                                                                              \
+		return refcount_get(&_ref_count_state);                                                    \
+	}
+
 class RefCounted
 {
-	mutable Atomic<uint32_t> _ref_count{0};
-	mutable Atomic<uint32_t> _ref_count_init{0};
+	RefCount _ref_count_state;
 
 public:
-	_FORCE_INLINE_ bool reference() const
-	{
-		uint32_t count = _ref_count.fetch_add(1, ATOMIC_MEM_RELAXED);
-		return count > 0 || _ref_count_init.exchange(1, ATOMIC_MEM_ACQ_REL) == 0;
-	}
+	_FORCE_INLINE_ bool reference() const { return refcount_reference(&_ref_count_state); }
 
 	_FORCE_INLINE_ bool unreference() const
 	{
-		if (_ref_count.fetch_sub(1, ATOMIC_MEM_ACQ_REL) == 1) {
+		if (refcount_unreference(&_ref_count_state)) {
 			memdelete(const_cast<RefCounted*>(this));
 			return true;
 		}
@@ -156,7 +192,7 @@ public:
 
 	_FORCE_INLINE_ uint32_t get_reference_count() const
 	{
-		return _ref_count.load(ATOMIC_MEM_RELAXED);
+		return refcount_get(&_ref_count_state);
 	}
 
 	RefCounted() = default;

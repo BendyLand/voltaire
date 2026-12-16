@@ -7928,6 +7928,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 		"servers/rendering/platform_os_drivers.hh",
 		"servers/rendering/platform_mobile_win_drivers.hh",
 		"scene/main/scene_tree.hh",
+		"scene/main/scene_animation.hh",
 		"scene/main/scene_canvas_mesh.hh",
 		"scene/main/scene_nodes_2d_3d.hh",
 		"scene/main/scene_2d_3d_types.hh",

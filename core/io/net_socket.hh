@@ -46,8 +46,10 @@
 // NetSocket
 // ---------------------------------------------------------------------------
 
-class NetSocket final : public RefCounted
+class NetSocket final
 {
+	VOLTAIRE_REFCOUNT_BODY(NetSocket)
+
 public:
 	static Ref<NetSocket> (*_create)();
 	static Ref<NetSocket> create();
@@ -229,8 +231,10 @@ using NetSocketWinSock = NetSocket;
 // Cryptography & TLS
 // ---------------------------------------------------------------------------
 
-class HashingContext : public RefCounted
+class HashingContext
 {
+	VOLTAIRE_REFCOUNT_BODY(HashingContext)
+
 public:
 	enum HashType : int32_t
 	{
@@ -299,8 +303,10 @@ public:
 	~X509Certificate();
 };
 
-class TLSOptions : public RefCounted
+class TLSOptions
 {
+	VOLTAIRE_REFCOUNT_BODY(TLSOptions)
+
 private:
 	enum Mode
 	{
@@ -334,8 +340,10 @@ public:
 	bool is_unsafe_client() const { return mode == MODE_CLIENT_UNSAFE; }
 };
 
-class HMACContext : public RefCounted
+class HMACContext
 {
+	VOLTAIRE_REFCOUNT_BODY(HMACContext)
+
 private:
 	MbedTLSState* data = nullptr;
 
@@ -351,8 +359,10 @@ public:
 	~HMACContext();
 };
 
-class Crypto : public RefCounted
+class Crypto
 {
+	VOLTAIRE_REFCOUNT_BODY(Crypto)
+
 public:
 	static Crypto* create(bool p_notify_postinitialize = true);
 	static bool is_available();
@@ -446,8 +456,10 @@ namespace CryptoCore
 	Error decrypt_cfb(const uint8_t *p_src, uint8_t *r_dst, size_t p_length, const uint8_t *p_key, size_t p_key_length, const uint8_t p_iv[16]);
 } // namespace CryptoCore
 
-class AESContext : public RefCounted
+class AESContext
 {
+	VOLTAIRE_REFCOUNT_BODY(AESContext)
+
 public:
 	enum Mode : int32_t
 	{
@@ -500,8 +512,10 @@ template <int Tag> class SafeBinaryMutex;
 /*
  * Function-pointer dispatch table for loading resources of a specific format.
  */
-class ResourceFormatLoader final : public RefCounted
+class ResourceFormatLoader final
 {
+	VOLTAIRE_REFCOUNT_BODY(ResourceFormatLoader)
+
 public:
 	using CacheMode = ResourceLoaderConstants::CacheMode;
 	static constexpr CacheMode CACHE_MODE_IGNORE = ResourceLoaderConstants::CACHE_MODE_IGNORE;
@@ -628,8 +642,10 @@ public:
 		LOAD_THREAD_DISTRIBUTE,
 	};
 
-	struct LoadToken : public RefCounted
+	struct LoadToken
 	{
+		VOLTAIRE_REFCOUNT_BODY(LoadToken)
+
 		String local_path;
 		String user_path;
 		uint32_t user_rc = 0; // Having user RC implies regular RC incremented in one, until the
@@ -1346,8 +1362,10 @@ public:
 	void copy_internals_from(const Ref<Image>& p_image);
 };
 
-class ImageFormatLoader final : public RefCounted
+class ImageFormatLoader final
 {
+	VOLTAIRE_REFCOUNT_BODY(ImageFormatLoader)
+
 public:
 	enum LoaderFlags
 	{
@@ -1411,8 +1429,10 @@ namespace ImageLoader
 /*
  * Function-pointer dispatch table for saving resources in a specific format.
  */
-class ResourceFormatSaver final : public RefCounted
+class ResourceFormatSaver final
 {
+	VOLTAIRE_REFCOUNT_BODY(ResourceFormatSaver)
+
 public:
 	using SaveFn = Error (*)(const Ref<Resource>&, const String&, uint32_t);
 	using RecognizeFn = bool (*)(const Ref<Resource>&);
@@ -1704,8 +1724,10 @@ namespace ResourceFormatImporter
 /*
  * Tagged resource importer descriptor and format dispatch callbacks.
  */
-class ResourceImporter final : public RefCounted
+class ResourceImporter final
 {
+	VOLTAIRE_REFCOUNT_BODY(ResourceImporter)
+
 public:
 	enum BuiltinFormat
 	{
@@ -1977,8 +1999,10 @@ Vector<float> vector3_to_float32_array(const Vector3* p_vecs, size_t p_count);
 // ConfigFile, PList, JSON & XMLParser
 // ---------------------------------------------------------------------------
 
-class ConfigFile : public RefCounted
+class ConfigFile
 {
+	VOLTAIRE_REFCOUNT_BODY(ConfigFile)
+
 	Error _internal_load(const String& p_path, Ref<FileAccess> p_file);
 	Error _internal_save(Ref<FileAccess> p_file);
 
@@ -2013,8 +2037,10 @@ public:
 
 class PListNode;
 
-class PList : public RefCounted
+class PList
 {
+	VOLTAIRE_REFCOUNT_BODY(PList)
+
 	friend class PListNode;
 
 public:
@@ -2055,8 +2081,10 @@ public:
 	Ref<PListNode> get_root();
 };
 
-class PListNode : public RefCounted
+class PListNode
 {
+	VOLTAIRE_REFCOUNT_BODY(PListNode)
+
 	static int _asn1_size_len(uint8_t p_len_octets);
 
 public:
@@ -2140,8 +2168,10 @@ public:
   loader.
 */
 
-class XMLParser : public RefCounted
+class XMLParser
 {
+	VOLTAIRE_REFCOUNT_BODY(XMLParser)
+
 public:
 	//! Enumeration of all supported source text file formats
 	enum SourceFormat
@@ -2231,8 +2261,10 @@ public:
 /**
  * Tagged byte-stream transport supporting memory buffers, GZIP compression, TLS, and TCP/Unix sockets.
  */
-class StreamPeer final : public RefCounted
+class StreamPeer final
 {
+	VOLTAIRE_REFCOUNT_BODY(StreamPeer)
+
 public:
 	enum Kind
 	{
@@ -2409,8 +2441,9 @@ class HTTPClient
 #ifndef WEB_ENABLED
 	final
 #endif
-	: public RefCounted
 {
+	VOLTAIRE_REFCOUNT_BODY(HTTPClient)
+
 public:
 	enum ResponseCode
 	{
@@ -2651,8 +2684,10 @@ public:
 
 class UDPServer;
 
-class PacketPeer final : public RefCounted
+class PacketPeer final
 {
+	VOLTAIRE_REFCOUNT_BODY(PacketPeer)
+
 public:
 	enum Kind
 	{
@@ -2834,8 +2869,10 @@ public:
 	~PacketPeer();
 };
 
-class SocketServer final : public RefCounted
+class SocketServer final
 {
+	VOLTAIRE_REFCOUNT_BODY(SocketServer)
+
 private:
 	enum
 	{
@@ -2866,11 +2903,56 @@ public:
 };
 
 // ---------------------------------------------------------------------------
-// DirAccess, Virtual FileAccess Backends & Archives
+// DirAccess, Virtual FileAccess Backends & Archives (Flat Ops Dispatch, DEPTH = 0)
 // ---------------------------------------------------------------------------
 
-class DirAccess : public RefCounted
+struct DirAccessOps
 {
+	Error (*list_dir_begin)(void* p_data) = nullptr;
+	String (*get_next)(void* p_data) = nullptr;
+	bool (*current_is_dir)(const void* p_data) = nullptr;
+	bool (*current_is_hidden)(const void* p_data) = nullptr;
+	void (*list_dir_end)(void* p_data) = nullptr;
+	int (*get_drive_count)(void* p_data) = nullptr;
+	String (*get_drive)(void* p_data, int p_drive) = nullptr;
+	String (*get_drive_label)(void* p_data, int p_drive) = nullptr;
+	int (*get_current_drive)(void* p_data) = nullptr;
+	bool (*drives_are_shortcuts)(void* p_data) = nullptr;
+	Error (*change_dir)(void* p_data, String p_dir) = nullptr;
+	String (*get_current_dir)(const void* p_data, bool p_include_drive) = nullptr;
+	Error (*make_dir)(void* p_data, String p_dir) = nullptr;
+	Error (*make_dir_recursive)(void* p_data, const String& p_dir) = nullptr;
+	bool (*file_exists)(void* p_data, String p_file) = nullptr;
+	bool (*dir_exists)(void* p_data, String p_dir) = nullptr;
+	bool (*is_readable)(void* p_data, String p_dir) = nullptr;
+	bool (*is_writable)(void* p_data, String p_dir) = nullptr;
+	uint64_t (*get_space_left)(void* p_data) = nullptr;
+	Error (*rename)(void* p_data, String p_from, String p_to) = nullptr;
+	Error (*remove)(void* p_data, String p_name) = nullptr;
+	bool (*is_link)(void* p_data, String p_file) = nullptr;
+	String (*read_link)(void* p_data, String p_file) = nullptr;
+	Error (*create_link)(void* p_data, String p_source, String p_target) = nullptr;
+	String (*get_filesystem_type)(const void* p_data) = nullptr;
+	bool (*is_case_sensitive)(const void* p_data, const String& p_path) = nullptr;
+	bool (*is_bundle)(const void* p_data, const String& p_file) = nullptr;
+	bool (*is_equivalent)(const void* p_data, const String& p_path_a, const String& p_path_b) = nullptr;
+	void (*destroy_backend)(void* p_data) = nullptr;
+};
+
+struct DirAccessState
+{
+	int32_t access_type = 2; // ACCESS_FILESYSTEM
+	bool include_navigational = false;
+	bool include_hidden = false;
+	bool is_temp = false;
+	bool temp_keep_after_free = false;
+	String temp_path;
+};
+
+class DirAccess final
+{
+	VOLTAIRE_REFCOUNT_BODY(DirAccess)
+
 public:
 	enum AccessType : int32_t
 	{
@@ -2882,9 +2964,12 @@ public:
 
 	typedef Ref<DirAccess> (*CreateFunc)();
 
+	DirAccessState state;
+	const DirAccessOps* ops = nullptr;
+	void* backend_data = nullptr;
+
 private:
-	AccessType _access_type = ACCESS_FILESYSTEM;
-	static CreateFunc create_func[ACCESS_MAX]; ///< set this to instance a filesystem object
+	static CreateFunc create_func[ACCESS_MAX];
 	static Ref<DirAccess> _open(const String& p_path);
 
 	Error _copy_dir(
@@ -2892,87 +2977,90 @@ private:
 	Vector<String> _get_contents(bool p_directories);
 
 	static inline thread_local Error last_dir_open_error = OK;
-	bool include_navigational = false;
-	bool include_hidden = false;
-
-	bool _is_temp = false;
-	bool _temp_keep_after_free = false;
-	String _temp_path;
 	void _delete_temp();
-
 	static Ref<DirAccess> _create_temp(const String& p_prefix = "", bool p_keep = false);
 
-protected:
+public:
+	void _bind_backend(const DirAccessOps* p_ops, void* p_backend_data)
+	{
+		if (ops && ops->destroy_backend && backend_data) {
+			ops->destroy_backend(backend_data);
+		}
+		ops = p_ops;
+		backend_data = p_backend_data;
+	}
+
+	static Ref<DirAccess> from_backend(const DirAccessOps* p_ops, void* p_backend_data)
+	{
+		Ref<DirAccess> da;
+		da.instantiate();
+		da->_bind_backend(p_ops, p_backend_data);
+		return da;
+	}
 
 	String _get_root_path() const;
-	virtual String _get_root_string() const;
+	String _get_root_string() const;
 
 	AccessType get_access_type() const;
-	virtual String fix_path(const String& p_path) const;
+	static String fix_path(const String& p_path, AccessType p_access);
+	static String fix_path(const String& p_path);
 
-	template <typename T> static Ref<DirAccess> _create_builtin() { return memnew(T); }
+	Error list_dir_begin();
+	String get_next();
+	bool current_is_dir() const;
+	bool current_is_hidden() const;
+	void list_dir_end();
 
-public:
-	virtual Error list_dir_begin() = 0; ///< This starts dir listing
-	virtual String get_next() = 0;
-	virtual bool current_is_dir() const = 0;
-	virtual bool current_is_hidden() const = 0;
+	int get_drive_count();
+	String get_drive(int p_drive);
+	String get_drive_label(int p_drive);
+	int get_current_drive();
+	bool drives_are_shortcuts();
 
-	virtual void list_dir_end() = 0; ///<
+	Error change_dir(String p_dir);
+	String get_current_dir(bool p_include_drive = true) const;
+	Error make_dir(String p_dir);
+	Error make_dir_recursive(const String& p_dir);
+	Error erase_contents_recursive();
 
-	virtual int get_drive_count() = 0;
-	virtual String get_drive(int p_drive) = 0;
-
-	virtual String get_drive_label(int p_drive) { return String(); }
-
-	virtual int get_current_drive();
-	virtual bool drives_are_shortcuts();
-
-	virtual Error change_dir(
-		String p_dir) = 0; ///< can be relative or absolute, return false on success
-	virtual String get_current_dir(
-		bool p_include_drive = true) const = 0; ///< return current dir location
-	virtual Error make_dir(String p_dir) = 0;
-	virtual Error make_dir_recursive(const String& p_dir);
-	virtual Error erase_contents_recursive(); // super dangerous, use with care!
-
-	virtual bool file_exists(String p_file) = 0;
-	virtual bool dir_exists(String p_dir) = 0;
-
-	virtual bool is_readable(String p_dir) { return true; }
-
-	virtual bool is_writable(String p_dir) { return true; }
+	bool file_exists(String p_file);
+	bool dir_exists(String p_dir);
+	bool is_readable(String p_dir);
+	bool is_writable(String p_dir);
 
 	static bool exists(const String& p_dir);
-	virtual uint64_t get_space_left() = 0;
+	uint64_t get_space_left();
 
 	Error copy_dir(
 		const String& p_from, String p_to, int p_chmod_flags = -1, bool p_copy_links = false);
-	virtual Error copy(const String& p_from, const String& p_to, int p_chmod_flags = -1);
-	virtual Error rename(String p_from, String p_to) = 0;
-	virtual Error remove(String p_name) = 0;
+	Error copy(const String& p_from, const String& p_to, int p_chmod_flags = -1);
+	Error rename(String p_from, String p_to);
+	Error remove(String p_name);
 
-	virtual bool is_link(String p_file) = 0;
-	virtual String read_link(String p_file) = 0;
-	virtual Error create_link(String p_source, String p_target) = 0;
+	bool is_link(String p_file);
+	String read_link(String p_file);
+	Error create_link(String p_source, String p_target);
 
-	// Meant for editor code when we want to quickly remove a file without custom
-	// handling (e.g. removing a cache file).
 	static void remove_file_or_error(const String& p_path)
 	{
 		Ref<DirAccess> da = create(ACCESS_FILESYSTEM);
 	}
 
-	virtual String get_filesystem_type() const = 0;
+	String get_filesystem_type() const;
 	static String get_full_path(const String& p_path, AccessType p_access);
 	static Ref<DirAccess> create_for_path(const String& p_path);
 
 	static Ref<DirAccess> create(AccessType p_access);
 	static Error get_open_error();
 
+	static void make_default(AccessType p_access, CreateFunc p_create_func)
+	{
+		create_func[p_access] = p_create_func;
+	}
+
 	template <typename T> static void make_default(AccessType p_access)
 	{
-		create_func[p_access] = _create_builtin<T>;
+		create_func[p_access] = &T::create;
 	}
 
 	static Ref<DirAccess> open(const String& p_path, Error* r_error = nullptr);
@@ -3002,156 +3090,58 @@ public:
 	void set_include_hidden(bool p_enable);
 	bool get_include_hidden() const;
 
-	virtual bool is_case_sensitive(const String& p_path) const;
+	bool is_case_sensitive(const String& p_path) const;
+	bool is_bundle(const String& p_file) const;
+	bool check_equivalent(const String& p_path_a, const String& p_path_b) const;
+	static bool is_equivalent(const String& p_path_a, const String& p_path_b);
 
-	virtual bool is_bundle(const String& p_file) const { return false; }
-
-	virtual bool is_equivalent(const String& p_path_a, const String& p_path_b) const;
-
-public:
-	virtual ~DirAccess();
+	DirAccess() = default;
+	~DirAccess();
 };
 
-// FileAccessMemory
+// FileAccessMemoryData (flat plain-C backend state for FileAccess memory buffers)
 
-class FileAccessMemory final : public FileAccess
+struct FileAccessMemoryData
 {
+	FileAccess* _owner = nullptr;
 	uint8_t* data = nullptr;
 	uint64_t length = 0;
 	mutable uint64_t pos = 0;
-
-	static Ref<FileAccess> create();
-
-public:
-	static void register_file(const String& p_name, const Vector<uint8_t>& p_data);
-	static void cleanup();
-
-	Error open_custom(const uint8_t* p_data, uint64_t p_len);					  ///< open a file
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
-
-	virtual void seek(uint64_t p_position) override;	///< seek to a given position
-	virtual void seek_end(int64_t p_position) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override;		///< get position in the file
-	virtual uint64_t get_length() const override;		///< get size of the file
-
-	virtual bool eof_reached() const override; ///< reading passed EOF
-
-	virtual uint64_t get_buffer(
-		uint8_t* p_dst, uint64_t p_length) const override; ///< get an array of bytes
-
-	virtual Error get_error() const override; ///< get last error
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual bool store_buffer(
-		const uint8_t* p_src, uint64_t p_length) override; ///< store an array of bytes
-
-	virtual bool file_exists(const String& p_name) override; ///< return true if a file exists
-
-	virtual uint64_t _get_modified_time(const String& p_file) override { return 0; }
-
-	virtual uint64_t _get_access_time(const String& p_file) override { return 0; }
-
-	virtual int64_t _get_size(const String& p_file) override { return -1; }
-
-	virtual uint32_t _get_unix_permissions(const String& p_file) override { return 0; }
-
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override
-	{
-		return FAILED;
-	}
-
-	virtual bool _get_hidden_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual bool _get_read_only_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual void close() override {}
 };
 
-// FileAccessPatched
+// FileAccessPatched (flat plain-C backend state, DEPTH = 0)
 
-class FileAccessPatched final : public FileAccess
+struct FileAccessPatched
 {
 	Ref<FileAccess> old_file;
 	mutable Vector<uint8_t> patched_file_data;
-	mutable Ref<FileAccessMemory> patched_file;
+	mutable Ref<FileAccess> patched_file;
 	mutable Error last_error = OK;
 
 	Error _apply_patch() const;
 	bool _try_apply_patch() const;
-
-protected:
-	virtual uint32_t _get_unix_permissions(const String& p_file) override { return 0; }
-
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override
-	{
-		return FAILED;
-	}
-
-	virtual bool _get_hidden_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual bool _get_read_only_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual uint64_t _get_modified_time(const String& p_file) override { return 0; }
-
-	virtual uint64_t _get_access_time(const String& p_file) override { return 0; }
-
-	virtual int64_t _get_size(const String& p_file) override { return -1; }
-
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-public:
 	Error open_custom(const Ref<FileAccess>& p_old_file);
 
-	virtual bool is_open() const override;
+	bool is_open() const;
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
+	bool eof_reached() const;
+	Error get_error() const;
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	void flush();
+	void close();
+	bool file_exists(const String& p_name);
 
-	virtual void seek(uint64_t p_position) override;
-	virtual void seek_end(int64_t p_position = 0) override;
-
-	virtual uint64_t get_position() const override;
-	virtual uint64_t get_length() const override;
-	virtual bool eof_reached() const override;
-	virtual Error get_error() const override;
-
-	virtual bool store_buffer(const uint8_t* p_src, uint64_t p_length) override;
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual void close() override;
-
-	virtual bool file_exists(const String& p_name) override;
+	static Ref<FileAccess> create_patched(
+		const Ref<FileAccess>& p_old_file, Error* r_error = nullptr);
 };
 
-// FileAccessCompressed
+// FileAccessCompressed (flat plain-C backend state, DEPTH = 0)
 
-class FileAccessCompressed final : public FileAccess
+struct FileAccessCompressed
 {
 	Compression::Mode cmode = Compression::MODE_ZSTD;
 	bool writing = false;
@@ -3179,61 +3169,50 @@ class FileAccessCompressed final : public FileAccess
 	Ref<FileAccess> f;
 
 	void _close();
-
-public:
 	void configure(const String& p_magic, Compression::Mode p_mode = Compression::MODE_ZSTD,
 		uint32_t p_block_size = 4096);
-
 	Error open_after_magic(Ref<FileAccess> p_base);
+	Error open_internal(const String& p_path, int p_mode_flags);
+	bool is_open() const;
+	String get_path() const;
+	String get_path_absolute() const;
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	Error get_error() const;
+	void flush();
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
+	bool file_exists(const String& p_name);
 
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
+	uint64_t _get_modified_time(const String& p_file);
+	uint64_t _get_access_time(const String& p_file);
+	int64_t _get_size(const String& p_file);
+	uint32_t _get_unix_permissions(const String& p_file);
+	Error _set_unix_permissions(const String& p_file, uint32_t p_permissions);
+	bool _get_hidden_attribute(const String& p_file);
+	Error _set_hidden_attribute(const String& p_file, bool p_hidden);
+	bool _get_read_only_attribute(const String& p_file);
+	Error _set_read_only_attribute(const String& p_file, bool p_ro);
+	void close();
 
-	virtual String get_path() const override; /// returns the path for the current open file
-	virtual String
-	get_path_absolute() const override; /// returns the absolute path for the current open file
+	~FileAccessCompressed();
 
-	virtual void seek(uint64_t p_position) override;		///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override;			///< get position in the file
-	virtual uint64_t get_length() const override;			///< get size of the file
-
-	virtual bool eof_reached() const override; ///< reading passed EOF
-
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
-
-	virtual Error get_error() const override; ///< get last error
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t* p_src, uint64_t p_length) override;
-
-	virtual bool file_exists(const String& p_name) override; ///< return true if a file exists
-
-	virtual uint64_t _get_modified_time(const String& p_file) override;
-	virtual uint64_t _get_access_time(const String& p_file) override;
-	virtual int64_t _get_size(const String& p_file) override;
-	virtual uint32_t _get_unix_permissions(const String& p_file) override;
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override;
-
-	virtual bool _get_hidden_attribute(const String& p_file) override;
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override;
-	virtual bool _get_read_only_attribute(const String& p_file) override;
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override;
-
-	virtual void close() override;
-
-	virtual ~FileAccessCompressed();
+	static Ref<FileAccess> create();
+	static Ref<FileAccess> create_after_magic(Ref<FileAccess> p_base, Error* r_error = nullptr);
+	static Ref<FileAccess> create_open(const String& p_path, int p_mode_flags,
+		const String& p_magic = "RSCC", Compression::Mode p_mode = Compression::MODE_ZSTD,
+		uint32_t p_block_size = 4096, Error* r_error = nullptr);
 };
 
-// FileAccessEncrypted
+// FileAccessEncrypted (flat plain-C backend state, DEPTH = 0)
 
 #define ENCRYPTED_HEADER_MAGIC 0x43454447
 
-class FileAccessEncrypted final : public FileAccess
+struct FileAccessEncrypted
 {
-public:
 	enum Mode : int32_t
 	{
 		MODE_READ,
@@ -3241,7 +3220,6 @@ public:
 		MODE_MAX
 	};
 
-private:
 	Vector<uint8_t> iv;
 	Vector<uint8_t> key;
 	bool writing = false;
@@ -3254,54 +3232,44 @@ private:
 	bool use_magic = true;
 
 	void _close();
-
-public:
 	Error open_and_parse(Ref<FileAccess> p_base, const Vector<uint8_t>& p_key, Mode p_mode,
 		bool p_with_magic = true, const Vector<uint8_t>& p_iv = Vector<uint8_t>());
 	Error open_and_parse_password(Ref<FileAccess> p_base, const String& p_key, Mode p_mode);
-
 	Vector<uint8_t> get_iv() const { return iv; }
 
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
+	Error open_internal(const String& p_path, int p_mode_flags);
+	bool is_open() const;
+	String get_path() const;
+	String get_path_absolute() const;
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	Error get_error() const;
+	void flush();
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
+	bool file_exists(const String& p_name);
 
-	virtual String get_path() const override; /// returns the path for the current open file
-	virtual String
-	get_path_absolute() const override; /// returns the absolute path for the current open file
-
-	virtual void seek(uint64_t p_position) override;		///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override;			///< get position in the file
-	virtual uint64_t get_length() const override;			///< get size of the file
-
-	virtual bool eof_reached() const override; ///< reading passed EOF
-
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
-
-	virtual Error get_error() const override; ///< get last error
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual bool store_buffer(
-		const uint8_t* p_src, uint64_t p_length) override; ///< store an array of bytes
-
-	virtual bool file_exists(const String& p_name) override; ///< return true if a file exists
-
-	virtual uint64_t _get_modified_time(const String& p_file) override;
-	virtual uint64_t _get_access_time(const String& p_file) override;
-	virtual int64_t _get_size(const String& p_file) override;
-	virtual uint32_t _get_unix_permissions(const String& p_file) override;
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override;
-
-	virtual bool _get_hidden_attribute(const String& p_file) override;
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override;
-	virtual bool _get_read_only_attribute(const String& p_file) override;
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override;
-
-	virtual void close() override;
+	uint64_t _get_modified_time(const String& p_file);
+	uint64_t _get_access_time(const String& p_file);
+	int64_t _get_size(const String& p_file);
+	uint32_t _get_unix_permissions(const String& p_file);
+	Error _set_unix_permissions(const String& p_file, uint32_t p_permissions);
+	bool _get_hidden_attribute(const String& p_file);
+	Error _set_hidden_attribute(const String& p_file, bool p_hidden);
+	bool _get_read_only_attribute(const String& p_file);
+	Error _set_read_only_attribute(const String& p_file, bool p_ro);
+	void close();
 
 	~FileAccessEncrypted();
+
+	static Ref<FileAccess> create_and_parse(Ref<FileAccess> p_base, const Vector<uint8_t>& p_key,
+		Mode p_mode, bool p_with_magic = true, const Vector<uint8_t>& p_iv = Vector<uint8_t>(),
+		Error* r_error = nullptr);
+	static Ref<FileAccess> create_and_parse_password(
+		Ref<FileAccess> p_base, const String& p_key, Mode p_mode, Error* r_error = nullptr);
 };
 
 // PackedData / PackSource / FileAccessPack / DirAccessPack
@@ -3433,75 +3401,36 @@ namespace PackedData
 	_FORCE_INLINE_ bool has_directory(const String& p_path);
 } // namespace PackedData
 
-class FileAccessPack final : public FileAccess
+struct FileAccessPack
 {
 	PackedData::PackedFile pf;
-
 	String path;
-	mutable uint64_t pos;
-	mutable bool eof;
-	uint64_t off;
-
+	mutable uint64_t pos = 0;
+	mutable bool eof = false;
+	uint64_t off = 0;
 	Ref<FileAccess> f;
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override;
 
-	virtual uint64_t _get_modified_time(const String& p_file) override { return 0; }
-
-	virtual uint64_t _get_access_time(const String& p_file) override { return 0; }
-
-	virtual int64_t _get_size(const String& p_file) override { return -1; }
-
-	virtual uint32_t _get_unix_permissions(const String& p_file) override { return 0; }
-
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override
-	{
-		return FAILED;
-	}
-
-	virtual bool _get_hidden_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual bool _get_read_only_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-public:
-	virtual bool is_open() const override;
-
-	virtual String get_path() const override { return path; }
-
-	virtual String get_path_absolute() const override { return path; }
-
-	virtual void seek(uint64_t p_position) override;
-	virtual void seek_end(int64_t p_position = 0) override;
-	virtual uint64_t get_position() const override;
-	virtual uint64_t get_length() const override;
-
-	virtual bool eof_reached() const override;
-
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
-
-	virtual void set_big_endian(bool p_big_endian) override;
-
-	virtual Error get_error() const override;
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t* p_src, uint64_t p_length) override;
-
-	virtual bool file_exists(const String& p_name) override;
-
-	virtual void close() override;
+	Error open_internal(const String& p_path, int p_mode_flags);
+	bool is_open() const;
+	String get_path() const { return path; }
+	String get_path_absolute() const { return path; }
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	void set_big_endian(bool p_big_endian);
+	Error get_error() const;
+	void flush();
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
+	bool file_exists(const String& p_name);
+	void close();
 
 	FileAccessPack(const String& p_path, const PackedData::PackedFile& p_file,
+		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
+
+	static Ref<FileAccess> create(const String& p_path, const PackedData::PackedFile& p_file,
 		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 };
 
@@ -3555,53 +3484,50 @@ bool PackedData::has_directory(const String& p_path)
 	}
 }
 
-class DirAccessPack final : public DirAccess
+struct DirAccessPack
 {
-	PackedData::PackedDir* current;
-
+	PackedData::PackedDir* current = nullptr;
 	List<String> list_dirs;
 	List<String> list_files;
 	bool cdir = false;
 
 	PackedData::PackedDir* _find_dir(const String& p_dir);
 
-public:
-	virtual Error list_dir_begin() override;
-	virtual String get_next() override;
-	virtual bool current_is_dir() const override;
-	virtual bool current_is_hidden() const override;
-	virtual void list_dir_end() override;
+	Error list_dir_begin();
+	String get_next();
+	bool current_is_dir() const;
+	bool current_is_hidden() const;
+	void list_dir_end();
 
-	virtual int get_drive_count() override;
-	virtual String get_drive(int p_drive) override;
+	int get_drive_count();
+	String get_drive(int p_drive);
 
-	virtual Error change_dir(String p_dir) override;
-	virtual String get_current_dir(bool p_include_drive = true) const override;
+	Error change_dir(String p_dir);
+	String get_current_dir(bool p_include_drive = true) const;
 
-	virtual bool file_exists(String p_file) override;
-	virtual bool dir_exists(String p_dir) override;
+	bool file_exists(String p_file);
+	bool dir_exists(String p_dir);
 
-	virtual Error make_dir(String p_dir) override;
+	Error make_dir(String p_dir);
+	Error rename(String p_from, String p_to);
+	Error remove(String p_name);
 
-	virtual Error rename(String p_from, String p_to) override;
-	virtual Error remove(String p_name) override;
+	uint64_t get_space_left();
 
-	uint64_t get_space_left() override;
+	bool is_link(String p_file) { return false; }
+	String read_link(String p_file) { return p_file; }
+	Error create_link(String p_source, String p_target) { return FAILED; }
 
-	virtual bool is_link(String p_file) override { return false; }
-
-	virtual String read_link(String p_file) override { return p_file; }
-
-	virtual Error create_link(String p_source, String p_target) override { return FAILED; }
-
-	virtual String get_filesystem_type() const override;
+	String get_filesystem_type() const;
 
 	DirAccessPack();
+
+	static Ref<DirAccess> create();
 };
 
 Ref<DirAccess> PackedData::try_open_directory(const String& p_path)
 {
-	Ref<DirAccess> da = memnew(DirAccessPack());
+	Ref<DirAccess> da = DirAccessPack::create();
 	if (da->change_dir(p_path) != OK) {
 		da = Ref<DirAccess>();
 	}
@@ -3636,68 +3562,32 @@ namespace ZipArchive
 		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 } // namespace ZipArchive
 
-class FileAccessZip final : public FileAccess
+struct FileAccessZip
 {
 	unzFile zfile = nullptr;
-	unz_file_info64 file_info;
-
+	unz_file_info64 file_info = {};
 	mutable bool at_eof = false;
 
 	void _close();
 
-public:
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
-
-	virtual void seek(uint64_t p_position) override;		///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override;			///< get position in the file
-	virtual uint64_t get_length() const override;			///< get size of the file
-
-	virtual bool eof_reached() const override; ///< reading passed EOF
-
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
-
-	virtual Error get_error() const override; ///< get last error
-
-	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
-
-	virtual void flush() override;
-	virtual bool store_buffer(const uint8_t* p_src, uint64_t p_length) override;
-
-	virtual bool file_exists(const String& p_name) override; ///< return true if a file exists
-
-	virtual uint64_t _get_modified_time(const String& p_file) override { return 0; }
-
-	virtual uint64_t _get_access_time(const String& p_file) override { return 0; }
-
-	virtual int64_t _get_size(const String& p_file) override { return -1; }
-
-	virtual uint32_t _get_unix_permissions(const String& p_file) override { return 0; }
-
-	virtual Error _set_unix_permissions(const String& p_file, uint32_t p_permissions) override
-	{
-		return FAILED;
-	}
-
-	virtual bool _get_hidden_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual bool _get_read_only_attribute(const String& p_file) override { return false; }
-
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual void close() override;
+	Error open_internal(const String& p_path, int p_mode_flags);
+	bool is_open() const;
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	Error get_error() const;
+	void flush();
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
+	bool file_exists(const String& p_name);
+	void close();
 
 	FileAccessZip(const String& p_path, const PackedData::PackedFile& p_file);
 	~FileAccessZip();
+
+	static Ref<FileAccess> create(const String& p_path, const PackedData::PackedFile& p_file);
 };
 
 #endif // MINIZIP_ENABLED
@@ -3705,8 +3595,10 @@ public:
 #include <thirdparty/minizip/unzip.h>
 #include <thirdparty/minizip/zip.h>
 
-class ZIPPacker final : public RefCounted
+class ZIPPacker final
 {
+	VOLTAIRE_REFCOUNT_BODY(ZIPPacker)
+
 	Ref<FileAccess> fa;
 	zipFile zf = nullptr;
 	int compression_level = Z_DEFAULT_COMPRESSION;
@@ -3746,8 +3638,10 @@ public:
 	~ZIPPacker();
 };
 
-class ZIPReader final : public RefCounted
+class ZIPReader final
 {
+	VOLTAIRE_REFCOUNT_BODY(ZIPReader)
+
 	Ref<FileAccess> fa;
 	unzFile uzf = nullptr;
 

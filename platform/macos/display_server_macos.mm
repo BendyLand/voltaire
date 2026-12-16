@@ -1278,7 +1278,7 @@ bool DisplayServerMacOS::update_mouse_wrap(WindowData &p_wd, NSPoint &r_delta, N
 		return true;
 	}
 
-	if (mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
+	if (base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED || base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
 		// Discard late events.
 		if (p_timestamp < last_warp) {
 			return true;
@@ -1335,7 +1335,7 @@ bool DisplayServerMacOS::update_mouse_wrap(WindowData &p_wd, NSPoint &r_delta, N
 void DisplayServerMacOS::warp_mouse(const Point2i &p_position) {
 	_THREAD_SAFE_METHOD_
 
-	if (mouse_mode != DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+	if (base_state.mouse_mode != DisplayServerEnums::MOUSE_MODE_CAPTURED) {
 		DisplayServerEnums::WindowID window_id = _get_focused_window_or_popup();
 		if (!windows.has(window_id)) {
 			window_id = DisplayServerEnums::MAIN_WINDOW_ID;
@@ -1356,7 +1356,7 @@ void DisplayServerMacOS::warp_mouse(const Point2i &p_position) {
 		CGEventSourceSetLocalEventsSuppressionInterval(lEventRef, 0.0);
 		CGAssociateMouseAndMouseCursorPosition(false);
 		CGWarpMouseCursorPosition(lMouseWarpPos);
-		if (mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED && mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
+		if (base_state.mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED && base_state.mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
 			CGAssociateMouseAndMouseCursorPosition(true);
 		}
 	}
@@ -1459,7 +1459,7 @@ int DisplayServerMacOS::screen_get_dpi(int p_screen) const {
 		NSDictionary *description = [screen deviceDescription];
 
 		const NSSize displayPixelSize = [[description objectForKey:NSDeviceSize] sizeValue];
-		const CGSize displayPhysicalSize = CGDisplayScreenSize(_get_display_id_for_screen(screen));
+		const CGSize displayPhysicalSize = CGDisplayScreenSize(MacOSDisplayBaseState::get_display_id_for_screen(screen));
 		float scale = [screen backingScaleFactor];
 
 		float den2 = (displayPhysicalSize.width / 25.4f) * (displayPhysicalSize.width / 25.4f) + (displayPhysicalSize.height / 25.4f) * (displayPhysicalSize.height / 25.4f);
@@ -2933,11 +2933,11 @@ DisplayServerEnums::VSyncMode DisplayServerMacOS::window_get_vsync_mode(DisplayS
 	return DisplayServerEnums::VSYNC_ENABLED;
 }
 
-DisplayServerMacOSBase::HDROutput &DisplayServerMacOS::_get_hdr_output(DisplayServerEnums::WindowID p_window) {
+DisplayServerMacOS::HDROutput &DisplayServerMacOS::_get_hdr_output(DisplayServerEnums::WindowID p_window) {
 	return windows.getptr(p_window)->hdr_output;
 }
 
-const DisplayServerMacOSBase::HDROutput &DisplayServerMacOS::_get_hdr_output(DisplayServerEnums::WindowID p_window) const {
+const DisplayServerMacOS::HDROutput &DisplayServerMacOS::_get_hdr_output(DisplayServerEnums::WindowID p_window) const {
 	return windows.getptr(p_window)->hdr_output;
 }
 
@@ -3048,7 +3048,7 @@ void DisplayServerMacOS::cursor_set_shape(DisplayServerEnums::CursorShape p_shap
 
 	cursor_shape = p_shape;
 
-	if (mouse_mode != DisplayServerEnums::MOUSE_MODE_VISIBLE && mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED) {
+	if (base_state.mouse_mode != DisplayServerEnums::MOUSE_MODE_VISIBLE && base_state.mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED) {
 		return;
 	}
 
@@ -3118,7 +3118,7 @@ void DisplayServerMacOS::cursor_set_custom_image(const Ref<Resource> &p_cursor, 
 		cursors_cache.insert(p_shape, params);
 
 		if (p_shape == cursor_shape) {
-			if (mouse_mode == DisplayServerEnums::MOUSE_MODE_VISIBLE || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED) {
+			if (base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_VISIBLE || base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED) {
 				[cursor set];
 			}
 		}
@@ -3155,7 +3155,7 @@ uint32_t DisplayServerMacOS::window_get_display_id(DisplayServerEnums::WindowID 
 
 void DisplayServerMacOS::_window_update_display_id(WindowData *p_wd) {
 	NSScreen *screen = [p_wd->window_object screen];
-	CGDirectDisplayID display_id = _get_display_id_for_screen(screen);
+	CGDirectDisplayID display_id = MacOSDisplayBaseState::get_display_id_for_screen(screen);
 	if (p_wd->display_id == display_id) {
 		return;
 	}
@@ -4038,7 +4038,7 @@ DisplayServerMacOS::~DisplayServerMacOS() {
 }
 
 // ---------------------------------------------------------------------------
-// DisplayServerMacOSBase
+// MacOSDisplayBaseState
 // ---------------------------------------------------------------------------
 
 #import "servers/display/display_server.hh"
@@ -4053,7 +4053,7 @@ DisplayServerMacOS::~DisplayServerMacOS() {
 
 #import <Carbon/Carbon.h>
 
-void DisplayServerMacOSBase::_mouse_update_mode() {
+void MacOSDisplayBaseState::mouse_update_mode(void *p_owner, MouseApplyFn p_apply) {
 	DisplayServerEnums::MouseMode wanted_mouse_mode = mouse_mode_override_enabled
 			? mouse_mode_override
 			: mouse_mode_base;
@@ -4064,48 +4064,50 @@ void DisplayServerMacOSBase::_mouse_update_mode() {
 
 	DisplayServerEnums::MouseMode prev_mode = mouse_mode;
 	mouse_mode = wanted_mouse_mode;
-	_mouse_apply_mode(prev_mode, wanted_mouse_mode);
+	if (p_apply) {
+		p_apply(p_owner, prev_mode, wanted_mouse_mode);
+	}
 }
 
-void DisplayServerMacOSBase::mouse_set_mode(DisplayServerEnums::MouseMode p_mode) {
+void MacOSDisplayBaseState::mouse_set_mode(DisplayServerEnums::MouseMode p_mode, void *p_owner, MouseApplyFn p_apply) {
 	ERR_FAIL_INDEX(p_mode, DisplayServerEnums::MouseMode::MOUSE_MODE_MAX);
 	if (p_mode == mouse_mode_base) {
 		return;
 	}
 	mouse_mode_base = p_mode;
-	_mouse_update_mode();
+	mouse_update_mode(p_owner, p_apply);
 }
 
-DisplayServerEnums::MouseMode DisplayServerMacOSBase::mouse_get_mode() const {
+DisplayServerEnums::MouseMode MacOSDisplayBaseState::mouse_get_mode() const {
 	return mouse_mode;
 }
 
-void DisplayServerMacOSBase::mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode) {
+void MacOSDisplayBaseState::mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode, void *p_owner, MouseApplyFn p_apply) {
 	ERR_FAIL_INDEX(p_mode, DisplayServerEnums::MouseMode::MOUSE_MODE_MAX);
 	if (p_mode == mouse_mode_override) {
 		return;
 	}
 	mouse_mode_override = p_mode;
-	_mouse_update_mode();
+	mouse_update_mode(p_owner, p_apply);
 }
 
-DisplayServerEnums::MouseMode DisplayServerMacOSBase::mouse_get_mode_override() const {
+DisplayServerEnums::MouseMode MacOSDisplayBaseState::mouse_get_mode_override() const {
 	return mouse_mode_override;
 }
 
-void DisplayServerMacOSBase::mouse_set_mode_override_enabled(bool p_override_enabled) {
+void MacOSDisplayBaseState::mouse_set_mode_override_enabled(bool p_override_enabled, void *p_owner, MouseApplyFn p_apply) {
 	if (p_override_enabled == mouse_mode_override_enabled) {
 		return;
 	}
 	mouse_mode_override_enabled = p_override_enabled;
-	_mouse_update_mode();
+	mouse_update_mode(p_owner, p_apply);
 }
 
-bool DisplayServerMacOSBase::mouse_is_mode_override_enabled() const {
+bool MacOSDisplayBaseState::mouse_is_mode_override_enabled() const {
 	return mouse_mode_override_enabled;
 }
 
-void DisplayServerMacOSBase::clipboard_set(const String &p_text) {
+void MacOSDisplayBaseState::clipboard_set(const String &p_text) {
 	_THREAD_SAFE_METHOD_
 
 	NSString *copiedString = [NSString stringWithUTF8String:p_text.utf8().get_data()];
@@ -4116,7 +4118,7 @@ void DisplayServerMacOSBase::clipboard_set(const String &p_text) {
 	[pasteboard writeObjects:copiedStringArray];
 }
 
-String DisplayServerMacOSBase::clipboard_get() const {
+String MacOSDisplayBaseState::clipboard_get() const {
 	_THREAD_SAFE_METHOD_
 
 	NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
@@ -4140,7 +4142,7 @@ String DisplayServerMacOSBase::clipboard_get() const {
 	return ret;
 }
 
-Ref<Image> DisplayServerMacOSBase::clipboard_get_image() const {
+Ref<Image> MacOSDisplayBaseState::clipboard_get_image() const {
 	Ref<Image> image;
 	NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
 	NSString *result = [pasteboard availableTypeFromArray:[NSArray arrayWithObjects:NSPasteboardTypeTIFF, NSPasteboardTypePNG, nil]];
@@ -4158,20 +4160,20 @@ Ref<Image> DisplayServerMacOSBase::clipboard_get_image() const {
 	return image;
 }
 
-bool DisplayServerMacOSBase::clipboard_has() const {
+bool MacOSDisplayBaseState::clipboard_has() const {
 	NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
 	NSArray *classArray = [NSArray arrayWithObject:[NSString class]];
 	NSDictionary *options = [NSDictionary dictionary];
 	return [pasteboard canReadObjectForClasses:classArray options:options];
 }
 
-bool DisplayServerMacOSBase::clipboard_has_image() const {
+bool MacOSDisplayBaseState::clipboard_has_image() const {
 	NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
 	NSString *result = [pasteboard availableTypeFromArray:[NSArray arrayWithObjects:NSPasteboardTypeTIFF, NSPasteboardTypePNG, nil]];
 	return result;
 }
 
-CGDirectDisplayID DisplayServerMacOSBase::_get_display_id_for_screen(NSScreen *p_screen) {
+CGDirectDisplayID MacOSDisplayBaseState::get_display_id_for_screen(NSScreen *p_screen) {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
 	if (@available(macOS 26.0, *)) {
 		return [p_screen CGDirectDisplayID];
@@ -4183,11 +4185,11 @@ CGDirectDisplayID DisplayServerMacOSBase::_get_display_id_for_screen(NSScreen *p
 #endif
 }
 
-void DisplayServerMacOSBase::initialize_tts() const {
-	const_cast<DisplayServerMacOSBase *>(this)->tts = [[TTS_MacOS alloc] init];
+void MacOSDisplayBaseState::initialize_tts() const {
+	const_cast<MacOSDisplayBaseState *>(this)->tts = [[TTS_MacOS alloc] init];
 }
 
-bool DisplayServerMacOSBase::tts_is_speaking() const {
+bool MacOSDisplayBaseState::tts_is_speaking() const {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4195,7 +4197,7 @@ bool DisplayServerMacOSBase::tts_is_speaking() const {
 	return [tts isSpeaking];
 }
 
-bool DisplayServerMacOSBase::tts_is_paused() const {
+bool MacOSDisplayBaseState::tts_is_paused() const {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4203,7 +4205,7 @@ bool DisplayServerMacOSBase::tts_is_paused() const {
 	return [tts isPaused];
 }
 
-TypedArray<Dictionary> DisplayServerMacOSBase::tts_get_voices() const {
+TypedArray<Dictionary> MacOSDisplayBaseState::tts_get_voices() const {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4211,7 +4213,7 @@ TypedArray<Dictionary> DisplayServerMacOSBase::tts_get_voices() const {
 	return [tts getVoices];
 }
 
-void DisplayServerMacOSBase::tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt) {
+void MacOSDisplayBaseState::tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt) {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4219,7 +4221,7 @@ void DisplayServerMacOSBase::tts_speak(const String &p_text, const String &p_voi
 	[tts speak:p_text voice:p_voice volume:p_volume pitch:p_pitch rate:p_rate utterance_id:p_utterance_id interrupt:p_interrupt];
 }
 
-void DisplayServerMacOSBase::tts_pause() {
+void MacOSDisplayBaseState::tts_pause() {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4227,7 +4229,7 @@ void DisplayServerMacOSBase::tts_pause() {
 	[tts pauseSpeaking];
 }
 
-void DisplayServerMacOSBase::tts_resume() {
+void MacOSDisplayBaseState::tts_resume() {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4235,7 +4237,7 @@ void DisplayServerMacOSBase::tts_resume() {
 	[tts resumeSpeaking];
 }
 
-void DisplayServerMacOSBase::tts_stop() {
+void MacOSDisplayBaseState::tts_stop() {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -4243,7 +4245,7 @@ void DisplayServerMacOSBase::tts_stop() {
 	[tts stopSpeaking];
 }
 
-void DisplayServerMacOSBase::_update_keyboard_layouts() const {
+void MacOSDisplayBaseState::update_keyboard_layouts() const {
 	kbd_layouts.clear();
 	current_layout = 0;
 
@@ -4288,23 +4290,22 @@ void DisplayServerMacOSBase::_update_keyboard_layouts() const {
 	keyboard_layout_dirty = false;
 }
 
-void DisplayServerMacOSBase::_keyboard_layout_changed(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef user_info) {
-	DisplayServerMacOSBase *ds = DisplayServer::driver_as<DisplayServerMacOSBase>();
-	if (ds) {
-		ds->keyboard_layout_dirty = true;
+void MacOSDisplayBaseState::keyboard_layout_changed(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef user_info) {
+	if (observer) {
+		static_cast<MacOSDisplayBaseState *>(observer)->keyboard_layout_dirty = true;
 	}
 }
 
-int DisplayServerMacOSBase::keyboard_get_layout_count() const {
+int MacOSDisplayBaseState::keyboard_get_layout_count() const {
 	if (keyboard_layout_dirty) {
-		_update_keyboard_layouts();
+		update_keyboard_layouts();
 	}
 	return kbd_layouts.size();
 }
 
-void DisplayServerMacOSBase::keyboard_set_current_layout(int p_index) {
+void MacOSDisplayBaseState::keyboard_set_current_layout(int p_index) {
 	if (keyboard_layout_dirty) {
-		_update_keyboard_layouts();
+		update_keyboard_layouts();
 	}
 
 	ERR_FAIL_INDEX(p_index, kbd_layouts.size());
@@ -4332,33 +4333,33 @@ void DisplayServerMacOSBase::keyboard_set_current_layout(int p_index) {
 	}
 }
 
-int DisplayServerMacOSBase::keyboard_get_current_layout() const {
+int MacOSDisplayBaseState::keyboard_get_current_layout() const {
 	if (keyboard_layout_dirty) {
-		_update_keyboard_layouts();
+		update_keyboard_layouts();
 	}
 
 	return current_layout;
 }
 
-String DisplayServerMacOSBase::keyboard_get_layout_language(int p_index) const {
+String MacOSDisplayBaseState::keyboard_get_layout_language(int p_index) const {
 	if (keyboard_layout_dirty) {
-		_update_keyboard_layouts();
+		update_keyboard_layouts();
 	}
 
 	ERR_FAIL_INDEX_V(p_index, kbd_layouts.size(), "");
 	return kbd_layouts[p_index].second;
 }
 
-String DisplayServerMacOSBase::keyboard_get_layout_name(int p_index) const {
+String MacOSDisplayBaseState::keyboard_get_layout_name(int p_index) const {
 	if (keyboard_layout_dirty) {
-		_update_keyboard_layouts();
+		update_keyboard_layouts();
 	}
 
 	ERR_FAIL_INDEX_V(p_index, kbd_layouts.size(), "");
 	return kbd_layouts[p_index].first;
 }
 
-Key DisplayServerMacOSBase::keyboard_get_keycode_from_physical(Key p_keycode) const {
+Key MacOSDisplayBaseState::keyboard_get_keycode_from_physical(Key p_keycode) const {
 	if (p_keycode == Key::PAUSE || p_keycode == Key::NONE) {
 		return p_keycode;
 	}
@@ -4369,7 +4370,7 @@ Key DisplayServerMacOSBase::keyboard_get_keycode_from_physical(Key p_keycode) co
 	return (Key)(KeyMappingMacOS::remap_key(macos_keycode, 0, false) | modifiers);
 }
 
-Key DisplayServerMacOSBase::keyboard_get_label_from_physical(Key p_keycode) const {
+Key MacOSDisplayBaseState::keyboard_get_label_from_physical(Key p_keycode) const {
 	if (p_keycode == Key::PAUSE || p_keycode == Key::NONE) {
 		return p_keycode;
 	}
@@ -4380,15 +4381,15 @@ Key DisplayServerMacOSBase::keyboard_get_label_from_physical(Key p_keycode) cons
 	return (Key)(KeyMappingMacOS::remap_key(macos_keycode, 0, true) | modifiers);
 }
 
-void DisplayServerMacOSBase::show_emoji_and_symbol_picker() const {
+void MacOSDisplayBaseState::show_emoji_and_symbol_picker() const {
 	[[NSApplication sharedApplication] orderFrontCharacterPalette:nil];
 }
 
-bool DisplayServerMacOSBase::is_dark_mode_supported() const {
+bool MacOSDisplayBaseState::is_dark_mode_supported() const {
 	return true;
 }
 
-bool DisplayServerMacOSBase::is_dark_mode() const {
+bool MacOSDisplayBaseState::is_dark_mode() const {
 	if (![[NSUserDefaults standardUserDefaults] objectForKey:@"AppleInterfaceStyle"]) {
 		return false;
 	} else {
@@ -4396,7 +4397,7 @@ bool DisplayServerMacOSBase::is_dark_mode() const {
 	}
 }
 
-Color DisplayServerMacOSBase::get_accent_color() const {
+Color MacOSDisplayBaseState::get_accent_color() const {
 	__block NSColor *color = nullptr;
 	[NSApp.effectiveAppearance performAsCurrentDrawingAppearance:^{
 		color = [[NSColor controlAccentColor] colorUsingColorSpace:[NSColorSpace genericRGBColorSpace]];
@@ -4413,7 +4414,7 @@ Color DisplayServerMacOSBase::get_accent_color() const {
 	}
 }
 
-Color DisplayServerMacOSBase::get_base_color() const {
+Color MacOSDisplayBaseState::get_base_color() const {
 	__block NSColor *color = nullptr;
 	[NSApp.effectiveAppearance performAsCurrentDrawingAppearance:^{
 		color = [[NSColor windowBackgroundColor] colorUsingColorSpace:[NSColorSpace genericRGBColorSpace]];
@@ -4430,15 +4431,15 @@ Color DisplayServerMacOSBase::get_base_color() const {
 	}
 }
 
-void DisplayServerMacOSBase::set_system_theme_change_callback(const Callable &p_callable) {
+void MacOSDisplayBaseState::set_system_theme_change_callback(const Callable &p_callable) {
 	system_theme_changed = p_callable;
 }
 
-bool DisplayServerMacOSBase::screen_is_kept_on() const {
+bool MacOSDisplayBaseState::screen_is_kept_on() const {
 	return (screen_keep_on_assertion);
 }
 
-void DisplayServerMacOSBase::screen_set_keep_on(bool p_enable) {
+void MacOSDisplayBaseState::screen_set_keep_on(bool p_enable) {
 	if (screen_keep_on_assertion) {
 		IOPMAssertionRelease(screen_keep_on_assertion);
 		screen_keep_on_assertion = kIOPMNullAssertionID;
@@ -4452,23 +4453,23 @@ void DisplayServerMacOSBase::screen_set_keep_on(bool p_enable) {
 	}
 }
 
-int DisplayServerMacOSBase::accessibility_should_increase_contrast() const {
+int MacOSDisplayBaseState::accessibility_should_increase_contrast() const {
 	return [(GodotApplicationDelegate *)[[NSApplication sharedApplication] delegate] getHighContrast];
 }
 
-int DisplayServerMacOSBase::accessibility_should_reduce_animation() const {
+int MacOSDisplayBaseState::accessibility_should_reduce_animation() const {
 	return [(GodotApplicationDelegate *)[[NSApplication sharedApplication] delegate] getReduceMotion];
 }
 
-int DisplayServerMacOSBase::accessibility_should_reduce_transparency() const {
+int MacOSDisplayBaseState::accessibility_should_reduce_transparency() const {
 	return [(GodotApplicationDelegate *)[[NSApplication sharedApplication] delegate] getReduceTransparency];
 }
 
-int DisplayServerMacOSBase::accessibility_screen_reader_active() const {
+int MacOSDisplayBaseState::accessibility_screen_reader_active() const {
 	return [(GodotApplicationDelegate *)[[NSApplication sharedApplication] delegate] getVoiceOver];
 }
 
-void DisplayServerMacOSBase::update_im_text(const Point2i &p_selection, const String &p_text) {
+void MacOSDisplayBaseState::update_im_text(const Point2i &p_selection, const String &p_text) {
 	im_selection = p_selection;
 	im_text = p_text;
 
@@ -4477,45 +4478,39 @@ void DisplayServerMacOSBase::update_im_text(const Point2i &p_selection, const St
 	}
 }
 
-Point2i DisplayServerMacOSBase::ime_get_selection() const {
+Point2i MacOSDisplayBaseState::ime_get_selection() const {
 	return im_selection;
 }
 
-String DisplayServerMacOSBase::ime_get_text() const {
+String MacOSDisplayBaseState::ime_get_text() const {
 	return im_text;
 }
 
-DisplayServerEnums::CursorShape DisplayServerMacOSBase::cursor_get_shape() const {
-	return cursor_shape;
-}
-
-void DisplayServerMacOSBase::beep() const {
+void MacOSDisplayBaseState::beep() const {
 	NSBeep();
 }
 
-int DisplayServerMacOSBase::get_primary_screen() const {
+int MacOSDisplayBaseState::get_primary_screen() const {
 	return 0;
 }
 
-float DisplayServerMacOSBase::screen_get_refresh_rate(int p_screen) const {
-	_THREAD_SAFE_METHOD_
-
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
-	ERR_FAIL_INDEX_V(p_screen, screen_count, SCREEN_REFRESH_RATE_FALLBACK);
+float MacOSDisplayBaseState::screen_get_refresh_rate(const DisplayServerDriver *p_ds, int p_screen) const {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
+	ERR_FAIL_INDEX_V(p_screen, screen_count, DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK);
 
 	NSArray *screenArray = [NSScreen screens];
 	if ((NSUInteger)p_screen < [screenArray count]) {
 		NSScreen *screen = [screenArray objectAtIndex:p_screen];
-		const CGDisplayModeRef displayMode = CGDisplayCopyDisplayMode(_get_display_id_for_screen(screen));
+		const CGDisplayModeRef displayMode = CGDisplayCopyDisplayMode(get_display_id_for_screen(screen));
 		const double displayRefreshRate = CGDisplayModeGetRefreshRate(displayMode);
 		return (float)displayRefreshRate;
 	}
 	ERR_PRINT("An error occurred while trying to get the screen refresh rate.");
-	return SCREEN_REFRESH_RATE_FALLBACK;
+	return DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK;
 }
 
-void DisplayServerMacOSBase::emit_system_theme_changed() {
+void MacOSDisplayBaseState::emit_system_theme_changed() {
 	if (system_theme_changed.is_valid()) {
 		Variant ret;
 		Callable::CallError ce;
@@ -4528,53 +4523,51 @@ void DisplayServerMacOSBase::emit_system_theme_changed() {
 
 // MARK: - HDR / EDR
 
-void DisplayServerMacOSBase::_update_hdr_output(DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr) {
+void MacOSDisplayBaseState::update_hdr_output(RenderingContextDriver *p_rc, DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event) {
 #ifdef RD_ENABLED
-	if (!rendering_context) {
+	if (!p_rc) {
 		return;
 	}
 
-	CGFloat max_potential_edr, max_edr;
-	window_get_edr_values(p_window, &max_potential_edr, &max_edr);
-	bool desired_hdr_enabled = p_hdr.first && max_potential_edr > 1.0f;
-	bool current_hdr_enabled = rendering_context->window_get_hdr_output_enabled(p_window);
+	CGFloat max_potential_edr = 1.0f, max_edr = 1.0f;
+	p_get_edr(p_owner, p_window, &max_potential_edr, &max_edr);
+	bool desired_hdr_enabled = p_hdr.requested && max_potential_edr > 1.0f;
+	bool current_hdr_enabled = p_rc->window_get_hdr_output_enabled(p_window);
 	bool hdr_state_changed = false;
 	if (current_hdr_enabled != desired_hdr_enabled) {
-		rendering_context->window_set_hdr_output_enabled(p_window, desired_hdr_enabled);
+		p_rc->window_set_hdr_output_enabled(p_window, desired_hdr_enabled);
 		hdr_state_changed = true;
 	}
 
-	float new_reference_luminance = _calculate_current_reference_luminance(max_potential_edr, max_edr);
-	float current_ref_luminance = rendering_context->window_get_hdr_output_reference_luminance(p_window);
+	float new_reference_luminance = calculate_current_reference_luminance(max_potential_edr, max_edr);
+	float current_ref_luminance = p_rc->window_get_hdr_output_reference_luminance(p_window);
 	if (!Math::is_equal_approx(current_ref_luminance, new_reference_luminance)) {
-		rendering_context->window_set_hdr_output_reference_luminance(p_window, new_reference_luminance);
-		rendering_context->window_set_hdr_output_linear_luminance_scale(p_window, new_reference_luminance);
+		p_rc->window_set_hdr_output_reference_luminance(p_window, new_reference_luminance);
+		p_rc->window_set_hdr_output_linear_luminance_scale(p_window, new_reference_luminance);
 		hdr_state_changed = true;
 	}
 
-	float new_max_luminance = (p_hdr.second < 0.0f) ? max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS : p_hdr.second;
-	float current_max_luminance = rendering_context->window_get_hdr_output_max_luminance(p_window);
+	float new_max_luminance = (p_hdr.max_luminance < 0.0f) ? max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS : p_hdr.max_luminance;
+	float current_max_luminance = p_rc->window_get_hdr_output_max_luminance(p_window);
 	if (!Math::is_equal_approx(current_max_luminance, new_max_luminance)) {
-		rendering_context->window_set_hdr_output_max_luminance(p_window, new_max_luminance);
+		p_rc->window_set_hdr_output_max_luminance(p_window, new_max_luminance);
 		hdr_state_changed = true;
 	}
 
 	if (hdr_state_changed) {
-		send_window_event_by_id(DisplayServerEnums::WINDOW_EVENT_OUTPUT_MAX_LINEAR_VALUE_CHANGED, p_window);
+		p_send_event(p_owner, DisplayServerEnums::WINDOW_EVENT_OUTPUT_MAX_LINEAR_VALUE_CHANGED, p_window);
 	}
 #endif
 }
 
-bool DisplayServerMacOSBase::window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), false);
+bool MacOSDisplayBaseState::window_is_hdr_output_supported(RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr) {
+	ERR_FAIL_COND_V(!p_has_window, false);
 	bool renderer_supports_hdr_output = false;
 	bool surface_supports_hdr_output = false;
 #if defined(RD_ENABLED)
-	if (rendering_device && rendering_device->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
+	if (p_rd && p_rd->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
 		renderer_supports_hdr_output = true;
-		surface_supports_hdr_output = rendering_device->screen_get_hdr_output_supported(p_window);
+		surface_supports_hdr_output = p_rd->screen_get_hdr_output_supported(p_window);
 	}
 #endif
 	if (!renderer_supports_hdr_output) {
@@ -4585,22 +4578,20 @@ bool DisplayServerMacOSBase::window_is_hdr_output_supported(DisplayServerEnums::
 		return false;
 	}
 
-	CGFloat max_potential_edr;
-	window_get_edr_values(p_window, &max_potential_edr, nullptr);
+	CGFloat max_potential_edr = 1.0f;
+	p_get_edr(p_owner, p_window, &max_potential_edr, nullptr);
 	return max_potential_edr > 1.0f;
 }
 
-void DisplayServerMacOSBase::window_request_hdr_output(const bool p_enabled, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND(!has_window(p_window));
+void MacOSDisplayBaseState::window_request_hdr_output(RenderingContextDriver *p_rc, RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enabled, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event) {
+	ERR_FAIL_COND(!p_has_window || !p_hdr);
 	if (p_enabled) {
 		bool renderer_supports_hdr_output = false;
 		bool surface_supports_hdr_output = false;
 #if defined(RD_ENABLED)
-		if (rendering_device && rendering_device->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
+		if (p_rd && p_rd->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
 			renderer_supports_hdr_output = true;
-			surface_supports_hdr_output = rendering_device->screen_get_hdr_output_supported(p_window);
+			surface_supports_hdr_output = p_rd->screen_get_hdr_output_supported(p_window);
 		}
 #endif
 		if (!renderer_supports_hdr_output) {
@@ -4614,102 +4605,81 @@ void DisplayServerMacOSBase::window_request_hdr_output(const bool p_enabled, Dis
 		}
 	}
 
-	HDROutput &hdr = _get_hdr_output(p_window);
-	hdr.first = p_enabled;
-	_update_hdr_output(p_window, hdr);
+	p_hdr->requested = p_enabled;
+	update_hdr_output(p_rc, p_window, *p_hdr, p_owner, p_get_edr, p_send_event);
 }
 
-bool DisplayServerMacOSBase::window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), false);
-	return _get_hdr_output(p_window).first;
+bool MacOSDisplayBaseState::window_is_hdr_output_requested(bool p_has_window, const HDROutput *p_hdr) {
+	ERR_FAIL_COND_V(!p_has_window || !p_hdr, false);
+	return p_hdr->requested;
 }
 
-bool DisplayServerMacOSBase::window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), false);
+bool MacOSDisplayBaseState::window_is_hdr_output_enabled(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window) {
+	ERR_FAIL_COND_V(!p_has_window, false);
 #if defined(RD_ENABLED)
-	if (rendering_context) {
-		return rendering_context->window_get_hdr_output_enabled(p_window);
+	if (p_rc) {
+		return p_rc->window_get_hdr_output_enabled(p_window);
 	}
 #endif
 
 	return false;
 }
 
-void DisplayServerMacOSBase::window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window) {
+void MacOSDisplayBaseState::window_set_hdr_output_reference_luminance(float p_reference_luminance) {
 	ERR_PRINT_ONCE("Manually setting reference white luminance is not supported on Apple devices, as they provide a user-facing brightness setting that directly controls reference white luminance.");
 }
 
-float DisplayServerMacOSBase::window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window) const {
+float MacOSDisplayBaseState::window_get_hdr_output_reference_luminance() {
 	return -1.0f; // Always auto-adjusted by the OS on Apple platforms.
 }
 
-constexpr float DisplayServerMacOSBase::_calculate_current_reference_luminance(CGFloat p_max_potential_edr_value, CGFloat p_max_edr_value) const {
-	return (p_max_potential_edr_value * HARDWARE_REFERENCE_LUMINANCE_NITS) / p_max_edr_value;
-}
-
-float DisplayServerMacOSBase::window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), 0.0);
+float MacOSDisplayBaseState::window_get_hdr_output_current_reference_luminance(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window) {
+	ERR_FAIL_COND_V(!p_has_window, 0.0f);
 #if defined(RD_ENABLED)
-	if (rendering_context) {
-		return rendering_context->window_get_hdr_output_reference_luminance(p_window);
+	if (p_rc) {
+		return p_rc->window_get_hdr_output_reference_luminance(p_window);
 	}
 #endif
 	return 200.0f;
 }
 
-void DisplayServerMacOSBase::window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
+void MacOSDisplayBaseState::window_set_hdr_output_max_luminance(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window, float p_max_luminance, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event) {
+	ERR_FAIL_COND(!p_has_window || !p_hdr);
 
-	ERR_FAIL_COND(!has_window(p_window));
-	HDROutput &hdr = _get_hdr_output(p_window);
-
-	if (hdr.second == p_max_luminance) {
+	if (p_hdr->max_luminance == p_max_luminance) {
 		return;
 	}
-	hdr.second = p_max_luminance;
-	_update_hdr_output(p_window, hdr);
+	p_hdr->max_luminance = p_max_luminance;
+	update_hdr_output(p_rc, p_window, *p_hdr, p_owner, p_get_edr, p_send_event);
 }
 
-float DisplayServerMacOSBase::window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), 0.0);
-	return _get_hdr_output(p_window).second;
+float MacOSDisplayBaseState::window_get_hdr_output_max_luminance(bool p_has_window, const HDROutput *p_hdr) {
+	ERR_FAIL_COND_V(!p_has_window || !p_hdr, 0.0f);
+	return p_hdr->max_luminance;
 }
 
-float DisplayServerMacOSBase::window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), 0.0);
-	const HDROutput &hdr = _get_hdr_output(p_window);
-	if ((hdr.second < 0.0f)) {
-		CGFloat max_potential_edr;
-		window_get_edr_values(p_window, &max_potential_edr, nullptr);
+float MacOSDisplayBaseState::window_get_hdr_output_current_max_luminance(bool p_has_window, DisplayServerEnums::WindowID p_window, const HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr) {
+	ERR_FAIL_COND_V(!p_has_window || !p_hdr, 0.0f);
+	if (p_hdr->max_luminance < 0.0f) {
+		CGFloat max_potential_edr = 1.0f;
+		p_get_edr(p_owner, p_window, &max_potential_edr, nullptr);
 		return max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS;
 	}
-	return hdr.second;
+	return p_hdr->max_luminance;
 }
 
-float DisplayServerMacOSBase::window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!has_window(p_window), 1.0);
+float MacOSDisplayBaseState::window_get_output_max_linear_value(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window) {
+	ERR_FAIL_COND_V(!p_has_window, 1.0f);
 #if defined(RD_ENABLED)
-	if (rendering_context) {
-		return rendering_context->window_get_output_max_linear_value(p_window);
+	if (p_rc) {
+		return p_rc->window_get_output_max_linear_value(p_window);
 	}
 #endif
 
 	return 1.0f; // SDR
 }
 
-DisplayServerMacOSBase::DisplayServerMacOSBase() {
+MacOSDisplayBaseState::MacOSDisplayBaseState() {
 	KeyMappingMacOS::initialize();
 
 	// Init TTS
@@ -4722,18 +4692,18 @@ DisplayServerMacOSBase::DisplayServerMacOSBase() {
 
 	// Register to be notified on keyboard layout changes.
 	CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(),
-			nullptr, _keyboard_layout_changed,
+			this, keyboard_layout_changed,
 			kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
 			CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
-DisplayServerMacOSBase::~DisplayServerMacOSBase() {
+MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 	if (screen_keep_on_assertion) {
 		IOPMAssertionRelease(screen_keep_on_assertion);
 		screen_keep_on_assertion = kIOPMNullAssertionID;
 	}
 
-	CFNotificationCenterRemoveObserver(CFNotificationCenterGetDistributedCenter(), nullptr, kTISNotifySelectedKeyboardInputSourceChanged, nullptr);
+	CFNotificationCenterRemoveObserver(CFNotificationCenterGetDistributedCenter(), this, kTISNotifySelectedKeyboardInputSourceChanged, nullptr);
 }
 
 // ---------------------------------------------------------------------------

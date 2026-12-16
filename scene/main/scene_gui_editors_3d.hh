@@ -2216,8 +2216,6 @@ public:
 };
 
 class LineEdit;
-class Popup;
-class PopupMenu;
 class ScrollBar;
 class Slider;
 class TextEdit;
@@ -3078,12 +3076,13 @@ public:
 #include "core/typedefs.hh"
 #include "core/io/net_socket.hh"
 
-class AnimationPlayer;
 class ImporterMesh;
 class Material;
 
-class EditorSceneFormatImporter final : public RefCounted
+class EditorSceneFormatImporter final
 {
+	VOLTAIRE_REFCOUNT_BODY(EditorSceneFormatImporter)
+private:
 	bool is_fbx = false;
 
 public:
@@ -3488,9 +3487,6 @@ Transform3D ResourceImporterScene::get_collision_shapes_transform(const M& p_opt
 
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
-
-class CompressedTexture2D;
-
 
 /* Non-virtual texture import state and ctex serialization utilities. */
 struct ResourceImporterTexture

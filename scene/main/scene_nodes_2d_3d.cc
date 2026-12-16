@@ -849,16 +849,9 @@ bool SkeletonModifier3D::should_check_node_path()
 		   is_inside_tree();
 }
 
-bool SkeletonModifier3D::is_active() const { return active; }
+bool SkeletonModifier3D::is_active() const { return mod.active; }
 
-void SkeletonModifier3D::_set_active(bool p_active) {}
-
-void SkeletonModifier3D::set_influence(real_t p_influence) { influence = p_influence; }
-
-PackedStringArray SkeletonModifier3D::get_configuration_warnings() const
-{
-	return PackedStringArray();
-}
+void SkeletonModifier3D::set_influence(real_t p_influence) { mod.influence = p_influence; }
 
 Skeleton3D* SkeletonModifier3D::get_skeleton() const
 {
@@ -866,7 +859,7 @@ Skeleton3D* SkeletonModifier3D::get_skeleton() const
 	return &s;
 }
 
-real_t SkeletonModifier3D::get_influence() const { return influence; }
+real_t SkeletonModifier3D::get_influence() const { return mod.influence; }
 
 Vector3 SkeletonModifier3D::get_vector_from_bone_axis(BoneAxis p_axis)
 {
@@ -1083,17 +1076,397 @@ Vector3 SkeletonModifier3D::get_projected_normal(
 	return (p_point - h).normalized();
 }
 
-SkeletonModifier3D::SkeletonModifier3D() {}
+BoneConstraint3DState* SkeletonModifier3D::_ensure_bone_constraint_state() const
+{
+	if (!bc_state) {
+		bc_state = memnew(BoneConstraint3DState);
+	}
+	return bc_state;
+}
+
+PhysicalBoneSimulator3DState* SkeletonModifier3D::_ensure_physical_bone_state() const
+{
+	if (!pbs_state) {
+		pbs_state = memnew(PhysicalBoneSimulator3DState);
+	}
+	return pbs_state;
+}
+
+SkeletonModifier3D::SkeletonModifier3D(ModifierKind p_kind)
+{
+	mod.kind = p_kind;
+	if (p_kind == MODIFIER_PHYSICAL_BONE_SIMULATOR) {
+		node_type_flags |= NODE_FLAG_PHYSICAL_BONE_3D;
+		_ensure_physical_bone_state();
+	}
+	else if (p_kind == MODIFIER_SPRING_BONE_SIMULATOR) {
+		node_type_flags |= NODE_FLAG_SPRING_BONE_3D;
+		_ensure_spring_bone_state();
+	}
+	else if (p_kind == MODIFIER_BONE_CONSTRAINT) {
+		_ensure_bone_constraint_state();
+	}
+	else if (p_kind == MODIFIER_LOOK_AT) {
+		_ensure_look_at_state();
+	}
+	else if (p_kind == MODIFIER_RETARGET) {
+		_ensure_retarget_state();
+	}
+	else if (p_kind == MODIFIER_IK) {
+		_ensure_ik_state();
+	}
+	else if (p_kind == MODIFIER_XR_BODY) {
+		_ensure_xr_body_state();
+	}
+}
+
+SkeletonModifier3D::SkeletonModifier3D(ConstraintType p_type)
+{
+	mod.kind = MODIFIER_BONE_CONSTRAINT;
+	_ensure_bone_constraint_state()->constraint_type = p_type;
+}
+
+SkeletonModifier3D::~SkeletonModifier3D()
+{
+	if (bc_state) {
+		_bc_clear_settings();
+		memdelete(bc_state);
+		bc_state = nullptr;
+	}
+	if (pbs_state) {
+		memdelete(pbs_state);
+		pbs_state = nullptr;
+	}
+	if (la_state) {
+		memdelete(la_state);
+		la_state = nullptr;
+	}
+	if (rt_state) {
+		memdelete(rt_state);
+		rt_state = nullptr;
+	}
+	if (sb_state) {
+		_sb_clear_settings();
+		memdelete(sb_state);
+		sb_state = nullptr;
+	}
+	_ik_cleanup();
+	_xr_cleanup();
+}
+
+bool SkeletonModifier3D::has_process() const
+{
+	return mod.kind == MODIFIER_BONE_CONSTRAINT &&
+		   _ensure_bone_constraint_state()->constraint_type == CONSTRAINT_LIMIT_ANGULAR_VELOCITY;
+}
+
+#ifdef TOOLS_ENABLED
+bool SkeletonModifier3D::is_processed_on_saving() const
+{
+	if (mod.kind == MODIFIER_RETARGET || mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) {
+		return true;
+	}
+	if (mod.kind == MODIFIER_BONE_CONSTRAINT) {
+		return _ensure_bone_constraint_state()->constraint_type == CONSTRAINT_BONE_TARGET;
+	}
+	return false;
+}
+
+void SkeletonModifier3D::_make_gizmo_dirty()
+{
+	if (mod.kind == MODIFIER_IK) {
+		_ik_make_gizmo_dirty();
+	}
+	else if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) {
+		_sb_make_gizmo_dirty();
+	}
+}
+#endif
+
+void SkeletonModifier3D::_notification(int p_what)
+{
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		_bc_notification(p_what);
+		break;
+	case MODIFIER_RETARGET:
+		_rt_notification(p_what);
+		break;
+	case MODIFIER_SPRING_BONE_SIMULATOR:
+		_sb_notification(p_what);
+		break;
+	case MODIFIER_IK:
+		_ik_notification(p_what);
+		break;
+	case MODIFIER_XR_BODY:
+		_xr_notification(p_what);
+		break;
+	default:
+		break;
+	}
+}
 
 void SkeletonModifier3D::_skeleton_changed(Skeleton3D* p_old_skeleton, Skeleton3D* p_new_skeleton)
 {
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		_bc_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	case MODIFIER_PHYSICAL_BONE_SIMULATOR:
+		_pbs_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	case MODIFIER_RETARGET:
+		_rt_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	case MODIFIER_SPRING_BONE_SIMULATOR:
+		_sb_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	case MODIFIER_IK:
+		_ik_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	case MODIFIER_XR_BODY:
+		_xr_skeleton_changed(p_old_skeleton, p_new_skeleton);
+		break;
+	default:
+		break;
+	}
 }
 
-void SkeletonModifier3D::_validate_bone_names() {}
+void SkeletonModifier3D::_validate_bone_names()
+{
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		_bc_validate_bone_names();
+		break;
+	case MODIFIER_SPRING_BONE_SIMULATOR:
+		_sb_validate_bone_names();
+		break;
+	case MODIFIER_IK:
+		_ik_validate_bone_names();
+		break;
+	default:
+		break;
+	}
+}
 
-void SkeletonModifier3D::_process_modification(double p_delta) {}
+void SkeletonModifier3D::_set_active(bool p_active)
+{
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		_bc_set_active(p_active);
+		break;
+	case MODIFIER_PHYSICAL_BONE_SIMULATOR:
+		_pbs_set_active(p_active);
+		break;
+	case MODIFIER_RETARGET:
+		_rt_set_active(p_active);
+		break;
+	default:
+		break;
+	}
+}
+
+void SkeletonModifier3D::_process_modification(double p_delta)
+{
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		_bc_process_modification(p_delta);
+		break;
+	case MODIFIER_LOOK_AT:
+		_la_process_modification(p_delta);
+		break;
+	case MODIFIER_RETARGET:
+		_rt_process_modification(p_delta);
+		break;
+	case MODIFIER_SPRING_BONE_SIMULATOR:
+		_sb_process_modification(p_delta);
+		break;
+	case MODIFIER_IK:
+		_ik_process_modification(p_delta);
+		break;
+	case MODIFIER_XR_BODY:
+		_xr_process_modification(p_delta);
+		break;
+	default:
+		break;
+	}
+}
+
+PackedStringArray SkeletonModifier3D::get_configuration_warnings() const
+{
+	switch (mod.kind) {
+	case MODIFIER_BONE_CONSTRAINT:
+		return _bc_get_configuration_warnings();
+	case MODIFIER_LOOK_AT:
+		return _la_get_configuration_warnings();
+	case MODIFIER_RETARGET:
+		return _rt_get_configuration_warnings();
+	case MODIFIER_IK:
+		return _ik_get_configuration_warnings();
+	case MODIFIER_XR_BODY:
+		return _xr_get_configuration_warnings();
+	default:
+		return PackedStringArray();
+	}
+}
 
 void SkeletonModifier3D::process_modification(double) {}
+
+void SkeletonModifier3D::set_setting_count(int p_count)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_setting_count(p_count);
+	else if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) _sb_set_setting_count(p_count);
+	else _bc_set_setting_count(p_count);
+}
+int SkeletonModifier3D::get_setting_count() const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_setting_count();
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_setting_count();
+	return _bc_get_setting_count();
+}
+void SkeletonModifier3D::clear_settings()
+{
+	if (mod.kind == MODIFIER_IK) _ik_clear_settings();
+	else if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) _sb_clear_settings();
+	else _bc_clear_settings();
+}
+void SkeletonModifier3D::set_mutable_bone_axes(bool p_enabled)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_mutable_bone_axes(p_enabled);
+	else if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) _sb_set_mutable_bone_axes(p_enabled);
+	else _bc_set_mutable_bone_axes(p_enabled);
+}
+bool SkeletonModifier3D::are_bone_axes_mutable() const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_are_bone_axes_mutable();
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_are_bone_axes_mutable();
+	return _bc_are_bone_axes_mutable();
+}
+void SkeletonModifier3D::set_root_bone_name(int p_index, const String& p_bone_name)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_root_bone_name(p_index, p_bone_name);
+	else _bc_set_root_bone_name(p_index, p_bone_name);
+}
+String SkeletonModifier3D::get_root_bone_name(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_root_bone_name(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_root_bone_name(p_index);
+	return _bc_get_root_bone_name(p_index);
+}
+void SkeletonModifier3D::set_root_bone(int p_index, int p_bone)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_root_bone(p_index, p_bone);
+	else _bc_set_root_bone(p_index, p_bone);
+}
+int SkeletonModifier3D::get_root_bone(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_root_bone(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_root_bone(p_index);
+	return _bc_get_root_bone(p_index);
+}
+void SkeletonModifier3D::set_end_bone_name(int p_index, const String& p_bone_name)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_end_bone_name(p_index, p_bone_name);
+	else _bc_set_end_bone_name(p_index, p_bone_name);
+}
+String SkeletonModifier3D::get_end_bone_name(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_end_bone_name(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_end_bone_name(p_index);
+	return _bc_get_end_bone_name(p_index);
+}
+void SkeletonModifier3D::set_end_bone(int p_index, int p_bone)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_end_bone(p_index, p_bone);
+	else _bc_set_end_bone(p_index, p_bone);
+}
+int SkeletonModifier3D::get_end_bone(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_end_bone(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_end_bone(p_index);
+	return _bc_get_end_bone(p_index);
+}
+void SkeletonModifier3D::set_extend_end_bone(int p_index, bool p_enabled)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_extend_end_bone(p_index, p_enabled);
+	else _bc_set_extend_end_bone(p_index, p_enabled);
+}
+bool SkeletonModifier3D::is_end_bone_extended(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_is_end_bone_extended(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_is_end_bone_extended(p_index);
+	return _bc_is_end_bone_extended(p_index);
+}
+void SkeletonModifier3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_end_bone_direction(p_index, p_bone_direction);
+	else if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) _sb_set_end_bone_direction(p_index, p_bone_direction);
+	else _bc_set_end_bone_direction(p_index, p_bone_direction);
+}
+SkeletonModifier3D::BoneDirection SkeletonModifier3D::get_end_bone_direction(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_end_bone_direction(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_end_bone_direction(p_index);
+	return _bc_get_end_bone_direction(p_index);
+}
+void SkeletonModifier3D::set_end_bone_length(int p_index, float p_length)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_end_bone_length(p_index, p_length);
+	else _sb_set_end_bone_length(p_index, p_length);
+}
+float SkeletonModifier3D::get_end_bone_length(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_end_bone_length(p_index);
+	return _sb_get_end_bone_length(p_index);
+}
+String SkeletonModifier3D::get_joint_bone_name(int p_index, int p_joint) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_joint_bone_name(p_index, p_joint);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_joint_bone_name(p_index, p_joint);
+	return _bc_get_joint_bone_name(p_index, p_joint);
+}
+int SkeletonModifier3D::get_joint_bone(int p_index, int p_joint) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_joint_bone(p_index, p_joint);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_joint_bone(p_index, p_joint);
+	return _bc_get_joint_bone(p_index, p_joint);
+}
+void SkeletonModifier3D::set_joint_count(int p_index, int p_count)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_joint_count(p_index, p_count);
+	else _bc_set_joint_count(p_index, p_count);
+}
+int SkeletonModifier3D::get_joint_count(int p_index) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_joint_count(p_index);
+	if (mod.kind == MODIFIER_SPRING_BONE_SIMULATOR) return _sb_get_joint_count(p_index);
+	return _bc_get_joint_count(p_index);
+}
+void SkeletonModifier3D::set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis)
+{
+	if (mod.kind == MODIFIER_IK) _ik_set_joint_rotation_axis(p_index, p_joint, p_axis);
+	else _sb_set_joint_rotation_axis(p_index, p_joint, p_axis);
+}
+SkeletonModifier3D::RotationAxis SkeletonModifier3D::get_joint_rotation_axis(int p_index, int p_joint) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_joint_rotation_axis(p_index, p_joint);
+	return _sb_get_joint_rotation_axis(p_index, p_joint);
+}
+Vector3 SkeletonModifier3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const
+{
+	if (mod.kind == MODIFIER_IK) return _ik_get_joint_rotation_axis_vector(p_index, p_joint);
+	return _sb_get_joint_rotation_axis_vector(p_index, p_joint);
+}
+String SkeletonModifier3D::get_bone_name() const
+{
+	if (mod.kind == MODIFIER_LOOK_AT) return _la_get_bone_name();
+	return _bc_get_bone_name();
+}
+int SkeletonModifier3D::get_bone() const
+{
+	if (mod.kind == MODIFIER_LOOK_AT) return _la_get_bone();
+	return _bc_get_bone();
+}
 
 // ---------------------------------------------------------------------------
 // BoneAttachment3D
@@ -1257,35 +1630,26 @@ PackedStringArray BoneAttachment3D::get_configuration_warnings() const
 // LookAtModifier3D
 // ---------------------------------------------------------------------------
 
-class LookAtModifier3D : public SkeletonModifier3D
+struct LookAtModifier3DState
 {
-public:
-	enum OriginFrom
-	{
-		ORIGIN_FROM_SELF,
-		ORIGIN_FROM_SPECIFIC_BONE,
-		ORIGIN_FROM_EXTERNAL_NODE,
-	};
-
-private:
 	String bone_name;
 	int bone = -1;
 
 	Vector3 forward_vector;
 	Vector3 forward_vector_nrm;
-	BoneAxis forward_axis = BONE_AXIS_PLUS_Z;
+	SkeletonModifier3DEnums::BoneAxis forward_axis = SkeletonModifier3DEnums::BONE_AXIS_PLUS_Z;
 	Vector3::Axis primary_rotation_axis = Vector3::AXIS_Y;
 	Vector3::Axis secondary_rotation_axis = Vector3::AXIS_X;
 	bool use_secondary_rotation = true;
 	bool relative = false;
 
-	OriginFrom origin_from = ORIGIN_FROM_SELF;
+	SkeletonModifier3DEnums::OriginFrom origin_from = SkeletonModifier3DEnums::ORIGIN_FROM_SELF;
 	String origin_bone_name;
 	int origin_bone = -1;
 	NodePath origin_external_node;
 
 	Vector3 origin_offset;
-	float origin_safe_margin = 0.1;
+	float origin_safe_margin = 0.1f;
 
 	NodePath target_node;
 
@@ -1312,304 +1676,222 @@ private:
 
 	bool is_within_limitations = false;
 
-	// For time-based interpolation.
 	Quaternion from_q;
 	Quaternion prev_q;
 
 	float remaining = 0;
-	float time_step = 1.0;
-
-	float remap_damped(float p_from, float p_to, float p_damp_threshold, float p_value) const;
-	double get_bspline_y(
-		const Vector2& p_from, const Vector2& p_control, const Vector2& p_to, double p_x) const;
-	bool is_intersecting_axis(const Vector3& p_prev, const Vector3& p_current,
-		Vector3::Axis p_flipping_axis, Vector3::Axis p_check_axis,
-		bool p_check_plane = false) const;
-
-	Transform3D look_at_with_axes(const Transform3D& p_rest);
-	void init_transition();
-
-protected:
-	virtual PackedStringArray get_configuration_warnings() const override;
-	virtual void _process_modification(double p_delta) override;
-
-public:
-	String get_bone_name() const;
-	int get_bone() const;
-
-	BoneAxis get_forward_axis() const;
-	Vector3::Axis get_primary_rotation_axis() const;
-	void set_use_secondary_rotation(bool p_enabled);
-	bool is_using_secondary_rotation() const;
-	void set_relative(bool p_enabled);
-	bool is_relative() const;
-
-	void set_origin_from(OriginFrom p_origin_from);
-	OriginFrom get_origin_from() const;
-	String get_origin_bone_name() const;
-	int get_origin_bone() const;
-	void set_origin_external_node(const NodePath& p_external_node);
-	NodePath get_origin_external_node() const;
-
-	void set_origin_offset(const Vector3& p_offset);
-	Vector3 get_origin_offset() const;
-	void set_origin_safe_margin(float p_margin);
-	float get_origin_safe_margin() const;
-
-	void set_target_node(const NodePath& p_target_node);
-	NodePath get_target_node() const;
-
-	void set_duration(float p_duration);
-	float get_duration() const;
-	void set_transition_type(Tween::TransitionType p_transition_type);
-	Tween::TransitionType get_transition_type() const;
-	void set_ease_type(Tween::EaseType p_ease_type);
-	Tween::EaseType get_ease_type() const;
-
-	void set_use_angle_limitation(bool p_enabled);
-	bool is_using_angle_limitation() const;
-	void set_symmetry_limitation(bool p_enabled);
-	bool is_limitation_symmetry() const;
-
-	void set_primary_limit_angle(float p_angle);
-	float get_primary_limit_angle() const;
-	void set_primary_damp_threshold(float p_power);
-	float get_primary_damp_threshold() const;
-
-	void set_primary_positive_limit_angle(float p_angle);
-	float get_primary_positive_limit_angle() const;
-	void set_primary_positive_damp_threshold(float p_power);
-	float get_primary_positive_damp_threshold() const;
-	void set_primary_negative_limit_angle(float p_angle);
-	float get_primary_negative_limit_angle() const;
-	void set_primary_negative_damp_threshold(float p_power);
-	float get_primary_negative_damp_threshold() const;
-
-	void set_secondary_limit_angle(float p_angle);
-	float get_secondary_limit_angle() const;
-	void set_secondary_damp_threshold(float p_power);
-	float get_secondary_damp_threshold() const;
-
-	void set_secondary_positive_limit_angle(float p_angle);
-	float get_secondary_positive_limit_angle() const;
-	void set_secondary_positive_damp_threshold(float p_power);
-	float get_secondary_positive_damp_threshold() const;
-	void set_secondary_negative_limit_angle(float p_angle);
-	float get_secondary_negative_limit_angle() const;
-	void set_secondary_negative_damp_threshold(float p_power);
-	float get_secondary_negative_damp_threshold() const;
-
-	float get_interpolation_remaining() const;
-	bool is_interpolating() const;
-	bool is_target_within_limitation() const;
-
-	static Vector3::Axis get_secondary_rotation_axis(
-		BoneAxis p_forward_axis, Vector3::Axis p_primary_rotation_axis);
-	static Vector3 get_basis_vector_from_bone_axis(const Basis& p_basis, BoneAxis p_axis);
-	static Vector2 get_projection_vector(const Vector3& p_vector, Vector3::Axis p_axis);
+	float time_step = 1.0f;
 };
 
 #include "servers/display/display_server.hh"
 
-PackedStringArray LookAtModifier3D::get_configuration_warnings() const
+LookAtModifier3DState* SkeletonModifier3D::_ensure_look_at_state() const
 {
-	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
-	if (get_axis_from_bone_axis(forward_axis) == primary_rotation_axis) {
+	if (!la_state) {
+		la_state = memnew(LookAtModifier3DState);
+	}
+	return la_state;
+}
+
+PackedStringArray SkeletonModifier3D::_la_get_configuration_warnings() const
+{
+	PackedStringArray warnings;
+	if (get_axis_from_bone_axis(_ensure_look_at_state()->forward_axis) == _ensure_look_at_state()->primary_rotation_axis) {
 		warnings.push_back(RTR("Forward axis and primary rotation axis must not be parallel."));
 	}
 	return warnings;
 }
 
-String LookAtModifier3D::get_bone_name() const { return bone_name; }
+String SkeletonModifier3D::_la_get_bone_name() const { return _ensure_look_at_state()->bone_name; }
 
-int LookAtModifier3D::get_bone() const { return bone; }
+int SkeletonModifier3D::_la_get_bone() const { return _ensure_look_at_state()->bone; }
 
-SkeletonModifier3D::BoneAxis LookAtModifier3D::get_forward_axis() const { return forward_axis; }
+SkeletonModifier3D::BoneAxis SkeletonModifier3D::get_forward_axis() const { return _ensure_look_at_state()->forward_axis; }
 
-Vector3::Axis LookAtModifier3D::get_primary_rotation_axis() const { return primary_rotation_axis; }
+Vector3::Axis SkeletonModifier3D::get_primary_rotation_axis() const { return _ensure_look_at_state()->primary_rotation_axis; }
 
-bool LookAtModifier3D::is_using_secondary_rotation() const { return use_secondary_rotation; }
+bool SkeletonModifier3D::is_using_secondary_rotation() const { return _ensure_look_at_state()->use_secondary_rotation; }
 
-void LookAtModifier3D::set_relative(bool p_enabled) { relative = p_enabled; }
+void SkeletonModifier3D::set_relative(bool p_enabled) { _ensure_look_at_state()->relative = p_enabled; }
 
-bool LookAtModifier3D::is_relative() const { return relative; }
+bool SkeletonModifier3D::is_relative() const { return _ensure_look_at_state()->relative; }
 
-NodePath LookAtModifier3D::get_target_node() const { return target_node; }
+NodePath SkeletonModifier3D::get_target_node() const { return _ensure_look_at_state()->target_node; }
 
-LookAtModifier3D::OriginFrom LookAtModifier3D::get_origin_from() const { return origin_from; }
+SkeletonModifier3D::OriginFrom SkeletonModifier3D::get_origin_from() const { return _ensure_look_at_state()->origin_from; }
 
-String LookAtModifier3D::get_origin_bone_name() const { return origin_bone_name; }
+String SkeletonModifier3D::get_origin_bone_name() const { return _ensure_look_at_state()->origin_bone_name; }
 
-int LookAtModifier3D::get_origin_bone() const { return origin_bone; }
+int SkeletonModifier3D::get_origin_bone() const { return _ensure_look_at_state()->origin_bone; }
 
-NodePath LookAtModifier3D::get_origin_external_node() const { return origin_external_node; }
+NodePath SkeletonModifier3D::get_origin_external_node() const { return _ensure_look_at_state()->origin_external_node; }
 
-void LookAtModifier3D::set_origin_offset(const Vector3& p_offset) { origin_offset = p_offset; }
+void SkeletonModifier3D::set_origin_offset(const Vector3& p_offset) { _ensure_look_at_state()->origin_offset = p_offset; }
 
-Vector3 LookAtModifier3D::get_origin_offset() const { return origin_offset; }
+Vector3 SkeletonModifier3D::get_origin_offset() const { return _ensure_look_at_state()->origin_offset; }
 
-void LookAtModifier3D::set_origin_safe_margin(float p_margin) { origin_safe_margin = p_margin; }
+void SkeletonModifier3D::set_origin_safe_margin(float p_margin) { _ensure_look_at_state()->origin_safe_margin = p_margin; }
 
-float LookAtModifier3D::get_origin_safe_margin() const { return origin_safe_margin; }
+float SkeletonModifier3D::get_origin_safe_margin() const { return _ensure_look_at_state()->origin_safe_margin; }
 
-void LookAtModifier3D::set_duration(float p_duration)
+void SkeletonModifier3D::set_duration(float p_duration)
 {
-	duration = p_duration;
+	_ensure_look_at_state()->duration = p_duration;
 	if (Math::is_zero_approx(p_duration)) {
-		time_step = 0;
-		remaining = 0;
+		_ensure_look_at_state()->time_step = 0;
+		_ensure_look_at_state()->remaining = 0;
 	}
 	else {
-		time_step = 1.0 / p_duration; // Cache to avoid division.
+		_ensure_look_at_state()->time_step = 1.0 / p_duration; // Cache to avoid division.
 	}
 }
 
-float LookAtModifier3D::get_duration() const { return duration; }
+float SkeletonModifier3D::get_duration() const { return _ensure_look_at_state()->duration; }
 
-void LookAtModifier3D::set_transition_type(Tween::TransitionType p_transition_type)
+void SkeletonModifier3D::set_transition_type(Tween::TransitionType p_transition_type)
 {
-	transition_type = p_transition_type;
+	_ensure_look_at_state()->transition_type = p_transition_type;
 }
 
-Tween::TransitionType LookAtModifier3D::get_transition_type() const { return transition_type; }
+Tween::TransitionType SkeletonModifier3D::get_transition_type() const { return _ensure_look_at_state()->transition_type; }
 
-void LookAtModifier3D::set_ease_type(Tween::EaseType p_ease_type) { ease_type = p_ease_type; }
+void SkeletonModifier3D::set_ease_type(Tween::EaseType p_ease_type) { _ensure_look_at_state()->ease_type = p_ease_type; }
 
-Tween::EaseType LookAtModifier3D::get_ease_type() const { return ease_type; }
+Tween::EaseType SkeletonModifier3D::get_ease_type() const { return _ensure_look_at_state()->ease_type; }
 
-bool LookAtModifier3D::is_using_angle_limitation() const { return use_angle_limitation; }
+bool SkeletonModifier3D::is_using_angle_limitation() const { return _ensure_look_at_state()->use_angle_limitation; }
 
-bool LookAtModifier3D::is_limitation_symmetry() const { return symmetry_limitation; }
+bool SkeletonModifier3D::is_limitation_symmetry() const { return _ensure_look_at_state()->symmetry_limitation; }
 
-void LookAtModifier3D::set_primary_limit_angle(float p_angle) { primary_limit_angle = p_angle; }
+void SkeletonModifier3D::set_primary_limit_angle(float p_angle) { _ensure_look_at_state()->primary_limit_angle = p_angle; }
 
-float LookAtModifier3D::get_primary_limit_angle() const { return primary_limit_angle; }
+float SkeletonModifier3D::get_primary_limit_angle() const { return _ensure_look_at_state()->primary_limit_angle; }
 
-void LookAtModifier3D::set_primary_damp_threshold(float p_power)
+void SkeletonModifier3D::set_primary_damp_threshold(float p_power)
 {
-	primary_damp_threshold = p_power;
+	_ensure_look_at_state()->primary_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_primary_damp_threshold() const { return primary_damp_threshold; }
+float SkeletonModifier3D::get_primary_damp_threshold() const { return _ensure_look_at_state()->primary_damp_threshold; }
 
-void LookAtModifier3D::set_primary_positive_limit_angle(float p_angle)
+void SkeletonModifier3D::set_primary_positive_limit_angle(float p_angle)
 {
-	primary_positive_limit_angle = p_angle;
+	_ensure_look_at_state()->primary_positive_limit_angle = p_angle;
 }
 
-float LookAtModifier3D::get_primary_positive_limit_angle() const
+float SkeletonModifier3D::get_primary_positive_limit_angle() const
 {
-	return primary_positive_limit_angle;
+	return _ensure_look_at_state()->primary_positive_limit_angle;
 }
 
-void LookAtModifier3D::set_primary_positive_damp_threshold(float p_power)
+void SkeletonModifier3D::set_primary_positive_damp_threshold(float p_power)
 {
-	primary_positive_damp_threshold = p_power;
+	_ensure_look_at_state()->primary_positive_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_primary_positive_damp_threshold() const
+float SkeletonModifier3D::get_primary_positive_damp_threshold() const
 {
-	return primary_positive_damp_threshold;
+	return _ensure_look_at_state()->primary_positive_damp_threshold;
 }
 
-void LookAtModifier3D::set_primary_negative_limit_angle(float p_angle)
+void SkeletonModifier3D::set_primary_negative_limit_angle(float p_angle)
 {
-	primary_negative_limit_angle = p_angle;
+	_ensure_look_at_state()->primary_negative_limit_angle = p_angle;
 }
 
-float LookAtModifier3D::get_primary_negative_limit_angle() const
+float SkeletonModifier3D::get_primary_negative_limit_angle() const
 {
-	return primary_negative_limit_angle;
+	return _ensure_look_at_state()->primary_negative_limit_angle;
 }
 
-void LookAtModifier3D::set_primary_negative_damp_threshold(float p_power)
+void SkeletonModifier3D::set_primary_negative_damp_threshold(float p_power)
 {
-	primary_negative_damp_threshold = p_power;
+	_ensure_look_at_state()->primary_negative_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_primary_negative_damp_threshold() const
+float SkeletonModifier3D::get_primary_negative_damp_threshold() const
 {
-	return primary_negative_damp_threshold;
+	return _ensure_look_at_state()->primary_negative_damp_threshold;
 }
 
-void LookAtModifier3D::set_secondary_limit_angle(float p_angle) { secondary_limit_angle = p_angle; }
+void SkeletonModifier3D::set_secondary_limit_angle(float p_angle) { _ensure_look_at_state()->secondary_limit_angle = p_angle; }
 
-float LookAtModifier3D::get_secondary_limit_angle() const { return secondary_limit_angle; }
+float SkeletonModifier3D::get_secondary_limit_angle() const { return _ensure_look_at_state()->secondary_limit_angle; }
 
-void LookAtModifier3D::set_secondary_damp_threshold(float p_power)
+void SkeletonModifier3D::set_secondary_damp_threshold(float p_power)
 {
-	secondary_damp_threshold = p_power;
+	_ensure_look_at_state()->secondary_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_secondary_damp_threshold() const { return secondary_damp_threshold; }
+float SkeletonModifier3D::get_secondary_damp_threshold() const { return _ensure_look_at_state()->secondary_damp_threshold; }
 
-void LookAtModifier3D::set_secondary_positive_limit_angle(float p_angle)
+void SkeletonModifier3D::set_secondary_positive_limit_angle(float p_angle)
 {
-	secondary_positive_limit_angle = p_angle;
+	_ensure_look_at_state()->secondary_positive_limit_angle = p_angle;
 }
 
-float LookAtModifier3D::get_secondary_positive_limit_angle() const
+float SkeletonModifier3D::get_secondary_positive_limit_angle() const
 {
-	return secondary_positive_limit_angle;
+	return _ensure_look_at_state()->secondary_positive_limit_angle;
 }
 
-void LookAtModifier3D::set_secondary_positive_damp_threshold(float p_power)
+void SkeletonModifier3D::set_secondary_positive_damp_threshold(float p_power)
 {
-	secondary_positive_damp_threshold = p_power;
+	_ensure_look_at_state()->secondary_positive_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_secondary_positive_damp_threshold() const
+float SkeletonModifier3D::get_secondary_positive_damp_threshold() const
 {
-	return secondary_positive_damp_threshold;
+	return _ensure_look_at_state()->secondary_positive_damp_threshold;
 }
 
-void LookAtModifier3D::set_secondary_negative_limit_angle(float p_angle)
+void SkeletonModifier3D::set_secondary_negative_limit_angle(float p_angle)
 {
-	secondary_negative_limit_angle = p_angle;
+	_ensure_look_at_state()->secondary_negative_limit_angle = p_angle;
 }
 
-float LookAtModifier3D::get_secondary_negative_limit_angle() const
+float SkeletonModifier3D::get_secondary_negative_limit_angle() const
 {
-	return secondary_negative_limit_angle;
+	return _ensure_look_at_state()->secondary_negative_limit_angle;
 }
 
-void LookAtModifier3D::set_secondary_negative_damp_threshold(float p_power)
+void SkeletonModifier3D::set_secondary_negative_damp_threshold(float p_power)
 {
-	secondary_negative_damp_threshold = p_power;
+	_ensure_look_at_state()->secondary_negative_damp_threshold = p_power;
 }
 
-float LookAtModifier3D::get_secondary_negative_damp_threshold() const
+float SkeletonModifier3D::get_secondary_negative_damp_threshold() const
 {
-	return secondary_negative_damp_threshold;
+	return _ensure_look_at_state()->secondary_negative_damp_threshold;
 }
 
-bool LookAtModifier3D::is_target_within_limitation() const { return is_within_limitations; }
+bool SkeletonModifier3D::is_target_within_limitation() const { return _ensure_look_at_state()->is_within_limitations; }
 
-float LookAtModifier3D::get_interpolation_remaining() const { return remaining * duration; }
+float SkeletonModifier3D::get_interpolation_remaining() const { return _ensure_look_at_state()->remaining * _ensure_look_at_state()->duration; }
 
-bool LookAtModifier3D::is_interpolating() const { return Math::is_zero_approx(remaining); }
+bool SkeletonModifier3D::is_interpolating() const { return Math::is_zero_approx(_ensure_look_at_state()->remaining); }
 
-bool LookAtModifier3D::is_intersecting_axis(const Vector3& p_prev, const Vector3& p_current,
+bool SkeletonModifier3D::is_intersecting_axis(const Vector3& p_prev, const Vector3& p_current,
 	Vector3::Axis p_flipping_axis, Vector3::Axis p_check_axis, bool p_check_plane) const
 {
 	// Prevent that the angular velocity does not become too large.
 	// Check that is p_flipping_axis flipped nearby p_check_axis (close than origin_safe_margin) or
 	// not. If p_check_plane is true, check two axes of crossed plane.
 	if (p_check_plane) {
-		if (get_projection_vector(p_prev, p_check_axis).length() > origin_safe_margin &&
-			get_projection_vector(p_current, p_check_axis).length() > origin_safe_margin) {
+		if (get_projection_vector(p_prev, p_check_axis).length() > _ensure_look_at_state()->origin_safe_margin &&
+			get_projection_vector(p_current, p_check_axis).length() > _ensure_look_at_state()->origin_safe_margin) {
 			return false;
 		}
 	}
-	else if (Math::abs(p_prev[p_check_axis]) > origin_safe_margin &&
-			   Math::abs(p_current[p_check_axis]) > origin_safe_margin) {
+	else if (Math::abs(p_prev[p_check_axis]) > _ensure_look_at_state()->origin_safe_margin &&
+			   Math::abs(p_current[p_check_axis]) > _ensure_look_at_state()->origin_safe_margin) {
 		return false;
 	}
 
 	return std::signbit(p_prev[p_flipping_axis]) != std::signbit(p_current[p_flipping_axis]);
 }
 
-Vector3 LookAtModifier3D::get_basis_vector_from_bone_axis(const Basis& p_basis, BoneAxis p_axis)
+Vector3 SkeletonModifier3D::get_basis_vector_from_bone_axis(const Basis& p_basis, BoneAxis p_axis)
 {
 	Vector3 ret;
 	switch (p_axis) {
@@ -1635,7 +1917,7 @@ Vector3 LookAtModifier3D::get_basis_vector_from_bone_axis(const Basis& p_basis, 
 	return ret;
 }
 
-Vector3::Axis LookAtModifier3D::get_secondary_rotation_axis(
+Vector3::Axis SkeletonModifier3D::get_secondary_rotation_axis(
 	BoneAxis p_forward_axis, Vector3::Axis p_primary_rotation_axis)
 {
 	Vector3 secondary_plane =
@@ -1645,7 +1927,7 @@ Vector3::Axis LookAtModifier3D::get_secondary_rotation_axis(
 			   : (Math::is_zero_approx(secondary_plane.y) ? Vector3::AXIS_Y : Vector3::AXIS_Z);
 }
 
-Vector2 LookAtModifier3D::get_projection_vector(const Vector3& p_vector, Vector3::Axis p_axis)
+Vector2 SkeletonModifier3D::get_projection_vector(const Vector3& p_vector, Vector3::Axis p_axis)
 {
 	// NOTE: axis is swapped between 2D and 3D.
 	Vector2 ret;
@@ -1663,7 +1945,7 @@ Vector2 LookAtModifier3D::get_projection_vector(const Vector3& p_vector, Vector3
 	return ret;
 }
 
-float LookAtModifier3D::remap_damped(
+float SkeletonModifier3D::remap_damped(
 	float p_from, float p_to, float p_damp_threshold, float p_value) const
 {
 	float sign = std::signbit(p_value) ? -1.0f : 1.0f;
@@ -1691,7 +1973,7 @@ float LookAtModifier3D::remap_damped(
 	return sign * Math::lerp(p_from, p_to, value);
 }
 
-double LookAtModifier3D::get_bspline_y(
+double SkeletonModifier3D::get_bspline_y(
 	const Vector2& p_from, const Vector2& p_control, const Vector2& p_to, double p_x) const
 {
 	double a = p_from.x - 2.0 * p_control.x + p_to.x;
@@ -1713,197 +1995,149 @@ double LookAtModifier3D::get_bspline_y(
 	return y;
 }
 
-Transform3D LookAtModifier3D::look_at_with_axes(const Transform3D& p_rest)
+Transform3D SkeletonModifier3D::look_at_with_axes(const Transform3D& p_rest)
 {
 	// Primary rotation by projection to 2D plane by xform_inv and picking elements.
 	Vector3 current_vector =
-		get_basis_vector_from_bone_axis(p_rest.basis, forward_axis).normalized();
+		get_basis_vector_from_bone_axis(p_rest.basis, _ensure_look_at_state()->forward_axis).normalized();
 	Vector2 src_vec2 =
-		get_projection_vector(p_rest.basis.xform_inv(forward_vector_nrm), primary_rotation_axis)
+		get_projection_vector(p_rest.basis.xform_inv(_ensure_look_at_state()->forward_vector_nrm), _ensure_look_at_state()->primary_rotation_axis)
 			.normalized();
 	Vector2 dst_vec2 =
-		get_projection_vector(p_rest.basis.xform_inv(current_vector), primary_rotation_axis)
+		get_projection_vector(p_rest.basis.xform_inv(current_vector), _ensure_look_at_state()->primary_rotation_axis)
 			.normalized();
 	real_t calculated_angle = src_vec2.angle_to(dst_vec2);
 	Transform3D primary_result
 =
-		p_rest.rotated_local(get_vector_from_axis(primary_rotation_axis), calculated_angle);
+		p_rest.rotated_local(get_vector_from_axis(_ensure_look_at_state()->primary_rotation_axis), calculated_angle);
 	Transform3D current_result =
 		primary_result; // primary_result will be used by calculation of secondary rotation,
 						// current_result is rotated by that.
 	float limit_angle = 0.0;
 	float damp_threshold = 0.0;
 
-	if (use_angle_limitation) {
-		if (symmetry_limitation) {
-			limit_angle = primary_limit_angle * 0.5f;
-			damp_threshold = primary_damp_threshold;
+	if (_ensure_look_at_state()->use_angle_limitation) {
+		if (_ensure_look_at_state()->symmetry_limitation) {
+			limit_angle = _ensure_look_at_state()->primary_limit_angle * 0.5f;
+			damp_threshold = _ensure_look_at_state()->primary_damp_threshold;
 		}
 		else {
 			if (std::signbit(calculated_angle)) {
-				limit_angle = primary_negative_limit_angle;
-				damp_threshold = primary_negative_damp_threshold;
+				limit_angle = _ensure_look_at_state()->primary_negative_limit_angle;
+				damp_threshold = _ensure_look_at_state()->primary_negative_damp_threshold;
 			}
 			else {
-				limit_angle = primary_positive_limit_angle;
-				damp_threshold = primary_positive_damp_threshold;
+				limit_angle = _ensure_look_at_state()->primary_positive_limit_angle;
+				damp_threshold = _ensure_look_at_state()->primary_positive_damp_threshold;
 			}
 		}
 		if (Math::abs(calculated_angle) > limit_angle) {
-			is_within_limitations = false;
+			_ensure_look_at_state()->is_within_limitations = false;
 		}
 		calculated_angle = remap_damped(0, limit_angle, damp_threshold, calculated_angle);
 		current_result =
-			p_rest.rotated_local(get_vector_from_axis(primary_rotation_axis), calculated_angle);
+			p_rest.rotated_local(get_vector_from_axis(_ensure_look_at_state()->primary_rotation_axis), calculated_angle);
 	}
 
 	// Needs for detecting flipping even if use_secondary_rotation is false.
-	secondary_rotation_axis = get_secondary_rotation_axis(forward_axis, primary_rotation_axis);
+	_ensure_look_at_state()->secondary_rotation_axis = get_secondary_rotation_axis(_ensure_look_at_state()->forward_axis, _ensure_look_at_state()->primary_rotation_axis);
 
-	if (!use_secondary_rotation) {
+	if (!_ensure_look_at_state()->use_secondary_rotation) {
 		return current_result;
 	}
 
 	// Secondary rotation by projection to 2D plane by xform_inv and picking elements.
 	current_vector =
-		get_basis_vector_from_bone_axis(primary_result.basis, forward_axis).normalized();
+		get_basis_vector_from_bone_axis(primary_result.basis, _ensure_look_at_state()->forward_axis).normalized();
 	src_vec2 = get_projection_vector(
-		primary_result.basis.xform_inv(forward_vector_nrm), secondary_rotation_axis)
+		primary_result.basis.xform_inv(_ensure_look_at_state()->forward_vector_nrm), _ensure_look_at_state()->secondary_rotation_axis)
 				   .normalized();
 	dst_vec2 = get_projection_vector(
-		primary_result.basis.xform_inv(current_vector), secondary_rotation_axis)
+		primary_result.basis.xform_inv(current_vector), _ensure_look_at_state()->secondary_rotation_axis)
 				   .normalized();
 	calculated_angle = src_vec2.angle_to(dst_vec2);
 
-	if (use_angle_limitation) {
-		if (symmetry_limitation) {
-			limit_angle = secondary_limit_angle * 0.5f;
-			damp_threshold = secondary_damp_threshold;
+	if (_ensure_look_at_state()->use_angle_limitation) {
+		if (_ensure_look_at_state()->symmetry_limitation) {
+			limit_angle = _ensure_look_at_state()->secondary_limit_angle * 0.5f;
+			damp_threshold = _ensure_look_at_state()->secondary_damp_threshold;
 		}
 		else {
 			if (std::signbit(calculated_angle)) {
-				limit_angle = secondary_negative_limit_angle;
-				damp_threshold = secondary_negative_damp_threshold;
+				limit_angle = _ensure_look_at_state()->secondary_negative_limit_angle;
+				damp_threshold = _ensure_look_at_state()->secondary_negative_damp_threshold;
 			}
 			else {
-				limit_angle = secondary_positive_limit_angle;
-				damp_threshold = secondary_positive_damp_threshold;
+				limit_angle = _ensure_look_at_state()->secondary_positive_limit_angle;
+				damp_threshold = _ensure_look_at_state()->secondary_positive_damp_threshold;
 			}
 		}
 		if (Math::abs(calculated_angle) > limit_angle) {
-			is_within_limitations = false;
+			_ensure_look_at_state()->is_within_limitations = false;
 		}
 		calculated_angle = remap_damped(0, limit_angle, damp_threshold, calculated_angle);
 	}
 	current_result = current_result.rotated_local(
-		get_vector_from_axis(secondary_rotation_axis), calculated_angle);
+		get_vector_from_axis(_ensure_look_at_state()->secondary_rotation_axis), calculated_angle);
 
 	return current_result;
 }
 
-void LookAtModifier3D::init_transition()
+void SkeletonModifier3D::init_transition()
 {
-	if (Math::is_zero_approx(duration)) {
+	if (Math::is_zero_approx(_ensure_look_at_state()->duration)) {
 		return;
 	}
-	from_q = prev_q;
-	remaining = 1.0;
+	_ensure_look_at_state()->from_q = _ensure_look_at_state()->prev_q;
+	_ensure_look_at_state()->remaining = 1.0;
 }
 
-void LookAtModifier3D::_process_modification(double p_delta) {}
+void SkeletonModifier3D::_la_process_modification(double p_delta) { (void)p_delta; }
 
 #include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
-// RetargetModifier3D
+// RetargetModifier3D (flattened into SkeletonModifier3D)
 // ---------------------------------------------------------------------------
 
-class RetargetModifier3D : public SkeletonModifier3D
+struct RetargetModifier3DState
 {
-public:
-	enum TransformFlag
-	{
-		TRANSFORM_FLAG_POSITION = 1,
-		TRANSFORM_FLAG_ROTATION = 2,
-		TRANSFORM_FLAG_SCALE = 4,
-		TRANSFORM_FLAG_ALL =
-			TRANSFORM_FLAG_POSITION | TRANSFORM_FLAG_ROTATION | TRANSFORM_FLAG_SCALE,
-	};
-
-private:
 	Ref<SkeletonProfile> profile;
-
 	bool use_global_pose = false;
-	uint32_t enable_flags = TRANSFORM_FLAG_ALL;
-
-	void _update_child_skeletons();
-	void _reset_child_skeleton_poses();
-	void _reset_child_skeletons();
-
-	void _retarget_global_pose();
-	void _retarget_pose();
-
-protected:
-	virtual void _notification(int p_what);
-	virtual void _skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new) override;
-
-	virtual void add_child_notify(Node* p_child) override;
-	virtual void move_child_notify(Node* p_child) override;
-	virtual void remove_child_notify(Node* p_child) override;
-
-	virtual void _set_active(bool p_active) override;
-	virtual void _process_modification(double p_delta) override;
-
-	void _profile_changed(Ref<SkeletonProfile> p_old, Ref<SkeletonProfile> p_new);
-
-public:
-	virtual PackedStringArray get_configuration_warnings() const override;
-
-	void set_use_global_pose(bool p_use_global_pose);
-	bool is_using_global_pose() const;
-	void set_enable_flags(uint32_t p_enable_flags);
-	uint32_t get_enable_flags() const;
-
-	void set_position_enabled(bool p_enabled);
-	bool is_position_enabled() const;
-	void set_rotation_enabled(bool p_enabled);
-	bool is_rotation_enabled() const;
-	void set_scale_enabled(bool p_enabled);
-	bool is_scale_enabled() const;
-
-	void set_profile(Ref<SkeletonProfile> p_profile);
-	Ref<SkeletonProfile> get_profile() const;
-
-#ifdef TOOLS_ENABLED
-	virtual bool is_processed_on_saving() const override { return true; }
-#endif
-
-	RetargetModifier3D();
-	virtual ~RetargetModifier3D();
+	uint32_t enable_flags = SkeletonModifier3DEnums::TRANSFORM_FLAG_ALL;
 };
 
-PackedStringArray RetargetModifier3D::get_configuration_warnings() const
+RetargetModifier3DState* SkeletonModifier3D::_ensure_retarget_state() const
 {
-	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
+	if (!rt_state) {
+		rt_state = memnew(RetargetModifier3DState);
+	}
+	return rt_state;
+}
+
+PackedStringArray SkeletonModifier3D::_rt_get_configuration_warnings() const
+{
+	PackedStringArray warnings;
 	warnings.push_back(RTR("There is no child Skeleton3D!"));
 	return warnings;
 }
 
-void RetargetModifier3D::_reset_child_skeletons()
+void SkeletonModifier3D::_reset_child_skeletons()
 {
 	_reset_child_skeleton_poses();
 }
 
-void RetargetModifier3D::_set_active(bool p_active)
+void SkeletonModifier3D::_rt_set_active(bool p_active)
 {
 	if (!p_active) {
 		_reset_child_skeleton_poses();
 	}
 }
 
-void RetargetModifier3D::_process_modification(double p_delta)
+void SkeletonModifier3D::_rt_process_modification(double p_delta)
 {
-	if (use_global_pose) {
+	(void)p_delta;
+	if (_ensure_retarget_state()->use_global_pose) {
 		_retarget_global_pose();
 	}
 	else {
@@ -1911,31 +2145,31 @@ void RetargetModifier3D::_process_modification(double p_delta)
 	}
 }
 
-void RetargetModifier3D::set_profile(Ref<SkeletonProfile> p_profile)
+void SkeletonModifier3D::set_profile(Ref<SkeletonProfile> p_profile)
 {
-	if (profile == p_profile) {
+	if (_ensure_retarget_state()->profile == p_profile) {
 		return;
 	}
-	_profile_changed(profile, p_profile);
+	_profile_changed(_ensure_retarget_state()->profile, p_profile);
 }
 
-Ref<SkeletonProfile> RetargetModifier3D::get_profile() const { return profile; }
+Ref<SkeletonProfile> SkeletonModifier3D::get_profile() const { return _ensure_retarget_state()->profile; }
 
-bool RetargetModifier3D::is_using_global_pose() const { return use_global_pose; }
+bool SkeletonModifier3D::is_using_global_pose() const { return _ensure_retarget_state()->use_global_pose; }
 
-void RetargetModifier3D::set_enable_flags(uint32_t p_enable_flag)
+void SkeletonModifier3D::set_enable_flags(uint32_t p_enable_flag)
 {
-	if (enable_flags != p_enable_flag) {
+	if (_ensure_retarget_state()->enable_flags != p_enable_flag) {
 		_reset_child_skeleton_poses();
 	}
-	enable_flags = p_enable_flag;
+	_ensure_retarget_state()->enable_flags = p_enable_flag;
 }
 
-uint32_t RetargetModifier3D::get_enable_flags() const { return enable_flags; }
+uint32_t SkeletonModifier3D::get_enable_flags() const { return _ensure_retarget_state()->enable_flags; }
 
-void RetargetModifier3D::_reset_child_skeleton_poses() {}
+void SkeletonModifier3D::_reset_child_skeleton_poses() {}
 
-void RetargetModifier3D::_notification(int p_what)
+void SkeletonModifier3D::_rt_notification(int p_what)
 {
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {
@@ -1947,541 +2181,287 @@ void RetargetModifier3D::_notification(int p_what)
 	}
 }
 
-RetargetModifier3D::RetargetModifier3D() {}
+void SkeletonModifier3D::_update_child_skeletons() {}
 
-RetargetModifier3D::~RetargetModifier3D() {}
+void SkeletonModifier3D::_retarget_pose() {}
 
-void RetargetModifier3D::_update_child_skeletons() {}
+void SkeletonModifier3D::_retarget_global_pose() {}
 
-void RetargetModifier3D::_retarget_pose() {}
+void SkeletonModifier3D::_profile_changed(Ref<SkeletonProfile>, Ref<SkeletonProfile>) {}
 
-void RetargetModifier3D::_retarget_global_pose() {}
-
-void RetargetModifier3D::_profile_changed(Ref<SkeletonProfile>, Ref<SkeletonProfile>) {}
-
-void RetargetModifier3D::add_child_notify(Node* p_child) {}
-
-void RetargetModifier3D::remove_child_notify(Node* p_child) {}
-
-void RetargetModifier3D::move_child_notify(Node* p_child) {}
-
-void RetargetModifier3D::_skeleton_changed(Skeleton3D* p_old_skeleton, Skeleton3D* p_new_skeleton)
+void SkeletonModifier3D::_rt_skeleton_changed(Skeleton3D* p_old_skeleton, Skeleton3D* p_new_skeleton)
 {
+	(void)p_old_skeleton;
+	(void)p_new_skeleton;
 }
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
-// SpringBoneSimulator3D
+// SpringBoneSimulator3D (flattened into SkeletonModifier3D)
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-namespace compat::SpringBoneSimulator3D
-{
-enum BoneDirection : int;
-enum RotationAxis : int;
-} // namespace compat::SpringBoneSimulator3D
-#endif
-
-class SpringBoneSimulator3D : public SkeletonModifier3D
+struct SpringBoneSimulator3DState
 {
 #ifdef TOOLS_ENABLED
 	bool saving = false;
-#endif // TOOLS_ENABLED
-
+	bool gizmo_dirty = false;
+#endif
 	bool joints_dirty = false;
-
 	bool collisions_dirty = false;
-	void _find_collisions();
-	void _process_collisions();
-	void _make_collisions_dirty();
-
-public:
-	enum CenterFrom
-	{
-		CENTER_FROM_WORLD_ORIGIN,
-		CENTER_FROM_NODE,
-		CENTER_FROM_BONE,
-	};
-
-	using SpringBone3DJointSetting = FlatTuple<String, int, RotationAxis, Vector3, float, float, float, float, Vector3>;
-	static inline SpringBone3DJointSetting make_joint_setting()
-	{
-		return SpringBone3DJointSetting(String(), -1, ROTATION_AXIS_ALL, Vector3(1, 0, 0), 0.1f, 1.0f, 0.0f, 0.0f, Vector3(0, -1, 0));
-	}
-	static inline Vector3 _joint_get_rotation_axis_vector(const SpringBone3DJointSetting& p_j)
-	{
-		switch (tuple_get<2>(p_j)) {
-		case ROTATION_AXIS_X: return Vector3(1, 0, 0);
-		case ROTATION_AXIS_Y: return Vector3(0, 1, 0);
-		case ROTATION_AXIS_Z: return Vector3(0, 0, 1);
-		case ROTATION_AXIS_ALL: return Vector3(0, 0, 0);
-		case ROTATION_AXIS_CUSTOM: return tuple_get<3>(p_j);
-		}
-		return Vector3();
-	}
-
-	using SpringBone3DSetting = FlatTuple<bool, String, int, String, int, bool, BoneDirection, float, CenterFrom, NodePath, String, int, bool, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, Vector3, RotationAxis, Vector3, LocalVector<SpringBone3DJointSetting*>, bool, LocalVector<NodePath>, LocalVector<NodePath>, bool, Transform3D, Transform3D>;
-
-protected:
-	LocalVector<SpringBone3DSetting*> settings;
+	LocalVector<SkeletonModifier3DEnums::SpringBone3DSetting*> settings;
 	Vector3 external_force;
 	bool mutable_bone_axes = true;
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(SpringBoneSimulator3D, SkeletonModifier3D)
-
-	virtual void _validate_bone_names() override;
-	virtual void _skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new) override;
-	virtual void _process_modification(double p_delta) override;
-
-	void _init_joints(Skeleton3D* p_skeleton, SpringBone3DSetting* p_setting);
-	void _make_joints_dirty(int p_index, bool p_reset = false);
-
-#ifdef TOOLS_ENABLED
-	bool gizmo_dirty = false;
-	void _make_gizmo_dirty();
-#endif // TOOLS_ENABLED
-
-	virtual void add_child_notify(Node* p_child) override;
-	virtual void move_child_notify(Node* p_child) override;
-	virtual void remove_child_notify(Node* p_child) override;
-
-#ifndef DISABLE_DEPRECATED
-	compat::SpringBoneSimulator3D::BoneDirection _get_end_bone_direction_bind_compat_110120(
-		int p_index) const;
-	void _set_end_bone_direction_bind_compat_110120(
-		int p_index, compat::SpringBoneSimulator3D::BoneDirection p_bone_direction);
-	compat::SpringBoneSimulator3D::RotationAxis _get_rotation_axis_bind_compat_110120(
-		int p_index) const;
-	void _set_rotation_axis_bind_compat_110120(
-		int p_index, compat::SpringBoneSimulator3D::RotationAxis p_axis);
-	compat::SpringBoneSimulator3D::RotationAxis _get_joint_rotation_axis_bind_compat_110120(
-		int p_index, int p_joint) const;
-	void _set_joint_rotation_axis_bind_compat_110120(
-		int p_index, int p_joint, compat::SpringBoneSimulator3D::RotationAxis p_axis);
-
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
-
-public:
-	// Setting.
-	String get_root_bone_name(int p_index) const;
-	int get_root_bone(int p_index) const;
-
-	String get_end_bone_name(int p_index) const;
-	void set_end_bone(int p_index, int p_bone);
-	int get_end_bone(int p_index) const;
-
-	void set_extend_end_bone(int p_index, bool p_enabled);
-	bool is_end_bone_extended(int p_index) const;
-	void set_end_bone_direction(int p_index, BoneDirection p_bone_direction);
-	BoneDirection get_end_bone_direction(int p_index) const;
-	void set_end_bone_length(int p_index, float p_length);
-	float get_end_bone_length(int p_index) const;
-
-	void set_center_from(int p_index, CenterFrom p_center_from);
-	CenterFrom get_center_from(int p_index) const;
-	void set_center_node(int p_index, const NodePath& p_node_path);
-	NodePath get_center_node(int p_index) const;
-	String get_center_bone_name(int p_index) const;
-	int get_center_bone(int p_index) const;
-
-	void set_rotation_axis(int p_index, RotationAxis p_axis);
-	RotationAxis get_rotation_axis(int p_index) const;
-	void set_rotation_axis_vector(int p_index, const Vector3& p_vector);
-	Vector3 get_rotation_axis_vector(int p_index) const;
-	void set_radius(int p_index, float p_radius);
-	float get_radius(int p_index) const;
-	void set_radius_damping_curve(int p_index, const Ref<Curve>& p_damping_curve);
-	Ref<Curve> get_radius_damping_curve(int p_index) const;
-	void set_stiffness(int p_index, float p_stiffness);
-	float get_stiffness(int p_index) const;
-	void set_stiffness_damping_curve(int p_index, const Ref<Curve>& p_damping_curve);
-	Ref<Curve> get_stiffness_damping_curve(int p_index) const;
-	void set_drag(int p_index, float p_drag);
-	float get_drag(int p_index) const;
-	void set_drag_damping_curve(int p_index, const Ref<Curve>& p_damping_curve);
-	Ref<Curve> get_drag_damping_curve(int p_index) const;
-	void set_gravity(int p_index, float p_gravity);
-	float get_gravity(int p_index) const;
-	void set_gravity_damping_curve(int p_index, const Ref<Curve>& p_damping_curve);
-	Ref<Curve> get_gravity_damping_curve(int p_index) const;
-	void set_gravity_direction(int p_index, const Vector3& p_gravity_direction);
-	Vector3 get_gravity_direction(int p_index) const;
-
-	void set_setting_count(int p_count);
-	int get_setting_count() const;
-	void clear_settings();
-
-	// Individual joints.
-	void set_individual_config(int p_index, bool p_enabled);
-	bool is_config_individual(int p_index) const;
-
-	String get_joint_bone_name(int p_index, int p_joint) const;
-	int get_joint_bone(int p_index, int p_joint) const;
-
-	void set_joint_rotation_axis(int p_index, int p_joint, RotationAxis p_axis);
-	RotationAxis get_joint_rotation_axis(int p_index, int p_joint) const;
-	Vector3 get_joint_rotation_axis_vector(int p_index, int p_joint) const;
-	void set_joint_radius(int p_index, int p_joint, float p_radius);
-	float get_joint_radius(int p_index, int p_joint) const;
-	void set_joint_stiffness(int p_index, int p_joint, float p_stiffness);
-	float get_joint_stiffness(int p_index, int p_joint) const;
-	void set_joint_drag(int p_index, int p_joint, float p_drag);
-	float get_joint_drag(int p_index, int p_joint) const;
-	void set_joint_gravity(int p_index, int p_joint, float p_gravity);
-	float get_joint_gravity(int p_index, int p_joint) const;
-	void set_joint_gravity_direction(int p_index, int p_joint, const Vector3& p_gravity_direction);
-	Vector3 get_joint_gravity_direction(int p_index, int p_joint) const;
-
-	void set_joint_count(int p_index, int p_count);
-	int get_joint_count(int p_index) const;
-
-	// Individual collisions.
-	void set_enable_all_child_collisions(int p_index, bool p_enabled);
-	bool are_all_child_collisions_enabled(int p_index) const;
-
-	void set_exclude_collision_path(int p_index, int p_collision, const NodePath& p_node_path);
-	NodePath get_exclude_collision_path(int p_index, int p_collision) const;
-
-	void set_exclude_collision_count(int p_index, int p_count);
-	int get_exclude_collision_count(int p_index) const;
-	void clear_exclude_collisions(int p_index);
-
-	void set_collision_path(int p_index, int p_collision, const NodePath& p_node_path);
-	NodePath get_collision_path(int p_index, int p_collision) const;
-
-	void set_collision_count(int p_index, int p_count);
-	int get_collision_count(int p_index) const;
-	void clear_collisions(int p_index);
-
-	void set_external_force(const Vector3& p_force);
-	Vector3 get_external_force() const;
-
-	void set_mutable_bone_axes(bool p_enabled);
-	bool are_bone_axes_mutable() const;
-
-#ifdef TOOLS_ENABLED
-	virtual bool is_processed_on_saving() const override { return true; }
-#endif // TOOLS_ENABLED
-
-	SpringBoneSimulator3D() { node_type_flags |= NODE_FLAG_SPRING_BONE_3D; }
-	~SpringBoneSimulator3D();
 };
 
-inline SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<SpringBoneSimulator3D*>(p_node) : nullptr; }
-inline const SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<const SpringBoneSimulator3D*>(p_node) : nullptr; }
-
-#ifndef DISABLE_DEPRECATED
-
-namespace compat::SpringBoneSimulator3D
+SpringBoneSimulator3DState* SkeletonModifier3D::_ensure_spring_bone_state() const
 {
-enum BoneDirection : int
-{
-	BONE_DIRECTION_PLUS_X = SkeletonModifier3D::BONE_DIRECTION_PLUS_X,
-	BONE_DIRECTION_MINUS_X = SkeletonModifier3D::BONE_DIRECTION_MINUS_X,
-	BONE_DIRECTION_PLUS_Y = SkeletonModifier3D::BONE_DIRECTION_PLUS_Y,
-	BONE_DIRECTION_MINUS_Y = SkeletonModifier3D::BONE_DIRECTION_MINUS_Y,
-	BONE_DIRECTION_PLUS_Z = SkeletonModifier3D::BONE_DIRECTION_PLUS_Z,
-	BONE_DIRECTION_MINUS_Z = SkeletonModifier3D::BONE_DIRECTION_MINUS_Z,
-	BONE_DIRECTION_FROM_PARENT = SkeletonModifier3D::BONE_DIRECTION_FROM_PARENT,
-};
-
-enum RotationAxis : int
-{
-	ROTATION_AXIS_X = SkeletonModifier3D::ROTATION_AXIS_X,
-	ROTATION_AXIS_Y = SkeletonModifier3D::ROTATION_AXIS_Y,
-	ROTATION_AXIS_Z = SkeletonModifier3D::ROTATION_AXIS_Z,
-	ROTATION_AXIS_ALL = SkeletonModifier3D::ROTATION_AXIS_ALL,
-	ROTATION_AXIS_CUSTOM = SkeletonModifier3D::ROTATION_AXIS_CUSTOM,
-};
-} // namespace compat::SpringBoneSimulator3D
-
-compat::SpringBoneSimulator3D::BoneDirection
-SpringBoneSimulator3D::_get_end_bone_direction_bind_compat_110120(int p_index) const
-{
-	return static_cast<compat::SpringBoneSimulator3D::BoneDirection>(
-		(int)get_end_bone_direction(p_index));
+	if (!sb_state) {
+		sb_state = memnew(SpringBoneSimulator3DState);
+	}
+	return sb_state;
 }
-
-void SpringBoneSimulator3D::_set_end_bone_direction_bind_compat_110120(
-	int p_index, compat::SpringBoneSimulator3D::BoneDirection p_bone_direction)
-{
-	set_end_bone_direction(
-		p_index, static_cast<SkeletonModifier3D::BoneDirection>((int)p_bone_direction));
-}
-
-compat::SpringBoneSimulator3D::RotationAxis
-SpringBoneSimulator3D::_get_rotation_axis_bind_compat_110120(int p_index) const
-{
-	return static_cast<compat::SpringBoneSimulator3D::RotationAxis>(
-		(int)get_rotation_axis(p_index));
-}
-
-void SpringBoneSimulator3D::_set_rotation_axis_bind_compat_110120(
-	int p_index, compat::SpringBoneSimulator3D::RotationAxis p_axis)
-{
-	set_rotation_axis(p_index, static_cast<SkeletonModifier3D::RotationAxis>((int)p_axis));
-}
-
-compat::SpringBoneSimulator3D::RotationAxis
-SpringBoneSimulator3D::_get_joint_rotation_axis_bind_compat_110120(int p_index, int p_joint) const
-{
-	return static_cast<compat::SpringBoneSimulator3D::RotationAxis>(
-		(int)get_joint_rotation_axis(p_index, p_joint));
-}
-
-void SpringBoneSimulator3D::_set_joint_rotation_axis_bind_compat_110120(
-	int p_index, int p_joint, compat::SpringBoneSimulator3D::RotationAxis p_axis)
-{
-	set_joint_rotation_axis(
-		p_index, p_joint, static_cast<SkeletonModifier3D::RotationAxis>((int)p_axis));
-}
-
-void SpringBoneSimulator3D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // Original VRM Spring Bone movement logic was distributed by (c) VRM Consortium. Licensed under the
 // MIT license.
 
-void SpringBoneSimulator3D::_notification(int p_what)
+void SkeletonModifier3D::_sb_notification(int p_what)
 {
 	switch (p_what) {
 #ifdef TOOLS_ENABLED
 	case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
-		_make_gizmo_dirty();
+		_sb_make_gizmo_dirty();
 	} break;
 	case NOTIFICATION_EDITOR_PRE_SAVE: {
-		saving = true;
+		_ensure_spring_bone_state()->saving = true;
 	} break;
 	case NOTIFICATION_EDITOR_POST_SAVE: {
-		saving = false;
+		_ensure_spring_bone_state()->saving = false;
 	} break;
 #endif // TOOLS_ENABLED
 	}
 }
 
-String SpringBoneSimulator3D::get_root_bone_name(int p_index) const
+String SkeletonModifier3D::_sb_get_root_bone_name(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<1>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), String());
+	return tuple_get<1>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-int SpringBoneSimulator3D::get_root_bone(int p_index) const
+int SkeletonModifier3D::_sb_get_root_bone(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<2>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), -1);
+	return tuple_get<2>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-String SpringBoneSimulator3D::get_end_bone_name(int p_index) const
+String SkeletonModifier3D::_sb_get_end_bone_name(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<3>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), String());
+	return tuple_get<3>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-int SpringBoneSimulator3D::get_end_bone(int p_index) const
+int SkeletonModifier3D::_sb_get_end_bone(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<4>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), -1);
+	return tuple_get<4>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-bool SpringBoneSimulator3D::is_end_bone_extended(int p_index) const
+bool SkeletonModifier3D::_sb_is_end_bone_extended(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<5>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), false);
+	return tuple_get<5>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction)
+void SkeletonModifier3D::_sb_set_end_bone_direction(int p_index, BoneDirection p_bone_direction)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<6>(*(settings[p_index])) = p_bone_direction;
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
+	tuple_get<6>(*(_ensure_spring_bone_state()->settings[p_index])) = p_bone_direction;
 #ifdef TOOLS_ENABLED
-	_make_gizmo_dirty();
+	_sb_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
-	if (mutable_bone_axes) {
+	if (_ensure_spring_bone_state()->mutable_bone_axes) {
 		return; // Chain dir will be recaluclated in _update_bone_axis().
 	}
 	_make_joints_dirty(p_index, true);
 }
 
-SkeletonModifier3D::BoneDirection SpringBoneSimulator3D::get_end_bone_direction(int p_index) const
+SkeletonModifier3D::BoneDirection SkeletonModifier3D::_sb_get_end_bone_direction(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return tuple_get<6>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), BONE_DIRECTION_FROM_PARENT);
+	return tuple_get<6>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length)
+void SkeletonModifier3D::_sb_set_end_bone_length(int p_index, float p_length)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	float old = tuple_get<7>(*(settings[p_index]));
-	tuple_get<7>(*(settings[p_index])) = p_length;
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
+	float old = tuple_get<7>(*(_ensure_spring_bone_state()->settings[p_index]));
+	tuple_get<7>(*(_ensure_spring_bone_state()->settings[p_index])) = p_length;
 #ifdef TOOLS_ENABLED
-	_make_gizmo_dirty();
+	_sb_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
-	if (mutable_bone_axes && Math::is_zero_approx(old) == Math::is_zero_approx(p_length)) {
+	if (_ensure_spring_bone_state()->mutable_bone_axes && Math::is_zero_approx(old) == Math::is_zero_approx(p_length)) {
 		return; // If chain size is not changed, length will be recaluclated in _update_bone_axis().
 	}
 	_make_joints_dirty(p_index, true);
 }
 
-float SpringBoneSimulator3D::get_end_bone_length(int p_index) const
+float SkeletonModifier3D::_sb_get_end_bone_length(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<7>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	return tuple_get<7>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-SpringBoneSimulator3D::CenterFrom SpringBoneSimulator3D::get_center_from(int p_index) const
+SkeletonModifier3D::CenterFrom SkeletonModifier3D::get_center_from(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), CENTER_FROM_WORLD_ORIGIN);
-	return tuple_get<8>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), CENTER_FROM_WORLD_ORIGIN);
+	return tuple_get<8>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-NodePath SpringBoneSimulator3D::get_center_node(int p_index) const
+NodePath SkeletonModifier3D::get_center_node(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return tuple_get<9>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), NodePath());
+	return tuple_get<9>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-String SpringBoneSimulator3D::get_center_bone_name(int p_index) const
+String SkeletonModifier3D::get_center_bone_name(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<10>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), String());
+	return tuple_get<10>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-int SpringBoneSimulator3D::get_center_bone(int p_index) const
+int SkeletonModifier3D::get_center_bone(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<11>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), -1);
+	return tuple_get<11>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_radius(int p_index, float p_radius)
+void SkeletonModifier3D::set_radius(int p_index, float p_radius)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<13>(*(settings[p_index])) = p_radius;
+	tuple_get<13>(*(_ensure_spring_bone_state()->settings[p_index])) = p_radius;
 	_make_joints_dirty(p_index);
 }
 
-float SpringBoneSimulator3D::get_radius(int p_index) const
+float SkeletonModifier3D::get_radius(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<13>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	return tuple_get<13>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-Ref<Curve> SpringBoneSimulator3D::get_radius_damping_curve(int p_index) const
+Ref<Curve> SkeletonModifier3D::get_radius_damping_curve(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return tuple_get<14>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Ref<Curve>());
+	return tuple_get<14>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_stiffness(int p_index, float p_stiffness)
+void SkeletonModifier3D::set_stiffness(int p_index, float p_stiffness)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<15>(*(settings[p_index])) = p_stiffness;
+	tuple_get<15>(*(_ensure_spring_bone_state()->settings[p_index])) = p_stiffness;
 	_make_joints_dirty(p_index);
 }
 
-float SpringBoneSimulator3D::get_stiffness(int p_index) const
+float SkeletonModifier3D::get_stiffness(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<15>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	return tuple_get<15>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-Ref<Curve> SpringBoneSimulator3D::get_stiffness_damping_curve(int p_index) const
+Ref<Curve> SkeletonModifier3D::get_stiffness_damping_curve(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return tuple_get<16>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Ref<Curve>());
+	return tuple_get<16>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_drag(int p_index, float p_drag)
+void SkeletonModifier3D::set_drag(int p_index, float p_drag)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<17>(*(settings[p_index])) = p_drag;
+	tuple_get<17>(*(_ensure_spring_bone_state()->settings[p_index])) = p_drag;
 	_make_joints_dirty(p_index);
 }
 
-float SpringBoneSimulator3D::get_drag(int p_index) const
+float SkeletonModifier3D::get_drag(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<17>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	return tuple_get<17>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-Ref<Curve> SpringBoneSimulator3D::get_drag_damping_curve(int p_index) const
+Ref<Curve> SkeletonModifier3D::get_drag_damping_curve(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return tuple_get<18>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Ref<Curve>());
+	return tuple_get<18>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_gravity(int p_index, float p_gravity)
+void SkeletonModifier3D::set_gravity(int p_index, float p_gravity)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<19>(*(settings[p_index])) = p_gravity;
+	tuple_get<19>(*(_ensure_spring_bone_state()->settings[p_index])) = p_gravity;
 	_make_joints_dirty(p_index);
 }
 
-float SpringBoneSimulator3D::get_gravity(int p_index) const
+float SkeletonModifier3D::get_gravity(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<19>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	return tuple_get<19>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-Ref<Curve> SpringBoneSimulator3D::get_gravity_damping_curve(int p_index) const
+Ref<Curve> SkeletonModifier3D::get_gravity_damping_curve(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return tuple_get<20>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Ref<Curve>());
+	return tuple_get<20>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_gravity_direction(int p_index, const Vector3& p_gravity_direction)
+void SkeletonModifier3D::set_gravity_direction(int p_index, const Vector3& p_gravity_direction)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	ERR_FAIL_COND(p_gravity_direction.is_zero_approx());
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<21>(*(settings[p_index])) = p_gravity_direction;
+	tuple_get<21>(*(_ensure_spring_bone_state()->settings[p_index])) = p_gravity_direction;
 	_make_joints_dirty(p_index);
 }
 
-Vector3 SpringBoneSimulator3D::get_gravity_direction(int p_index) const
+Vector3 SkeletonModifier3D::get_gravity_direction(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	return tuple_get<21>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Vector3(0, -1, 0));
+	return tuple_get<21>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_rotation_axis(int p_index) const
+SkeletonModifier3D::RotationAxis SkeletonModifier3D::get_rotation_axis(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	return tuple_get<22>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), ROTATION_AXIS_ALL);
+	return tuple_get<22>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_rotation_axis_vector(int p_index, const Vector3& p_vector)
+void SkeletonModifier3D::set_rotation_axis_vector(int p_index, const Vector3& p_vector)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	if (is_config_individual(p_index) || tuple_get<22>(*(settings[p_index])) != ROTATION_AXIS_CUSTOM) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
+	if (is_config_individual(p_index) || tuple_get<22>(*(_ensure_spring_bone_state()->settings[p_index])) != ROTATION_AXIS_CUSTOM) {
 		return; // Joint config is individual mode.
 	}
-	tuple_get<23>(*(settings[p_index])) = p_vector;
+	tuple_get<23>(*(_ensure_spring_bone_state()->settings[p_index])) = p_vector;
 	_make_joints_dirty(p_index);
 }
 
-Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
+Vector3 SkeletonModifier3D::get_rotation_axis_vector(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Vector3());
 	Vector3 ret;
-	switch (tuple_get<22>(*(settings[p_index]))) {
+	switch (tuple_get<22>(*(_ensure_spring_bone_state()->settings[p_index]))) {
 	case ROTATION_AXIS_X:
 		ret = Vector3(1, 0, 0);
 		break;
@@ -2495,47 +2475,60 @@ Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
 		ret = Vector3(0, 0, 0);
 		break;
 	case ROTATION_AXIS_CUSTOM:
-		ret = tuple_get<23>(*(settings[p_index]));
+		ret = tuple_get<23>(*(_ensure_spring_bone_state()->settings[p_index]));
 		break;
 	}
 	return ret;
 }
 
-int SpringBoneSimulator3D::get_setting_count() const { return settings.size(); }
+int SkeletonModifier3D::_sb_get_setting_count() const { return _ensure_spring_bone_state()->settings.size(); }
 
-void SpringBoneSimulator3D::clear_settings() { set_setting_count(0); }
+void SkeletonModifier3D::_sb_clear_settings()
+{
+	for (SpringBone3DSetting* s : _ensure_spring_bone_state()->settings) {
+		if (s) {
+			for (SpringBone3DJointSetting* js : tuple_get<24>(*s)) {
+				if (js) {
+					memdelete(js);
+				}
+			}
+			memdelete(s);
+		}
+	}
+	_ensure_spring_bone_state()->settings.clear();
+}
 
 // Individual joints.
 
-bool SpringBoneSimulator3D::is_config_individual(int p_index) const
+bool SkeletonModifier3D::is_config_individual(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<12>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), false);
+	return tuple_get<12>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-String SpringBoneSimulator3D::get_joint_bone_name(int p_index, int p_joint) const
+String SkeletonModifier3D::_sb_get_joint_bone_name(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), String());
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
 	return tuple_get<0>(*(joints[p_joint]));
 }
 
-int SpringBoneSimulator3D::get_joint_bone(int p_index, int p_joint) const
+int SkeletonModifier3D::_sb_get_joint_bone(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), -1);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
 	return tuple_get<1>(*(joints[p_joint]));
 }
 
-void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_radius)
+void SkeletonModifier3D::set_joint_radius(int p_index, int p_joint, float p_radius)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	tuple_get<4>(*(joints[p_joint])) = p_radius;
 #ifdef TOOLS_ENABLED
@@ -2543,130 +2536,130 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 #endif // TOOLS_ENABLED
 }
 
-float SpringBoneSimulator3D::get_joint_radius(int p_index, int p_joint) const
+float SkeletonModifier3D::get_joint_radius(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
 	return tuple_get<4>(*(joints[p_joint]));
 }
 
-void SpringBoneSimulator3D::set_joint_stiffness(int p_index, int p_joint, float p_stiffness)
+void SkeletonModifier3D::set_joint_stiffness(int p_index, int p_joint, float p_stiffness)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	tuple_get<5>(*(joints[p_joint])) = p_stiffness;
 }
 
-float SpringBoneSimulator3D::get_joint_stiffness(int p_index, int p_joint) const
+float SkeletonModifier3D::get_joint_stiffness(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
 	return tuple_get<5>(*(joints[p_joint]));
 }
 
-void SpringBoneSimulator3D::set_joint_drag(int p_index, int p_joint, float p_drag)
+void SkeletonModifier3D::set_joint_drag(int p_index, int p_joint, float p_drag)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	tuple_get<6>(*(joints[p_joint])) = p_drag;
 }
 
-float SpringBoneSimulator3D::get_joint_drag(int p_index, int p_joint) const
+float SkeletonModifier3D::get_joint_drag(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
 	return tuple_get<6>(*(joints[p_joint]));
 }
 
-void SpringBoneSimulator3D::set_joint_gravity(int p_index, int p_joint, float p_gravity)
+void SkeletonModifier3D::set_joint_gravity(int p_index, int p_joint, float p_gravity)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	tuple_get<7>(*(joints[p_joint])) = p_gravity;
 }
 
-float SpringBoneSimulator3D::get_joint_gravity(int p_index, int p_joint) const
+float SkeletonModifier3D::get_joint_gravity(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
 	return tuple_get<7>(*(joints[p_joint]));
 }
 
-void SpringBoneSimulator3D::set_joint_gravity_direction(
+void SkeletonModifier3D::set_joint_gravity_direction(
 	int p_index, int p_joint, const Vector3& p_gravity_direction)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	ERR_FAIL_COND(p_gravity_direction.is_zero_approx());
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	tuple_get<8>(*(joints[p_joint])) = p_gravity_direction;
 }
 
-Vector3 SpringBoneSimulator3D::get_joint_gravity_direction(int p_index, int p_joint) const
+Vector3 SkeletonModifier3D::get_joint_gravity_direction(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Vector3(0, -1, 0));
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3(0, -1, 0));
 	return tuple_get<8>(*(joints[p_joint]));
 }
 
-SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_joint_rotation_axis(
+SkeletonModifier3D::RotationAxis SkeletonModifier3D::_sb_get_joint_rotation_axis(
 	int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), ROTATION_AXIS_ALL);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), ROTATION_AXIS_ALL);
 	return tuple_get<2>(*(joints[p_joint]));
 }
 
-Vector3 SpringBoneSimulator3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const
+Vector3 SkeletonModifier3D::_sb_get_joint_rotation_axis_vector(int p_index, int p_joint) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), Vector3());
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3());
 	return _joint_get_rotation_axis_vector(*joints[p_joint]);
 }
 
-int SpringBoneSimulator3D::get_joint_count(int p_index) const
+int SkeletonModifier3D::_sb_get_joint_count(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<SpringBone3DJointSetting*>& joints = tuple_get<24>(*(_ensure_spring_bone_state()->settings[p_index]));
 	return joints.size();
 }
 
-bool SpringBoneSimulator3D::are_all_child_collisions_enabled(int p_index) const
+bool SkeletonModifier3D::are_all_child_collisions_enabled(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<25>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), false);
+	return tuple_get<25>(*(_ensure_spring_bone_state()->settings[p_index]));
 }
 
-void SpringBoneSimulator3D::set_exclude_collision_path(
+void SkeletonModifier3D::set_exclude_collision_path(
 	int p_index, int p_collision, const NodePath& p_node_path)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!are_all_child_collisions_enabled(p_index)) {
 		return; // Exclude collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
+	LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_exclude_collisions.size());
 	setting_exclude_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -2685,38 +2678,38 @@ void SpringBoneSimulator3D::set_exclude_collision_path(
 	_make_collisions_dirty();
 }
 
-NodePath SpringBoneSimulator3D::get_exclude_collision_path(int p_index, int p_collision) const
+NodePath SkeletonModifier3D::get_exclude_collision_path(int p_index, int p_collision) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), NodePath());
+	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_exclude_collisions.size(), NodePath());
 	return setting_exclude_collisions[p_collision];
 }
 
-int SpringBoneSimulator3D::get_exclude_collision_count(int p_index) const
+int SkeletonModifier3D::get_exclude_collision_count(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<NodePath>& setting_exclude_collisions = tuple_get<27>(*(_ensure_spring_bone_state()->settings[p_index]));
 	return setting_exclude_collisions.size();
 }
 
-void SpringBoneSimulator3D::clear_exclude_collisions(int p_index)
+void SkeletonModifier3D::clear_exclude_collisions(int p_index)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (!are_all_child_collisions_enabled(p_index)) {
 		return; // Exclude collision list is disabled.
 	}
 	set_exclude_collision_count(p_index, 0);
 }
 
-void SpringBoneSimulator3D::set_collision_path(
+void SkeletonModifier3D::set_collision_path(
 	int p_index, int p_collision, const NodePath& p_node_path)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (are_all_child_collisions_enabled(p_index)) {
 		return; // Collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
+	LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_collisions.size());
 	setting_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -2735,76 +2728,72 @@ void SpringBoneSimulator3D::set_collision_path(
 	_make_collisions_dirty();
 }
 
-NodePath SpringBoneSimulator3D::get_collision_path(int p_index, int p_collision) const
+NodePath SkeletonModifier3D::get_collision_path(int p_index, int p_collision) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), NodePath());
+	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(_ensure_spring_bone_state()->settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_collisions.size(), NodePath());
 	return setting_collisions[p_collision];
 }
 
-int SpringBoneSimulator3D::get_collision_count(int p_index) const
+int SkeletonModifier3D::get_collision_count(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(settings[p_index]));
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_spring_bone_state()->settings.size(), 0);
+	const LocalVector<NodePath>& setting_collisions = tuple_get<26>(*(_ensure_spring_bone_state()->settings[p_index]));
 	return setting_collisions.size();
 }
 
-void SpringBoneSimulator3D::clear_collisions(int p_index)
+void SkeletonModifier3D::clear_collisions(int p_index)
 {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+	ERR_FAIL_INDEX(p_index, (int)_ensure_spring_bone_state()->settings.size());
 	if (are_all_child_collisions_enabled(p_index)) {
 		return; // Collision list is disabled.
 	}
 	set_collision_count(p_index, 0);
 }
 
-void SpringBoneSimulator3D::set_external_force(const Vector3& p_force) { external_force = p_force; }
+void SkeletonModifier3D::set_external_force(const Vector3& p_force) { _ensure_spring_bone_state()->external_force = p_force; }
 
-Vector3 SpringBoneSimulator3D::get_external_force() const { return external_force; }
+Vector3 SkeletonModifier3D::get_external_force() const { return _ensure_spring_bone_state()->external_force; }
 
-void SpringBoneSimulator3D::set_mutable_bone_axes(bool p_enabled)
+void SkeletonModifier3D::_sb_set_mutable_bone_axes(bool p_enabled)
 {
-	mutable_bone_axes = p_enabled;
-	for (SpringBone3DSetting* setting : settings) {
+	_ensure_spring_bone_state()->mutable_bone_axes = p_enabled;
+	for (SpringBone3DSetting* setting : _ensure_spring_bone_state()->settings) {
 		tuple_get<28>(*(setting)) = true;
 	}
 }
 
-bool SpringBoneSimulator3D::are_bone_axes_mutable() const { return mutable_bone_axes; }
+bool SkeletonModifier3D::_sb_are_bone_axes_mutable() const { return _ensure_spring_bone_state()->mutable_bone_axes; }
 
-void SpringBoneSimulator3D::_make_collisions_dirty() { collisions_dirty = true; }
+void SkeletonModifier3D::_make_collisions_dirty() { _ensure_spring_bone_state()->collisions_dirty = true; }
 
-SpringBoneSimulator3D::~SpringBoneSimulator3D() { clear_settings(); }
+void SkeletonModifier3D::_sb_validate_bone_names() {}
 
-void SpringBoneSimulator3D::_validate_bone_names() {}
+void SkeletonModifier3D::_make_joints_dirty(int p_index, bool p_reset) { (void)p_index; (void)p_reset; }
 
-void SpringBoneSimulator3D::_make_joints_dirty(int p_index, bool p_reset) {}
+#ifdef TOOLS_ENABLED
+void SkeletonModifier3D::_sb_make_gizmo_dirty() {}
+#endif
 
-void SpringBoneSimulator3D::_make_gizmo_dirty() {}
+void SkeletonModifier3D::_sb_set_setting_count(int) {}
 
-void SpringBoneSimulator3D::set_setting_count(int) {}
+void SkeletonModifier3D::set_rotation_axis(int, SkeletonModifier3D::RotationAxis) {}
 
-void SpringBoneSimulator3D::set_rotation_axis(int, SkeletonModifier3D::RotationAxis) {}
+void SkeletonModifier3D::_sb_set_joint_rotation_axis(int, int, SkeletonModifier3D::RotationAxis) {}
 
-void SpringBoneSimulator3D::set_joint_rotation_axis(int, int, SkeletonModifier3D::RotationAxis) {}
+void SkeletonModifier3D::set_exclude_collision_count(int, int) {}
 
-void SpringBoneSimulator3D::set_exclude_collision_count(int, int) {}
+void SkeletonModifier3D::set_collision_count(int, int) {}
 
-void SpringBoneSimulator3D::set_collision_count(int, int) {}
-
-void SpringBoneSimulator3D::add_child_notify(Node* p_child) {}
-
-void SpringBoneSimulator3D::remove_child_notify(Node* p_child) {}
-
-void SpringBoneSimulator3D::move_child_notify(Node* p_child) {}
-
-void SpringBoneSimulator3D::_skeleton_changed(
+void SkeletonModifier3D::_sb_skeleton_changed(
 	Skeleton3D* p_old_skeleton, Skeleton3D* p_new_skeleton)
 {
+	(void)p_old_skeleton;
+	(void)p_new_skeleton;
 }
 
-void SpringBoneSimulator3D::_process_modification(double p_delta) {}
+void SkeletonModifier3D::_sb_process_modification(double p_delta) { (void)p_delta; }
 
 #include "servers/display/display_server.hh"
 
@@ -3077,15 +3066,7 @@ PackedStringArray SpringBoneCollision3D::get_configuration_warnings() const {
 // BoneConstraint3D
 // ---------------------------------------------------------------------------
 
-BoneConstraint3D::BoneConstraint3D(ConstraintType p_type) :
-		constraint_type(p_type) {
-}
-
-BoneConstraint3D::~BoneConstraint3D() {
-	clear_settings();
-}
-
-void BoneConstraint3D::_notification(int p_what) {
+void SkeletonModifier3D::_bc_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			_make_velocity_joints_dirty();
@@ -3096,34 +3077,36 @@ void BoneConstraint3D::_notification(int p_what) {
 	}
 }
 
-void BoneConstraint3D::_set_active(bool p_active) {
+void SkeletonModifier3D::_bc_set_active(bool p_active) {
 	if (p_active) {
 		reset();
 		_make_all_twist_joints_dirty();
 	}
 }
 
-void BoneConstraint3D::_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+void SkeletonModifier3D::_bc_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+	(void)p_old;
+	(void)p_new;
 	_make_velocity_joints_dirty();
 	_make_all_twist_joints_dirty();
 }
 
-void BoneConstraint3D::set_constraint_type(ConstraintType p_type) {
-	if (constraint_type == p_type) {
+void SkeletonModifier3D::set_constraint_type(ConstraintType p_type) {
+	if (_ensure_bone_constraint_state()->constraint_type == p_type) {
 		return;
 	}
-	constraint_type = p_type;
+	_ensure_bone_constraint_state()->constraint_type = p_type;
 	reset();
 	_make_velocity_joints_dirty();
 	_make_all_twist_joints_dirty();
 	update_configuration_warnings();
 }
 
-PackedStringArray BoneConstraint3D::get_configuration_warnings() const {
-	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
-	if (constraint_type == CONSTRAINT_AIM) {
-		for (uint32_t i = 0; i < settings.size(); i++) {
-			if (tuple_get<10>(settings[i]) && get_axis_from_bone_axis(tuple_get<9>(settings[i])) == tuple_get<11>(settings[i])) {
+PackedStringArray SkeletonModifier3D::_bc_get_configuration_warnings() const {
+	PackedStringArray warnings;
+	if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_AIM) {
+		for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
+			if (tuple_get<10>(_ensure_bone_constraint_state()->settings[i]) && get_axis_from_bone_axis(tuple_get<9>(_ensure_bone_constraint_state()->settings[i])) == tuple_get<11>(_ensure_bone_constraint_state()->settings[i])) {
 				warnings.push_back(vformat(RTR("Forward axis and primary rotation axis must not be parallel in setting %s."), itos(i)));
 			}
 		}
@@ -3131,589 +3114,589 @@ PackedStringArray BoneConstraint3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-void BoneConstraint3D::set_setting_count(int p_count) {
+void SkeletonModifier3D::_bc_set_setting_count(int p_count) {
 	ERR_FAIL_COND(p_count < 0);
-	uint32_t old_size = settings.size();
-	settings.resize(p_count);
+	uint32_t old_size = _ensure_bone_constraint_state()->settings.size();
+	_ensure_bone_constraint_state()->settings.resize(p_count);
 	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-		settings[i] = make_constraint_setting();
+		_ensure_bone_constraint_state()->settings[i] = make_constraint_setting();
 	}
 	_make_velocity_joints_dirty();
 	_make_all_twist_joints_dirty();
 }
 
-int BoneConstraint3D::get_setting_count() const {
-	return (int)settings.size();
+int SkeletonModifier3D::_bc_get_setting_count() const {
+	return (int)_ensure_bone_constraint_state()->settings.size();
 }
 
-void BoneConstraint3D::clear_settings() {
-	settings.clear();
-	velocity_joints.clear();
-	velocity_bones.clear();
+void SkeletonModifier3D::_bc_clear_settings() {
+	_ensure_bone_constraint_state()->settings.clear();
+	_ensure_bone_constraint_state()->velocity_joints.clear();
+	_ensure_bone_constraint_state()->velocity_bones.clear();
 }
 
-void BoneConstraint3D::_validate_bone_names() {
+void SkeletonModifier3D::_bc_validate_bone_names() {
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
 	}
-	if (!target_bone_name.is_empty()) {
-		target_bone = sk->find_bone(target_bone_name);
+	if (!_ensure_bone_constraint_state()->target_bone_name.is_empty()) {
+		_ensure_bone_constraint_state()->target_bone = sk->find_bone(_ensure_bone_constraint_state()->target_bone_name);
 	}
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (!tuple_get<1>(settings[i]).is_empty()) {
-			tuple_get<2>(settings[i]) = sk->find_bone(tuple_get<1>(settings[i]));
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
+		if (!tuple_get<1>(_ensure_bone_constraint_state()->settings[i]).is_empty()) {
+			tuple_get<2>(_ensure_bone_constraint_state()->settings[i]) = sk->find_bone(tuple_get<1>(_ensure_bone_constraint_state()->settings[i]));
 		}
-		if (!tuple_get<4>(settings[i]).is_empty()) {
-			tuple_get<5>(settings[i]) = sk->find_bone(tuple_get<4>(settings[i]));
+		if (!tuple_get<4>(_ensure_bone_constraint_state()->settings[i]).is_empty()) {
+			tuple_get<5>(_ensure_bone_constraint_state()->settings[i]) = sk->find_bone(tuple_get<4>(_ensure_bone_constraint_state()->settings[i]));
 		}
-		if (!tuple_get<24>(settings[i]).first.is_empty()) {
-			tuple_get<24>(settings[i]).second = sk->find_bone(tuple_get<24>(settings[i]).first);
+		if (!tuple_get<24>(_ensure_bone_constraint_state()->settings[i]).first.is_empty()) {
+			tuple_get<24>(_ensure_bone_constraint_state()->settings[i]).second = sk->find_bone(tuple_get<24>(_ensure_bone_constraint_state()->settings[i]).first);
 		}
-		if (!tuple_get<25>(settings[i]).first.is_empty()) {
-			tuple_get<25>(settings[i]).second = sk->find_bone(tuple_get<25>(settings[i]).first);
+		if (!tuple_get<25>(_ensure_bone_constraint_state()->settings[i]).first.is_empty()) {
+			tuple_get<25>(_ensure_bone_constraint_state()->settings[i]).second = sk->find_bone(tuple_get<25>(_ensure_bone_constraint_state()->settings[i]).first);
 		}
 	}
 	_make_velocity_joints_dirty();
 	_make_all_twist_joints_dirty();
 }
 
-void BoneConstraint3D::set_amount(int p_index, float p_amount) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<0>(settings[p_index]) = p_amount;
+void SkeletonModifier3D::set_amount(int p_index, float p_amount) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<0>(_ensure_bone_constraint_state()->settings[p_index]) = p_amount;
 }
 
-float BoneConstraint3D::get_amount(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<0>(settings[p_index]);
+float SkeletonModifier3D::get_amount(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<0>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_apply_bone_name(int p_index, const String &p_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<1>(settings[p_index]) = p_name;
+void SkeletonModifier3D::set_apply_bone_name(int p_index, const String &p_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<1>(_ensure_bone_constraint_state()->settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		tuple_get<2>(settings[p_index]) = sk->find_bone(p_name);
+		tuple_get<2>(_ensure_bone_constraint_state()->settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
-String BoneConstraint3D::get_apply_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<1>(settings[p_index]);
+String SkeletonModifier3D::get_apply_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), String());
+	return tuple_get<1>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_apply_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<2>(settings[p_index]) = p_bone;
+void SkeletonModifier3D::set_apply_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<2>(_ensure_bone_constraint_state()->settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		tuple_get<1>(settings[p_index]) = sk->get_bone_name(p_bone);
+		tuple_get<1>(_ensure_bone_constraint_state()->settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
-int BoneConstraint3D::get_apply_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<2>(settings[p_index]);
+int SkeletonModifier3D::get_apply_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), -1);
+	return tuple_get<2>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_type(int p_index, ReferenceType p_type) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<3>(settings[p_index]) = p_type;
+void SkeletonModifier3D::set_reference_type(int p_index, ReferenceType p_type) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<3>(_ensure_bone_constraint_state()->settings[p_index]) = p_type;
 }
 
-BoneConstraint3D::ReferenceType BoneConstraint3D::get_reference_type(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), REFERENCE_TYPE_BONE);
-	return tuple_get<3>(settings[p_index]);
+SkeletonModifier3D::ReferenceType SkeletonModifier3D::get_reference_type(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), REFERENCE_TYPE_BONE);
+	return tuple_get<3>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_bone_name(int p_index, const String &p_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<4>(settings[p_index]) = p_name;
+void SkeletonModifier3D::set_reference_bone_name(int p_index, const String &p_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<4>(_ensure_bone_constraint_state()->settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		tuple_get<5>(settings[p_index]) = sk->find_bone(p_name);
+		tuple_get<5>(_ensure_bone_constraint_state()->settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
-String BoneConstraint3D::get_reference_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<4>(settings[p_index]);
+String SkeletonModifier3D::get_reference_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), String());
+	return tuple_get<4>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<5>(settings[p_index]) = p_bone;
+void SkeletonModifier3D::set_reference_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<5>(_ensure_bone_constraint_state()->settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		tuple_get<4>(settings[p_index]) = sk->get_bone_name(p_bone);
+		tuple_get<4>(_ensure_bone_constraint_state()->settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
-int BoneConstraint3D::get_reference_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<5>(settings[p_index]);
+int SkeletonModifier3D::get_reference_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), -1);
+	return tuple_get<5>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_node(int p_index, const NodePath &p_node) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<6>(settings[p_index]) = p_node;
+void SkeletonModifier3D::set_reference_node(int p_index, const NodePath &p_node) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<6>(_ensure_bone_constraint_state()->settings[p_index]) = p_node;
 }
 
-NodePath BoneConstraint3D::get_reference_node(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return tuple_get<6>(settings[p_index]);
+NodePath SkeletonModifier3D::get_reference_node(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), NodePath());
+	return tuple_get<6>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_relative(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<7>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::set_relative(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<7>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 }
 
-bool BoneConstraint3D::is_relative(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return _cs_is_relative_effective(settings[p_index], constraint_type);
+bool SkeletonModifier3D::is_relative(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return _cs_is_relative_effective(_ensure_bone_constraint_state()->settings[p_index], _ensure_bone_constraint_state()->constraint_type);
 }
 
-void BoneConstraint3D::set_additive(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<8>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::set_additive(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<8>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 }
 
-bool BoneConstraint3D::is_additive(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<8>(settings[p_index]);
+bool SkeletonModifier3D::is_additive(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return tuple_get<8>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
 // Aim properties.
 
-void BoneConstraint3D::set_forward_axis(int p_index, BoneAxis p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<9>(settings[p_index]) = p_axis;
+void SkeletonModifier3D::set_forward_axis(int p_index, BoneAxis p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<9>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
-SkeletonModifier3D::BoneAxis BoneConstraint3D::get_forward_axis(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_AXIS_PLUS_Y);
-	return tuple_get<9>(settings[p_index]);
+SkeletonModifier3D::BoneAxis SkeletonModifier3D::get_forward_axis(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), BONE_AXIS_PLUS_Y);
+	return tuple_get<9>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_use_euler(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<10>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::set_use_euler(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<10>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 	update_configuration_warnings();
 }
 
-bool BoneConstraint3D::is_using_euler(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<10>(settings[p_index]);
+bool SkeletonModifier3D::is_using_euler(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return tuple_get<10>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_primary_rotation_axis(int p_index, Vector3::Axis p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<11>(settings[p_index]) = p_axis;
+void SkeletonModifier3D::set_primary_rotation_axis(int p_index, Vector3::Axis p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<11>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
-Vector3::Axis BoneConstraint3D::get_primary_rotation_axis(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return tuple_get<11>(settings[p_index]);
+Vector3::Axis SkeletonModifier3D::get_primary_rotation_axis(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), Vector3::AXIS_X);
+	return tuple_get<11>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_use_secondary_rotation(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<12>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::set_use_secondary_rotation(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<12>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 }
 
-bool BoneConstraint3D::is_using_secondary_rotation(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<12>(settings[p_index]);
+bool SkeletonModifier3D::is_using_secondary_rotation(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return tuple_get<12>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
 // Convert Transform properties.
 
-void BoneConstraint3D::set_apply_transform_mode(int p_index, TransformMode p_transform_mode) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<13>(settings[p_index]) = p_transform_mode;
+void SkeletonModifier3D::set_apply_transform_mode(int p_index, TransformMode p_transform_mode) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<13>(_ensure_bone_constraint_state()->settings[p_index]) = p_transform_mode;
 }
 
-BoneConstraint3D::TransformMode BoneConstraint3D::get_apply_transform_mode(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return tuple_get<13>(settings[p_index]);
+SkeletonModifier3D::TransformMode SkeletonModifier3D::get_apply_transform_mode(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), TRANSFORM_MODE_POSITION);
+	return tuple_get<13>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_apply_axis(int p_index, Vector3::Axis p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<14>(settings[p_index]) = p_axis;
+void SkeletonModifier3D::set_apply_axis(int p_index, Vector3::Axis p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<14>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis;
 }
 
-Vector3::Axis BoneConstraint3D::get_apply_axis(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return tuple_get<14>(settings[p_index]);
+Vector3::Axis SkeletonModifier3D::get_apply_axis(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), Vector3::AXIS_X);
+	return tuple_get<14>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_apply_range_min(int p_index, float p_range_min) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<15>(settings[p_index]) = p_range_min;
+void SkeletonModifier3D::set_apply_range_min(int p_index, float p_range_min) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<15>(_ensure_bone_constraint_state()->settings[p_index]) = p_range_min;
 }
 
-float BoneConstraint3D::get_apply_range_min(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<15>(settings[p_index]);
+float SkeletonModifier3D::get_apply_range_min(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<15>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_apply_range_max(int p_index, float p_range_max) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<16>(settings[p_index]) = p_range_max;
+void SkeletonModifier3D::set_apply_range_max(int p_index, float p_range_max) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<16>(_ensure_bone_constraint_state()->settings[p_index]) = p_range_max;
 }
 
-float BoneConstraint3D::get_apply_range_max(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<16>(settings[p_index]);
+float SkeletonModifier3D::get_apply_range_max(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<16>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_transform_mode(int p_index, TransformMode p_transform_mode) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<17>(settings[p_index]) = p_transform_mode;
+void SkeletonModifier3D::set_reference_transform_mode(int p_index, TransformMode p_transform_mode) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<17>(_ensure_bone_constraint_state()->settings[p_index]) = p_transform_mode;
 }
 
-BoneConstraint3D::TransformMode BoneConstraint3D::get_reference_transform_mode(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return tuple_get<17>(settings[p_index]);
+SkeletonModifier3D::TransformMode SkeletonModifier3D::get_reference_transform_mode(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), TRANSFORM_MODE_POSITION);
+	return tuple_get<17>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_axis(int p_index, Vector3::Axis p_axis) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<18>(settings[p_index]) = p_axis;
+void SkeletonModifier3D::set_reference_axis(int p_index, Vector3::Axis p_axis) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<18>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis;
 }
 
-Vector3::Axis BoneConstraint3D::get_reference_axis(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return tuple_get<18>(settings[p_index]);
+Vector3::Axis SkeletonModifier3D::get_reference_axis(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), Vector3::AXIS_X);
+	return tuple_get<18>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_range_min(int p_index, float p_range_min) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<19>(settings[p_index]) = p_range_min;
+void SkeletonModifier3D::set_reference_range_min(int p_index, float p_range_min) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<19>(_ensure_bone_constraint_state()->settings[p_index]) = p_range_min;
 }
 
-float BoneConstraint3D::get_reference_range_min(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<19>(settings[p_index]);
+float SkeletonModifier3D::get_reference_range_min(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<19>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_reference_range_max(int p_index, float p_range_max) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<20>(settings[p_index]) = p_range_max;
+void SkeletonModifier3D::set_reference_range_max(int p_index, float p_range_max) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<20>(_ensure_bone_constraint_state()->settings[p_index]) = p_range_max;
 }
 
-float BoneConstraint3D::get_reference_range_max(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<20>(settings[p_index]);
+float SkeletonModifier3D::get_reference_range_max(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<20>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
 // Copy Transform properties.
 
-void BoneConstraint3D::set_copy_flags(int p_index, uint32_t p_copy_flags) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<21>(settings[p_index]) = p_copy_flags;
+void SkeletonModifier3D::set_copy_flags(int p_index, uint32_t p_copy_flags) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) = p_copy_flags;
 }
 
-uint32_t BoneConstraint3D::get_copy_flags(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<21>(settings[p_index]);
+uint32_t SkeletonModifier3D::get_copy_flags(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0);
+	return tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_copy_position(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_copy_position(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_POSITION;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) |= TRANSFORM_FLAG_POSITION;
 	} else {
-		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_POSITION;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) &= ~TRANSFORM_FLAG_POSITION;
 	}
 }
 
-bool BoneConstraint3D::is_position_copying(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_POSITION) != 0;
+bool SkeletonModifier3D::is_position_copying(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) & TRANSFORM_FLAG_POSITION) != 0;
 }
 
-void BoneConstraint3D::set_copy_rotation(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_copy_rotation(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_ROTATION;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) |= TRANSFORM_FLAG_ROTATION;
 	} else {
-		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_ROTATION;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) &= ~TRANSFORM_FLAG_ROTATION;
 	}
 }
 
-bool BoneConstraint3D::is_rotation_copying(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_ROTATION) != 0;
+bool SkeletonModifier3D::is_rotation_copying(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) & TRANSFORM_FLAG_ROTATION) != 0;
 }
 
-void BoneConstraint3D::set_copy_scale(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_copy_scale(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<21>(settings[p_index]) |= TRANSFORM_FLAG_SCALE;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) |= TRANSFORM_FLAG_SCALE;
 	} else {
-		tuple_get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_SCALE;
+		tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) &= ~TRANSFORM_FLAG_SCALE;
 	}
 }
 
-bool BoneConstraint3D::is_scale_copying(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<21>(settings[p_index]) & TRANSFORM_FLAG_SCALE) != 0;
+bool SkeletonModifier3D::is_scale_copying(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<21>(_ensure_bone_constraint_state()->settings[p_index]) & TRANSFORM_FLAG_SCALE) != 0;
 }
 
-void BoneConstraint3D::set_axis_flags(int p_index, uint32_t p_axis_flags) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<22>(settings[p_index]) = p_axis_flags;
+void SkeletonModifier3D::set_axis_flags(int p_index, uint32_t p_axis_flags) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis_flags;
 }
 
-uint32_t BoneConstraint3D::get_axis_flags(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<22>(settings[p_index]);
+uint32_t SkeletonModifier3D::get_axis_flags(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0);
+	return tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_axis_x_enabled(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_x_enabled(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_X;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_X;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
-bool BoneConstraint3D::is_axis_x_enabled(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_X) != 0;
+bool SkeletonModifier3D::is_axis_x_enabled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
-void BoneConstraint3D::set_axis_y_enabled(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_y_enabled(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_Y;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_Y;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
-bool BoneConstraint3D::is_axis_y_enabled(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_Y) != 0;
+bool SkeletonModifier3D::is_axis_y_enabled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
-void BoneConstraint3D::set_axis_z_enabled(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_z_enabled(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<22>(settings[p_index]) |= AXIS_FLAG_Z;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		tuple_get<22>(settings[p_index]) &= ~AXIS_FLAG_Z;
+		tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
-bool BoneConstraint3D::is_axis_z_enabled(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<22>(settings[p_index]) & AXIS_FLAG_Z) != 0;
+bool SkeletonModifier3D::is_axis_z_enabled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<22>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
-void BoneConstraint3D::set_invert_flags(int p_index, uint32_t p_axis_flags) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<23>(settings[p_index]) = p_axis_flags;
+void SkeletonModifier3D::set_invert_flags(int p_index, uint32_t p_axis_flags) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) = p_axis_flags;
 }
 
-uint32_t BoneConstraint3D::get_invert_flags(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return tuple_get<23>(settings[p_index]);
+uint32_t SkeletonModifier3D::get_invert_flags(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0);
+	return tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_axis_x_inverted(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_x_inverted(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_X;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_X;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
-bool BoneConstraint3D::is_axis_x_inverted(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_X) != 0;
+bool SkeletonModifier3D::is_axis_x_inverted(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
-void BoneConstraint3D::set_axis_y_inverted(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_y_inverted(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_Y;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_Y;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
-bool BoneConstraint3D::is_axis_y_inverted(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_Y) != 0;
+bool SkeletonModifier3D::is_axis_y_inverted(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
-void BoneConstraint3D::set_axis_z_inverted(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::set_axis_z_inverted(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	if (p_enabled) {
-		tuple_get<23>(settings[p_index]) |= AXIS_FLAG_Z;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		tuple_get<23>(settings[p_index]) &= ~AXIS_FLAG_Z;
+		tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
-bool BoneConstraint3D::is_axis_z_inverted(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (tuple_get<23>(settings[p_index]) & AXIS_FLAG_Z) != 0;
+bool SkeletonModifier3D::is_axis_z_inverted(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return (tuple_get<23>(_ensure_bone_constraint_state()->settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
 // BoneTarget properties.
-void BoneConstraint3D::set_bone_name(const String &p_bone_name) {
-	target_bone_name = p_bone_name;
+void SkeletonModifier3D::set_bone_name(const String &p_bone_name) {
+	_ensure_bone_constraint_state()->target_bone_name = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		target_bone = sk->find_bone(target_bone_name);
+		_ensure_bone_constraint_state()->target_bone = sk->find_bone(_ensure_bone_constraint_state()->target_bone_name);
 	}
 }
 
-String BoneConstraint3D::get_bone_name() const {
-	return target_bone_name;
+String SkeletonModifier3D::_bc_get_bone_name() const {
+	return _ensure_bone_constraint_state()->target_bone_name;
 }
 
-void BoneConstraint3D::set_bone(int p_bone) {
-	target_bone = p_bone;
+void SkeletonModifier3D::set_bone(int p_bone) {
+	_ensure_bone_constraint_state()->target_bone = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		target_bone_name = sk->get_bone_name(p_bone);
+		_ensure_bone_constraint_state()->target_bone_name = sk->get_bone_name(p_bone);
 	}
 }
 
-int BoneConstraint3D::get_bone() const {
-	return target_bone;
+int SkeletonModifier3D::_bc_get_bone() const {
+	return _ensure_bone_constraint_state()->target_bone;
 }
 
 // Chain root/end properties (LimitAngularVelocity & TwistDisperser).
-void BoneConstraint3D::set_root_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<24>(settings[p_index]).first = p_bone_name;
+void SkeletonModifier3D::_bc_set_root_bone_name(int p_index, const String &p_bone_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		tuple_get<24>(settings[p_index]).second = sk->find_bone(p_bone_name);
+		tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
 }
 
-String BoneConstraint3D::get_root_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<24>(settings[p_index]).first;
+String SkeletonModifier3D::_bc_get_root_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), String());
+	return tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).first;
 }
 
-void BoneConstraint3D::set_root_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<24>(settings[p_index]).second = p_bone;
+void SkeletonModifier3D::_bc_set_root_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		tuple_get<24>(settings[p_index]).first = sk->get_bone_name(p_bone);
+		tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
 }
 
-int BoneConstraint3D::get_root_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<24>(settings[p_index]).second;
+int SkeletonModifier3D::_bc_get_root_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), -1);
+	return tuple_get<24>(_ensure_bone_constraint_state()->settings[p_index]).second;
 }
 
-void BoneConstraint3D::set_end_bone_name(int p_index, const String &p_bone_name) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<25>(settings[p_index]).first = p_bone_name;
+void SkeletonModifier3D::_bc_set_end_bone_name(int p_index, const String &p_bone_name) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		tuple_get<25>(settings[p_index]).second = sk->find_bone(p_bone_name);
+		tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
 }
 
-String BoneConstraint3D::get_end_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return tuple_get<25>(settings[p_index]).first;
+String SkeletonModifier3D::_bc_get_end_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), String());
+	return tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).first;
 }
 
-void BoneConstraint3D::set_end_bone(int p_index, int p_bone) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<25>(settings[p_index]).second = p_bone;
+void SkeletonModifier3D::_bc_set_end_bone(int p_index, int p_bone) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		tuple_get<25>(settings[p_index]).first = sk->get_bone_name(p_bone);
+		tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
 }
 
-int BoneConstraint3D::get_end_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return tuple_get<25>(settings[p_index]).second;
+int SkeletonModifier3D::_bc_get_end_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), -1);
+	return tuple_get<25>(_ensure_bone_constraint_state()->settings[p_index]).second;
 }
 
 // LimitAngularVelocity properties & helpers.
-void BoneConstraint3D::set_chain_count(int p_count) {
+void SkeletonModifier3D::set_chain_count(int p_count) {
 	set_setting_count(p_count);
 }
 
-int BoneConstraint3D::get_chain_count() const {
+int SkeletonModifier3D::get_chain_count() const {
 	return get_setting_count();
 }
 
-void BoneConstraint3D::clear_chains() {
+void SkeletonModifier3D::clear_chains() {
 	set_chain_count(0);
 }
 
-String BoneConstraint3D::get_joint_bone_name(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)velocity_joints.size(), String());
-	return velocity_joints[p_index].first;
+String SkeletonModifier3D::get_joint_bone_name(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->velocity_joints.size(), String());
+	return _ensure_bone_constraint_state()->velocity_joints[p_index].first;
 }
 
-int BoneConstraint3D::get_joint_bone(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)velocity_joints.size(), -1);
-	return velocity_joints[p_index].second;
+int SkeletonModifier3D::get_joint_bone(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->velocity_joints.size(), -1);
+	return _ensure_bone_constraint_state()->velocity_joints[p_index].second;
 }
 
-int BoneConstraint3D::get_velocity_joint_count() const {
-	return (int)velocity_joints.size();
+int SkeletonModifier3D::get_velocity_joint_count() const {
+	return (int)_ensure_bone_constraint_state()->velocity_joints.size();
 }
 
-void BoneConstraint3D::set_max_angular_velocity(double p_angular_velocity) {
-	max_angular_velocity = p_angular_velocity;
+void SkeletonModifier3D::set_max_angular_velocity(double p_angular_velocity) {
+	_ensure_bone_constraint_state()->max_angular_velocity = p_angular_velocity;
 }
 
-double BoneConstraint3D::get_max_angular_velocity() const {
-	return max_angular_velocity;
+double SkeletonModifier3D::get_max_angular_velocity() const {
+	return _ensure_bone_constraint_state()->max_angular_velocity;
 }
 
-void BoneConstraint3D::set_exclude(bool p_exclude) {
-	exclude = p_exclude;
+void SkeletonModifier3D::set_exclude(bool p_exclude) {
+	_ensure_bone_constraint_state()->exclude = p_exclude;
 	reset();
 }
 
-bool BoneConstraint3D::is_exclude() const {
-	return exclude;
+bool SkeletonModifier3D::is_exclude() const {
+	return _ensure_bone_constraint_state()->exclude;
 }
 
-void BoneConstraint3D::reset() {
-	velocity_init_needed = true;
+void SkeletonModifier3D::reset() {
+	_ensure_bone_constraint_state()->velocity_init_needed = true;
 }
 
-void BoneConstraint3D::_make_velocity_joints_dirty() {
-	velocity_joints_dirty = true;
-	velocity_init_needed = true;
+void SkeletonModifier3D::_make_velocity_joints_dirty() {
+	_ensure_bone_constraint_state()->velocity_joints_dirty = true;
+	_ensure_bone_constraint_state()->velocity_init_needed = true;
 }
 
-bool BoneConstraint3D::_is_velocity_joint_contained(int p_bone) const {
-	for (const BoneJoint &joint : velocity_joints) {
+bool SkeletonModifier3D::_is_velocity_joint_contained(int p_bone) const {
+	for (const BoneJoint &joint : _ensure_bone_constraint_state()->velocity_joints) {
 		if (joint.second == p_bone) {
 			return true;
 		}
@@ -3721,17 +3704,17 @@ bool BoneConstraint3D::_is_velocity_joint_contained(int p_bone) const {
 	return false;
 }
 
-void BoneConstraint3D::_update_velocity_joints() {
-	velocity_joints.clear();
+void SkeletonModifier3D::_update_velocity_joints() {
+	_ensure_bone_constraint_state()->velocity_joints.clear();
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
-		velocity_joints_dirty = false;
+		_ensure_bone_constraint_state()->velocity_joints_dirty = false;
 		return;
 	}
 
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		int root = tuple_get<24>(settings[i]).second;
-		int end = tuple_get<25>(settings[i]).second;
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
+		int root = tuple_get<24>(_ensure_bone_constraint_state()->settings[i]).second;
+		int end = tuple_get<25>(_ensure_bone_constraint_state()->settings[i]).second;
 		if (root < 0 || end < 0 || root >= sk->get_bone_count() || end >= sk->get_bone_count()) {
 			continue;
 		}
@@ -3753,183 +3736,183 @@ void BoneConstraint3D::_update_velocity_joints() {
 				BoneJoint bj;
 				bj.second = b;
 				bj.first = sk->get_bone_name(b);
-				velocity_joints.push_back(bj);
+				_ensure_bone_constraint_state()->velocity_joints.push_back(bj);
 			}
 		}
 	}
 
-	velocity_bones.clear();
-	if (exclude) {
+	_ensure_bone_constraint_state()->velocity_bones.clear();
+	if (_ensure_bone_constraint_state()->exclude) {
 		for (int b = 0; b < sk->get_bone_count(); b++) {
 			if (!_is_velocity_joint_contained(b)) {
-				velocity_bones.push_back(BoneRot(b, Quaternion()));
+				_ensure_bone_constraint_state()->velocity_bones.push_back(BoneRot(b, Quaternion()));
 			}
 		}
 	} else {
-		for (const BoneJoint &joint : velocity_joints) {
-			velocity_bones.push_back(BoneRot(joint.second, Quaternion()));
+		for (const BoneJoint &joint : _ensure_bone_constraint_state()->velocity_joints) {
+			_ensure_bone_constraint_state()->velocity_bones.push_back(BoneRot(joint.second, Quaternion()));
 		}
 	}
 
-	velocity_joints_dirty = false;
-	velocity_init_needed = true;
+	_ensure_bone_constraint_state()->velocity_joints_dirty = false;
+	_ensure_bone_constraint_state()->velocity_init_needed = true;
 }
 
 // TwistDisperser properties & helpers.
-void BoneConstraint3D::set_mutable_bone_axes(bool p_enabled) {
-	mutable_bone_axes = p_enabled;
+void SkeletonModifier3D::_bc_set_mutable_bone_axes(bool p_enabled) {
+	_ensure_bone_constraint_state()->mutable_bone_axes = p_enabled;
 	_make_all_twist_joints_dirty();
 }
 
-bool BoneConstraint3D::are_bone_axes_mutable() const {
-	return mutable_bone_axes;
+bool SkeletonModifier3D::_bc_are_bone_axes_mutable() const {
+	return _ensure_bone_constraint_state()->mutable_bone_axes;
 }
 
-void BoneConstraint3D::set_extend_end_bone(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<31>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::_bc_set_extend_end_bone(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<31>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 	_make_twist_joints_dirty(p_index);
 }
 
-bool BoneConstraint3D::is_end_bone_extended(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return tuple_get<31>(settings[p_index]);
+bool SkeletonModifier3D::_bc_is_end_bone_extended(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), false);
+	return tuple_get<31>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<32>(settings[p_index]) = p_bone_direction;
+void SkeletonModifier3D::_bc_set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<32>(_ensure_bone_constraint_state()->settings[p_index]) = p_bone_direction;
 	_make_twist_joints_dirty(p_index);
 }
 
-SkeletonModifier3D::BoneDirection BoneConstraint3D::get_end_bone_direction(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return tuple_get<32>(settings[p_index]);
+SkeletonModifier3D::BoneDirection SkeletonModifier3D::_bc_get_end_bone_direction(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), BONE_DIRECTION_FROM_PARENT);
+	return tuple_get<32>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_twist_from_rest(int p_index, bool p_enabled) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<28>(settings[p_index]) = p_enabled;
+void SkeletonModifier3D::set_twist_from_rest(int p_index, bool p_enabled) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<28>(_ensure_bone_constraint_state()->settings[p_index]) = p_enabled;
 }
 
-bool BoneConstraint3D::is_twist_from_rest(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), true);
-	return tuple_get<28>(settings[p_index]);
+bool SkeletonModifier3D::is_twist_from_rest(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), true);
+	return tuple_get<28>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_twist_from(int p_index, const Quaternion &p_from) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<29>(settings[p_index]) = p_from;
+void SkeletonModifier3D::set_twist_from(int p_index, const Quaternion &p_from) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<29>(_ensure_bone_constraint_state()->settings[p_index]) = p_from;
 }
 
-Quaternion BoneConstraint3D::get_twist_from(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Quaternion());
-	return tuple_get<29>(settings[p_index]);
+Quaternion SkeletonModifier3D::get_twist_from(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), Quaternion());
+	return tuple_get<29>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_disperse_mode(int p_index, DisperseMode p_disperse_mode) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<27>(settings[p_index]) = p_disperse_mode;
+void SkeletonModifier3D::set_disperse_mode(int p_index, DisperseMode p_disperse_mode) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<27>(_ensure_bone_constraint_state()->settings[p_index]) = p_disperse_mode;
 	_make_twist_joints_dirty(p_index);
 }
 
-BoneConstraint3D::DisperseMode BoneConstraint3D::get_disperse_mode(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), DISPERSE_MODE_EVEN);
-	return tuple_get<27>(settings[p_index]);
+SkeletonModifier3D::DisperseMode SkeletonModifier3D::get_disperse_mode(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), DISPERSE_MODE_EVEN);
+	return tuple_get<27>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_weight_position(int p_index, float p_position) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<33>(settings[p_index]) = p_position;
+void SkeletonModifier3D::set_weight_position(int p_index, float p_position) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<33>(_ensure_bone_constraint_state()->settings[p_index]) = p_position;
 	_make_twist_joints_dirty(p_index);
 }
 
-float BoneConstraint3D::get_weight_position(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return tuple_get<33>(settings[p_index]);
+float SkeletonModifier3D::get_weight_position(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	return tuple_get<33>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-void BoneConstraint3D::set_damping_curve(int p_index, const Ref<Curve> &p_damping_curve) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	tuple_get<34>(settings[p_index]) = p_damping_curve;
+void SkeletonModifier3D::set_damping_curve(int p_index, const Ref<Curve> &p_damping_curve) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	tuple_get<34>(_ensure_bone_constraint_state()->settings[p_index]) = p_damping_curve;
 	_update_twist_curve(p_index);
 }
 
-Ref<Curve> BoneConstraint3D::get_damping_curve(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return tuple_get<34>(settings[p_index]);
+Ref<Curve> SkeletonModifier3D::get_damping_curve(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), Ref<Curve>());
+	return tuple_get<34>(_ensure_bone_constraint_state()->settings[p_index]);
 }
 
-String BoneConstraint3D::get_joint_bone_name(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
+String SkeletonModifier3D::_bc_get_joint_bone_name(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), String());
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
 	return joints[p_joint].first.first;
 }
 
-int BoneConstraint3D::get_joint_bone(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
+int SkeletonModifier3D::_bc_get_joint_bone(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), -1);
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
 	return joints[p_joint].first.second;
 }
 
-void BoneConstraint3D::set_joint_twist_amount(int p_index, int p_joint, float p_amount) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
+void SkeletonModifier3D::set_joint_twist_amount(int p_index, int p_joint, float p_amount) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
+	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]);
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	joints[p_joint].second.first.first = p_amount;
 }
 
-float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
+float SkeletonModifier3D::get_joint_twist_amount(int p_index, int p_joint) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0.0f);
+	const LocalVector<DisperseJointSetting> &joints = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0.0f);
 	return (float)joints[p_joint].second.first.first;
 }
 
-void BoneConstraint3D::set_joint_count(int p_index, int p_count) {
-	ERR_FAIL_INDEX(p_index, (int)settings.size());
+void SkeletonModifier3D::_bc_set_joint_count(int p_index, int p_count) {
+	ERR_FAIL_INDEX(p_index, (int)_ensure_bone_constraint_state()->settings.size());
 	ERR_FAIL_COND(p_count < 0);
-	uint32_t old_size = tuple_get<30>(settings[p_index]).size();
-	tuple_get<30>(settings[p_index]).resize(p_count);
+	uint32_t old_size = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]).size();
+	tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]).resize(p_count);
 	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-		tuple_get<30>(settings[p_index])[i].first.second = -1;
-		tuple_get<30>(settings[p_index])[i].second.first = {1.0, 1.0};
+		tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index])[i].first.second = -1;
+		tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index])[i].second.first = {1.0, 1.0};
 	}
 }
 
-int BoneConstraint3D::get_joint_count(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return (int)tuple_get<30>(settings[p_index]).size();
+int SkeletonModifier3D::_bc_get_joint_count(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)_ensure_bone_constraint_state()->settings.size(), 0);
+	return (int)tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]).size();
 }
 
-void BoneConstraint3D::_make_all_twist_joints_dirty() {
-	for (uint32_t i = 0; i < settings.size(); i++) {
+void SkeletonModifier3D::_make_all_twist_joints_dirty() {
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
 		_make_twist_joints_dirty((int)i);
 	}
 }
 
-void BoneConstraint3D::_make_twist_joints_dirty(int p_index) {
-	if (p_index >= 0 && p_index < (int)settings.size()) {
-		tuple_get<26>(settings[p_index]) = true;
+void SkeletonModifier3D::_make_twist_joints_dirty(int p_index) {
+	if (p_index >= 0 && p_index < (int)_ensure_bone_constraint_state()->settings.size()) {
+		tuple_get<26>(_ensure_bone_constraint_state()->settings[p_index]) = true;
 	}
 }
 
-void BoneConstraint3D::_update_twist_curve(int p_index) {
-	Ref<Curve> curve = tuple_get<34>(settings[p_index]);
+void SkeletonModifier3D::_update_twist_curve(int p_index) {
+	Ref<Curve> curve = tuple_get<34>(_ensure_bone_constraint_state()->settings[p_index]);
 	if (curve.is_null()) {
 		return;
 	}
-	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(settings[p_index]);
+	LocalVector<DisperseJointSetting> &joints = tuple_get<30>(_ensure_bone_constraint_state()->settings[p_index]);
 	float unit = (int)joints.size() > 1 ? (1.0f / float((int)joints.size() - 1)) : 0.0f;
 	for (uint32_t i = 0; i < joints.size(); i++) {
 		joints[i].second.first.first = curve->sample(i * unit);
 	}
 }
 
-void BoneConstraint3D::_update_twist_joints(int p_index) {
-	ConstraintSetting &s = settings[p_index];
+void SkeletonModifier3D::_update_twist_joints(int p_index) {
+	ConstraintSetting &s = _ensure_bone_constraint_state()->settings[p_index];
 	tuple_get<26>(s) = false;
 
 	Skeleton3D *sk = get_skeleton();
@@ -4016,29 +3999,29 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 }
 
 // Processing.
-void BoneConstraint3D::_process_modification(double p_delta) {
+void SkeletonModifier3D::_bc_process_modification(double p_delta) {
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
 	}
 
-	if (constraint_type == CONSTRAINT_BONE_TARGET) {
+	if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_BONE_TARGET) {
 		_process_bone_target(sk);
 		return;
 	}
-	if (constraint_type == CONSTRAINT_LIMIT_ANGULAR_VELOCITY) {
+	if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_LIMIT_ANGULAR_VELOCITY) {
 		_process_limit_angular_velocity(sk, p_delta);
 		return;
 	}
-	if (constraint_type == CONSTRAINT_TWIST_DISPERSER) {
+	if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_TWIST_DISPERSER) {
 		_process_twist_disperser(sk);
 		return;
 	}
 
 	Transform3D skel_inv = sk->get_global_transform_interpolated().affine_inverse();
 
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		const ConstraintSetting &s = settings[i];
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
+		const ConstraintSetting &s = _ensure_bone_constraint_state()->settings[i];
 		if (tuple_get<2>(s) < 0 || tuple_get<2>(s) >= sk->get_bone_count() || Math::is_zero_approx(tuple_get<0>(s))) {
 			continue;
 		}
@@ -4047,7 +4030,7 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 			if (tuple_get<5>(s) < 0 || tuple_get<5>(s) >= sk->get_bone_count()) {
 				continue;
 			}
-			if (constraint_type == CONSTRAINT_AIM) {
+			if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_AIM) {
 				if (tuple_get<2>(s) == tuple_get<5>(s)) {
 					continue;
 				}
@@ -4055,13 +4038,13 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 				_process_aim(i, sk, tuple_get<2>(s), ref_origin, tuple_get<0>(s));
 			} else {
 				Transform3D dest = sk->get_bone_pose(tuple_get<5>(s));
-				if (_cs_is_relative_effective(s, constraint_type)) {
+				if (_cs_is_relative_effective(s, _ensure_bone_constraint_state()->constraint_type)) {
 					Vector3 scl_rel = dest.basis.get_scale() / sk->get_bone_rest(tuple_get<5>(s)).basis.get_scale();
 					dest.basis = sk->get_bone_rest(tuple_get<5>(s)).basis.get_rotation_quaternion().inverse() * dest.basis.get_rotation_quaternion();
 					dest.basis.scale_local(scl_rel);
 					dest.origin = dest.origin - sk->get_bone_rest(tuple_get<5>(s)).origin;
 				}
-				if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
+				if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
 					_process_convert(i, sk, tuple_get<2>(s), dest, tuple_get<0>(s));
 				} else {
 					_process_copy(i, sk, tuple_get<2>(s), dest, tuple_get<0>(s));
@@ -4073,9 +4056,9 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 				continue;
 			}
 			Transform3D ref_local = skel_inv * ref_node->get_global_transform_interpolated();
-			if (constraint_type == CONSTRAINT_AIM) {
+			if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_AIM) {
 				_process_aim(i, sk, tuple_get<2>(s), ref_local.origin, tuple_get<0>(s));
-			} else if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
+			} else if (_ensure_bone_constraint_state()->constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
 				_process_convert(i, sk, tuple_get<2>(s), ref_local, tuple_get<0>(s));
 			} else {
 				_process_copy(i, sk, tuple_get<2>(s), ref_local, tuple_get<0>(s));
@@ -4084,45 +4067,45 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 	}
 }
 
-void BoneConstraint3D::_process_bone_target(Skeleton3D *p_skeleton) {
-	if (target_bone < 0 || target_bone >= p_skeleton->get_bone_count()) {
+void SkeletonModifier3D::_process_bone_target(Skeleton3D *p_skeleton) {
+	if (_ensure_bone_constraint_state()->target_bone < 0 || _ensure_bone_constraint_state()->target_bone >= p_skeleton->get_bone_count()) {
 		return;
 	}
-	set_global_transform(p_skeleton->get_global_transform_interpolated() * p_skeleton->get_bone_global_pose(target_bone));
+	set_global_transform(p_skeleton->get_global_transform_interpolated() * p_skeleton->get_bone_global_pose(_ensure_bone_constraint_state()->target_bone));
 }
 
-void BoneConstraint3D::_process_limit_angular_velocity(Skeleton3D *p_skeleton, double p_delta) {
-	if (velocity_joints_dirty) {
+void SkeletonModifier3D::_process_limit_angular_velocity(Skeleton3D *p_skeleton, double p_delta) {
+	if (_ensure_bone_constraint_state()->velocity_joints_dirty) {
 		_update_velocity_joints();
 	}
-	if (velocity_bones.is_empty()) {
+	if (_ensure_bone_constraint_state()->velocity_bones.is_empty()) {
 		return;
 	}
-	if (velocity_init_needed || p_delta <= 0.0) {
-		for (uint32_t i = 0; i < velocity_bones.size(); i++) {
-			int b = velocity_bones[i].first;
+	if (_ensure_bone_constraint_state()->velocity_init_needed || p_delta <= 0.0) {
+		for (uint32_t i = 0; i < _ensure_bone_constraint_state()->velocity_bones.size(); i++) {
+			int b = _ensure_bone_constraint_state()->velocity_bones[i].first;
 			if (b >= 0 && b < p_skeleton->get_bone_count()) {
-				velocity_bones[i].second = p_skeleton->get_bone_pose_rotation(b);
+				_ensure_bone_constraint_state()->velocity_bones[i].second = p_skeleton->get_bone_pose_rotation(b);
 			}
 		}
-		velocity_init_needed = false;
+		_ensure_bone_constraint_state()->velocity_init_needed = false;
 		return;
 	}
 
-	double limit_angle = max_angular_velocity * p_delta;
-	for (uint32_t i = 0; i < velocity_bones.size(); i++) {
-		int b = velocity_bones[i].first;
+	double limit_angle = _ensure_bone_constraint_state()->max_angular_velocity * p_delta;
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->velocity_bones.size(); i++) {
+		int b = _ensure_bone_constraint_state()->velocity_bones[i].first;
 		if (b < 0 || b >= p_skeleton->get_bone_count()) {
 			continue;
 		}
-		Quaternion prev_rot = velocity_bones[i].second;
+		Quaternion prev_rot = _ensure_bone_constraint_state()->velocity_bones[i].second;
 		Quaternion curr_rot = p_skeleton->get_bone_pose_rotation(b);
 		double angle_diff = prev_rot.angle_to(curr_rot);
 		if (angle_diff > limit_angle && angle_diff > CMP_EPSILON) {
 			curr_rot = prev_rot.slerp(curr_rot, real_t(limit_angle / angle_diff));
 			p_skeleton->set_bone_pose_rotation(b, curr_rot);
 		}
-		velocity_bones[i].second = curr_rot;
+		_ensure_bone_constraint_state()->velocity_bones[i].second = curr_rot;
 	}
 }
 
@@ -4140,17 +4123,17 @@ static Vector3 _bone_constraint_get_bone_axis(Skeleton3D *p_skeleton, int p_end_
 	return axis;
 }
 
-void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
-	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (tuple_get<26>(settings[i])) {
+void SkeletonModifier3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
+	for (uint32_t i = 0; i < _ensure_bone_constraint_state()->settings.size(); i++) {
+		if (tuple_get<26>(_ensure_bone_constraint_state()->settings[i])) {
 			_update_twist_joints((int)i);
 		}
-		ConstraintSetting &s = settings[i];
+		ConstraintSetting &s = _ensure_bone_constraint_state()->settings[i];
 		if (tuple_get<30>(s).is_empty() || tuple_get<5>(s) < 0 || tuple_get<5>(s) >= p_skeleton->get_bone_count()) {
 			continue;
 		}
 
-		Vector3 ref_axis = _bone_constraint_get_bone_axis(p_skeleton, tuple_get<25>(s).second, tuple_get<32>(s), mutable_bone_axes);
+		Vector3 ref_axis = _bone_constraint_get_bone_axis(p_skeleton, tuple_get<25>(s).second, tuple_get<32>(s), _ensure_bone_constraint_state()->mutable_bone_axes);
 		if (ref_axis.is_zero_approx()) {
 			continue;
 		}
@@ -4166,7 +4149,7 @@ void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 				continue;
 			}
 			int next_b = (j + 1 < tuple_get<30>(s).size()) ? tuple_get<30>(s)[j + 1].first.second : tuple_get<5>(s);
-			Vector3 joint_axis = (next_b != b) ? (mutable_bone_axes ? p_skeleton->get_bone_pose_position(next_b) : p_skeleton->get_bone_rest(next_b).origin) : ref_axis;
+			Vector3 joint_axis = (next_b != b) ? (_ensure_bone_constraint_state()->mutable_bone_axes ? p_skeleton->get_bone_pose_position(next_b) : p_skeleton->get_bone_rest(next_b).origin) : ref_axis;
 			if (joint_axis.is_zero_approx()) {
 				joint_axis = ref_axis;
 			} else {
@@ -4190,8 +4173,8 @@ void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 	}
 }
 
-void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Vector3 &p_target, float p_amount) {
-	const ConstraintSetting &setting = settings[p_index];
+void SkeletonModifier3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Vector3 &p_target, float p_amount) {
+	const ConstraintSetting &setting = _ensure_bone_constraint_state()->settings[p_index];
 
 	Transform3D src_bone_rest = tuple_get<7>(setting) ? p_skeleton->get_bone_pose(p_apply_bone) : p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D bone_rest_space;
@@ -4210,32 +4193,32 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 
 	Quaternion destination;
 	if (tuple_get<10>(setting)) {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
-		Vector2 src_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), tuple_get<11>(setting)).normalized();
-		Vector2 dst_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), tuple_get<11>(setting)).normalized();
+		Vector3 current_vector = SkeletonModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
+		Vector2 src_vec2 = SkeletonModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), tuple_get<11>(setting)).normalized();
+		Vector2 dst_vec2 = SkeletonModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), tuple_get<11>(setting)).normalized();
 		real_t calculated_angle = src_vec2.angle_to(dst_vec2);
 		Transform3D primary_result = src_bone_rest.rotated_local(get_vector_from_axis(tuple_get<11>(setting)), calculated_angle);
 		Transform3D current_result = primary_result;
 		if (tuple_get<12>(setting)) {
-			Vector3::Axis secondary_rotation_axis = LookAtModifier3D::get_secondary_rotation_axis(tuple_get<9>(setting), tuple_get<11>(setting));
-			current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, tuple_get<9>(setting)).normalized();
-			src_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(forward_vector), secondary_rotation_axis).normalized();
-			dst_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(current_vector), secondary_rotation_axis).normalized();
+			Vector3::Axis secondary_rotation_axis = SkeletonModifier3D::get_secondary_rotation_axis(tuple_get<9>(setting), tuple_get<11>(setting));
+			current_vector = SkeletonModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, tuple_get<9>(setting)).normalized();
+			src_vec2 = SkeletonModifier3D::get_projection_vector(primary_result.basis.xform_inv(forward_vector), secondary_rotation_axis).normalized();
+			dst_vec2 = SkeletonModifier3D::get_projection_vector(primary_result.basis.xform_inv(current_vector), secondary_rotation_axis).normalized();
 			calculated_angle = src_vec2.angle_to(dst_vec2);
 			current_result = primary_result.rotated_local(get_vector_from_axis(secondary_rotation_axis), calculated_angle);
 		}
 		destination = current_result.basis.get_rotation_quaternion();
 	} else {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
+		Vector3 current_vector = SkeletonModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, tuple_get<9>(setting)).normalized();
 		destination = Quaternion(current_vector, forward_vector) * src_bone_rest.basis.get_rotation_quaternion();
 	}
 
 	p_skeleton->set_bone_pose_rotation(p_apply_bone, p_skeleton->get_bone_pose_rotation(p_apply_bone).slerp(destination, p_amount));
 }
 
-void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
-	const ConstraintSetting &setting = settings[p_index];
-	bool rel = _cs_is_relative_effective(setting, constraint_type);
+void SkeletonModifier3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
+	const ConstraintSetting &setting = _ensure_bone_constraint_state()->settings[p_index];
+	bool rel = _cs_is_relative_effective(setting, _ensure_bone_constraint_state()->constraint_type);
 
 	Transform3D destination = p_destination;
 	double point = 0.0;
@@ -4274,7 +4257,7 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 		case TRANSFORM_MODE_ROTATION: {
 			Vector3 rot_axis = get_vector_from_axis(tuple_get<14>(setting));
 			Vector3 dest_scl = destination.basis.get_scale();
-			if (influence < 1.0 || p_amount < 1.0) {
+			if (mod.influence < 1.0 || p_amount < 1.0) {
 				point = CLAMP(point, CMP_EPSILON - Math::PI, Math::PI - CMP_EPSILON);
 			}
 			Quaternion rot(rot_axis, point);
@@ -4315,9 +4298,9 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 	}
 }
 
-void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
-	const ConstraintSetting &setting = settings[p_index];
-	bool rel = _cs_is_relative_effective(setting, constraint_type);
+void SkeletonModifier3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
+	const ConstraintSetting &setting = _ensure_bone_constraint_state()->settings[p_index];
+	bool rel = _cs_is_relative_effective(setting, _ensure_bone_constraint_state()->constraint_type);
 	Transform3D cur_pose = p_skeleton->get_bone_pose(p_apply_bone);
 	Transform3D rest_pose = p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D target = cur_pose;

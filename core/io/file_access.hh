@@ -76,15 +76,66 @@ Error decode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_delta, Vector<uint8
 } // namespace DeltaEncoding
 
 // ---------------------------------------------------------------------------
-// FileAccess
+// FileAccess (Flat C-style Struct + Function-Pointer Ops Table, DEPTH = 0)
 // ---------------------------------------------------------------------------
 
-/**
- * Multi-Platform abstraction for accessing to files.
- */
-
-class FileAccess : public RefCounted
+struct FileAccessOps
 {
+	Error (*open_internal)(void* p_data, const String& p_path, int p_mode_flags) = nullptr;
+	bool (*is_open)(const void* p_data) = nullptr;
+	String (*get_path)(const void* p_data) = nullptr;
+	String (*get_path_absolute)(const void* p_data) = nullptr;
+	String (*get_real_path)(const void* p_data) = nullptr;
+	void (*seek)(void* p_data, uint64_t p_position) = nullptr;
+	void (*seek_end)(void* p_data, int64_t p_position) = nullptr;
+	uint64_t (*get_position)(const void* p_data) = nullptr;
+	uint64_t (*get_length)(const void* p_data) = nullptr;
+	bool (*eof_reached)(const void* p_data) = nullptr;
+	uint64_t (*get_buffer)(const void* p_data, uint8_t* p_dst, uint64_t p_length) = nullptr;
+	String (*get_line)(const void* p_data) = nullptr;
+	void (*set_big_endian)(void* p_data, bool p_big_endian) = nullptr;
+	Error (*get_error)(const void* p_data) = nullptr;
+	Error (*resize)(void* p_data, int64_t p_length) = nullptr;
+	void (*flush)(void* p_data) = nullptr;
+	bool (*store_buffer)(void* p_data, const uint8_t* p_src, uint64_t p_length) = nullptr;
+	void (*close)(void* p_data) = nullptr;
+	bool (*file_exists)(void* p_data, const String& p_name) = nullptr;
+	uint64_t (*get_modified_time)(void* p_data, const String& p_file) = nullptr;
+	uint64_t (*get_access_time)(void* p_data, const String& p_file) = nullptr;
+	int64_t (*get_size)(void* p_data, const String& p_file) = nullptr;
+	uint32_t (*get_unix_permissions)(void* p_data, const String& p_file) = nullptr;
+	Error (*set_unix_permissions)(void* p_data, const String& p_file, uint32_t p_permissions) = nullptr;
+	bool (*get_hidden_attribute)(void* p_data, const String& p_file) = nullptr;
+	Error (*set_hidden_attribute)(void* p_data, const String& p_file, bool p_hidden) = nullptr;
+	bool (*get_read_only_attribute)(void* p_data, const String& p_file) = nullptr;
+	Error (*set_read_only_attribute)(void* p_data, const String& p_file, bool p_ro) = nullptr;
+	Vector<uint8_t> (*get_extended_attribute)(
+		void* p_data, const String& p_file, const String& p_attribute_name) = nullptr;
+	Error (*set_extended_attribute)(void* p_data, const String& p_file,
+		const String& p_attribute_name, const Vector<uint8_t>& p_attr_data) = nullptr;
+	Error (*remove_extended_attribute)(
+		void* p_data, const String& p_file, const String& p_attribute_name) = nullptr;
+	Vector<String> (*get_extended_attributes_list)(void* p_data, const String& p_file) = nullptr;
+	void (*destroy_backend)(void* p_data) = nullptr;
+};
+
+struct FileAccessState
+{
+	int32_t access_type = 2; // ACCESS_FILESYSTEM
+	bool big_endian = false;
+	bool real_is_double = false;
+	bool is_temp_file = false;
+	bool temp_keep_after_use = false;
+	String temp_path;
+};
+
+/**
+ * Multi-Platform abstraction for accessing files (flat value + ops dispatch).
+ */
+class FileAccess final
+{
+	VOLTAIRE_REFCOUNT_BODY(FileAccess)
+
 public:
 	enum AccessType : int32_t
 	{
@@ -130,54 +181,23 @@ public:
 	};
 
 	typedef void (*FileCloseFailNotify)(const String&);
-
 	typedef Ref<FileAccess> (*CreateFunc)();
-	bool big_endian = false;
-	bool real_is_double = false;
 
-	virtual uint32_t _get_unix_permissions(const String& p_file) = 0;
-	virtual Error _set_unix_permissions(
-		const String& p_file, uint32_t p_permissions) = 0;
-
-	virtual bool _get_hidden_attribute(const String& p_file) = 0;
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) = 0;
-	virtual bool _get_read_only_attribute(const String& p_file) = 0;
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) = 0;
-
-	virtual Vector<uint8_t> _get_extended_attribute(
-		const String& p_file, const String& p_attribute_name)
-	{
-		return Vector<uint8_t>();
-	}
-
-	virtual Error _set_extended_attribute(
-		const String& p_file, const String& p_attribute_name, const Vector<uint8_t>& p_data)
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual Error _remove_extended_attribute(const String& p_file, const String& p_attribute_name)
-	{
-		return ERR_UNAVAILABLE;
-	}
-
-	virtual Vector<String> _get_extended_attributes_list(const String& p_file)
-	{
-		return Vector<String>();
-	}
-
-public:
-	AccessType get_access_type() const;
-
-protected:
-	virtual String fix_path(const String& p_path) const;
-	virtual Error open_internal(const String& p_path, int p_mode_flags) = 0; ///< open a file
-	virtual uint64_t _get_modified_time(const String& p_file) = 0;
-	virtual uint64_t _get_access_time(const String& p_file) = 0;
-	virtual int64_t _get_size(const String& p_file) = 0;
-	virtual void _set_access_type(AccessType p_access);
+	FileAccessState state;
+	const FileAccessOps* ops = nullptr;
+	void* backend_data = nullptr;
 
 	static inline FileCloseFailNotify close_fail_notify = nullptr;
+
+private:
+	static inline bool backup_save = false;
+	static inline thread_local Error last_file_open_error = OK;
+	static inline CreateFunc create_func[ACCESS_MAX] = {};
+
+	static Ref<FileAccess> _open(const String& p_path, ModeFlags p_mode_flags);
+	void _delete_temp();
+	static Ref<FileAccess> _create_temp(ModeFlags p_mode_flags, const String& p_prefix = "",
+		const String& p_extension = "", bool p_keep = false);
 
 #ifndef DISABLE_DEPRECATED
 	static Ref<FileAccess> _open_encrypted_bind_compat_98918(
@@ -204,117 +224,128 @@ protected:
 	static void _bind_compatibility_methods();
 #endif
 
-private:
-	static inline bool backup_save = false;
-	static inline thread_local Error last_file_open_error = OK;
-
-	AccessType _access_type = ACCESS_FILESYSTEM;
-	static inline CreateFunc
-		create_func[ACCESS_MAX]; /** default file access creation function for a platform */
-
-	template <typename T> static Ref<FileAccess> _create_builtin() { return memnew(T); }
-
-	static Ref<FileAccess> _open(const String& p_path, ModeFlags p_mode_flags);
-
-	bool _is_temp_file = false;
-	bool _temp_keep_after_use = false;
-	String _temp_path;
-	void _delete_temp();
-
-	static Ref<FileAccess> _create_temp(ModeFlags p_mode_flags, const String& p_prefix = "",
-		const String& p_extension = "", bool p_keep = false);
-
 public:
+	void _bind_backend(const FileAccessOps* p_ops, void* p_backend_data)
+	{
+		if (ops && ops->destroy_backend && backend_data) {
+			ops->destroy_backend(backend_data);
+		}
+		ops = p_ops;
+		backend_data = p_backend_data;
+	}
+
+	static Ref<FileAccess> from_backend(const FileAccessOps* p_ops, void* p_backend_data)
+	{
+		Ref<FileAccess> fa;
+		fa.instantiate();
+		fa->_bind_backend(p_ops, p_backend_data);
+		return fa;
+	}
+
+	AccessType get_access_type() const { return static_cast<AccessType>(state.access_type); }
+	void _set_access_type(AccessType p_access);
+
+	static String fix_path(const String& p_path, AccessType p_access);
+	static String fix_path(const String& p_path);
+
+	Error open_internal(const String& p_path, int p_mode_flags);
+	uint64_t _get_modified_time(const String& p_file);
+	uint64_t _get_access_time(const String& p_file);
+	int64_t _get_size(const String& p_file);
+	uint32_t _get_unix_permissions(const String& p_file);
+	Error _set_unix_permissions(const String& p_file, uint32_t p_permissions);
+	bool _get_hidden_attribute(const String& p_file);
+	Error _set_hidden_attribute(const String& p_file, bool p_hidden);
+	bool _get_read_only_attribute(const String& p_file);
+	Error _set_read_only_attribute(const String& p_file, bool p_ro);
+	Vector<uint8_t> _get_extended_attribute(const String& p_file, const String& p_attribute_name);
+	Error _set_extended_attribute(
+		const String& p_file, const String& p_attribute_name, const Vector<uint8_t>& p_data);
+	Error _remove_extended_attribute(const String& p_file, const String& p_attribute_name);
+	Vector<String> _get_extended_attributes_list(const String& p_file);
+
+	// Built-in memory buffer backend API (preserves FileAccessMemory source compatibility)
+	static void register_file(const String& p_name, const Vector<uint8_t>& p_data);
+	static void cleanup();
+	static Ref<FileAccess> create_memory();
+	Error open_custom(const uint8_t* p_data, uint64_t p_len);
+
 	static void set_file_close_fail_notify_callback(FileCloseFailNotify p_cbk)
 	{
 		close_fail_notify = p_cbk;
 	}
 
-	virtual bool is_open() const = 0; ///< true when file is open
+	bool is_open() const;
+	String get_path() const;
+	String get_path_absolute() const;
+	String get_real_path() const;
 
-	virtual String get_path() const { return ""; } /// returns the path for the current open file
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
 
-	virtual String get_path_absolute() const
-	{
-		return "";
-	} /// returns the absolute path for the current open file
+	bool eof_reached() const;
 
-	virtual void seek(uint64_t p_position) = 0; ///< seek to a given position
-	virtual void seek_end(
-		int64_t p_position = 0) = 0;		   ///< seek from the end of file with negative offset
-	virtual uint64_t get_position() const = 0; ///< get position in the file
-	virtual uint64_t get_length() const = 0;   ///< get size of the file
+	uint8_t get_8() const;
+	uint16_t get_16() const;
+	uint32_t get_32() const;
+	uint64_t get_64() const;
 
-	virtual bool eof_reached() const = 0; ///< reading passed EOF
+	float get_half() const;
+	float get_float() const;
+	double get_double() const;
+	real_t get_real() const;
 
-	virtual uint8_t get_8() const;	 ///< get a byte
-	virtual uint16_t get_16() const; ///< get 16 bits uint
-	virtual uint32_t get_32() const; ///< get 32 bits uint
-	virtual uint64_t get_64() const; ///< get 64 bits uint
-
-	virtual float get_half() const;
-	virtual float get_float() const;
-	virtual double get_double() const;
-	virtual real_t get_real() const;
-
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length)
-		const = 0; ///< get an array of bytes, needs to be overwritten by children.
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
 	Vector<uint8_t> get_buffer(int64_t p_length) const;
-	virtual String get_line() const;
-	virtual String get_token() const;
-	virtual Vector<String> get_csv_line(const String& p_delim = ",") const;
+	String get_line() const;
+	String get_token() const;
+	Vector<String> get_csv_line(const String& p_delim = ",") const;
 	String get_as_text() const;
-	virtual String get_as_utf8_string() const;
+	String get_as_utf8_string() const;
 
-	/**
+	void set_big_endian(bool p_big_endian)
+	{
+		state.big_endian = p_big_endian;
+		if (ops && ops->set_big_endian) {
+			ops->set_big_endian(backend_data, p_big_endian);
+		}
+	}
 
-	 * Use this for files WRITTEN in _big_ endian machines (ie, amiga/mac)
-	 * It's not about the current CPU type but file formats.
-	 * This flag gets reset to `false` (little endian) on each open.
-	 */
-	virtual void set_big_endian(bool p_big_endian) { big_endian = p_big_endian; }
+	inline bool is_big_endian() const { return state.big_endian; }
 
-	inline bool is_big_endian() const { return big_endian; }
+	Error get_error() const;
+	Error resize(int64_t p_length);
+	void flush();
+	bool store_8(uint8_t p_dest);
+	bool store_16(uint16_t p_dest);
+	bool store_32(uint32_t p_dest);
+	bool store_64(uint64_t p_dest);
 
-	virtual Error get_error() const = 0; ///< get last error
+	bool store_half(float p_dest);
+	bool store_float(float p_dest);
+	bool store_double(double p_dest);
+	bool store_real(real_t p_real);
 
-	virtual Error resize(int64_t p_length) = 0;
-	virtual void flush() = 0;
-	virtual bool store_8(uint8_t p_dest);	///< store a byte
-	virtual bool store_16(uint16_t p_dest); ///< store 16 bits uint
-	virtual bool store_32(uint32_t p_dest); ///< store 32 bits uint
-	virtual bool store_64(uint64_t p_dest); ///< store 64 bits uint
+	bool store_string(const String& p_string);
+	bool store_line(const String& p_line);
+	bool store_csv_line(const Vector<String>& p_values, const String& p_delim = ",");
 
-	virtual bool store_half(float p_dest);
-	virtual bool store_float(float p_dest);
-	virtual bool store_double(double p_dest);
-	virtual bool store_real(real_t p_real);
+	bool store_pascal_string(const String& p_string);
+	String get_pascal_string();
 
-	virtual bool store_string(const String& p_string);
-	virtual bool store_line(const String& p_line);
-	virtual bool store_csv_line(const Vector<String>& p_values, const String& p_delim = ",");
-
-	virtual bool store_pascal_string(const String& p_string);
-	virtual String get_pascal_string();
-
-	virtual bool store_buffer(const uint8_t* p_src,
-		uint64_t p_length) = 0; ///< store an array of bytes, needs to be overwritten by children.
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
 	bool store_buffer(const Vector<uint8_t>& p_buffer);
 
-	virtual void close() = 0;
+	void close();
+	bool file_exists(const String& p_name);
+	Error reopen(const String& p_path, int p_mode_flags);
 
-	virtual bool file_exists(const String& p_name) = 0; ///< return true if a file exists
-
-	virtual Error reopen(
-		const String& p_path, int p_mode_flags); ///< does not change the AccessType
-
-	static Ref<FileAccess> create(
-		AccessType p_access); /// Create a file access (for the current platform) this is the only
-							  /// portable way of accessing files.
+	static Ref<FileAccess> create(AccessType p_access);
 	static Ref<FileAccess> create_for_path(const String& p_path);
-	static Ref<FileAccess> open(const String& p_path, int p_mode_flags,
-		Error* r_error = nullptr); /// Create a file access (for the current platform) this is the
-								   /// only portable way of accessing files.
+	static Ref<FileAccess> open(
+		const String& p_path, int p_mode_flags, Error* r_error = nullptr);
 	static Ref<FileAccess> create_temp(ModeFlags p_mode_flags, const String& p_prefix = "",
 		const String& p_extension = "", bool p_keep = false, Error* r_error = nullptr);
 
@@ -327,13 +358,12 @@ public:
 	static Error get_open_error();
 
 	static CreateFunc get_create_func(AccessType p_access);
-	static bool exists(const String& p_name); ///< return true if a file exists
+	static bool exists(const String& p_name);
 	static uint64_t get_modified_time(const String& p_file);
 	static uint64_t get_access_time(const String& p_file);
 	static int64_t get_size(const String& p_file);
 	static uint32_t get_unix_permissions(const String& p_file);
-	static Error set_unix_permissions(
-		const String& p_file, uint32_t p_permissions);
+	static Error set_unix_permissions(const String& p_file, uint32_t p_permissions);
 
 	static bool get_hidden_attribute(const String& p_file);
 	static Error set_hidden_attribute(const String& p_file, bool p_hidden);
@@ -352,7 +382,6 @@ public:
 	static Vector<String> get_extended_attributes_list(const String& p_file);
 
 	static void set_backup_save(bool p_enable) { backup_save = p_enable; }
-
 	static bool is_backup_save_enabled() { return backup_save; }
 
 	static String get_md5(const String& p_file);
@@ -372,14 +401,21 @@ public:
 		return get_file_as_string(p_path, &last_file_open_error);
 	}
 
-	template <typename T> static void make_default(AccessType p_access)
+	static void make_default(AccessType p_access, CreateFunc p_create_func)
 	{
-		create_func[p_access] = _create_builtin<T>;
+		create_func[p_access] = p_create_func;
 	}
 
-public:
-	virtual ~FileAccess();
+	template <typename T> static void make_default(AccessType p_access)
+	{
+		create_func[p_access] = &T::create;
+	}
+
+	FileAccess() = default;
+	~FileAccess();
 };
+
+using FileAccessMemory = FileAccess;
 
 // ---------------------------------------------------------------------------
 // Zip I/O (minizip Bridge)

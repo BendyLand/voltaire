@@ -56,32 +56,1410 @@
 #include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
-// AtlasTexture
+// Texture2D Plain C Payload Structs (DEPTH = 0)
 // ---------------------------------------------------------------------------
 
-AtlasTexture::AnimData* AtlasTexture::_ensure_anim()
+struct ImageTextureData
 {
-	if (!anim) {
-		anim = memnew(AnimData);
-		tuple_get<4>(*anim) = 1;
-		tuple_get<8>(*anim) = 1.0f;
-		tuple_get<3>(*anim).resize(MAX_FRAMES);
-		for (uint32_t i = 0; i < MAX_FRAMES; i++) {
-			tuple_get<3>(*anim)[i].second = 1.0f;
-		}
-		if (Renderer::is_initialized()) {
-			tuple_get<1>(*anim) = Renderer::texture_2d_placeholder_create();
-			tuple_get<2>(*anim) = Renderer::texture_proxy_create(tuple_get<1>(*anim));
-		}
+	mutable RID texture;
+	Image::Format format = Image::FORMAT_L8;
+	bool mipmaps = false;
+	int w = 0;
+	int h = 0;
+	Size2 size_override;
+	mutable Ref<BitMap> alpha_cache;
+	bool image_stored = false;
+	Texture2D::SVGData* svg_data = nullptr;
+};
+
+struct AtlasTextureData
+{
+	Ref<Texture2D> atlas;
+	Rect2 region;
+	Rect2 rounded_region;
+	Rect2 margin;
+	bool filter_clip = false;
+	mutable Texture2D::AnimData* anim = nullptr;
+};
+
+struct CompressedTexture2DData
+{
+	String path_to_file;
+	mutable RID texture;
+	Image::Format format = Image::FORMAT_L8;
+	int w = 0;
+	int h = 0;
+	mutable Ref<BitMap> alpha_cache;
+	bool is_portable = false;
+	Texture2D::CompressionMode compression_mode = Texture2D::COMPRESSION_MODE_LOSSLESS;
+	bool keep_compressed_buffer = false;
+	Vector<uint8_t> compressed_buffer;
+	Size2 size_override;
+	bool mipmaps = false;
+	bool image_stored = false;
+	Image::BasisUniversalPackerParams basisu_params;
+};
+
+struct CanvasTextureData
+{
+	Ref<Texture2D> diffuse_texture;
+	Ref<Texture2D> normal_texture;
+	Ref<Texture2D> specular_texture;
+	Color specular = Color(1, 1, 1, 1);
+	real_t shininess = 1.0;
+	RID canvas_texture;
+	Texture2D::TextureFilter texture_filter = Texture2D::TEXTURE_FILTER_PARENT_NODE;
+	Texture2D::TextureRepeat texture_repeat = Texture2D::TEXTURE_REPEAT_PARENT_NODE;
+	Ref<Mesh> mesh;
+	Ref<Texture2D> base_texture;
+	Size2i image_size;
+};
+
+struct GradientTexture2DData
+{
+	Ref<Gradient> gradient;
+	mutable RID texture;
+	int width = 64;
+	int height = 64;
+	bool is_1d = false;
+	bool use_hdr = false;
+	Vector2 fill_from;
+	Vector2 fill_to = Vector2(1, 0);
+	Texture2D::Fill fill = Texture2D::FILL_LINEAR;
+	Texture2D::Repeat repeat = Texture2D::REPEAT_NONE;
+	mutable bool update_pending = false;
+};
+
+struct CurveTextureData
+{
+	mutable RID _texture;
+	Ref<Curve> _curve;
+	Ref<Curve> _curve_x;
+	Ref<Curve> _curve_y;
+	Ref<Curve> _curve_z;
+	int _width = 256;
+	int _current_width = 0;
+	Texture2D::TextureMode texture_mode = Texture2D::TEXTURE_MODE_RGB;
+	Texture2D::TextureMode _current_texture_mode = Texture2D::TEXTURE_MODE_RGB;
+};
+
+struct ExternalTextureData
+{
+	Texture2D::SourceMode source_mode = Texture2D::SOURCE_EXTERNAL_BUFFER;
+	mutable RID texture;
+	mutable bool using_placeholder = false;
+	Size2 size = Size2(256, 256);
+	uint64_t external_buffer = 0;
+	int camera_feed_id = 0;
+	CameraServer::FeedImage which_feed = CameraServer::FEED_RGBA_IMAGE;
+};
+
+struct DrawableTexture2DData
+{
+	mutable RID texture;
+	int width = 64;
+	int height = 64;
+	bool mipmaps = false;
+	Texture2D::DrawableFormat format = Texture2D::DRAWABLE_FORMAT_RGBA8;
+	Color base_color = Color(1, 1, 1, 1);
+	RID default_material;
+};
+
+// ---------------------------------------------------------------------------
+// Texture2D Lifecycle & Lazy Payload Allocators
+// ---------------------------------------------------------------------------
+
+ImageTextureData* Texture2D::_ensure_image_data()
+{
+	if (!image_data) {
+		kind = KIND_IMAGE;
+		image_data = memnew(ImageTextureData);
 	}
-	return anim;
+	return image_data;
 }
 
-void AtlasTexture::_update_proxy() const
+AtlasTextureData* Texture2D::_ensure_atlas_data()
 {
-	if (!anim) {
+	if (!atlas_data) {
+		kind = KIND_ATLAS;
+		atlas_data = memnew(AtlasTextureData);
+	}
+	return atlas_data;
+}
+
+CompressedTexture2DData* Texture2D::_ensure_compressed_data()
+{
+	if (!compressed_data) {
+		kind = KIND_COMPRESSED;
+		compressed_data = memnew(CompressedTexture2DData);
+	}
+	return compressed_data;
+}
+
+CanvasTextureData* Texture2D::_ensure_canvas_data()
+{
+	if (!canvas_data) {
+		kind = KIND_CANVAS;
+		canvas_data = memnew(CanvasTextureData);
+		if (Renderer::is_initialized()) {
+			canvas_data->canvas_texture = Renderer::canvas_texture_create();
+		}
+	}
+	return canvas_data;
+}
+
+GradientTexture2DData* Texture2D::_ensure_gradient_data()
+{
+	if (!gradient_data) {
+		kind = KIND_GRADIENT;
+		gradient_data = memnew(GradientTexture2DData);
+		if (base_state.pending_width > 0) {
+			gradient_data->width = base_state.pending_width;
+		}
+		if (base_state.pending_height > 0) {
+			gradient_data->height = base_state.pending_height;
+		}
+		gradient_data->update_pending = true;
+	}
+	return gradient_data;
+}
+
+CurveTextureData* Texture2D::_ensure_curve_data()
+{
+	if (!curve_data) {
+		kind = KIND_CURVE;
+		curve_data = memnew(CurveTextureData);
+		if (base_state.pending_width >= 32 && base_state.pending_width <= 4096) {
+			curve_data->_width = base_state.pending_width;
+		}
+	}
+	return curve_data;
+}
+
+ViewportTextureData* Texture2D::_ensure_viewport_data()
+{
+	if (!viewport_data) {
+		kind = KIND_VIEWPORT;
+		viewport_data = memnew(ViewportTextureData);
+		set_local_to_scene(true);
+	}
+	return viewport_data;
+}
+
+ExternalTextureData* Texture2D::_ensure_external_data()
+{
+	if (!external_data) {
+		kind = KIND_EXTERNAL;
+		external_data = memnew(ExternalTextureData);
+	}
+	return external_data;
+}
+
+DrawableTexture2DData* Texture2D::_ensure_drawable_data()
+{
+	if (!drawable_data) {
+		kind = KIND_DRAWABLE;
+		drawable_data = memnew(DrawableTexture2DData);
+		if (base_state.pending_width > 0) {
+			drawable_data->width = base_state.pending_width;
+		}
+		if (base_state.pending_height > 0) {
+			drawable_data->height = base_state.pending_height;
+		}
+		if (Renderer::is_initialized()) {
+			drawable_data->default_material = Renderer::texture_drawable_get_default_material();
+		}
+	}
+	return drawable_data;
+}
+
+Texture2D::Texture2D(TextureKind p_kind) : kind(p_kind)
+{
+	switch (p_kind) {
+	case KIND_PLACEHOLDER:
+		break;
+	case KIND_IMAGE:
+		_ensure_image_data();
+		break;
+	case KIND_ATLAS:
+		_ensure_atlas_data();
+		break;
+	case KIND_COMPRESSED:
+		_ensure_compressed_data();
+		break;
+	case KIND_CANVAS:
+		_ensure_canvas_data();
+		break;
+	case KIND_GRADIENT:
+		_ensure_gradient_data();
+		break;
+	case KIND_CURVE:
+		_ensure_curve_data();
+		break;
+	case KIND_NOISE:
+		_ensure_noise_data();
+		break;
+	case KIND_VIEWPORT:
+		_ensure_viewport_data();
+		break;
+	case KIND_EXTERNAL:
+		_ensure_external_data();
+		break;
+	case KIND_DRAWABLE:
+		_ensure_drawable_data();
+		break;
+	}
+}
+
+Texture2D::Texture2D(bool p_1d)
+{
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->is_1d = p_1d;
+	if (p_1d) {
+		gd->width = 256;
+		gd->height = 1;
+	}
+}
+
+Texture2D::Texture2D(TextureMode p_mode)
+{
+	CurveTextureData* cd = _ensure_curve_data();
+	cd->texture_mode = p_mode;
+	cd->_current_texture_mode = p_mode;
+}
+
+Texture2D::Texture2D(SourceMode p_mode)
+{
+	ExternalTextureData* ed = _ensure_external_data();
+	ed->source_mode = p_mode;
+	if (p_mode == SOURCE_CAMERA_FEED) {
+		CameraServer::set_monitoring_feeds(true);
+	}
+}
+
+Texture2D::~Texture2D()
+{
+	if (base_state.placeholder_rid.is_valid() && Renderer::data) {
+		Renderer::free_rid(base_state.placeholder_rid);
+	}
+	if (image_data) {
+		if (image_data->svg_data) {
+			_svg_destroy();
+		}
+		if (image_data->texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(image_data->texture);
+		}
+		memdelete(image_data);
+	}
+	if (atlas_data) {
+		if (atlas_data->anim) {
+			if (Renderer::data) {
+				if (tuple_get<2>(*atlas_data->anim).is_valid()) {
+					Renderer::free_rid(tuple_get<2>(*atlas_data->anim));
+				}
+				if (tuple_get<1>(*atlas_data->anim).is_valid()) {
+					Renderer::free_rid(tuple_get<1>(*atlas_data->anim));
+				}
+			}
+			memdelete(atlas_data->anim);
+		}
+		memdelete(atlas_data);
+	}
+	if (compressed_data) {
+		if (compressed_data->texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(compressed_data->texture);
+		}
+		memdelete(compressed_data);
+	}
+	if (canvas_data) {
+		if (canvas_data->canvas_texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(canvas_data->canvas_texture);
+		}
+		memdelete(canvas_data);
+	}
+	if (gradient_data) {
+		if (gradient_data->texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(gradient_data->texture);
+		}
+		memdelete(gradient_data);
+	}
+	if (curve_data) {
+		if (curve_data->_texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(curve_data->_texture);
+		}
+		memdelete(curve_data);
+	}
+	if (noise_data) {
+		_free_noise_data();
+	}
+	if (viewport_data) {
+		_viewport_cleanup();
+		if (viewport_data) {
+			memdelete(viewport_data);
+			viewport_data = nullptr;
+		}
+	}
+	if (external_data) {
+		if (external_data->texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(external_data->texture);
+		}
+		memdelete(external_data);
+	}
+	if (drawable_data) {
+		if (drawable_data->texture.is_valid() && Renderer::data) {
+			Renderer::free_rid(drawable_data->texture);
+		}
+		memdelete(drawable_data);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Texture2D Unified switch (kind) Dispatch
+// ---------------------------------------------------------------------------
+
+Image::Format Texture2D::get_format() const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return Image::FORMAT_L8;
+		}
+		return image_data->svg_data ? Image::FORMAT_RGBA8 : image_data->format;
+	case KIND_COMPRESSED:
+		return compressed_data ? compressed_data->format : Image::FORMAT_L8;
+	case KIND_DRAWABLE:
+		if (!drawable_data) {
+			return Image::FORMAT_RGBA8;
+		}
+		switch (drawable_data->format) {
+		case DRAWABLE_FORMAT_RGBA8:
+		case DRAWABLE_FORMAT_RGBA8_SRGB:
+			return Image::FORMAT_RGBA8;
+		case DRAWABLE_FORMAT_RGBAH:
+			return Image::FORMAT_RGBAH;
+		case DRAWABLE_FORMAT_RGBAF:
+			return Image::FORMAT_RGBAF;
+		default:
+			return Image::FORMAT_RGBA8;
+		}
+	default:
+		return Image::FORMAT_L8;
+	}
+}
+
+int Texture2D::get_mipmap_count() const { return 0; }
+
+bool Texture2D::has_mipmaps() const { return false; }
+
+int Texture2D::get_width() const
+{
+	switch (kind) {
+	case KIND_PLACEHOLDER:
+		return base_state.is_placeholder ? int(base_state.placeholder_size.width) : 0;
+	case KIND_IMAGE:
+		if (!image_data) {
+			return 0;
+		}
+		if (image_data->svg_data) {
+			_svg_ensure_scale(1.0);
+			return tuple_get<9>(*image_data->svg_data).x;
+		}
+		return image_data->w;
+	case KIND_ATLAS:
+		if (!atlas_data) {
+			return 1;
+		}
+		if (atlas_data->anim) {
+			RWLockRead r(tuple_get<0>(*atlas_data->anim));
+			if (tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first.is_null()) {
+				return 1;
+			}
+			return tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first->get_width();
+		}
+		if (atlas_data->rounded_region.size.width == 0) {
+			return atlas_data->atlas.is_valid() ? atlas_data->atlas->get_width() : 1;
+		}
+		return atlas_data->rounded_region.size.width + atlas_data->margin.size.width;
+	case KIND_COMPRESSED:
+		return compressed_data ? compressed_data->w : 0;
+	case KIND_CANVAS:
+		if (!canvas_data) {
+			return 1;
+		}
+		if (canvas_data->mesh.is_valid()) {
+			return canvas_data->image_size.width;
+		}
+		if (canvas_data->diffuse_texture.is_valid()) {
+			return canvas_data->diffuse_texture->get_width();
+		}
+		return canvas_data->image_size.width > 0 ? canvas_data->image_size.width : 1;
+	case KIND_GRADIENT:
+		return gradient_data ? gradient_data->width : 64;
+	case KIND_CURVE:
+		return curve_data ? curve_data->_width : 256;
+	case KIND_NOISE:
+		return _noise_get_width();
+	case KIND_VIEWPORT:
+		return _viewport_get_width();
+	case KIND_EXTERNAL:
+		if (!external_data) {
+			return 0;
+		}
+		if (external_data->source_mode == SOURCE_CAMERA_FEED) {
+			Ref<CameraFeed> feed = CameraServer::get_feed_by_id(external_data->camera_feed_id);
+			return feed.is_valid() ? feed->get_base_width() : 0;
+		}
+		return external_data->size.width;
+	case KIND_DRAWABLE:
+		return drawable_data ? drawable_data->width : 64;
+	}
+	return 0;
+}
+
+int Texture2D::get_height() const
+{
+	switch (kind) {
+	case KIND_PLACEHOLDER:
+		return base_state.is_placeholder ? int(base_state.placeholder_size.height) : 0;
+	case KIND_IMAGE:
+		if (!image_data) {
+			return 0;
+		}
+		if (image_data->svg_data) {
+			_svg_ensure_scale(1.0);
+			return tuple_get<9>(*image_data->svg_data).y;
+		}
+		return image_data->h;
+	case KIND_ATLAS:
+		if (!atlas_data) {
+			return 1;
+		}
+		if (atlas_data->anim) {
+			RWLockRead r(tuple_get<0>(*atlas_data->anim));
+			if (tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first.is_null()) {
+				return 1;
+			}
+			return tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first->get_height();
+		}
+		if (atlas_data->rounded_region.size.height == 0) {
+			return atlas_data->atlas.is_valid() ? atlas_data->atlas->get_height() : 1;
+		}
+		return atlas_data->rounded_region.size.height + atlas_data->margin.size.height;
+	case KIND_COMPRESSED:
+		return compressed_data ? compressed_data->h : 0;
+	case KIND_CANVAS:
+		if (!canvas_data) {
+			return 1;
+		}
+		if (canvas_data->mesh.is_valid()) {
+			return canvas_data->image_size.height;
+		}
+		if (canvas_data->diffuse_texture.is_valid()) {
+			return canvas_data->diffuse_texture->get_height();
+		}
+		return canvas_data->image_size.height > 0 ? canvas_data->image_size.height : 1;
+	case KIND_GRADIENT:
+		return gradient_data ? (gradient_data->is_1d ? 1 : gradient_data->height) : 64;
+	case KIND_CURVE:
+		return 1;
+	case KIND_NOISE:
+		return _noise_get_height();
+	case KIND_VIEWPORT:
+		return _viewport_get_height();
+	case KIND_EXTERNAL:
+		if (!external_data) {
+			return 0;
+		}
+		if (external_data->source_mode == SOURCE_CAMERA_FEED) {
+			Ref<CameraFeed> feed = CameraServer::get_feed_by_id(external_data->camera_feed_id);
+			return feed.is_valid() ? feed->get_base_height() : 0;
+		}
+		return external_data->size.height;
+	case KIND_DRAWABLE:
+		return drawable_data ? drawable_data->height : 64;
+	}
+	return 0;
+}
+
+Size2 Texture2D::get_size() const
+{
+	switch (kind) {
+	case KIND_VIEWPORT:
+		return _viewport_get_size();
+	case KIND_EXTERNAL:
+		if (!external_data) {
+			return Size2();
+		}
+		if (external_data->source_mode == SOURCE_CAMERA_FEED) {
+			return Size2(get_width(), get_height());
+		}
+		return external_data->size;
+	default:
+		return Size2(get_width(), get_height());
+	}
+}
+
+void Texture2D::set_width(int p_width)
+{
+	switch (kind) {
+	case KIND_GRADIENT: {
+		ERR_FAIL_COND_MSG(p_width <= 0 || p_width > 16384,
+			"Texture dimensions have to be within 1 to 16384 range.");
+		GradientTexture2DData* gd = _ensure_gradient_data();
+		gd->width = p_width;
+		_gradient_queue_update();
+		emit_changed();
+	} break;
+	case KIND_CURVE: {
+		ERR_FAIL_COND(p_width < 32 || p_width > 4096);
+		CurveTextureData* cd = _ensure_curve_data();
+		if (cd->_width == p_width) {
+			return;
+		}
+		cd->_width = p_width;
+		_curve_update();
+	} break;
+	case KIND_NOISE:
+		_noise_set_width(p_width);
+		break;
+	case KIND_DRAWABLE: {
+		ERR_FAIL_COND(p_width <= 0);
+		DrawableTexture2DData* dd = _ensure_drawable_data();
+		dd->width = p_width;
+	} break;
+	default:
+		base_state.pending_width = p_width;
+		break;
+	}
+}
+
+void Texture2D::set_height(int p_height)
+{
+	switch (kind) {
+	case KIND_GRADIENT: {
+		ERR_FAIL_COND_MSG(p_height <= 0 || p_height > 16384,
+			"Texture dimensions have to be within 1 to 16384 range.");
+		GradientTexture2DData* gd = _ensure_gradient_data();
+		if (gd->is_1d) {
+			gd->height = 1;
+			return;
+		}
+		gd->height = p_height;
+		_gradient_queue_update();
+		emit_changed();
+	} break;
+	case KIND_NOISE:
+		_noise_set_height(p_height);
+		break;
+	case KIND_DRAWABLE: {
+		ERR_FAIL_COND(p_height <= 0);
+		DrawableTexture2DData* dd = _ensure_drawable_data();
+		dd->height = p_height;
+	} break;
+	default:
+		base_state.pending_height = p_height;
+		break;
+	}
+}
+
+bool Texture2D::is_pixel_opaque(int p_x, int p_y) const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (image_data && image_data->alpha_cache.is_valid()) {
+			int aw = int(image_data->alpha_cache->get_size().width);
+			int ah = int(image_data->alpha_cache->get_size().height);
+			if (aw == 0 || ah == 0) {
+				return true;
+			}
+			int tw = image_data->svg_data ? int(tuple_get<9>(*image_data->svg_data).x) : image_data->w;
+			int th = image_data->svg_data ? int(tuple_get<9>(*image_data->svg_data).y) : image_data->h;
+			if (tw == 0 || th == 0) {
+				return true;
+			}
+			int x = CLAMP(p_x * aw / tw, 0, aw - 1);
+			int y = CLAMP(p_y * ah / th, 0, ah - 1);
+			return image_data->alpha_cache->get_bit(x, y);
+		}
+		return true;
+	case KIND_ATLAS: {
+		if (!atlas_data) {
+			return true;
+		}
+		if (atlas_data->anim) {
+			RWLockRead r(tuple_get<0>(*atlas_data->anim));
+			if (tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first.is_valid()) {
+				return tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)]
+					.first->is_pixel_opaque(p_x, p_y);
+			}
+			return true;
+		}
+		if (atlas_data->atlas.is_null()) {
+			return true;
+		}
+		int x = p_x + atlas_data->rounded_region.position.x - atlas_data->margin.position.x;
+		int y = p_y + atlas_data->rounded_region.position.y - atlas_data->margin.position.y;
+		if (x < 0 || x >= atlas_data->atlas->get_width() || y < 0 ||
+			y >= atlas_data->atlas->get_height()) {
+			return false;
+		}
+		return atlas_data->atlas->is_pixel_opaque(x, y);
+	}
+	case KIND_COMPRESSED:
+		if (compressed_data && compressed_data->alpha_cache.is_valid()) {
+			int aw = int(compressed_data->alpha_cache->get_size().width);
+			int ah = int(compressed_data->alpha_cache->get_size().height);
+			if (aw == 0 || ah == 0 || compressed_data->w == 0 || compressed_data->h == 0) {
+				return true;
+			}
+			int x = CLAMP(p_x * aw / compressed_data->w, 0, aw - 1);
+			int y = CLAMP(p_y * ah / compressed_data->h, 0, ah - 1);
+			return compressed_data->alpha_cache->get_bit(x, y);
+		}
+		return true;
+	case KIND_CANVAS:
+		if (!canvas_data) {
+			return false;
+		}
+		if (canvas_data->mesh.is_valid()) {
+			return true;
+		}
+		if (canvas_data->diffuse_texture.is_valid()) {
+			return canvas_data->diffuse_texture->is_pixel_opaque(p_x, p_y);
+		}
+		return false;
+	default:
+		return true;
+	}
+}
+
+bool Texture2D::has_alpha() const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return false;
+		}
+		if (image_data->svg_data) {
+			return true;
+		}
+		return (image_data->format == Image::FORMAT_LA8 ||
+				image_data->format == Image::FORMAT_RGBA8);
+	case KIND_ATLAS:
+		if (!atlas_data) {
+			return false;
+		}
+		if (atlas_data->anim) {
+			RWLockRead r(tuple_get<0>(*atlas_data->anim));
+			if (tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first.is_null()) {
+				return false;
+			}
+			return tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)]
+				.first->has_alpha();
+		}
+		return atlas_data->atlas.is_valid() ? atlas_data->atlas->has_alpha() : false;
+	case KIND_COMPRESSED:
+		if (compressed_data && compressed_data->is_portable) {
+			return (compressed_data->format == Image::FORMAT_LA8 ||
+					compressed_data->format == Image::FORMAT_RGBA8);
+		}
+		return false;
+	case KIND_CANVAS:
+		if (!canvas_data || canvas_data->mesh.is_valid()) {
+			return false;
+		}
+		return canvas_data->diffuse_texture.is_valid() ? canvas_data->diffuse_texture->has_alpha()
+													   : false;
+	case KIND_GRADIENT:
+		return true;
+	case KIND_VIEWPORT:
+	default:
+		return false;
+	}
+}
+
+RID Texture2D::get_rid() const
+{
+	switch (kind) {
+	case KIND_PLACEHOLDER:
+		if (base_state.is_placeholder) {
+			if (base_state.placeholder_rid.is_null() && Renderer::is_initialized()) {
+				base_state.placeholder_rid = Renderer::texture_2d_placeholder_create();
+			}
+			return base_state.placeholder_rid;
+		}
+		return RID();
+	case KIND_IMAGE:
+		if (!image_data) {
+			return RID();
+		}
+		if (image_data->svg_data) {
+			return _svg_ensure_scale(1.0);
+		}
+		if (image_data->texture.is_null()) {
+			image_data->texture = Renderer::texture_2d_placeholder_create();
+		}
+		return image_data->texture;
+	case KIND_ATLAS:
+		if (!atlas_data) {
+			return RID();
+		}
+		if (atlas_data->anim) {
+			_update_proxy();
+			return tuple_get<2>(*atlas_data->anim);
+		}
+		return atlas_data->atlas.is_valid() ? atlas_data->atlas->get_rid() : RID();
+	case KIND_COMPRESSED:
+		if (!compressed_data) {
+			return RID();
+		}
+		if (!compressed_data->texture.is_valid()) {
+			compressed_data->texture = Renderer::texture_2d_placeholder_create();
+		}
+		return compressed_data->texture;
+	case KIND_CANVAS:
+		if (!canvas_data || canvas_data->mesh.is_valid()) {
+			return RID();
+		}
+		return canvas_data->canvas_texture;
+	case KIND_GRADIENT:
+		if (!gradient_data) {
+			return RID();
+		}
+		if (gradient_data->update_pending) {
+			_gradient_update();
+		}
+		if (!gradient_data->texture.is_valid() && Renderer::is_initialized()) {
+			gradient_data->texture = Renderer::texture_2d_placeholder_create();
+		}
+		return gradient_data->texture;
+	case KIND_CURVE:
+		if (!curve_data) {
+			return RID();
+		}
+		if (!curve_data->_texture.is_valid() && Renderer::is_initialized()) {
+			if (curve_data->_curve.is_valid() || curve_data->_curve_x.is_valid() ||
+				curve_data->_curve_y.is_valid() || curve_data->_curve_z.is_valid()) {
+				const_cast<Texture2D*>(this)->_curve_update();
+			}
+			if (!curve_data->_texture.is_valid()) {
+				curve_data->_texture = Renderer::texture_2d_placeholder_create();
+			}
+		}
+		return curve_data->_texture;
+	case KIND_NOISE:
+		return _noise_get_rid();
+	case KIND_VIEWPORT:
+		return _viewport_get_rid();
+	case KIND_EXTERNAL:
+		if (!external_data) {
+			return RID();
+		}
+		if (external_data->source_mode == SOURCE_CAMERA_FEED) {
+			Ref<CameraFeed> feed = CameraServer::get_feed_by_id(external_data->camera_feed_id);
+			if (feed.is_valid()) {
+				return feed->get_texture(external_data->which_feed);
+			}
+		}
+		if (!external_data->texture.is_valid()) {
+			external_data->texture = Renderer::texture_2d_placeholder_create();
+			external_data->using_placeholder = true;
+		}
+		return external_data->texture;
+	case KIND_DRAWABLE:
+		if (!drawable_data) {
+			return RID();
+		}
+		if (drawable_data->texture.is_null()) {
+			drawable_data->texture = Renderer::texture_2d_placeholder_create();
+		}
+		return drawable_data->texture;
+	}
+	return RID();
+}
+
+RID Texture2D::get_scaled_rid() const
+{
+	if (kind == KIND_IMAGE && image_data && image_data->svg_data) {
+		double scale = TextServer::get_current_drawn_item_oversampling();
+		if (scale == 0.0) {
+			scale = 1.0;
+		}
+		return _svg_ensure_scale(scale);
+	}
+	return get_rid();
+}
+
+void Texture2D::draw(
+	RID p_canvas_item, const Point2& p_pos, const Color& p_modulate, bool p_transpose) const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return;
+		}
+		if (image_data->svg_data) {
+			RID rid = get_scaled_rid();
+			Renderer::canvas_item_add_texture_rect(p_canvas_item,
+				Rect2(p_pos, tuple_get<9>(*image_data->svg_data)), rid, false, p_modulate,
+				p_transpose);
+			return;
+		}
+		if ((image_data->w | image_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(p_canvas_item,
+			Rect2(p_pos, Size2(image_data->w, image_data->h)), image_data->texture, false,
+			p_modulate, p_transpose);
+		return;
+	case KIND_ATLAS: {
+		if (!atlas_data) {
+			return;
+		}
+		if (atlas_data->anim) {
+			break;
+		}
+		if (atlas_data->atlas.is_null()) {
+			return;
+		}
+		const Rect2 rc = _get_region_rect();
+		atlas_data->atlas->draw_rect_region(p_canvas_item,
+			Rect2(p_pos + atlas_data->margin.position, rc.size), rc, p_modulate, p_transpose,
+			atlas_data->filter_clip);
 		return;
 	}
+	case KIND_COMPRESSED:
+		if (!compressed_data || (compressed_data->w | compressed_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(p_canvas_item,
+			Rect2(p_pos, Size2(compressed_data->w, compressed_data->h)), compressed_data->texture,
+			false, p_modulate, p_transpose);
+		return;
+	case KIND_CANVAS:
+		if (canvas_data && canvas_data->mesh.is_valid()) {
+			const Ref<Texture2D>& tex = canvas_data->base_texture.is_valid()
+											? canvas_data->base_texture
+											: canvas_data->diffuse_texture;
+			if (tex.is_null()) {
+				return;
+			}
+			Transform2D xform;
+			xform.set_origin(p_pos);
+			if (p_transpose) {
+				SWAP(xform.columns[0][1], xform.columns[1][0]);
+				SWAP(xform.columns[0][0], xform.columns[1][1]);
+			}
+			Renderer::canvas_item_add_mesh(
+				p_canvas_item, canvas_data->mesh->get_rid(), xform, p_modulate, tex->get_rid());
+			return;
+		}
+		break;
+	case KIND_DRAWABLE:
+		if (!drawable_data || (drawable_data->width | drawable_data->height) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(p_canvas_item,
+			Rect2(p_pos, Size2(drawable_data->width, drawable_data->height)),
+			drawable_data->texture, false, p_modulate, p_transpose);
+		return;
+	default:
+		break;
+	}
+	Renderer::canvas_item_add_texture_rect(
+		p_canvas_item, Rect2(p_pos, get_size()), get_rid(), false, p_modulate, p_transpose);
+}
+
+void Texture2D::draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile,
+	const Color& p_modulate, bool p_transpose) const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return;
+		}
+		if (image_data->svg_data) {
+			Renderer::canvas_item_add_texture_rect(
+				p_canvas_item, p_rect, get_scaled_rid(), p_tile, p_modulate, p_transpose);
+			return;
+		}
+		if ((image_data->w | image_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(
+			p_canvas_item, p_rect, image_data->texture, p_tile, p_modulate, p_transpose);
+		return;
+	case KIND_ATLAS: {
+		if (!atlas_data) {
+			return;
+		}
+		if (atlas_data->anim) {
+			break;
+		}
+		if (atlas_data->atlas.is_null()) {
+			return;
+		}
+		Rect2 src_rect = Rect2(0, 0, get_width(), get_height());
+		Rect2 dr;
+		Rect2 src_c;
+		if (get_rect_region(p_rect, src_rect, dr, src_c)) {
+			atlas_data->atlas->draw_rect_region(
+				p_canvas_item, dr, src_c, p_modulate, p_transpose, atlas_data->filter_clip);
+		}
+		return;
+	}
+	case KIND_COMPRESSED:
+		if (!compressed_data || (compressed_data->w | compressed_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(
+			p_canvas_item, p_rect, compressed_data->texture, p_tile, p_modulate, p_transpose);
+		return;
+	case KIND_CANVAS:
+		if (canvas_data && canvas_data->mesh.is_valid()) {
+			const Ref<Texture2D>& tex = canvas_data->base_texture.is_valid()
+											? canvas_data->base_texture
+											: canvas_data->diffuse_texture;
+			if (tex.is_null()) {
+				return;
+			}
+			Transform2D xform;
+			Vector2 origin = p_rect.position;
+			if (p_rect.size.x < 0) {
+				origin.x += canvas_data->image_size.x;
+			}
+			if (p_rect.size.y < 0) {
+				origin.y += canvas_data->image_size.y;
+			}
+			xform.set_origin(origin);
+			xform.set_scale(p_rect.size / Size2(canvas_data->image_size));
+			if (p_transpose) {
+				SWAP(xform.columns[0][1], xform.columns[1][0]);
+				SWAP(xform.columns[0][0], xform.columns[1][1]);
+			}
+			Renderer::canvas_item_add_mesh(
+				p_canvas_item, canvas_data->mesh->get_rid(), xform, p_modulate, tex->get_rid());
+			return;
+		}
+		break;
+	case KIND_DRAWABLE:
+		if (!drawable_data || (drawable_data->width | drawable_data->height) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect(
+			p_canvas_item, p_rect, drawable_data->texture, p_tile, p_modulate, p_transpose);
+		return;
+	default:
+		break;
+	}
+	Renderer::canvas_item_add_texture_rect(
+		p_canvas_item, p_rect, get_rid(), p_tile, p_modulate, p_transpose);
+}
+
+void Texture2D::draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
+	const Color& p_modulate, bool p_transpose, bool p_clip_uv) const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return;
+		}
+		if (image_data->svg_data) {
+			Renderer::canvas_item_add_texture_rect_region(p_canvas_item, p_rect, get_scaled_rid(),
+				p_src_rect, p_modulate, p_transpose, p_clip_uv);
+			return;
+		}
+		if ((image_data->w | image_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect_region(p_canvas_item, p_rect, image_data->texture,
+			p_src_rect, p_modulate, p_transpose, p_clip_uv);
+		return;
+	case KIND_ATLAS: {
+		if (!atlas_data) {
+			return;
+		}
+		if (atlas_data->anim) {
+			break;
+		}
+		if (atlas_data->atlas.is_null()) {
+			return;
+		}
+		Rect2 dr;
+		Rect2 src_c;
+		if (get_rect_region(p_rect, p_src_rect, dr, src_c)) {
+			atlas_data->atlas->draw_rect_region(
+				p_canvas_item, dr, src_c, p_modulate, p_transpose, atlas_data->filter_clip);
+		}
+		return;
+	}
+	case KIND_COMPRESSED:
+		if (!compressed_data || (compressed_data->w | compressed_data->h) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect_region(p_canvas_item, p_rect,
+			compressed_data->texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
+		return;
+	case KIND_CANVAS:
+		if (canvas_data && canvas_data->mesh.is_valid()) {
+			const Ref<Texture2D>& tex = canvas_data->base_texture.is_valid()
+											? canvas_data->base_texture
+											: canvas_data->diffuse_texture;
+			if (tex.is_null()) {
+				return;
+			}
+			Transform2D xform;
+			Vector2 origin = p_rect.position;
+			if (p_rect.size.x < 0) {
+				origin.x += canvas_data->image_size.x;
+			}
+			if (p_rect.size.y < 0) {
+				origin.y += canvas_data->image_size.y;
+			}
+			xform.set_origin(origin);
+			xform.set_scale(p_rect.size / Size2(canvas_data->image_size));
+			if (p_transpose) {
+				SWAP(xform.columns[0][1], xform.columns[1][0]);
+				SWAP(xform.columns[0][0], xform.columns[1][1]);
+			}
+			Renderer::canvas_item_add_mesh(
+				p_canvas_item, canvas_data->mesh->get_rid(), xform, p_modulate, tex->get_rid());
+			return;
+		}
+		break;
+	case KIND_DRAWABLE:
+		if (!drawable_data || (drawable_data->width | drawable_data->height) == 0) {
+			return;
+		}
+		Renderer::canvas_item_add_texture_rect_region(p_canvas_item, p_rect, drawable_data->texture,
+			p_src_rect, p_modulate, p_transpose, p_clip_uv);
+		return;
+	default:
+		break;
+	}
+	Renderer::canvas_item_add_texture_rect_region(
+		p_canvas_item, p_rect, get_rid(), p_src_rect, p_modulate, p_transpose, p_clip_uv);
+}
+
+bool Texture2D::get_rect_region(
+	const Rect2& p_rect, const Rect2& p_src_rect, Rect2& r_rect, Rect2& r_src_rect) const
+{
+	if (kind == KIND_ATLAS && atlas_data && !atlas_data->anim) {
+		if (atlas_data->atlas.is_null()) {
+			return false;
+		}
+		Rect2 src = p_src_rect;
+		if (src.size == Size2()) {
+			src.size = atlas_data->rounded_region.size;
+		}
+		if (src.size == Size2() && atlas_data->atlas.is_valid()) {
+			src.size = atlas_data->atlas->get_size();
+		}
+		Vector2 scale = p_rect.size / src.size;
+
+		src.position += (atlas_data->rounded_region.position - atlas_data->margin.position);
+		Rect2 src_clipped = _get_region_rect().intersection(src);
+		if (src_clipped.size == Size2()) {
+			return false;
+		}
+
+		Vector2 ofs = (src_clipped.position - src.position);
+		if (scale.x < 0) {
+			ofs.x += (src_clipped.size.x - src.size.x);
+		}
+		if (scale.y < 0) {
+			ofs.y += (src_clipped.size.y - src.size.y);
+		}
+
+		r_rect = Rect2(p_rect.position + ofs * scale, src_clipped.size * scale);
+		r_src_rect = src_clipped;
+		return true;
+	}
+
+	r_rect = p_rect;
+	r_src_rect = p_src_rect;
+	return true;
+}
+
+Ref<Image> Texture2D::get_image() const
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (!image_data) {
+			return Ref<Image>();
+		}
+		if (image_data->svg_data) {
+			RID rid = _svg_ensure_scale(1.0);
+			return rid.is_valid() ? Renderer::texture_2d_get(rid) : Ref<Image>();
+		}
+		return image_data->image_stored ? Renderer::texture_2d_get(image_data->texture)
+										: Ref<Image>();
+	case KIND_ATLAS: {
+		if (!atlas_data) {
+			return Ref<Image>();
+		}
+		if (atlas_data->anim) {
+			RWLockRead r(tuple_get<0>(*atlas_data->anim));
+			if (tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)].first.is_null()) {
+				return Ref<Image>();
+			}
+			return tuple_get<3>(*atlas_data->anim)[tuple_get<5>(*atlas_data->anim)]
+				.first->get_image();
+		}
+		if (atlas_data->atlas.is_null()) {
+			return Ref<Image>();
+		}
+		const Ref<Image>& atlas_image = atlas_data->atlas->get_image();
+		return atlas_image.is_valid() ? atlas_image->get_region(_get_region_rect()) : Ref<Image>();
+	}
+	case KIND_COMPRESSED:
+		if (!compressed_data || (compressed_data->is_portable && !compressed_data->image_stored)) {
+			return Ref<Image>();
+		}
+		return compressed_data->texture.is_valid()
+				   ? Renderer::texture_2d_get(compressed_data->texture)
+				   : Ref<Image>();
+	case KIND_CANVAS:
+		if (!canvas_data) {
+			return Ref<Image>();
+		}
+		if (canvas_data->diffuse_texture.is_valid()) {
+			return canvas_data->diffuse_texture->get_image();
+		}
+		if (canvas_data->base_texture.is_valid()) {
+			return canvas_data->base_texture->get_image();
+		}
+		return Ref<Image>();
+	case KIND_GRADIENT:
+		if (!gradient_data) {
+			return Ref<Image>();
+		}
+		update_now();
+		return gradient_data->texture.is_valid() ? Renderer::texture_2d_get(gradient_data->texture)
+												 : Ref<Image>();
+	case KIND_NOISE:
+		return _noise_get_image();
+	case KIND_VIEWPORT:
+		return _viewport_get_image();
+	case KIND_EXTERNAL:
+		if (external_data && external_data->source_mode == SOURCE_CAMERA_FEED) {
+			return Renderer::texture_2d_get(get_rid());
+		}
+		return Ref<Image>();
+	case KIND_DRAWABLE:
+		return (drawable_data && drawable_data->texture.is_valid())
+				   ? Renderer::texture_2d_get(drawable_data->texture)
+				   : Ref<Image>();
+	default:
+		return Ref<Image>();
+	}
+}
+
+Ref<Texture2D> Texture2D::create_placeholder_2d(Size2 p_size)
+{
+	Ref<Texture2D> placeholder;
+	placeholder.instantiate();
+	placeholder->base_state.is_placeholder = true;
+	placeholder->base_state.placeholder_size = p_size;
+	return placeholder;
+}
+
+Ref<Resource> Texture2D::create_placeholder() const
+{
+	return create_placeholder_2d(get_size());
+}
+
+void Texture2D::set_path(const String& p_path, bool p_take_over)
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		if (image_data && image_data->texture.is_valid()) {
+			Renderer::texture_set_path(image_data->texture, p_path);
+		}
+		break;
+	case KIND_COMPRESSED:
+		if (compressed_data && compressed_data->texture.is_valid()) {
+			Renderer::texture_set_path(compressed_data->texture, p_path);
+		}
+		break;
+	default:
+		break;
+	}
+	Resource::set_path(p_path, p_take_over);
+}
+
+void Texture2D::reload_from_file()
+{
+	switch (kind) {
+	case KIND_IMAGE:
+		return;
+	case KIND_COMPRESSED: {
+		String path = get_path();
+		if (!path.is_resource_file()) {
+			return;
+		}
+		path = ResourceLoader::path_remap(path);
+		path = ResourceLoader::import_remap(path);
+		if (!path.is_resource_file()) {
+			return;
+		}
+		load(path);
+		return;
+	}
+	default:
+		Resource::reload_from_file();
+		return;
+	}
+}
+
+void Texture2D::reset_local_to_scene()
+{
+	if (kind == KIND_VIEWPORT) {
+		_viewport_reset_local_to_scene();
+		return;
+	}
+	Resource::reset_local_to_scene();
+}
+
+void Texture2D::setup_local_to_scene()
+{
+	if (kind == KIND_VIEWPORT) {
+		return;
+	}
+	Resource::setup_local_to_scene();
+}
+
+void Texture2D::update(const Ref<Image>& p_image)
+{
+	ERR_FAIL_COND_MSG(p_image.is_null(), "Invalid image");
+	if (kind == KIND_COMPRESSED && compressed_data) {
+		ERR_FAIL_COND_MSG(compressed_data->texture.is_null(), "Texture is not initialized.");
+		ERR_FAIL_COND_MSG(
+			p_image->get_width() != compressed_data->w ||
+				p_image->get_height() != compressed_data->h,
+			"The new image dimensions must match the texture size.");
+		ERR_FAIL_COND_MSG(p_image->get_format() != compressed_data->format,
+			"The new image format must match the texture's image format.");
+		ERR_FAIL_COND_MSG(compressed_data->mipmaps != p_image->has_mipmaps(),
+			"The new image mipmaps configuration must match the texture's image mipmaps configuration");
+
+		Renderer::texture_2d_update(compressed_data->texture, p_image);
+		compressed_data->alpha_cache.unref();
+		compressed_data->image_stored = true;
+		emit_changed();
+		return;
+	}
+
+	ERR_FAIL_COND_MSG(!image_data || image_data->texture.is_null(), "Texture is not initialized.");
+	ERR_FAIL_COND_MSG(p_image->get_width() != image_data->w || p_image->get_height() != image_data->h,
+		"The new image dimensions must match the texture size.");
+	ERR_FAIL_COND_MSG(p_image->get_format() != image_data->format,
+		"The new image format must match the texture's image format.");
+	ERR_FAIL_COND_MSG(image_data->mipmaps != p_image->has_mipmaps(),
+		"The new image mipmaps configuration must match the texture's image mipmaps configuration");
+
+	Renderer::texture_2d_update(image_data->texture, p_image);
+	emit_changed();
+	image_data->alpha_cache.unref();
+	image_data->image_stored = true;
+}
+
+void Texture2D::set_size_override(const Size2& p_size)
+{
+	if (kind == KIND_COMPRESSED && compressed_data) {
+		compressed_data->size_override = p_size;
+		if (p_size.width > 0) {
+			compressed_data->w = int(p_size.width);
+		}
+		if (p_size.height > 0) {
+			compressed_data->h = int(p_size.height);
+		}
+		Renderer::texture_set_size_override(compressed_data->texture,
+			compressed_data->size_override.width, compressed_data->size_override.height);
+		return;
+	}
+
+	ImageTextureData* id = _ensure_image_data();
+	Size2i s = Size2i(p_size);
+	if (id->svg_data) {
+		if (id->size_override == Size2(s)) {
+			return;
+		}
+		id->size_override = Size2(s);
+		if (id->size_override.x == 0 || id->size_override.y == 0) {
+			_svg_ensure_scale(1.0);
+			tuple_get<9>(*id->svg_data) = tuple_get<8>(*id->svg_data);
+		}
+		if (id->size_override.x != 0) {
+			tuple_get<9>(*id->svg_data).x = id->size_override.x;
+		}
+		if (id->size_override.y != 0) {
+			tuple_get<9>(*id->svg_data).y = id->size_override.y;
+		}
+		for (KeyValue<double, RID>& tx : tuple_get<6>(*id->svg_data)) {
+			if (tx.value.is_valid()) {
+				Renderer::texture_set_size_override(
+					tx.value, tuple_get<9>(*id->svg_data).x, tuple_get<9>(*id->svg_data).y);
+			}
+		}
+		if (tuple_get<5>(*id->svg_data).is_valid()) {
+			Renderer::texture_set_size_override(tuple_get<5>(*id->svg_data),
+				tuple_get<9>(*id->svg_data).x, tuple_get<9>(*id->svg_data).y);
+		}
+		emit_changed();
+		return;
+	}
+
+	id->size_override = Size2(s);
+	if (s.x != 0) {
+		id->w = s.x;
+	}
+	if (s.y != 0) {
+		id->h = s.y;
+	}
+	Renderer::texture_set_size_override(id->texture, id->w, id->h);
+}
+
+Size2 Texture2D::get_size_override() const
+{
+	if (compressed_data) {
+		return compressed_data->size_override;
+	}
+	if (image_data) {
+		return image_data->size_override;
+	}
+	return Size2();
+}
+
+// ---------------------------------------------------------------------------
+// Texture2D — KIND_ATLAS
+// ---------------------------------------------------------------------------
+
+Texture2D::AnimData* Texture2D::_ensure_anim()
+{
+	AtlasTextureData* ad = _ensure_atlas_data();
+	if (!ad->anim) {
+		ad->anim = memnew(AnimData);
+		tuple_get<4>(*ad->anim) = 1;
+		tuple_get<8>(*ad->anim) = 1.0f;
+		tuple_get<3>(*ad->anim).resize(MAX_FRAMES);
+		for (uint32_t i = 0; i < MAX_FRAMES; i++) {
+			tuple_get<3>(*ad->anim)[i].second = 1.0f;
+		}
+		if (Renderer::is_initialized()) {
+			tuple_get<1>(*ad->anim) = Renderer::texture_2d_placeholder_create();
+			tuple_get<2>(*ad->anim) = Renderer::texture_proxy_create(tuple_get<1>(*ad->anim));
+		}
+	}
+	return ad->anim;
+}
+
+void Texture2D::_update_proxy() const
+{
+	if (!atlas_data || !atlas_data->anim) {
+		return;
+	}
+	AnimData* anim = atlas_data->anim;
 
 	RWLockWrite w(tuple_get<0>(*anim));
 
@@ -117,20 +1495,10 @@ void AtlasTexture::_update_proxy() const
 				tuple_get<5>(*anim)--;
 			}
 			if (tuple_get<5>(*anim) >= tuple_get<4>(*anim)) {
-				if (tuple_get<7>(*anim)) {
-					tuple_get<5>(*anim) = tuple_get<4>(*anim) - 1;
-				}
-				else {
-					tuple_get<5>(*anim) = 0;
-				}
+				tuple_get<5>(*anim) = tuple_get<7>(*anim) ? (tuple_get<4>(*anim) - 1) : 0;
 			}
 			else if (tuple_get<5>(*anim) < 0) {
-				if (tuple_get<7>(*anim)) {
-					tuple_get<5>(*anim) = 0;
-				}
-				else {
-					tuple_get<5>(*anim) = tuple_get<4>(*anim) - 1;
-				}
+				tuple_get<5>(*anim) = tuple_get<7>(*anim) ? 0 : (tuple_get<4>(*anim) - 1);
 			}
 			tuple_get<9>(*anim) -= frame_limit;
 		}
@@ -140,13 +1508,16 @@ void AtlasTexture::_update_proxy() const
 		iter_max--;
 	}
 
-	if (tuple_get<2>(*anim).is_valid() && tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_valid()) {
+	if (tuple_get<2>(*anim).is_valid() &&
+		tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_valid()) {
 		Renderer::texture_proxy_update(
 			tuple_get<2>(*anim), tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_rid());
 	}
 }
 
-void AtlasTexture::set_frames(int p_frames)
+bool Texture2D::is_animated() const { return atlas_data && atlas_data->anim != nullptr; }
+
+void Texture2D::set_frames(int p_frames)
 {
 	ERR_FAIL_COND(p_frames < 1 || p_frames > MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
@@ -157,9 +1528,12 @@ void AtlasTexture::set_frames(int p_frames)
 	}
 }
 
-int AtlasTexture::get_frames() const { return anim ? tuple_get<4>(*anim) : 0; }
+int Texture2D::get_frames() const
+{
+	return (atlas_data && atlas_data->anim) ? tuple_get<4>(*atlas_data->anim) : 0;
+}
 
-void AtlasTexture::set_current_frame(int p_frame)
+void Texture2D::set_current_frame(int p_frame)
 {
 	AnimData* ad = _ensure_anim();
 	ERR_FAIL_COND(p_frame < 0 || p_frame >= tuple_get<4>(*ad));
@@ -168,27 +1542,36 @@ void AtlasTexture::set_current_frame(int p_frame)
 	tuple_get<9>(*ad) = 0;
 }
 
-int AtlasTexture::get_current_frame() const { return anim ? tuple_get<5>(*anim) : 0; }
+int Texture2D::get_current_frame() const
+{
+	return (atlas_data && atlas_data->anim) ? tuple_get<5>(*atlas_data->anim) : 0;
+}
 
-void AtlasTexture::set_pause(bool p_pause)
+void Texture2D::set_pause(bool p_pause)
 {
 	AnimData* ad = _ensure_anim();
 	RWLockWrite w(tuple_get<0>(*ad));
 	tuple_get<6>(*ad) = p_pause;
 }
 
-bool AtlasTexture::get_pause() const { return anim ? tuple_get<6>(*anim) : false; }
+bool Texture2D::get_pause() const
+{
+	return (atlas_data && atlas_data->anim) ? tuple_get<6>(*atlas_data->anim) : false;
+}
 
-void AtlasTexture::set_one_shot(bool p_one_shot)
+void Texture2D::set_one_shot(bool p_one_shot)
 {
 	AnimData* ad = _ensure_anim();
 	RWLockWrite w(tuple_get<0>(*ad));
 	tuple_get<7>(*ad) = p_one_shot;
 }
 
-bool AtlasTexture::get_one_shot() const { return anim ? tuple_get<7>(*anim) : false; }
+bool Texture2D::get_one_shot() const
+{
+	return (atlas_data && atlas_data->anim) ? tuple_get<7>(*atlas_data->anim) : false;
+}
 
-void AtlasTexture::set_frame_texture(int p_frame, const Ref<Texture2D>& p_texture)
+void Texture2D::set_frame_texture(int p_frame, const Ref<Texture2D>& p_texture)
 {
 	ERR_FAIL_COND(p_texture == this);
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
@@ -197,17 +1580,17 @@ void AtlasTexture::set_frame_texture(int p_frame, const Ref<Texture2D>& p_textur
 	tuple_get<3>(*ad)[p_frame].first = p_texture;
 }
 
-Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
+Ref<Texture2D> Texture2D::get_frame_texture(int p_frame) const
 {
 	ERR_FAIL_INDEX_V(p_frame, MAX_FRAMES, Ref<Texture2D>());
-	if (!anim) {
+	if (!atlas_data || !atlas_data->anim) {
 		return Ref<Texture2D>();
 	}
-	RWLockRead r(tuple_get<0>(*anim));
-	return tuple_get<3>(*anim)[p_frame].first;
+	RWLockRead r(tuple_get<0>(*atlas_data->anim));
+	return tuple_get<3>(*atlas_data->anim)[p_frame].first;
 }
 
-void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
+void Texture2D::set_frame_duration(int p_frame, float p_duration)
 {
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
@@ -215,17 +1598,17 @@ void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
 	tuple_get<3>(*ad)[p_frame].second = p_duration;
 }
 
-float AtlasTexture::get_frame_duration(int p_frame) const
+float Texture2D::get_frame_duration(int p_frame) const
 {
 	ERR_FAIL_INDEX_V(p_frame, MAX_FRAMES, 0);
-	if (!anim) {
+	if (!atlas_data || !atlas_data->anim) {
 		return 0;
 	}
-	RWLockRead r(tuple_get<0>(*anim));
-	return tuple_get<3>(*anim)[p_frame].second;
+	RWLockRead r(tuple_get<0>(*atlas_data->anim));
+	return tuple_get<3>(*atlas_data->anim)[p_frame].second;
 }
 
-void AtlasTexture::set_speed_scale(float p_scale)
+void Texture2D::set_speed_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale < -1000 || p_scale >= 1000);
 	AnimData* ad = _ensure_anim();
@@ -233,310 +1616,86 @@ void AtlasTexture::set_speed_scale(float p_scale)
 	tuple_get<8>(*ad) = p_scale;
 }
 
-float AtlasTexture::get_speed_scale() const { return anim ? tuple_get<8>(*anim) : 1.0f; }
-
-int AtlasTexture::get_width() const
+float Texture2D::get_speed_scale() const
 {
-	if (anim) {
-		RWLockRead r(tuple_get<0>(*anim));
-		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
-			return 1;
-		}
-		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_width();
-	}
-
-	if (rounded_region.size.width == 0) {
-		if (atlas.is_valid()) {
-			return atlas->get_width();
-		}
-		return 1;
-	}
-	else {
-		return rounded_region.size.width + margin.size.width;
-	}
+	return (atlas_data && atlas_data->anim) ? tuple_get<8>(*atlas_data->anim) : 1.0f;
 }
 
-int AtlasTexture::get_height() const
-{
-	if (anim) {
-		RWLockRead r(tuple_get<0>(*anim));
-		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
-			return 1;
-		}
-		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_height();
-	}
-
-	if (rounded_region.size.height == 0) {
-		if (atlas.is_valid()) {
-			return atlas->get_height();
-		}
-		return 1;
-	}
-	else {
-		return rounded_region.size.height + margin.size.height;
-	}
-}
-
-RID AtlasTexture::get_rid() const
-{
-	if (anim) {
-		_update_proxy();
-		return tuple_get<2>(*anim);
-	}
-
-	if (atlas.is_valid()) {
-		return atlas->get_rid();
-	}
-
-	return RID();
-}
-
-bool AtlasTexture::has_alpha() const
-{
-	if (anim) {
-		RWLockRead r(tuple_get<0>(*anim));
-		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
-			return false;
-		}
-		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->has_alpha();
-	}
-
-	if (atlas.is_valid()) {
-		return atlas->has_alpha();
-	}
-
-	return false;
-}
-
-void AtlasTexture::set_atlas(const Ref<Texture2D>& p_atlas)
+void Texture2D::set_atlas(const Ref<Texture2D>& p_atlas)
 {
 	ERR_FAIL_COND(p_atlas == this);
-	if (atlas == p_atlas) {
+	AtlasTextureData* ad = _ensure_atlas_data();
+	if (ad->atlas == p_atlas) {
 		return;
 	}
-	atlas = p_atlas;
+	ad->atlas = p_atlas;
 	emit_changed();
 }
 
-Ref<Texture2D> AtlasTexture::get_atlas() const { return atlas; }
-
-void AtlasTexture::set_region(const Rect2& p_region)
+Ref<Texture2D> Texture2D::get_atlas() const
 {
-	if (region == p_region) {
+	return atlas_data ? atlas_data->atlas : Ref<Texture2D>();
+}
+
+void Texture2D::set_region(const Rect2& p_region)
+{
+	AtlasTextureData* ad = _ensure_atlas_data();
+	if (ad->region == p_region) {
 		return;
 	}
-	region = p_region;
-	rounded_region = Rect2(p_region.position, p_region.size.floor());
+	ad->region = p_region;
+	ad->rounded_region = Rect2(p_region.position, p_region.size.floor());
 	emit_changed();
 }
 
-Rect2 AtlasTexture::get_region() const { return region; }
+Rect2 Texture2D::get_region() const { return atlas_data ? atlas_data->region : Rect2(); }
 
-void AtlasTexture::set_margin(const Rect2& p_margin)
+void Texture2D::set_margin(const Rect2& p_margin)
 {
-	if (margin == p_margin) {
+	AtlasTextureData* ad = _ensure_atlas_data();
+	if (ad->margin == p_margin) {
 		return;
 	}
-	margin = p_margin;
+	ad->margin = p_margin;
 	emit_changed();
 }
 
-Rect2 AtlasTexture::get_margin() const { return margin; }
+Rect2 Texture2D::get_margin() const { return atlas_data ? atlas_data->margin : Rect2(); }
 
-void AtlasTexture::set_filter_clip(const bool p_enable)
+void Texture2D::set_filter_clip(const bool p_enable)
 {
-	filter_clip = p_enable;
+	AtlasTextureData* ad = _ensure_atlas_data();
+	ad->filter_clip = p_enable;
 	emit_changed();
 }
 
-bool AtlasTexture::has_filter_clip() const { return filter_clip; }
+bool Texture2D::has_filter_clip() const { return atlas_data ? atlas_data->filter_clip : false; }
 
-Rect2 AtlasTexture::_get_region_rect() const
+Rect2 Texture2D::_get_region_rect() const
 {
-	Rect2 rc = rounded_region;
-	if (atlas.is_valid()) {
+	if (!atlas_data) {
+		return Rect2();
+	}
+	Rect2 rc = atlas_data->rounded_region;
+	if (atlas_data->atlas.is_valid()) {
 		if (rc.size.width == 0) {
-			rc.size.width = atlas->get_width();
+			rc.size.width = atlas_data->atlas->get_width();
 		}
 		if (rc.size.height == 0) {
-			rc.size.height = atlas->get_height();
+			rc.size.height = atlas_data->atlas->get_height();
 		}
 	}
 	return rc;
 }
 
-void AtlasTexture::draw(
-	RID p_canvas_item, const Point2& p_pos, const Color& p_modulate, bool p_transpose) const
-{
-	if (anim) {
-		Texture2D::draw(p_canvas_item, p_pos, p_modulate, p_transpose);
-		return;
-	}
-
-	if (atlas.is_null()) {
-		return;
-	}
-	const Rect2 rc = _get_region_rect();
-	atlas->draw_rect_region(p_canvas_item, Rect2(p_pos + margin.position, rc.size), rc, p_modulate,
-		p_transpose, filter_clip);
-}
-
-void AtlasTexture::draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile,
-	const Color& p_modulate, bool p_transpose) const
-{
-	if (anim) {
-		Texture2D::draw_rect(p_canvas_item, p_rect, p_tile, p_modulate, p_transpose);
-		return;
-	}
-
-	if (atlas.is_null()) {
-		return;
-	}
-
-	Rect2 src_rect = Rect2(0, 0, get_width(), get_height());
-
-	Rect2 dr;
-	Rect2 src_c;
-	if (get_rect_region(p_rect, src_rect, dr, src_c)) {
-		atlas->draw_rect_region(p_canvas_item, dr, src_c, p_modulate, p_transpose, filter_clip);
-	}
-}
-
-void AtlasTexture::draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
-	const Color& p_modulate, bool p_transpose, bool p_clip_uv) const
-{
-	if (anim) {
-		Texture2D::draw_rect_region(
-			p_canvas_item, p_rect, p_src_rect, p_modulate, p_transpose, p_clip_uv);
-		return;
-	}
-
-	if (atlas.is_null()) {
-		return;
-	}
-
-	Rect2 dr;
-	Rect2 src_c;
-	if (get_rect_region(p_rect, p_src_rect, dr, src_c)) {
-		atlas->draw_rect_region(p_canvas_item, dr, src_c, p_modulate, p_transpose, filter_clip);
-	}
-}
-
-bool AtlasTexture::get_rect_region(
-	const Rect2& p_rect, const Rect2& p_src_rect, Rect2& r_rect, Rect2& r_src_rect) const
-{
-	if (anim) {
-		return Texture2D::get_rect_region(p_rect, p_src_rect, r_rect, r_src_rect);
-	}
-
-	if (atlas.is_null()) {
-		return false;
-	}
-
-	Rect2 src = p_src_rect;
-	if (src.size == Size2()) {
-		src.size = rounded_region.size;
-	}
-	if (src.size == Size2() && atlas.is_valid()) {
-		src.size = atlas->get_size();
-	}
-	Vector2 scale = p_rect.size / src.size;
-
-	src.position += (rounded_region.position - margin.position);
-	Rect2 src_clipped = _get_region_rect().intersection(src);
-	if (src_clipped.size == Size2()) {
-		return false;
-	}
-
-	Vector2 ofs = (src_clipped.position - src.position);
-	if (scale.x < 0) {
-		ofs.x += (src_clipped.size.x - src.size.x);
-	}
-	if (scale.y < 0) {
-		ofs.y += (src_clipped.size.y - src.size.y);
-	}
-
-	r_rect = Rect2(p_rect.position + ofs * scale, src_clipped.size * scale);
-	r_src_rect = src_clipped;
-	return true;
-}
-
-bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
-{
-	if (anim) {
-		RWLockRead r(tuple_get<0>(*anim));
-		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_valid()) {
-			return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->is_pixel_opaque(p_x, p_y);
-		}
-		return true;
-	}
-
-	if (atlas.is_null()) {
-		return true;
-	}
-
-	int x = p_x + rounded_region.position.x - margin.position.x;
-	int y = p_y + rounded_region.position.y - margin.position.y;
-
-	// Margin edge may outside of atlas.
-	if (x < 0 || x >= atlas->get_width()) {
-		return false;
-	}
-	if (y < 0 || y >= atlas->get_height()) {
-		return false;
-	}
-
-	return atlas->is_pixel_opaque(x, y);
-}
-
-Ref<Image> AtlasTexture::get_image() const
-{
-	if (anim) {
-		RWLockRead r(tuple_get<0>(*anim));
-		if (tuple_get<3>(*anim)[tuple_get<5>(*anim)].first.is_null()) {
-			return Ref<Image>();
-		}
-		return tuple_get<3>(*anim)[tuple_get<5>(*anim)].first->get_image();
-	}
-
-	if (atlas.is_null()) {
-		return Ref<Image>();
-	}
-
-	const Ref<Image>& atlas_image = atlas->get_image();
-	if (atlas_image.is_null()) {
-		return Ref<Image>();
-	}
-
-	return atlas_image->get_region(_get_region_rect());
-}
-
-AtlasTexture::~AtlasTexture()
-{
-	if (anim) {
-		if (Renderer::data) {
-			if (tuple_get<2>(*anim).is_valid()) {
-				Renderer::free_rid(tuple_get<2>(*anim));
-			}
-			if (tuple_get<1>(*anim).is_valid()) {
-				Renderer::free_rid(tuple_get<1>(*anim));
-			}
-		}
-		memdelete(anim);
-	}
-}
-
 // ---------------------------------------------------------------------------
-// ImageTexture
+// Texture2D — KIND_IMAGE
 // ---------------------------------------------------------------------------
 
-#ifdef MODULE_SVG_ENABLED
-#endif
+Mutex Texture2D::svg_mutex;
+HashMap<double, Texture2D::ScalingLevel> Texture2D::scaling_levels;
 
-Mutex ImageTexture::svg_mutex;
-HashMap<double, ImageTexture::ScalingLevel> ImageTexture::scaling_levels;
-
-void ImageTexture::reference_scaling_level(double p_scale)
+void Texture2D::reference_scaling_level(double p_scale)
 {
 	uint32_t oversampling = CLAMP(p_scale, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
@@ -554,7 +1713,7 @@ void ImageTexture::reference_scaling_level(double p_scale)
 	}
 }
 
-void ImageTexture::unreference_scaling_level(double p_scale)
+void Texture2D::unreference_scaling_level(double p_scale)
 {
 	uint32_t oversampling = CLAMP(p_scale, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
@@ -567,7 +1726,7 @@ void ImageTexture::unreference_scaling_level(double p_scale)
 	if (sl) {
 		sl->second--;
 		if (sl->second == 0) {
-			for (ImageTexture* tx : sl->first) {
+			for (Texture2D* tx : sl->first) {
 				tx->_svg_remove_scale(scale);
 			}
 			sl->first.clear();
@@ -576,36 +1735,38 @@ void ImageTexture::unreference_scaling_level(double p_scale)
 	}
 }
 
-ImageTexture::SVGData* ImageTexture::_ensure_svg_data()
+Texture2D::SVGData* Texture2D::_ensure_svg_data()
 {
-	if (!svg_data) {
-		svg_data = memnew(SVGData);
-		tuple_get<1>(*svg_data) = 1.0f;
-		tuple_get<2>(*svg_data) = 1.0f;
+	ImageTextureData* id = _ensure_image_data();
+	if (!id->svg_data) {
+		id->svg_data = memnew(SVGData);
+		tuple_get<1>(*id->svg_data) = 1.0f;
+		tuple_get<2>(*id->svg_data) = 1.0f;
 	}
-	return svg_data;
+	return id->svg_data;
 }
 
-void ImageTexture::_svg_remove_scale(double p_scale)
+void Texture2D::_svg_remove_scale(double p_scale)
 {
-	if (!svg_data || Math::is_equal_approx(p_scale, 1.0)) {
+	if (!image_data || !image_data->svg_data || Math::is_equal_approx(p_scale, 1.0)) {
 		return;
 	}
 
-	RID* rid = tuple_get<6>(*svg_data).getptr(p_scale);
+	RID* rid = tuple_get<6>(*image_data->svg_data).getptr(p_scale);
 	if (rid) {
 		if (rid->is_valid()) {
 			Renderer::free_rid(*rid);
 		}
-		tuple_get<6>(*svg_data).erase(p_scale);
+		tuple_get<6>(*image_data->svg_data).erase(p_scale);
 	}
 }
 
-RID ImageTexture::_svg_ensure_scale(double p_scale) const
+RID Texture2D::_svg_ensure_scale(double p_scale) const
 {
-	if (!svg_data) {
+	if (!image_data || !image_data->svg_data) {
 		return RID();
 	}
+	SVGData* svg_data = image_data->svg_data;
 
 	uint32_t oversampling = CLAMP(p_scale, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
@@ -624,18 +1785,19 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 	MutexLock lock(svg_mutex);
 	ScalingLevel* sl = scaling_levels.getptr(scale);
 	ERR_FAIL_NULL_V_MSG(sl, RID(), "Invalid scaling level");
-	sl->first.insert(const_cast<ImageTexture*>(this));
+	sl->first.insert(const_cast<Texture2D*>(this));
 
 	RID new_rid = _svg_load_at_scale(scale, false);
 	tuple_get<6>(*svg_data)[scale] = new_rid;
 	return new_rid;
 }
 
-RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
+RID Texture2D::_svg_load_at_scale(double p_scale, bool p_set_size) const
 {
-	if (!svg_data) {
+	if (!image_data || !image_data->svg_data) {
 		return RID();
 	}
+	SVGData* svg_data = image_data->svg_data;
 
 	Ref<Image> img;
 	img.instantiate();
@@ -643,8 +1805,8 @@ RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
 	const bool upsample = !Math::is_equal_approx(
 		Math::round(p_scale * tuple_get<1>(*svg_data)), p_scale * tuple_get<1>(*svg_data));
 
-	Error err = ImageLoader::create_image_from_string(
-		img, tuple_get<0>(*svg_data), p_scale * tuple_get<1>(*svg_data), upsample, tuple_get<7>(*svg_data));
+	Error err = ImageLoader::create_image_from_string(img, tuple_get<0>(*svg_data),
+		p_scale * tuple_get<1>(*svg_data), upsample, tuple_get<7>(*svg_data));
 	if (err != OK) {
 		return RID();
 	}
@@ -668,13 +1830,13 @@ RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
 	if (p_set_size || tuple_get<9>(*svg_data).is_zero_approx()) {
 		tuple_get<9>(*svg_data).x = img->get_width() / p_scale;
 		tuple_get<8>(*svg_data).x = tuple_get<9>(*svg_data).x;
-		if (size_override.x != 0) {
-			tuple_get<9>(*svg_data).x = size_override.x;
+		if (image_data->size_override.x != 0) {
+			tuple_get<9>(*svg_data).x = image_data->size_override.x;
 		}
 		tuple_get<9>(*svg_data).y = img->get_height() / p_scale;
 		tuple_get<8>(*svg_data).y = tuple_get<9>(*svg_data).y;
-		if (size_override.y != 0) {
-			tuple_get<9>(*svg_data).y = size_override.y;
+		if (image_data->size_override.y != 0) {
+			tuple_get<9>(*svg_data).y = image_data->size_override.y;
 		}
 		current_size = tuple_get<9>(*svg_data);
 	}
@@ -688,11 +1850,12 @@ RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
 	return rid;
 }
 
-void ImageTexture::_svg_clear()
+void Texture2D::_svg_clear()
 {
-	if (!svg_data) {
+	if (!image_data || !image_data->svg_data) {
 		return;
 	}
+	SVGData* svg_data = image_data->svg_data;
 	for (KeyValue<double, RID>& tx : tuple_get<6>(*svg_data)) {
 		if (tx.value.is_valid()) {
 			Renderer::free_rid(tx.value);
@@ -703,12 +1866,12 @@ void ImageTexture::_svg_clear()
 		Renderer::free_rid(tuple_get<5>(*svg_data));
 	}
 	tuple_get<5>(*svg_data) = RID();
-	alpha_cache.unref();
+	image_data->alpha_cache.unref();
 }
 
-void ImageTexture::_svg_destroy()
+void Texture2D::_svg_destroy()
 {
-	if (!svg_data) {
+	if (!image_data || !image_data->svg_data) {
 		return;
 	}
 	_svg_clear();
@@ -718,17 +1881,19 @@ void ImageTexture::_svg_destroy()
 			sl.value.first.erase(this);
 		}
 	}
-	memdelete(svg_data);
-	svg_data = nullptr;
+	memdelete(image_data->svg_data);
+	image_data->svg_data = nullptr;
 }
 
-void ImageTexture::_svg_update_texture()
+void Texture2D::_svg_update_texture()
 {
 	_svg_clear();
 	emit_changed();
 }
 
-void ImageTexture::set_source(const String& p_source)
+bool Texture2D::is_svg() const { return image_data && image_data->svg_data != nullptr; }
+
+void Texture2D::set_source(const String& p_source)
 {
 	SVGData* sd = _ensure_svg_data();
 	if (tuple_get<0>(*sd) == p_source) {
@@ -738,9 +1903,12 @@ void ImageTexture::set_source(const String& p_source)
 	_svg_update_texture();
 }
 
-String ImageTexture::get_source() const { return svg_data ? tuple_get<0>(*svg_data) : String(); }
+String Texture2D::get_source() const
+{
+	return (image_data && image_data->svg_data) ? tuple_get<0>(*image_data->svg_data) : String();
+}
 
-void ImageTexture::set_fix_alpha_border(bool p_enabled)
+void Texture2D::set_fix_alpha_border(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
 	if (tuple_get<3>(*sd) == p_enabled) {
@@ -750,12 +1918,12 @@ void ImageTexture::set_fix_alpha_border(bool p_enabled)
 	_svg_update_texture();
 }
 
-bool ImageTexture::get_fix_alpha_border() const
+bool Texture2D::get_fix_alpha_border() const
 {
-	return svg_data ? tuple_get<3>(*svg_data) : false;
+	return (image_data && image_data->svg_data) ? tuple_get<3>(*image_data->svg_data) : false;
 }
 
-void ImageTexture::set_premult_alpha(bool p_enabled)
+void Texture2D::set_premult_alpha(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
 	if (tuple_get<4>(*sd) == p_enabled) {
@@ -765,9 +1933,12 @@ void ImageTexture::set_premult_alpha(bool p_enabled)
 	_svg_update_texture();
 }
 
-bool ImageTexture::get_premult_alpha() const { return svg_data ? tuple_get<4>(*svg_data) : false; }
+bool Texture2D::get_premult_alpha() const
+{
+	return (image_data && image_data->svg_data) ? tuple_get<4>(*image_data->svg_data) : false;
+}
 
-void ImageTexture::set_base_scale(float p_scale)
+void Texture2D::set_base_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale <= 0.0f);
 	SVGData* sd = _ensure_svg_data();
@@ -778,9 +1949,12 @@ void ImageTexture::set_base_scale(float p_scale)
 	_svg_update_texture();
 }
 
-float ImageTexture::get_base_scale() const { return svg_data ? tuple_get<1>(*svg_data) : 1.0f; }
+float Texture2D::get_base_scale() const
+{
+	return (image_data && image_data->svg_data) ? tuple_get<1>(*image_data->svg_data) : 1.0f;
+}
 
-void ImageTexture::set_saturation(float p_saturation)
+void Texture2D::set_saturation(float p_saturation)
 {
 	SVGData* sd = _ensure_svg_data();
 	if (tuple_get<2>(*sd) == p_saturation) {
@@ -790,43 +1964,44 @@ void ImageTexture::set_saturation(float p_saturation)
 	_svg_update_texture();
 }
 
-float ImageTexture::get_saturation() const { return svg_data ? tuple_get<2>(*svg_data) : 1.0f; }
+float Texture2D::get_saturation() const
+{
+	return (image_data && image_data->svg_data) ? tuple_get<2>(*image_data->svg_data) : 1.0f;
+}
 
-void ImageTexture::set_color_map(const HashMap<Color, Color>& p_color_map)
+void Texture2D::set_color_map(const HashMap<Color, Color>& p_color_map)
 {
 	SVGData* sd = _ensure_svg_data();
 	tuple_get<7>(*sd) = p_color_map;
 	_svg_update_texture();
 }
 
-HashMap<Color, Color> ImageTexture::get_color_map() const
+HashMap<Color, Color> Texture2D::get_color_map() const
 {
-	if (svg_data) {
-		return HashMap<Color, Color>(tuple_get<7>(*svg_data));
+	if (image_data && image_data->svg_data) {
+		return HashMap<Color, Color>(tuple_get<7>(*image_data->svg_data));
 	}
 	return HashMap<Color, Color>();
 }
 
-void ImageTexture::reload_from_file() {}
-
-Ref<ImageTexture> ImageTexture::create_from_image(const Ref<Image>& p_image)
+Ref<Texture2D> Texture2D::create_from_image(const Ref<Image>& p_image)
 {
-	ERR_FAIL_COND_V_MSG(p_image.is_null(), Ref<ImageTexture>(), "Invalid image: null");
-	ERR_FAIL_COND_V_MSG(p_image->is_empty(), Ref<ImageTexture>(), "Invalid image: image is empty");
+	ERR_FAIL_COND_V_MSG(p_image.is_null(), Ref<Texture2D>(), "Invalid image: null");
+	ERR_FAIL_COND_V_MSG(p_image->is_empty(), Ref<Texture2D>(), "Invalid image: image is empty");
 
-	Ref<ImageTexture> image_texture;
+	Ref<Texture2D> image_texture;
 	image_texture.instantiate();
 	image_texture->set_image(p_image);
 	return image_texture;
 }
 
-Ref<ImageTexture> ImageTexture::create_from_string(const String& p_source, float p_scale,
+Ref<Texture2D> Texture2D::create_from_string(const String& p_source, float p_scale,
 	float p_saturation, const HashMap<Color, Color>& p_color_map)
 {
-	ERR_FAIL_COND_V_MSG(p_source.is_empty(), Ref<ImageTexture>(), "SVG source is empty.");
-	ERR_FAIL_COND_V_MSG(p_scale <= 0.0f, Ref<ImageTexture>(), "Scale must be positive.");
+	ERR_FAIL_COND_V_MSG(p_source.is_empty(), Ref<Texture2D>(), "SVG source is empty.");
+	ERR_FAIL_COND_V_MSG(p_scale <= 0.0f, Ref<Texture2D>(), "Scale must be positive.");
 
-	Ref<ImageTexture> image_texture;
+	Ref<Texture2D> image_texture;
 	image_texture.instantiate();
 	SVGData* sd = image_texture->_ensure_svg_data();
 	tuple_get<0>(*sd) = p_source;
@@ -837,302 +2012,246 @@ Ref<ImageTexture> ImageTexture::create_from_string(const String& p_source, float
 	return image_texture;
 }
 
-Image::Format ImageTexture::get_format() const
-{
-	if (svg_data) {
-		return Image::FORMAT_RGBA8;
-	}
-	return format;
-}
-
-void ImageTexture::update(const Ref<Image>& p_image)
-{
-	ERR_FAIL_COND_MSG(p_image.is_null(), "Invalid image");
-	ERR_FAIL_COND_MSG(texture.is_null(), "Texture is not initialized.");
-	ERR_FAIL_COND_MSG(p_image->get_width() != w || p_image->get_height() != h,
-		"The new image dimensions must match the texture size.");
-	ERR_FAIL_COND_MSG(p_image->get_format() != format,
-		"The new image format must match the texture's image format.");
-	ERR_FAIL_COND_MSG(mipmaps != p_image->has_mipmaps(),
-		"The new image mipmaps configuration must match the texture's image mipmaps configuration");
-
-	Renderer::texture_2d_update(texture, p_image);
-
-	emit_changed();
-
-	alpha_cache.unref();
-	image_stored = true;
-}
-
-Ref<Image> ImageTexture::get_image() const
-{
-	if (svg_data) {
-		RID rid = _svg_ensure_scale(1.0);
-		if (rid.is_valid()) {
-			return Renderer::texture_2d_get(rid);
-		}
-		return Ref<Image>();
-	}
-
-	if (image_stored) {
-		return Renderer::texture_2d_get(texture);
-	}
-	else {
-		return Ref<Image>();
-	}
-}
-
-int ImageTexture::get_width() const
-{
-	if (svg_data) {
-		_svg_ensure_scale(1.0);
-		return tuple_get<9>(*svg_data).x;
-	}
-	return w;
-}
-
-int ImageTexture::get_height() const
-{
-	if (svg_data) {
-		_svg_ensure_scale(1.0);
-		return tuple_get<9>(*svg_data).y;
-	}
-	return h;
-}
-
-RID ImageTexture::get_rid() const
-{
-	if (svg_data) {
-		return _svg_ensure_scale(1.0);
-	}
-
-	if (texture.is_null()) {
-		// We are in trouble, create something temporary.
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-	return texture;
-}
-
-RID ImageTexture::get_scaled_rid() const
-{
-	if (svg_data) {
-		double scale = TextServer::get_current_drawn_item_oversampling();
-		if (scale == 0.0) {
-			scale = 1.0;
-		}
-		return _svg_ensure_scale(scale);
-	}
-	return get_rid();
-}
-
-bool ImageTexture::has_alpha() const
-{
-	if (svg_data) {
-		return true;
-	}
-	return (format == Image::FORMAT_LA8 || format == Image::FORMAT_RGBA8);
-}
-
-void ImageTexture::draw(
-	RID p_canvas_item, const Point2& p_pos, const Color& p_modulate, bool p_transpose) const
-{
-	if (svg_data) {
-		RID rid = get_scaled_rid();
-		Renderer::canvas_item_add_texture_rect(
-			p_canvas_item, Rect2(p_pos, tuple_get<9>(*svg_data)), rid, false, p_modulate, p_transpose);
-		return;
-	}
-
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, Rect2(p_pos, Size2(w, h)), texture, false, p_modulate, p_transpose);
-}
-
-void ImageTexture::draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile,
-	const Color& p_modulate, bool p_transpose) const
-{
-	if (svg_data) {
-		Renderer::canvas_item_add_texture_rect(
-			p_canvas_item, p_rect, get_scaled_rid(), p_tile, p_modulate, p_transpose);
-		return;
-	}
-
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, p_rect, texture, p_tile, p_modulate, p_transpose);
-}
-
-void ImageTexture::draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
-	const Color& p_modulate, bool p_transpose, bool p_clip_uv) const
-{
-	if (svg_data) {
-		Renderer::canvas_item_add_texture_rect_region(
-			p_canvas_item, p_rect, get_scaled_rid(), p_src_rect, p_modulate, p_transpose, p_clip_uv);
-		return;
-	}
-
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect_region(
-		p_canvas_item, p_rect, texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
-}
-
-void ImageTexture::draw_msdf_rect_region(RID p_canvas_item, const Rect2& p_rect,
+void Texture2D::draw_msdf_rect_region(RID p_canvas_item, const Rect2& p_rect,
 	const Rect2& p_src_rect, const Color& p_modulate, int p_outline_size, float p_px_range,
 	float p_scale) const
 {
-	if (svg_data) {
+	if (!image_data) {
+		return;
+	}
+	if (image_data->svg_data) {
 		RID rid = get_scaled_rid();
-		Renderer::canvas_item_add_msdf_texture_rect_region(
-			p_canvas_item, p_rect, rid, p_src_rect, p_modulate, p_outline_size, p_px_range, p_scale);
+		Renderer::canvas_item_add_msdf_texture_rect_region(p_canvas_item, p_rect, rid, p_src_rect,
+			p_modulate, p_outline_size, p_px_range, p_scale);
 		return;
 	}
-
-	if ((w | h) == 0) {
+	if ((image_data->w | image_data->h) == 0) {
 		return;
 	}
-	Renderer::canvas_item_add_msdf_texture_rect_region(p_canvas_item,
-		p_rect, texture, p_src_rect, p_modulate, p_outline_size, p_px_range, p_scale);
+	Renderer::canvas_item_add_msdf_texture_rect_region(p_canvas_item, p_rect, image_data->texture,
+		p_src_rect, p_modulate, p_outline_size, p_px_range, p_scale);
 }
 
-void ImageTexture::draw_lcd_rect_region(
+void Texture2D::draw_lcd_rect_region(
 	RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect, const Color& p_modulate) const
 {
-	if (svg_data) {
+	if (!image_data) {
+		return;
+	}
+	if (image_data->svg_data) {
 		RID rid = get_scaled_rid();
 		Renderer::canvas_item_add_lcd_texture_rect_region(
 			p_canvas_item, p_rect, rid, p_src_rect, p_modulate);
 		return;
 	}
-
-	if ((w | h) == 0) {
+	if ((image_data->w | image_data->h) == 0) {
 		return;
 	}
 	Renderer::canvas_item_add_lcd_texture_rect_region(
-		p_canvas_item, p_rect, texture, p_src_rect, p_modulate);
+		p_canvas_item, p_rect, image_data->texture, p_src_rect, p_modulate);
 }
 
-bool ImageTexture::is_pixel_opaque(int p_x, int p_y) const
+void Texture2D::set_image(const Ref<Image>& p_image)
 {
-	if (alpha_cache.is_valid()) {
-		int aw = int(alpha_cache->get_size().width);
-		int ah = int(alpha_cache->get_size().height);
-		if (aw == 0 || ah == 0) {
-			return true;
-		}
-
-		int tw = svg_data ? int(tuple_get<9>(*svg_data).x) : w;
-		int th = svg_data ? int(tuple_get<9>(*svg_data).y) : h;
-		if (tw == 0 || th == 0) {
-			return true;
-		}
-
-		int x = p_x * aw / tw;
-		int y = p_y * ah / th;
-
-		x = CLAMP(x, 0, aw - 1);
-		y = CLAMP(y, 0, ah - 1);
-
-		return alpha_cache->get_bit(x, y);
-	}
-
-	return true;
-}
-
-void ImageTexture::set_size_override(const Size2i& p_size)
-{
-	if (svg_data) {
-		if (size_override == p_size) {
-			return;
-		}
-		size_override = p_size;
-		if (size_override.x == 0 || size_override.y == 0) {
-			_svg_ensure_scale(1.0);
-			tuple_get<9>(*svg_data) = tuple_get<8>(*svg_data);
-		}
-		if (size_override.x != 0) {
-			tuple_get<9>(*svg_data).x = size_override.x;
-		}
-		if (size_override.y != 0) {
-			tuple_get<9>(*svg_data).y = size_override.y;
-		}
-		for (KeyValue<double, RID>& tx : tuple_get<6>(*svg_data)) {
-			if (tx.value.is_valid()) {
-				Renderer::texture_set_size_override(tx.value, tuple_get<9>(*svg_data).x, tuple_get<9>(*svg_data).y);
-			}
-		}
-		if (tuple_get<5>(*svg_data).is_valid()) {
-			Renderer::texture_set_size_override(
-				tuple_get<5>(*svg_data), tuple_get<9>(*svg_data).x, tuple_get<9>(*svg_data).y);
-		}
-		emit_changed();
-		return;
-	}
-
-	Size2i s = p_size;
-	if (s.x != 0) {
-		w = s.x;
-	}
-	if (s.y != 0) {
-		h = s.y;
-	}
-	Renderer::texture_set_size_override(texture, w, h);
-}
-
-void ImageTexture::set_path(const String& p_path, bool p_take_over)
-{
-	if (texture.is_valid()) {
-		Renderer::texture_set_path(texture, p_path);
-	}
-
-	Resource::set_path(p_path, p_take_over);
-}
-
-ImageTexture::~ImageTexture()
-{
-	if (svg_data) {
-		_svg_destroy();
-	}
-	if (texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(texture);
-	}
-}
-
-void ImageTexture::set_image(const Ref<Image>& p_image)
-{
+	ImageTextureData* id = _ensure_image_data();
 	if (p_image.is_null() || p_image->is_empty()) {
-		if (image_stored) {
+		if (id->image_stored) {
 			ERR_PRINT("Invalid image");
 		}
 		return;
 	}
 
-	if (svg_data) {
+	if (id->svg_data) {
 		_svg_destroy();
 	}
 
-	w = p_image->get_width();
-	h = p_image->get_height();
-	format = p_image->get_format();
-	mipmaps = p_image->has_mipmaps();
+	id->w = p_image->get_width();
+	id->h = p_image->get_height();
+	id->format = p_image->get_format();
+	id->mipmaps = p_image->has_mipmaps();
 
-	if (texture.is_null()) {
-		texture = Renderer::texture_2d_create(p_image);
+	if (id->texture.is_null()) {
+		id->texture = Renderer::texture_2d_create(p_image);
 	}
 	else {
 		RID new_texture = Renderer::texture_2d_create(p_image);
-		Renderer::texture_replace(texture, new_texture);
+		Renderer::texture_replace(id->texture, new_texture);
 	}
 	emit_changed();
 
-	alpha_cache.unref();
-	image_stored = true;
+	id->alpha_cache.unref();
+	id->image_stored = true;
+}
+
+// ---------------------------------------------------------------------------
+// Texture2D — KIND_CANVAS
+// ---------------------------------------------------------------------------
+
+void Texture2D::set_diffuse_texture(const Ref<Texture2D>& p_diffuse)
+{
+	ERR_FAIL_COND(p_diffuse == this);
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->diffuse_texture == p_diffuse) {
+		return;
+	}
+	cd->diffuse_texture = p_diffuse;
+	RID tex_rid = cd->diffuse_texture.is_valid() ? cd->diffuse_texture->get_rid() : RID();
+	Renderer::canvas_texture_set_channel(
+		cd->canvas_texture, RSE::CANVAS_TEXTURE_CHANNEL_DIFFUSE, tex_rid);
+	emit_changed();
+}
+
+Ref<Texture2D> Texture2D::get_diffuse_texture() const
+{
+	return canvas_data ? canvas_data->diffuse_texture : Ref<Texture2D>();
+}
+
+void Texture2D::set_normal_texture(const Ref<Texture2D>& p_normal)
+{
+	ERR_FAIL_COND(p_normal == this);
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->normal_texture == p_normal) {
+		return;
+	}
+	cd->normal_texture = p_normal;
+	RID tex_rid = cd->normal_texture.is_valid() ? cd->normal_texture->get_rid() : RID();
+	Renderer::canvas_texture_set_channel(
+		cd->canvas_texture, RSE::CANVAS_TEXTURE_CHANNEL_NORMAL, tex_rid);
+	emit_changed();
+}
+
+Ref<Texture2D> Texture2D::get_normal_texture() const
+{
+	return canvas_data ? canvas_data->normal_texture : Ref<Texture2D>();
+}
+
+void Texture2D::set_specular_texture(const Ref<Texture2D>& p_specular)
+{
+	ERR_FAIL_COND(p_specular == this);
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->specular_texture == p_specular) {
+		return;
+	}
+	cd->specular_texture = p_specular;
+	RID tex_rid = cd->specular_texture.is_valid() ? cd->specular_texture->get_rid() : RID();
+	Renderer::canvas_texture_set_channel(
+		cd->canvas_texture, RSE::CANVAS_TEXTURE_CHANNEL_SPECULAR, tex_rid);
+	emit_changed();
+}
+
+Ref<Texture2D> Texture2D::get_specular_texture() const
+{
+	return canvas_data ? canvas_data->specular_texture : Ref<Texture2D>();
+}
+
+void Texture2D::set_specular_color(const Color& p_color)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->specular == p_color) {
+		return;
+	}
+	cd->specular = p_color;
+	Renderer::canvas_texture_set_shading_parameters(cd->canvas_texture, cd->specular, cd->shininess);
+	emit_changed();
+}
+
+Color Texture2D::get_specular_color() const
+{
+	return canvas_data ? canvas_data->specular : Color(1, 1, 1, 1);
+}
+
+void Texture2D::set_specular_shininess(real_t p_shininess)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->shininess == p_shininess) {
+		return;
+	}
+	cd->shininess = p_shininess;
+	Renderer::canvas_texture_set_shading_parameters(cd->canvas_texture, cd->specular, cd->shininess);
+	emit_changed();
+}
+
+real_t Texture2D::get_specular_shininess() const
+{
+	return canvas_data ? canvas_data->shininess : real_t(1.0);
+}
+
+void Texture2D::set_texture_filter(TextureFilter p_filter)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->texture_filter == p_filter) {
+		return;
+	}
+	cd->texture_filter = p_filter;
+	Renderer::canvas_texture_set_texture_filter(
+		cd->canvas_texture, RSE::CanvasItemTextureFilter(p_filter));
+	emit_changed();
+}
+
+Texture2D::TextureFilter Texture2D::get_texture_filter() const
+{
+	return canvas_data ? canvas_data->texture_filter : TEXTURE_FILTER_PARENT_NODE;
+}
+
+void Texture2D::set_texture_repeat(TextureRepeat p_repeat)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->texture_repeat == p_repeat) {
+		return;
+	}
+	cd->texture_repeat = p_repeat;
+	Renderer::canvas_texture_set_texture_repeat(
+		cd->canvas_texture, RSE::CanvasItemTextureRepeat(p_repeat));
+	emit_changed();
+}
+
+Texture2D::TextureRepeat Texture2D::get_texture_repeat() const
+{
+	return canvas_data ? canvas_data->texture_repeat : TEXTURE_REPEAT_PARENT_NODE;
+}
+
+void Texture2D::set_mesh(const Ref<Mesh>& p_mesh)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->mesh == p_mesh) {
+		return;
+	}
+	cd->mesh = p_mesh;
+	emit_changed();
+}
+
+Ref<Mesh> Texture2D::get_mesh() const { return canvas_data ? canvas_data->mesh : Ref<Mesh>(); }
+
+void Texture2D::set_image_size(const Size2& p_size)
+{
+	CanvasTextureData* cd = _ensure_canvas_data();
+	Size2i new_size = p_size;
+	if (cd->image_size == new_size) {
+		return;
+	}
+	cd->image_size = new_size;
+	emit_changed();
+}
+
+Size2 Texture2D::get_image_size() const
+{
+	return canvas_data ? Size2(canvas_data->image_size) : Size2();
+}
+
+void Texture2D::set_base_texture(const Ref<Texture2D>& p_texture)
+{
+	ERR_FAIL_COND(p_texture == this);
+	CanvasTextureData* cd = _ensure_canvas_data();
+	if (cd->base_texture == p_texture) {
+		return;
+	}
+	cd->base_texture = p_texture;
+	emit_changed();
+}
+
+Ref<Texture2D> Texture2D::get_base_texture() const
+{
+	return canvas_data ? canvas_data->base_texture : Ref<Texture2D>();
 }
 
 // ---------------------------------------------------------------------------
@@ -1775,454 +2894,224 @@ void Texture3D::reload_from_file()
 }
 
 // ---------------------------------------------------------------------------
-// ExternalTexture
+// Texture2D — KIND_EXTERNAL
 // ---------------------------------------------------------------------------
 
-// External textures as defined by OES_EGL_image_external (GLES),
-// VK_ANDROID_external_memory_android_hardware_buffer (Vulkan), or live CameraServer feeds.
-class ExternalTexture final : public Texture2D
+void Texture2D::set_source_mode(SourceMode p_mode)
 {
-public:
-	enum SourceMode
-	{
-		SOURCE_EXTERNAL_BUFFER,
-		SOURCE_CAMERA_FEED,
-	};
-
-private:
-	SourceMode source_mode = SOURCE_EXTERNAL_BUFFER;
-	mutable RID texture;
-	mutable bool using_placeholder = false;
-	Size2 size = Size2(256, 256);
-	uint64_t external_buffer = 0;
-
-	int camera_feed_id = 0;
-	CameraServer::FeedImage which_feed = CameraServer::FEED_RGBA_IMAGE;
-
-	void _ensure_created() const;
-
-public:
-	void set_source_mode(SourceMode p_mode);
-	SourceMode get_source_mode() const { return source_mode; }
-
-	uint64_t get_external_texture_id() const;
-
-	virtual Size2 get_size() const override;
-	void set_size(const Size2& p_size);
-
-	void set_external_buffer_id(uint64_t p_external_buffer);
-
-	void set_camera_feed_id(int p_new_id);
-	int get_camera_feed_id() const;
-
-	void set_which_feed(CameraServer::FeedImage p_which);
-	CameraServer::FeedImage get_which_feed() const;
-
-	void set_camera_active(bool p_active);
-	bool get_camera_active() const;
-
-	virtual int get_width() const override;
-	virtual int get_height() const override;
-
-	virtual RID get_rid() const override;
-	virtual bool has_alpha() const override;
-
-	virtual Ref<Image> get_image() const override;
-
-	explicit ExternalTexture(SourceMode p_mode = SOURCE_EXTERNAL_BUFFER);
-	~ExternalTexture();
-};
-
-void ExternalTexture::set_source_mode(SourceMode p_mode)
-{
-	if (source_mode == p_mode) {
+	ExternalTextureData* ed = _ensure_external_data();
+	if (ed->source_mode == p_mode) {
 		return;
 	}
-	source_mode = p_mode;
-	if (source_mode == SOURCE_CAMERA_FEED) {
+	ed->source_mode = p_mode;
+	if (ed->source_mode == SOURCE_CAMERA_FEED) {
 		CameraServer::set_monitoring_feeds(true);
 	}
 	emit_changed();
 }
 
-uint64_t ExternalTexture::get_external_texture_id() const
+Texture2D::SourceMode Texture2D::get_source_mode() const
 {
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		return Renderer::texture_get_native_handle(get_rid());
-	}
-	_ensure_created();
-	return Renderer::texture_get_native_handle(texture);
+	return external_data ? external_data->source_mode : SOURCE_EXTERNAL_BUFFER;
 }
 
-void ExternalTexture::set_size(const Size2& p_size)
+uint64_t Texture2D::get_external_texture_id() const
 {
-	if (p_size.width > 0 && p_size.height > 0 && p_size != size) {
-		size = p_size;
-		if (source_mode == SOURCE_EXTERNAL_BUFFER) {
-			_ensure_created();
-			Renderer::texture_external_update(texture, size.width, size.height, external_buffer);
+	if (!external_data) {
+		return 0;
+	}
+	if (external_data->source_mode == SOURCE_CAMERA_FEED) {
+		return Renderer::texture_get_native_handle(get_rid());
+	}
+	_external_ensure_created();
+	return Renderer::texture_get_native_handle(external_data->texture);
+}
+
+void Texture2D::set_size(const Size2& p_size)
+{
+	ExternalTextureData* ed = _ensure_external_data();
+	if (p_size.width > 0 && p_size.height > 0 && p_size != ed->size) {
+		ed->size = p_size;
+		if (ed->source_mode == SOURCE_EXTERNAL_BUFFER) {
+			_external_ensure_created();
+			Renderer::texture_external_update(
+				ed->texture, ed->size.width, ed->size.height, ed->external_buffer);
 		}
 		emit_changed();
 	}
 }
 
-Size2 ExternalTexture::get_size() const
+void Texture2D::set_external_buffer_id(uint64_t p_external_buffer)
 {
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		return Size2(get_width(), get_height());
-	}
-	return size;
-}
-
-void ExternalTexture::set_external_buffer_id(uint64_t p_external_buffer)
-{
-	source_mode = SOURCE_EXTERNAL_BUFFER;
-	if (p_external_buffer != external_buffer) {
-		external_buffer = p_external_buffer;
-		_ensure_created();
-		Renderer::texture_external_update(texture, size.width, size.height, external_buffer);
+	ExternalTextureData* ed = _ensure_external_data();
+	ed->source_mode = SOURCE_EXTERNAL_BUFFER;
+	if (p_external_buffer != ed->external_buffer) {
+		ed->external_buffer = p_external_buffer;
+		_external_ensure_created();
+		Renderer::texture_external_update(
+			ed->texture, ed->size.width, ed->size.height, ed->external_buffer);
 	}
 }
 
-void ExternalTexture::set_camera_feed_id(int p_new_id)
+void Texture2D::set_camera_feed_id(int p_new_id)
 {
-	if (source_mode != SOURCE_CAMERA_FEED) {
-		source_mode = SOURCE_CAMERA_FEED;
+	ExternalTextureData* ed = _ensure_external_data();
+	if (ed->source_mode != SOURCE_CAMERA_FEED) {
+		ed->source_mode = SOURCE_CAMERA_FEED;
 		CameraServer::set_monitoring_feeds(true);
 	}
-	if (camera_feed_id != p_new_id) {
-		camera_feed_id = p_new_id;
+	if (ed->camera_feed_id != p_new_id) {
+		ed->camera_feed_id = p_new_id;
 		emit_changed();
 	}
 }
 
-int ExternalTexture::get_camera_feed_id() const { return camera_feed_id; }
-
-void ExternalTexture::set_which_feed(CameraServer::FeedImage p_which)
+int Texture2D::get_camera_feed_id() const
 {
-	if (source_mode != SOURCE_CAMERA_FEED) {
-		source_mode = SOURCE_CAMERA_FEED;
+	return external_data ? external_data->camera_feed_id : 0;
+}
+
+void Texture2D::set_which_feed(int p_which)
+{
+	ExternalTextureData* ed = _ensure_external_data();
+	if (ed->source_mode != SOURCE_CAMERA_FEED) {
+		ed->source_mode = SOURCE_CAMERA_FEED;
 		CameraServer::set_monitoring_feeds(true);
 	}
-	if (which_feed != p_which) {
-		which_feed = p_which;
+	CameraServer::FeedImage which = CameraServer::FeedImage(p_which);
+	if (ed->which_feed != which) {
+		ed->which_feed = which;
 		emit_changed();
 	}
 }
 
-CameraServer::FeedImage ExternalTexture::get_which_feed() const { return which_feed; }
-
-void ExternalTexture::set_camera_active(bool p_active)
+int Texture2D::get_which_feed() const
 {
-	if (source_mode != SOURCE_CAMERA_FEED) {
-		source_mode = SOURCE_CAMERA_FEED;
+	return external_data ? int(external_data->which_feed) : 0;
+}
+
+void Texture2D::set_camera_active(bool p_active)
+{
+	ExternalTextureData* ed = _ensure_external_data();
+	if (ed->source_mode != SOURCE_CAMERA_FEED) {
+		ed->source_mode = SOURCE_CAMERA_FEED;
 		CameraServer::set_monitoring_feeds(true);
 	}
-	Ref<CameraFeed> feed = CameraServer::get_feed_by_id(camera_feed_id);
+	Ref<CameraFeed> feed = CameraServer::get_feed_by_id(ed->camera_feed_id);
 	if (feed.is_valid()) {
 		feed->set_active(p_active);
 		emit_changed();
 	}
 }
 
-bool ExternalTexture::get_camera_active() const
+bool Texture2D::get_camera_active() const
 {
-	Ref<CameraFeed> feed = CameraServer::get_feed_by_id(camera_feed_id);
-	if (feed.is_valid()) {
-		return feed->is_active();
+	if (!external_data) {
+		return false;
 	}
-	return false;
+	Ref<CameraFeed> feed = CameraServer::get_feed_by_id(external_data->camera_feed_id);
+	return feed.is_valid() ? feed->is_active() : false;
 }
 
-int ExternalTexture::get_width() const
+void Texture2D::_external_ensure_created() const
 {
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		Ref<CameraFeed> feed = CameraServer::get_feed_by_id(camera_feed_id);
-		if (feed.is_valid()) {
-			return feed->get_base_width();
-		}
-		return 0;
+	if (!external_data) {
+		return;
 	}
-	return size.width;
-}
-
-int ExternalTexture::get_height() const
-{
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		Ref<CameraFeed> feed = CameraServer::get_feed_by_id(camera_feed_id);
-		if (feed.is_valid()) {
-			return feed->get_base_height();
-		}
-		return 0;
-	}
-	return size.height;
-}
-
-bool ExternalTexture::has_alpha() const { return false; }
-
-RID ExternalTexture::get_rid() const
-{
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		Ref<CameraFeed> feed = CameraServer::get_feed_by_id(camera_feed_id);
-		if (feed.is_valid()) {
-			return feed->get_texture(which_feed);
-		}
-		if (!texture.is_valid()) {
-			texture = Renderer::texture_2d_placeholder_create();
-			using_placeholder = true;
-		}
-		return texture;
-	}
-
-	if (!texture.is_valid()) {
-		texture = Renderer::texture_2d_placeholder_create();
-		using_placeholder = true;
-	}
-	return texture;
-}
-
-Ref<Image> ExternalTexture::get_image() const
-{
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		return Renderer::texture_2d_get(get_rid());
-	}
-	return Texture2D::get_image();
-}
-
-void ExternalTexture::_ensure_created() const
-{
-	if (texture.is_valid() && !using_placeholder) {
+	if (external_data->texture.is_valid() && !external_data->using_placeholder) {
 		return;
 	}
 
-	RID new_texture = Renderer::texture_external_create(size.width, size.height);
-	if (using_placeholder) {
-		DEV_ASSERT(texture.is_valid());
-		Renderer::texture_replace(texture, new_texture);
-		using_placeholder = false;
+	RID new_texture = Renderer::texture_external_create(
+		external_data->size.width, external_data->size.height);
+	if (external_data->using_placeholder) {
+		DEV_ASSERT(external_data->texture.is_valid());
+		Renderer::texture_replace(external_data->texture, new_texture);
+		external_data->using_placeholder = false;
 	}
 	else {
-		texture = new_texture;
-	}
-}
-
-ExternalTexture::ExternalTexture(SourceMode p_mode) : source_mode(p_mode)
-{
-	if (source_mode == SOURCE_CAMERA_FEED) {
-		CameraServer::set_monitoring_feeds(true);
-	}
-}
-
-ExternalTexture::~ExternalTexture()
-{
-	if (texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(texture);
+		external_data->texture = new_texture;
 	}
 }
 
 // ---------------------------------------------------------------------------
-// DrawableTexture2D
+// Texture2D — KIND_DRAWABLE
 // ---------------------------------------------------------------------------
 
-class Material;
-
-class DrawableTexture2D final : public Texture2D
+void Texture2D::_drawable_initialize()
 {
-public:
-	enum DrawableFormat
-	{
-		DRAWABLE_FORMAT_RGBA8,
-		DRAWABLE_FORMAT_RGBA8_SRGB,
-		DRAWABLE_FORMAT_RGBAH,
-		DRAWABLE_FORMAT_RGBAF,
-	};
-
-private:
-	mutable RID texture;
-	int width = 64;
-	int height = 64;
-	bool mipmaps = false;
-	DrawableFormat format = DRAWABLE_FORMAT_RGBA8;
-
-	Color base_color = Color(1, 1, 1, 1);
-
-	RID default_material;
-
-	void _initialize();
-
-protected:
-
-public:
-	int get_width() const override;
-	int get_height() const override;
-
-	void set_drawable_format(DrawableFormat p_format);
-	DrawableFormat get_drawable_format() const;
-	void set_use_mipmaps(bool p_mipmaps);
-	bool get_use_mipmaps() const;
-
-	virtual Image::Format get_format() const override;
-	virtual RID get_rid() const override;
-
-	virtual void draw(RID p_canvas_item, const Point2& p_pos,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const override;
-	virtual void draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile = false,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const override;
-	virtual void draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
-		bool p_clip_uv = true) const override;
-
-	void setup(int p_width, int p_height, DrawableFormat p_format,
-		const Color& p_modulate = Color(1, 1, 1, 1), bool p_use_mipmaps = false);
-
-	void blit_rect(const Rect2i p_rect, const Ref<Texture2D>& p_source,
-		const Color& p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0,
-		const Ref<Material>& p_material = Ref<Material>());
-
-	virtual Ref<Image> get_image() const override;
-
-	void generate_mipmaps();
-
-	DrawableTexture2D();
-	~DrawableTexture2D();
-};
-
-DrawableTexture2D::DrawableTexture2D()
-{
-	default_material = Renderer::texture_drawable_get_default_material();
-}
-
-DrawableTexture2D::~DrawableTexture2D()
-{
-	if (texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(texture);
-	}
-}
-
-// Initialize Texture Resource with a call to rendering server. Overwrite existing.
-void DrawableTexture2D::_initialize()
-{
-	if (texture.is_valid()) {
-		RID new_texture = Renderer::texture_drawable_create(
-			width, height, (RSE::TextureDrawableFormat)format, base_color, mipmaps);
-		Renderer::texture_replace(texture, new_texture);
+	DrawableTexture2DData* dd = _ensure_drawable_data();
+	if (dd->texture.is_valid()) {
+		RID new_texture = Renderer::texture_drawable_create(dd->width, dd->height,
+			(RSE::TextureDrawableFormat)dd->format, dd->base_color, dd->mipmaps);
+		Renderer::texture_replace(dd->texture, new_texture);
 	}
 	else {
-		texture = Renderer::texture_drawable_create(
-			width, height, (RSE::TextureDrawableFormat)format, base_color, mipmaps);
+		dd->texture = Renderer::texture_drawable_create(dd->width, dd->height,
+			(RSE::TextureDrawableFormat)dd->format, dd->base_color, dd->mipmaps);
 	}
 }
 
-int DrawableTexture2D::get_width() const { return width; }
-
-int DrawableTexture2D::get_height() const { return height; }
-
-DrawableTexture2D::DrawableFormat DrawableTexture2D::get_drawable_format() const { return format; }
-
-Image::Format DrawableTexture2D::get_format() const
+void Texture2D::set_drawable_format(DrawableFormat p_format)
 {
-	switch (format) {
-	case DRAWABLE_FORMAT_RGBA8:
-		return Image::FORMAT_RGBA8;
-	case DRAWABLE_FORMAT_RGBA8_SRGB:
-		return Image::FORMAT_RGBA8;
-	case DRAWABLE_FORMAT_RGBAH:
-		return Image::FORMAT_RGBAH;
-	case DRAWABLE_FORMAT_RGBAF:
-		return Image::FORMAT_RGBAF;
-	default:
-		return Image::FORMAT_RGBA8;
-	}
+	DrawableTexture2DData* dd = _ensure_drawable_data();
+	dd->format = p_format;
 }
 
-bool DrawableTexture2D::get_use_mipmaps() const { return mipmaps; }
-
-RID DrawableTexture2D::get_rid() const
+Texture2D::DrawableFormat Texture2D::get_drawable_format() const
 {
-	if (texture.is_null()) {
-		// We are in trouble, create something temporary.
-		// 4, 4, false, Image::FORMAT_RGBA8
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-	return texture;
+	return drawable_data ? drawable_data->format : DRAWABLE_FORMAT_RGBA8;
 }
 
-void DrawableTexture2D::draw(
-	RID p_canvas_item, const Point2& p_pos, const Color& p_modulate, bool p_transpose) const
+void Texture2D::set_use_mipmaps(bool p_mipmaps)
 {
-	if ((width | height) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, Rect2(p_pos, Size2(width, height)), texture, false, p_modulate, p_transpose);
+	DrawableTexture2DData* dd = _ensure_drawable_data();
+	dd->mipmaps = p_mipmaps;
 }
 
-void DrawableTexture2D::draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile,
-	const Color& p_modulate, bool p_transpose) const
+bool Texture2D::get_use_mipmaps() const { return drawable_data ? drawable_data->mipmaps : false; }
+
+void Texture2D::setup(int p_width, int p_height, DrawableFormat p_format, const Color& p_modulate,
+	bool p_use_mipmaps)
 {
-	if ((width | height) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, p_rect, texture, p_tile, p_modulate, p_transpose);
+	ERR_FAIL_COND(p_width <= 0 || p_height <= 0);
+	DrawableTexture2DData* dd = _ensure_drawable_data();
+	dd->width = p_width;
+	dd->height = p_height;
+	dd->format = p_format;
+	dd->base_color = p_modulate;
+	dd->mipmaps = p_use_mipmaps;
+	_drawable_initialize();
 }
 
-void DrawableTexture2D::draw_rect_region(RID p_canvas_item, const Rect2& p_rect,
-	const Rect2& p_src_rect, const Color& p_modulate, bool p_transpose, bool p_clip_uv) const
+void Texture2D::blit_rect(const Rect2i p_rect, const Ref<Texture2D>& p_source,
+	const Color& p_modulate, int p_mipmap)
 {
-	if ((width | height) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect_region(
-		p_canvas_item, p_rect, texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
+	_ensure_drawable_data();
 }
 
-Ref<Image> DrawableTexture2D::get_image() const
+void Texture2D::blit_rect(const Rect2i p_rect, const Ref<Texture2D>& p_source,
+	const Color& p_modulate, int p_mipmap, const Ref<Material>& p_material)
 {
-	if (texture.is_valid()) {
-		return Renderer::texture_2d_get(texture);
-	}
-	else {
-		return Ref<Image>();
-	}
+	_ensure_drawable_data();
 }
 
-void DrawableTexture2D::generate_mipmaps()
+void Texture2D::generate_mipmaps()
 {
-	if (texture.is_valid()) {
-		Renderer::texture_drawable_generate_mipmaps(texture);
+	if (drawable_data && drawable_data->texture.is_valid()) {
+		Renderer::texture_drawable_generate_mipmaps(drawable_data->texture);
 	}
 }
 
 // ---------------------------------------------------------------------------
-// CurveTexture
+// Texture2D — KIND_CURVE
 // ---------------------------------------------------------------------------
 
-CurveTexture::CurveTexture(TextureMode p_mode) :
-	texture_mode(p_mode), _current_texture_mode(p_mode)
+void Texture2D::ensure_default_setup(float p_min, float p_max)
 {
-}
-
-void CurveTexture::set_width(int p_width)
-{
-	ERR_FAIL_COND(p_width < 32 || p_width > 4096);
-
-	if (_width == p_width) {
-		return;
-	}
-
-	_width = p_width;
-	_update();
-}
-
-int CurveTexture::get_width() const { return _width; }
-
-void CurveTexture::ensure_default_setup(float p_min, float p_max)
-{
-	if (texture_mode == TEXTURE_MODE_XYZ) {
-		if (_curve_x.is_null()) {
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->texture_mode == TEXTURE_MODE_XYZ) {
+		if (cd->_curve_x.is_null()) {
 			Ref<Curve> curve = Ref<Curve>(memnew(Curve));
 			curve->add_point(Vector2(0, 1));
 			curve->add_point(Vector2(1, 1));
@@ -2230,7 +3119,7 @@ void CurveTexture::ensure_default_setup(float p_min, float p_max)
 			curve->set_max_value(p_max);
 			set_curve_x(curve);
 		}
-		if (_curve_y.is_null()) {
+		if (cd->_curve_y.is_null()) {
 			Ref<Curve> curve = Ref<Curve>(memnew(Curve));
 			curve->add_point(Vector2(0, 1));
 			curve->add_point(Vector2(1, 1));
@@ -2238,7 +3127,7 @@ void CurveTexture::ensure_default_setup(float p_min, float p_max)
 			curve->set_max_value(p_max);
 			set_curve_y(curve);
 		}
-		if (_curve_z.is_null()) {
+		if (cd->_curve_z.is_null()) {
 			Ref<Curve> curve = Ref<Curve>(memnew(Curve));
 			curve->add_point(Vector2(0, 1));
 			curve->add_point(Vector2(1, 1));
@@ -2247,7 +3136,7 @@ void CurveTexture::ensure_default_setup(float p_min, float p_max)
 			set_curve_z(curve);
 		}
 	}
-	else if (_curve.is_null()) {
+	else if (cd->_curve.is_null()) {
 		Ref<Curve> curve = Ref<Curve>(memnew(Curve));
 		curve->add_point(Vector2(0, 1));
 		curve->add_point(Vector2(1, 1));
@@ -2257,125 +3146,143 @@ void CurveTexture::ensure_default_setup(float p_min, float p_max)
 	}
 }
 
-void CurveTexture::set_curve(Ref<Curve> p_curve)
+void Texture2D::set_curve(Ref<Curve> p_curve)
 {
-	if (_curve != p_curve) {
-		_curve = p_curve;
-		_update();
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->_curve != p_curve) {
+		cd->_curve = p_curve;
+		_curve_update();
 	}
 }
 
-Ref<Curve> CurveTexture::get_curve() const { return _curve; }
+Ref<Curve> Texture2D::get_curve() const { return curve_data ? curve_data->_curve : Ref<Curve>(); }
 
-void CurveTexture::set_curve_x(Ref<Curve> p_curve)
+void Texture2D::set_curve_x(Ref<Curve> p_curve)
 {
-	if (_curve_x == p_curve && texture_mode == TEXTURE_MODE_XYZ) {
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->_curve_x == p_curve && cd->texture_mode == TEXTURE_MODE_XYZ) {
 		return;
 	}
-	_curve_x = p_curve;
-	texture_mode = TEXTURE_MODE_XYZ;
-	_update();
+	cd->_curve_x = p_curve;
+	cd->texture_mode = TEXTURE_MODE_XYZ;
+	_curve_update();
 }
 
-Ref<Curve> CurveTexture::get_curve_x() const { return _curve_x; }
-
-void CurveTexture::set_curve_y(Ref<Curve> p_curve)
+Ref<Curve> Texture2D::get_curve_x() const
 {
-	if (_curve_y == p_curve && texture_mode == TEXTURE_MODE_XYZ) {
+	return curve_data ? curve_data->_curve_x : Ref<Curve>();
+}
+
+void Texture2D::set_curve_y(Ref<Curve> p_curve)
+{
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->_curve_y == p_curve && cd->texture_mode == TEXTURE_MODE_XYZ) {
 		return;
 	}
-	_curve_y = p_curve;
-	texture_mode = TEXTURE_MODE_XYZ;
-	_update();
+	cd->_curve_y = p_curve;
+	cd->texture_mode = TEXTURE_MODE_XYZ;
+	_curve_update();
 }
 
-Ref<Curve> CurveTexture::get_curve_y() const { return _curve_y; }
-
-void CurveTexture::set_curve_z(Ref<Curve> p_curve)
+Ref<Curve> Texture2D::get_curve_y() const
 {
-	if (_curve_z == p_curve && texture_mode == TEXTURE_MODE_XYZ) {
+	return curve_data ? curve_data->_curve_y : Ref<Curve>();
+}
+
+void Texture2D::set_curve_z(Ref<Curve> p_curve)
+{
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->_curve_z == p_curve && cd->texture_mode == TEXTURE_MODE_XYZ) {
 		return;
 	}
-	_curve_z = p_curve;
-	texture_mode = TEXTURE_MODE_XYZ;
-	_update();
+	cd->_curve_z = p_curve;
+	cd->texture_mode = TEXTURE_MODE_XYZ;
+	_curve_update();
 }
 
-Ref<Curve> CurveTexture::get_curve_z() const { return _curve_z; }
+Ref<Curve> Texture2D::get_curve_z() const
+{
+	return curve_data ? curve_data->_curve_z : Ref<Curve>();
+}
 
-void CurveTexture::set_texture_mode(TextureMode p_mode)
+void Texture2D::set_texture_mode(TextureMode p_mode)
 {
 	ERR_FAIL_COND(p_mode < TEXTURE_MODE_RGB || p_mode > TEXTURE_MODE_XYZ);
-	if (texture_mode == p_mode) {
+	CurveTextureData* cd = _ensure_curve_data();
+	if (cd->texture_mode == p_mode) {
 		return;
 	}
-	texture_mode = p_mode;
-	_update();
+	cd->texture_mode = p_mode;
+	_curve_update();
 }
 
-CurveTexture::TextureMode CurveTexture::get_texture_mode() const { return texture_mode; }
-
-void CurveTexture::_update()
+Texture2D::TextureMode Texture2D::get_texture_mode() const
 {
+	return curve_data ? curve_data->texture_mode : TEXTURE_MODE_RGB;
+}
+
+void Texture2D::_curve_update()
+{
+	CurveTextureData* cd = _ensure_curve_data();
 	if (!Renderer::is_initialized()) {
 		emit_changed();
 		return;
 	}
 
-	const int channels = (texture_mode == TEXTURE_MODE_RED) ? 1 : 3;
+	const int channels = (cd->texture_mode == TEXTURE_MODE_RED) ? 1 : 3;
 	Vector<uint8_t> data;
-	data.resize(_width * sizeof(float) * channels);
+	data.resize(cd->_width * sizeof(float) * channels);
 
 	{
 		uint8_t* wd8 = data.ptrw();
 		float* wd = reinterpret_cast<float*>(wd8);
 
-		if (texture_mode == TEXTURE_MODE_XYZ) {
-			if (_curve_x.is_valid()) {
-				Curve& curve_x = *_curve_x;
-				for (int i = 0; i < _width; ++i) {
-					float t = i / static_cast<float>(_width);
+		if (cd->texture_mode == TEXTURE_MODE_XYZ) {
+			if (cd->_curve_x.is_valid()) {
+				Curve& curve_x = *cd->_curve_x;
+				for (int i = 0; i < cd->_width; ++i) {
+					float t = i / static_cast<float>(cd->_width);
 					wd[i * 3 + 0] = curve_x.sample_baked(t);
 				}
 			}
 			else {
-				for (int i = 0; i < _width; ++i) {
+				for (int i = 0; i < cd->_width; ++i) {
 					wd[i * 3 + 0] = 0.0f;
 				}
 			}
 
-			if (_curve_y.is_valid()) {
-				Curve& curve_y = *_curve_y;
-				for (int i = 0; i < _width; ++i) {
-					float t = i / static_cast<float>(_width);
+			if (cd->_curve_y.is_valid()) {
+				Curve& curve_y = *cd->_curve_y;
+				for (int i = 0; i < cd->_width; ++i) {
+					float t = i / static_cast<float>(cd->_width);
 					wd[i * 3 + 1] = curve_y.sample_baked(t);
 				}
 			}
 			else {
-				for (int i = 0; i < _width; ++i) {
+				for (int i = 0; i < cd->_width; ++i) {
 					wd[i * 3 + 1] = 0.0f;
 				}
 			}
 
-			if (_curve_z.is_valid()) {
-				Curve& curve_z = *_curve_z;
-				for (int i = 0; i < _width; ++i) {
-					float t = i / static_cast<float>(_width);
+			if (cd->_curve_z.is_valid()) {
+				Curve& curve_z = *cd->_curve_z;
+				for (int i = 0; i < cd->_width; ++i) {
+					float t = i / static_cast<float>(cd->_width);
 					wd[i * 3 + 2] = curve_z.sample_baked(t);
 				}
 			}
 			else {
-				for (int i = 0; i < _width; ++i) {
+				for (int i = 0; i < cd->_width; ++i) {
 					wd[i * 3 + 2] = 0.0f;
 				}
 			}
 		}
-		else if (_curve.is_valid()) {
-			Curve& curve = *_curve;
-			for (int i = 0; i < _width; ++i) {
-				float t = i / static_cast<float>(_width);
+		else if (cd->_curve.is_valid()) {
+			Curve& curve = *cd->_curve;
+			for (int i = 0; i < cd->_width; ++i) {
+				float t = i / static_cast<float>(cd->_width);
 				float v = curve.sample_baked(t);
-				if (texture_mode == TEXTURE_MODE_RGB) {
+				if (cd->texture_mode == TEXTURE_MODE_RGB) {
 					wd[i * 3 + 0] = v;
 					wd[i * 3 + 1] = v;
 					wd[i * 3 + 2] = v;
@@ -2386,106 +3293,83 @@ void CurveTexture::_update()
 			}
 		}
 		else {
-			for (int i = 0; i < _width * channels; ++i) {
+			for (int i = 0; i < cd->_width * channels; ++i) {
 				wd[i] = 0.0f;
 			}
 		}
 	}
 
 	const Image::Format new_format =
-		(texture_mode == TEXTURE_MODE_RED) ? Image::FORMAT_RF : Image::FORMAT_RGBF;
+		(cd->texture_mode == TEXTURE_MODE_RED) ? Image::FORMAT_RF : Image::FORMAT_RGBF;
 	const Image::Format old_format =
-		(_current_texture_mode == TEXTURE_MODE_RED) ? Image::FORMAT_RF : Image::FORMAT_RGBF;
+		(cd->_current_texture_mode == TEXTURE_MODE_RED) ? Image::FORMAT_RF : Image::FORMAT_RGBF;
 
-	Ref<Image> image = memnew(Image(_width, 1, false, new_format, data));
+	Ref<Image> image = memnew(Image(cd->_width, 1, false, new_format, data));
 
-	if (_texture.is_valid()) {
-		if (old_format != new_format || _current_width != _width) {
+	if (cd->_texture.is_valid()) {
+		if (old_format != new_format || cd->_current_width != cd->_width) {
 			RID new_texture = Renderer::texture_2d_create(image);
-			Renderer::texture_replace(_texture, new_texture);
+			Renderer::texture_replace(cd->_texture, new_texture);
 		}
 		else {
-			Renderer::texture_2d_update(_texture, image);
+			Renderer::texture_2d_update(cd->_texture, image);
 		}
 	}
 	else {
-		_texture = Renderer::texture_2d_create(image);
+		cd->_texture = Renderer::texture_2d_create(image);
 	}
-	_current_texture_mode = texture_mode;
-	_current_width = _width;
+	cd->_current_texture_mode = cd->texture_mode;
+	cd->_current_width = cd->_width;
 
 	emit_changed();
 }
 
-RID CurveTexture::get_rid() const
-{
-	if (!_texture.is_valid() && Renderer::is_initialized()) {
-		if (_curve.is_valid() || _curve_x.is_valid() || _curve_y.is_valid() || _curve_z.is_valid()) {
-			const_cast<CurveTexture*>(this)->_update();
-		}
-		if (!_texture.is_valid()) {
-			_texture = Renderer::texture_2d_placeholder_create();
-		}
-	}
-	return _texture;
-}
-
-CurveTexture::~CurveTexture()
-{
-	if (_texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(_texture);
-	}
-}
-
 // ---------------------------------------------------------------------------
-// GradientTexture2D
+// Texture2D — KIND_GRADIENT
 // ---------------------------------------------------------------------------
 
-GradientTexture2D::GradientTexture2D(bool p_1d) : is_1d(p_1d)
+void Texture2D::set_gradient(Ref<Gradient> p_gradient)
 {
-	if (is_1d) {
-		width = 256;
-		height = 1;
-	}
-	_queue_update();
-}
-
-GradientTexture2D::~GradientTexture2D()
-{
-	if (texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(texture);
-	}
-}
-
-void GradientTexture2D::set_gradient(Ref<Gradient> p_gradient)
-{
-	if (gradient == p_gradient) {
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	if (gd->gradient == p_gradient) {
 		return;
 	}
-	gradient = p_gradient;
-	_queue_update();
+	gd->gradient = p_gradient;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-Ref<Gradient> GradientTexture2D::get_gradient() const { return gradient; }
-
-void GradientTexture2D::_queue_update() { update_pending = true; }
-
-void GradientTexture2D::_update() const
+Ref<Gradient> Texture2D::get_gradient() const
 {
-	update_pending = false;
+	return gradient_data ? gradient_data->gradient : Ref<Gradient>();
+}
 
-	if (gradient.is_null() || !Renderer::is_initialized()) {
+bool Texture2D::is_1d_texture() const { return gradient_data ? gradient_data->is_1d : false; }
+
+void Texture2D::_gradient_queue_update()
+{
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->update_pending = true;
+}
+
+void Texture2D::_gradient_update() const
+{
+	if (!gradient_data) {
+		return;
+	}
+	gradient_data->update_pending = false;
+
+	if (gradient_data->gradient.is_null() || !Renderer::is_initialized()) {
 		return;
 	}
 
+	const int width = gradient_data->width;
+	const int height = gradient_data->height;
 	Ref<Image> image;
-	if (is_1d) {
-		if (use_hdr) {
+	if (gradient_data->is_1d) {
+		if (gradient_data->use_hdr) {
 			image.instantiate(width, 1, false, Image::FORMAT_RGBAF);
-			Gradient& g = *gradient;
+			Gradient& g = *gradient_data->gradient;
 			for (int i = 0; i < width; i++) {
 				float ofs = (width > 1) ? float(i) / (width - 1) : 0.0f;
 				image->set_pixel(i, 0, g.get_color_at_offset(ofs));
@@ -2496,7 +3380,7 @@ void GradientTexture2D::_update() const
 			data.resize(width * 4);
 			{
 				uint8_t* wd8 = data.ptrw();
-				Gradient& g = *gradient;
+				Gradient& g = *gradient_data->gradient;
 				for (int i = 0; i < width; i++) {
 					float ofs = (width > 1) ? float(i) / (width - 1) : 0.0f;
 					Color c = g.get_color_at_offset(ofs);
@@ -2511,15 +3395,16 @@ void GradientTexture2D::_update() const
 	}
 	else {
 		image.instantiate();
-		if (gradient->get_point_count() <= 1) {
-			image->initialize_data(
-				width, height, false, use_hdr ? Image::FORMAT_RGBAF : Image::FORMAT_RGBA8);
-			image->fill(
-				(gradient->get_point_count() == 1) ? gradient->get_color(0) : Color(0, 0, 0, 1));
+		if (gradient_data->gradient->get_point_count() <= 1) {
+			image->initialize_data(width, height, false,
+				gradient_data->use_hdr ? Image::FORMAT_RGBAF : Image::FORMAT_RGBA8);
+			image->fill((gradient_data->gradient->get_point_count() == 1)
+							? gradient_data->gradient->get_color(0)
+							: Color(0, 0, 0, 1));
 		}
-		else if (use_hdr) {
+		else if (gradient_data->use_hdr) {
 			image->initialize_data(width, height, false, Image::FORMAT_RGBAF);
-			Gradient& g = *gradient;
+			Gradient& g = *gradient_data->gradient;
 			for (int y = 0; y < height; y++) {
 				for (int x = 0; x < width; x++) {
 					float ofs = _get_gradient_offset_at(x, y);
@@ -2532,7 +3417,7 @@ void GradientTexture2D::_update() const
 			data.resize(width * height * 4);
 			{
 				uint8_t* wd8 = data.ptrw();
-				Gradient& g = *gradient;
+				Gradient& g = *gradient_data->gradient;
 				for (int y = 0; y < height; y++) {
 					for (int x = 0; x < width; x++) {
 						float ofs = _get_gradient_offset_at(x, y);
@@ -2549,30 +3434,32 @@ void GradientTexture2D::_update() const
 		}
 	}
 
-	if (texture.is_valid()) {
+	if (gradient_data->texture.is_valid()) {
 		RID new_texture = Renderer::texture_2d_create(image);
-		Renderer::texture_replace(texture, new_texture);
+		Renderer::texture_replace(gradient_data->texture, new_texture);
 	}
 	else {
-		texture = Renderer::texture_2d_create(image);
+		gradient_data->texture = Renderer::texture_2d_create(image);
 	}
-	Renderer::texture_set_path(texture, get_path());
+	Renderer::texture_set_path(gradient_data->texture, get_path());
 }
 
-float GradientTexture2D::_get_gradient_offset_at(int x, int y) const
+float Texture2D::_get_gradient_offset_at(int x, int y) const
 {
-	if (fill_to == fill_from) {
+	if (!gradient_data || gradient_data->fill_to == gradient_data->fill_from) {
 		return 0;
 	}
 	float ofs = 0;
 	Vector2 pos;
-	if (width > 1) {
-		pos.x = static_cast<float>(x) / (width - 1);
+	if (gradient_data->width > 1) {
+		pos.x = static_cast<float>(x) / (gradient_data->width - 1);
 	}
-	if (height > 1) {
-		pos.y = static_cast<float>(y) / (height - 1);
+	if (gradient_data->height > 1) {
+		pos.y = static_cast<float>(y) / (gradient_data->height - 1);
 	}
-	if (fill == Fill::FILL_LINEAR) {
+	const Vector2 fill_from = gradient_data->fill_from;
+	const Vector2 fill_to = gradient_data->fill_to;
+	if (gradient_data->fill == Fill::FILL_LINEAR) {
 		const Vector2 closest =
 			Geometry2D::get_closest_point_to_segment_uncapped(pos, fill_from, fill_to);
 		ofs = (closest - fill_from).length() / (fill_to - fill_from).length();
@@ -2580,27 +3467,27 @@ float GradientTexture2D::_get_gradient_offset_at(int x, int y) const
 			ofs *= -1;
 		}
 	}
-	else if (fill == Fill::FILL_RADIAL) {
+	else if (gradient_data->fill == Fill::FILL_RADIAL) {
 		ofs = (pos - fill_from).length() / (fill_to - fill_from).length();
 	}
-	else if (fill == Fill::FILL_SQUARE) {
+	else if (gradient_data->fill == Fill::FILL_SQUARE) {
 		ofs = MAX(Math::abs(pos.x - fill_from.x), Math::abs(pos.y - fill_from.y)) /
 			  MAX(Math::abs(fill_to.x - fill_from.x), Math::abs(fill_to.y - fill_from.y));
 	}
-	else if (fill == Fill::FILL_CONIC) {
+	else if (gradient_data->fill == Fill::FILL_CONIC) {
 		float rel_angle = (fill_to - fill_from).angle_to(pos - fill_from);
 		ofs = Math::fposmod((double)rel_angle, Math::TAU) / Math::TAU;
 	}
-	if (repeat == Repeat::REPEAT_NONE) {
+	if (gradient_data->repeat == Repeat::REPEAT_NONE) {
 		ofs = CLAMP(ofs, 0.0, 1.0);
 	}
-	else if (repeat == Repeat::REPEAT) {
+	else if (gradient_data->repeat == Repeat::REPEAT) {
 		ofs = Math::fmod(ofs, 1.0f);
 		if (ofs < 0) {
 			ofs = 1 + ofs;
 		}
 	}
-	else if (repeat == Repeat::REPEAT_MIRROR) {
+	else if (gradient_data->repeat == Repeat::REPEAT_MIRROR) {
 		ofs = Math::abs(ofs);
 		ofs = Math::fmod(ofs, 2.0f);
 		if (ofs > 1.0) {
@@ -2610,105 +3497,75 @@ float GradientTexture2D::_get_gradient_offset_at(int x, int y) const
 	return ofs;
 }
 
-void GradientTexture2D::set_width(int p_width)
+void Texture2D::set_use_hdr(bool p_enabled)
 {
-	ERR_FAIL_COND_MSG(
-		p_width <= 0 || p_width > 16384, "Texture dimensions have to be within 1 to 16384 range.");
-	width = p_width;
-	_queue_update();
-	emit_changed();
-}
-
-int GradientTexture2D::get_width() const { return width; }
-
-void GradientTexture2D::set_height(int p_height)
-{
-	ERR_FAIL_COND_MSG(p_height <= 0 || p_height > 16384,
-		"Texture dimensions have to be within 1 to 16384 range.");
-	if (is_1d) {
-		height = 1;
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	if (p_enabled == gd->use_hdr) {
 		return;
 	}
-	height = p_height;
-	_queue_update();
+	gd->use_hdr = p_enabled;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-int GradientTexture2D::get_height() const { return is_1d ? 1 : height; }
+bool Texture2D::is_using_hdr() const { return gradient_data ? gradient_data->use_hdr : false; }
 
-void GradientTexture2D::set_use_hdr(bool p_enabled)
+void Texture2D::set_fill_from(Vector2 p_fill_from)
 {
-	if (p_enabled == use_hdr) {
-		return;
-	}
-
-	use_hdr = p_enabled;
-	_queue_update();
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->fill_from = p_fill_from;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-bool GradientTexture2D::is_using_hdr() const { return use_hdr; }
-
-void GradientTexture2D::set_fill_from(Vector2 p_fill_from)
+Vector2 Texture2D::get_fill_from() const
 {
-	fill_from = p_fill_from;
-	_queue_update();
+	return gradient_data ? gradient_data->fill_from : Vector2();
+}
+
+void Texture2D::set_fill_to(Vector2 p_fill_to)
+{
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->fill_to = p_fill_to;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-Vector2 GradientTexture2D::get_fill_from() const { return fill_from; }
-
-void GradientTexture2D::set_fill_to(Vector2 p_fill_to)
+Vector2 Texture2D::get_fill_to() const
 {
-	fill_to = p_fill_to;
-	_queue_update();
+	return gradient_data ? gradient_data->fill_to : Vector2(1, 0);
+}
+
+void Texture2D::set_fill(Fill p_fill)
+{
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->fill = p_fill;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-Vector2 GradientTexture2D::get_fill_to() const { return fill_to; }
-
-void GradientTexture2D::set_fill(Fill p_fill)
+Texture2D::Fill Texture2D::get_fill() const
 {
-	fill = p_fill;
-	_queue_update();
+	return gradient_data ? gradient_data->fill : FILL_LINEAR;
+}
+
+void Texture2D::set_repeat(Repeat p_repeat)
+{
+	GradientTexture2DData* gd = _ensure_gradient_data();
+	gd->repeat = p_repeat;
+	_gradient_queue_update();
 	emit_changed();
 }
 
-GradientTexture2D::Fill GradientTexture2D::get_fill() const { return fill; }
-
-void GradientTexture2D::set_repeat(Repeat p_repeat)
+Texture2D::Repeat Texture2D::get_repeat() const
 {
-	repeat = p_repeat;
-	_queue_update();
-	emit_changed();
+	return gradient_data ? gradient_data->repeat : REPEAT_NONE;
 }
 
-GradientTexture2D::Repeat GradientTexture2D::get_repeat() const { return repeat; }
-
-RID GradientTexture2D::get_rid() const
+void Texture2D::update_now() const
 {
-	if (update_pending) {
-		_update();
-	}
-	if (!texture.is_valid() && Renderer::is_initialized()) {
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-	return texture;
-}
-
-Ref<Image> GradientTexture2D::get_image() const
-{
-	update_now();
-	if (!texture.is_valid()) {
-		return Ref<Image>();
-	}
-	return Renderer::texture_2d_get(texture);
-}
-
-void GradientTexture2D::update_now() const
-{
-	if (update_pending) {
-		_update();
+	if (gradient_data && gradient_data->update_pending) {
+		_gradient_update();
 	}
 }
 
@@ -3516,36 +4373,37 @@ void SpriteFrames::get_argument_options(
 	const String& p_function, int p_idx, List<String>* r_options) const {}
 
 // ---------------------------------------------------------------------------
-// CompressedTexture2D
+// Texture2D — KIND_COMPRESSED
 // ---------------------------------------------------------------------------
 
 static const char* compression_mode_names[7] = {
 	"Lossless", "Lossy", "Basis Universal", "S3TC", "ETC2", "BPTC", "ASTC"};
 
-static CompressedTexture2D::CompressionMode get_expected_compression_mode(Image::Format format)
+static Texture2D::CompressionMode get_expected_compression_mode(Image::Format format)
 {
 	if ((format >= Image::FORMAT_DXT1 && format <= Image::FORMAT_RGTC_RG) ||
 		format == Image::FORMAT_DXT5_RA_AS_RG) {
-		return CompressedTexture2D::COMPRESSION_MODE_S3TC;
+		return Texture2D::COMPRESSION_MODE_S3TC;
 	}
 	else if (format >= Image::FORMAT_ETC && format <= Image::FORMAT_ETC2_RA_AS_RG) {
-		return CompressedTexture2D::COMPRESSION_MODE_ETC2;
+		return Texture2D::COMPRESSION_MODE_ETC2;
 	}
 	else if (format >= Image::FORMAT_BPTC_RGBA && format <= Image::FORMAT_BPTC_RGBFU) {
-		return CompressedTexture2D::COMPRESSION_MODE_BPTC;
+		return Texture2D::COMPRESSION_MODE_BPTC;
 	}
 	else if ((format >= Image::FORMAT_ASTC_4x4 && format <= Image::FORMAT_ASTC_8x8_HDR) ||
 			 (format >= Image::FORMAT_ASTC_6x6 && format <= Image::FORMAT_ASTC_6x6_HDR)) {
-		return CompressedTexture2D::COMPRESSION_MODE_ASTC;
+		return Texture2D::COMPRESSION_MODE_ASTC;
 	}
-	ERR_FAIL_V(CompressedTexture2D::COMPRESSION_MODE_LOSSLESS);
+	ERR_FAIL_V(Texture2D::COMPRESSION_MODE_LOSSLESS);
 }
 
-Error CompressedTexture2D::_load_data(const String& p_path, int& r_width, int& r_height,
-	Ref<Image>& image, bool& r_request_3d, bool& r_request_normal, bool& r_request_roughness,
-	int& mipmap_limit, int p_size_limit)
+Error Texture2D::_load_data(const String& p_path, int& r_width, int& r_height, Ref<Image>& image,
+	bool& r_request_3d, bool& r_request_normal, bool& r_request_roughness, int& mipmap_limit,
+	int p_size_limit)
 {
-	alpha_cache.unref();
+	CompressedTexture2DData* cd = _ensure_compressed_data();
+	cd->alpha_cache.unref();
 
 	ERR_FAIL_COND_V(image.is_null(), ERR_INVALID_PARAMETER);
 
@@ -3596,73 +4454,62 @@ Error CompressedTexture2D::_load_data(const String& p_path, int& r_width, int& r
 	return OK;
 }
 
-void CompressedTexture2D::set_path(const String& p_path, bool p_take_over)
+void Texture2D::_requested_3d(void* p_ud)
 {
-	if (texture.is_valid()) {
-		Renderer::texture_set_path(texture, p_path);
-	}
-
-	Resource::set_path(p_path, p_take_over);
-}
-
-void CompressedTexture2D::_requested_3d(void* p_ud)
-{
-	CompressedTexture2D* ct = (CompressedTexture2D*)p_ud;
-	Ref<CompressedTexture2D> ctex(ct);
+	Texture2D* ct = (Texture2D*)p_ud;
+	Ref<Texture2D> ctex(ct);
 	ERR_FAIL_NULL(request_3d_callback);
 	request_3d_callback(ctex);
 }
 
-void CompressedTexture2D::_requested_roughness(
+void Texture2D::_requested_roughness(
 	void* p_ud, const String& p_normal_path, RSE::TextureDetectRoughnessChannel p_roughness_channel)
 {
-	CompressedTexture2D* ct = (CompressedTexture2D*)p_ud;
-	Ref<CompressedTexture2D> ctex(ct);
+	Texture2D* ct = (Texture2D*)p_ud;
+	Ref<Texture2D> ctex(ct);
 	ERR_FAIL_NULL(request_roughness_callback);
 	request_roughness_callback(ctex, p_normal_path, p_roughness_channel);
 }
 
-void CompressedTexture2D::_requested_normal(void* p_ud)
+void Texture2D::_requested_normal(void* p_ud)
 {
-	CompressedTexture2D* ct = (CompressedTexture2D*)p_ud;
-	Ref<CompressedTexture2D> ctex(ct);
+	Texture2D* ct = (Texture2D*)p_ud;
+	Ref<Texture2D> ctex(ct);
 	ERR_FAIL_NULL(request_normal_callback);
 	request_normal_callback(ctex);
 }
 
-CompressedTexture2D::TextureFormatRequestCallback CompressedTexture2D::request_3d_callback =
-	nullptr;
-CompressedTexture2D::TextureFormatRoughnessRequestCallback
-	CompressedTexture2D::request_roughness_callback = nullptr;
-CompressedTexture2D::TextureFormatRequestCallback CompressedTexture2D::request_normal_callback =
-	nullptr;
+Texture2D::TextureFormatRequestCallback Texture2D::request_3d_callback = nullptr;
+Texture2D::TextureFormatRoughnessRequestCallback Texture2D::request_roughness_callback = nullptr;
+Texture2D::TextureFormatRequestCallback Texture2D::request_normal_callback = nullptr;
 
-bool CompressedTexture2D::keep_all_compressed_buffers = false;
+bool Texture2D::keep_all_compressed_buffers = false;
 
-void CompressedTexture2D::_set_data(const Vector<uint8_t>& p_data)
+void Texture2D::_set_compressed_data(const Vector<uint8_t>& p_data)
 {
 	if (p_data.is_empty()) {
 		return; // nothing to do
 	}
 
+	CompressedTexture2DData* cd = _ensure_compressed_data();
 	const uint8_t* data = p_data.ptr();
 	uint32_t data_size = p_data.size();
 	ERR_FAIL_COND(data_size < 20);
-	is_portable = true;
-	compression_mode = CompressionMode(decode_uint16(data));
+	cd->is_portable = true;
+	cd->compression_mode = CompressionMode(decode_uint16(data));
 	PortableDataFormat data_format = PortableDataFormat(decode_uint16(data + 2));
-	format = Image::Format(decode_uint32(data + 4));
+	cd->format = Image::Format(decode_uint32(data + 4));
 	uint32_t mipmap_count = decode_uint32(data + 8);
-	w = int(decode_uint32(data + 12));
-	h = int(decode_uint32(data + 16));
-	mipmaps = mipmap_count > 1;
+	cd->w = int(decode_uint32(data + 12));
+	cd->h = int(decode_uint32(data + 16));
+	cd->mipmaps = mipmap_count > 1;
 
 	data += 20;
 	data_size -= 20;
 
 	Ref<Image> image;
 
-	switch (compression_mode) {
+	switch (cd->compression_mode) {
 	case COMPRESSION_MODE_LOSSLESS:
 	case COMPRESSION_MODE_LOSSY: {
 		ImageMemLoadFunc loader_func;
@@ -3678,7 +4525,7 @@ void CompressedTexture2D::_set_data(const Vector<uint8_t>& p_data)
 		else {
 			ERR_FAIL();
 		}
-		Vector<uint8_t> image_data;
+		Vector<uint8_t> img_data;
 
 		ERR_FAIL_COND(data_size < 4);
 		for (uint32_t i = 0; i < mipmap_count; i++) {
@@ -3689,63 +4536,73 @@ void CompressedTexture2D::_set_data(const Vector<uint8_t>& p_data)
 			Ref<Image> img = loader_func == nullptr ? memnew(Image(data, data_size))
 													: Ref<Image>(loader_func(data, data_size));
 			ERR_FAIL_COND(img->is_empty());
-			if (img->get_format() != format) { // May happen due to webp/png in the tiny mipmaps.
-				img->convert(format);
+			if (img->get_format() != cd->format) {
+				img->convert(cd->format);
 			}
-			image_data.append_array(img->get_data());
+			img_data.append_array(img->get_data());
 
 			data += mipsize;
 			data_size -= mipsize;
 		}
 
-		image.instantiate(w, h, mipmaps, format, image_data);
+		image.instantiate(cd->w, cd->h, cd->mipmaps, cd->format, img_data);
 	} break;
 	case COMPRESSION_MODE_BASIS_UNIVERSAL: {
 		ERR_FAIL_NULL(Image::basis_universal_unpacker_ptr);
 		image = Image::basis_universal_unpacker_ptr(data, data_size);
-		format = image->get_format();
+		cd->format = image->get_format();
 	} break;
 	case COMPRESSION_MODE_S3TC:
 	case COMPRESSION_MODE_ETC2:
 	case COMPRESSION_MODE_BPTC:
 	case COMPRESSION_MODE_ASTC: {
-		image.instantiate(w, h, mipmaps, format, p_data.slice(20));
+		image.instantiate(cd->w, cd->h, cd->mipmaps, cd->format, p_data.slice(20));
 	} break;
 	}
 	ERR_FAIL_COND(image.is_null());
 
-	if (texture.is_null()) {
-		texture = Renderer::texture_2d_create(image);
+	if (cd->texture.is_null()) {
+		cd->texture = Renderer::texture_2d_create(image);
 	}
 	else {
 		RID new_texture = Renderer::texture_2d_create(image);
-		Renderer::texture_replace(texture, new_texture);
+		Renderer::texture_replace(cd->texture, new_texture);
 	}
 
-	image_stored = true;
-	size_override = Size2(w, h);
-	Renderer::texture_set_size_override(texture, size_override.width, size_override.height);
-	alpha_cache.unref();
+	cd->image_stored = true;
+	cd->size_override = Size2(cd->w, cd->h);
+	Renderer::texture_set_size_override(
+		cd->texture, cd->size_override.width, cd->size_override.height);
+	cd->alpha_cache.unref();
 
-	if (keep_all_compressed_buffers || keep_compressed_buffer) {
-		compressed_buffer = p_data;
+	if (keep_all_compressed_buffers || cd->keep_compressed_buffer) {
+		cd->compressed_buffer = p_data;
 	}
 	else {
-		compressed_buffer.clear();
+		cd->compressed_buffer.clear();
 	}
 }
 
-Vector<uint8_t> CompressedTexture2D::_get_data() const { return compressed_buffer; }
-
-CompressedTexture2D::CompressionMode CompressedTexture2D::get_compression_mode() const
+Vector<uint8_t> Texture2D::_get_compressed_data() const
 {
-	return compression_mode;
+	return compressed_data ? compressed_data->compressed_buffer : Vector<uint8_t>();
 }
 
-void CompressedTexture2D::create_from_image(const Ref<Image>& p_image,
-	CompressionMode p_compression_mode, bool p_normal_map, float p_lossy_quality)
+bool Texture2D::is_portable_texture() const
+{
+	return compressed_data ? compressed_data->is_portable : false;
+}
+
+Texture2D::CompressionMode Texture2D::get_compression_mode() const
+{
+	return compressed_data ? compressed_data->compression_mode : COMPRESSION_MODE_LOSSLESS;
+}
+
+void Texture2D::create_from_image(const Ref<Image>& p_image, CompressionMode p_compression_mode,
+	bool p_normal_map, float p_lossy_quality)
 {
 	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty());
+	CompressedTexture2DData* cd = _ensure_compressed_data();
 
 	Vector<uint8_t> buffer;
 
@@ -3772,16 +4629,14 @@ void CompressedTexture2D::create_from_image(const Ref<Image>& p_image,
 					i ? p_image->get_image_from_mipmap(i) : p_image, p_lossy_quality);
 				encode_uint16(PORTABLE_DATA_FORMAT_WEBP, buffer.ptrw() + 2);
 			}
+			else if (use_webp) {
+				data = Image::webp_lossless_packer(
+					i ? p_image->get_image_from_mipmap(i) : p_image);
+				encode_uint16(PORTABLE_DATA_FORMAT_WEBP, buffer.ptrw() + 2);
+			}
 			else {
-				if (use_webp) {
-					data = Image::webp_lossless_packer(
-						i ? p_image->get_image_from_mipmap(i) : p_image);
-					encode_uint16(PORTABLE_DATA_FORMAT_WEBP, buffer.ptrw() + 2);
-				}
-				else {
-					data = Image::png_packer(i ? p_image->get_image_from_mipmap(i) : p_image);
-					encode_uint16(PORTABLE_DATA_FORMAT_PNG, buffer.ptrw() + 2);
-				}
+				data = Image::png_packer(i ? p_image->get_image_from_mipmap(i) : p_image);
+				encode_uint16(PORTABLE_DATA_FORMAT_PNG, buffer.ptrw() + 2);
 			}
 			int data_len = data.size();
 			buffer.resize(buffer.size() + 4);
@@ -3795,7 +4650,7 @@ void CompressedTexture2D::create_from_image(const Ref<Image>& p_image,
 		encode_uint16(PORTABLE_DATA_FORMAT_BASIS_UNIVERSAL, buffer.ptrw() + 2);
 		Image::UsedChannels uc = p_image->detect_used_channels(
 			p_normal_map ? Image::COMPRESS_SOURCE_NORMAL : Image::COMPRESS_SOURCE_GENERIC);
-		Vector<uint8_t> budata = Image::basis_universal_packer(p_image, uc, basisu_params);
+		Vector<uint8_t> budata = Image::basis_universal_packer(p_image, uc, cd->basisu_params);
 		buffer.append_array(budata);
 #else
 		ERR_FAIL_MSG("Basis Universal compression can only run in editor build.");
@@ -3821,176 +4676,45 @@ void CompressedTexture2D::create_from_image(const Ref<Image>& p_image,
 	} break;
 	}
 
-	_set_data(buffer);
+	_set_compressed_data(buffer);
 }
 
-void CompressedTexture2D::update(const Ref<Image>& p_image)
-{
-	ERR_FAIL_COND_MSG(p_image.is_null(), "Invalid image");
-	ERR_FAIL_COND_MSG(texture.is_null(), "Texture is not initialized.");
-	ERR_FAIL_COND_MSG(p_image->get_width() != w || p_image->get_height() != h,
-		"The new image dimensions must match the texture size.");
-	ERR_FAIL_COND_MSG(p_image->get_format() != format,
-		"The new image format must match the texture's image format.");
-	ERR_FAIL_COND_MSG(mipmaps != p_image->has_mipmaps(),
-		"The new image mipmaps configuration must match the texture's image mipmaps configuration");
-
-	Renderer::texture_2d_update(texture, p_image);
-	alpha_cache.unref();
-	image_stored = true;
-	emit_changed();
-}
-
-void CompressedTexture2D::set_size_override(const Size2& p_size)
-{
-	size_override = p_size;
-	if (p_size.width > 0) {
-		w = int(p_size.width);
-	}
-	if (p_size.height > 0) {
-		h = int(p_size.height);
-	}
-	Renderer::texture_set_size_override(texture, size_override.width, size_override.height);
-}
-
-Size2 CompressedTexture2D::get_size_override() const { return size_override; }
-
-void CompressedTexture2D::set_keep_all_compressed_buffers(bool p_keep)
+void Texture2D::set_keep_all_compressed_buffers(bool p_keep)
 {
 	keep_all_compressed_buffers = p_keep;
 }
 
-bool CompressedTexture2D::is_keeping_all_compressed_buffers()
-{
-	return keep_all_compressed_buffers;
-}
+bool Texture2D::is_keeping_all_compressed_buffers() { return keep_all_compressed_buffers; }
 
-void CompressedTexture2D::set_keep_compressed_buffer(bool p_keep)
+void Texture2D::set_keep_compressed_buffer(bool p_keep)
 {
-	keep_compressed_buffer = p_keep;
+	CompressedTexture2DData* cd = _ensure_compressed_data();
+	cd->keep_compressed_buffer = p_keep;
 	if (!p_keep) {
-		compressed_buffer.clear();
+		cd->compressed_buffer.clear();
 	}
 }
 
-bool CompressedTexture2D::is_keeping_compressed_buffer() const
+bool Texture2D::is_keeping_compressed_buffer() const
 {
-	return keep_compressed_buffer;
+	return compressed_data ? compressed_data->keep_compressed_buffer : false;
 }
 
-void CompressedTexture2D::set_basisu_compressor_params(
-	int p_uastc_level, float p_rdo_quality_loss)
+void Texture2D::set_basisu_compressor_params(int p_uastc_level, float p_rdo_quality_loss)
 {
-	basisu_params.first = p_uastc_level;
-	basisu_params.second = p_rdo_quality_loss;
+	CompressedTexture2DData* cd = _ensure_compressed_data();
+	cd->basisu_params.first = p_uastc_level;
+	cd->basisu_params.second = p_rdo_quality_loss;
 }
 
-Image::Format CompressedTexture2D::get_format() const { return format; }
-
-String CompressedTexture2D::get_load_path() const { return path_to_file; }
-
-int CompressedTexture2D::get_width() const { return w; }
-
-int CompressedTexture2D::get_height() const { return h; }
-
-RID CompressedTexture2D::get_rid() const
+String Texture2D::get_load_path() const
 {
-	if (!texture.is_valid()) {
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-	return texture;
+	return compressed_data ? compressed_data->path_to_file : String();
 }
 
-void CompressedTexture2D::draw(
-	RID p_canvas_item, const Point2& p_pos, const Color& p_modulate, bool p_transpose) const
+Error Texture2D::load(const String& p_path)
 {
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, Rect2(p_pos, Size2(w, h)), texture, false, p_modulate, p_transpose);
-}
-
-void CompressedTexture2D::draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile,
-	const Color& p_modulate, bool p_transpose) const
-{
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect(
-		p_canvas_item, p_rect, texture, p_tile, p_modulate, p_transpose);
-}
-
-void CompressedTexture2D::draw_rect_region(RID p_canvas_item, const Rect2& p_rect,
-	const Rect2& p_src_rect, const Color& p_modulate, bool p_transpose, bool p_clip_uv) const
-{
-	if ((w | h) == 0) {
-		return;
-	}
-	Renderer::canvas_item_add_texture_rect_region(
-		p_canvas_item, p_rect, texture, p_src_rect, p_modulate, p_transpose, p_clip_uv);
-}
-
-bool CompressedTexture2D::is_pixel_opaque(int p_x, int p_y) const
-{
-	if (alpha_cache.is_valid()) {
-		int aw = int(alpha_cache->get_size().width);
-		int ah = int(alpha_cache->get_size().height);
-		if (aw == 0 || ah == 0 || w == 0 || h == 0) {
-			return true;
-		}
-
-		int x = p_x * aw / w;
-		int y = p_y * ah / h;
-
-		x = CLAMP(x, 0, aw - 1);
-		y = CLAMP(y, 0, ah - 1);
-
-		return alpha_cache->get_bit(x, y);
-	}
-
-	return true;
-}
-
-bool CompressedTexture2D::has_alpha() const
-{
-	if (is_portable) {
-		return (format == Image::FORMAT_LA8 || format == Image::FORMAT_RGBA8);
-	}
-	return false;
-}
-
-Ref<Image> CompressedTexture2D::get_image() const
-{
-	if (is_portable && !image_stored) {
-		return Ref<Image>();
-	}
-	if (texture.is_valid()) {
-		return Renderer::texture_2d_get(texture);
-	}
-	else {
-		return Ref<Image>();
-	}
-}
-
-void CompressedTexture2D::reload_from_file()
-{
-	String path = get_path();
-	if (!path.is_resource_file()) {
-		return;
-	}
-
-	path = ResourceLoader::path_remap(path);   // remap for translation
-	path = ResourceLoader::import_remap(path); // remap for import
-	if (!path.is_resource_file()) {
-		return;
-	}
-
-	load(path);
-}
-
-Error CompressedTexture2D::load(const String& p_path)
-{
+	CompressedTexture2DData* cd = _ensure_compressed_data();
 	int lw, lh;
 	Ref<Image> image;
 	image.instantiate();
@@ -4000,45 +4724,45 @@ Error CompressedTexture2D::load(const String& p_path)
 	bool request_roughness = false;
 	int mipmap_limit = 0;
 
-	Error err = _load_data(p_path, lw, lh, image, request_3d, request_normal, request_roughness,
-		mipmap_limit);
+	Error err = _load_data(
+		p_path, lw, lh, image, request_3d, request_normal, request_roughness, mipmap_limit);
 	if (err != OK) {
 		return err;
 	}
 
-	path_to_file = p_path;
+	cd->path_to_file = p_path;
 
-	if (texture.is_valid()) {
+	if (cd->texture.is_valid()) {
 		RID new_texture = Renderer::texture_2d_create(image);
-		Renderer::texture_replace(texture, new_texture);
+		Renderer::texture_replace(cd->texture, new_texture);
 	}
 	else {
-		texture = Renderer::texture_2d_create(image);
+		cd->texture = Renderer::texture_2d_create(image);
 	}
 	if (lw || lh) {
-		Renderer::texture_set_size_override(texture, lw, lh);
+		Renderer::texture_set_size_override(cd->texture, lw, lh);
 	}
 
-	w = lw;
-	h = lh;
-	format = image->get_format();
-	mipmaps = image->has_mipmaps();
-	is_portable = false;
-	image_stored = true;
-	alpha_cache.unref();
+	cd->w = lw;
+	cd->h = lh;
+	cd->format = image->get_format();
+	cd->mipmaps = image->has_mipmaps();
+	cd->is_portable = false;
+	cd->image_stored = true;
+	cd->alpha_cache.unref();
 
 	if (get_path().is_empty()) {
-		Renderer::texture_set_path(texture, p_path);
+		Renderer::texture_set_path(cd->texture, p_path);
 	}
 	else {
-		Renderer::texture_set_path(texture, get_path());
+		Renderer::texture_set_path(cd->texture, get_path());
 	}
 
 	emit_changed();
 	return OK;
 }
 
-Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_size_limit)
+Ref<Image> Texture2D::load_image_from_file(Ref<FileAccess> f, int p_size_limit)
 {
 	uint32_t data_format = f->get_32();
 	uint32_t w = f->get_16();
@@ -4047,12 +4771,9 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_si
 	Image::Format format = Image::Format(f->get_32());
 
 	if (data_format == DATA_FORMAT_PNG || data_format == DATA_FORMAT_WEBP) {
-		// look for a PNG or WebP file inside
-
 		int sw = w;
 		int sh = h;
 
-		// mipmaps need to be read independently, they will be later combined
 		Vector<Ref<Image>> mipmap_images;
 		uint64_t total_size = 0;
 
@@ -4060,7 +4781,6 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_si
 			uint32_t size = f->get_32();
 
 			if (p_size_limit > 0 && i < (mipmaps - 1) && (sw > p_size_limit || sh > p_size_limit)) {
-				// can't load this due to size limit
 				sw = MAX(sw >> 1, 1);
 				sh = MAX(sh >> 1, 1);
 				f->seek(f->get_position() + size);
@@ -4085,66 +4805,47 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_si
 			if (img.is_null() || img->is_empty()) {
 				ERR_FAIL_COND_V(img.is_null() || img->is_empty(), Ref<Image>());
 			}
-			// If the image is compressed and its format doesn't match the desired format, return an
-			// empty reference. This is done to avoid recompressing the image on load.
 			ERR_FAIL_COND_V(img->is_compressed() && format != img->get_format(), Ref<Image>());
 
-			// The format will actually be the format of the header,
-			// as it may have changed on compression.
 			if (format != img->get_format()) {
-				// Convert the image to the desired format.
-				// Note: We are not decompressing the image here, just changing its format.
-				// It's important that all images in the texture array share the same format for
-				// correct rendering.
 				img->convert(format);
 			}
 
 			total_size += img->get_data().size();
-
 			mipmap_images.push_back(img);
 
 			sw = MAX(sw >> 1, 1);
 			sh = MAX(sh >> 1, 1);
 		}
 
+		if (mipmap_images.size() == 1) {
+			return mipmap_images[0];
+		}
+
 		Ref<Image> image;
 		image.instantiate();
-
-		if (mipmap_images.size() == 1) {
-			// only one image (which will most likely be the case anyway for this format)
-			image = mipmap_images[0];
-			return image;
-		}
-		else {
-			// rarer use case, but needs to be supported
-			Vector<uint8_t> img_data;
-			img_data.resize(total_size);
-
-			{
-				uint8_t* wr = img_data.ptrw();
-
-				int ofs = 0;
-				for (int i = 0; i < mipmap_images.size(); i++) {
-					Vector<uint8_t> id = mipmap_images[i]->get_data();
-					int len = id.size();
-					const uint8_t* r = id.ptr();
-					memcpy(&wr[ofs], r, len);
-					ofs += len;
-				}
+		Vector<uint8_t> img_data;
+		img_data.resize(total_size);
+		{
+			uint8_t* wr = img_data.ptrw();
+			int ofs = 0;
+			for (int i = 0; i < mipmap_images.size(); i++) {
+				Vector<uint8_t> id = mipmap_images[i]->get_data();
+				int len = id.size();
+				const uint8_t* r = id.ptr();
+				memcpy(&wr[ofs], r, len);
+				ofs += len;
 			}
-
-			image->set_data(w, h, true, mipmap_images[0]->get_format(), img_data);
-			return image;
 		}
+
+		image->set_data(w, h, true, mipmap_images[0]->get_format(), img_data);
+		return image;
 	}
 	else if (data_format == DATA_FORMAT_BASIS_UNIVERSAL) {
 		int sw = w;
 		int sh = h;
 		uint32_t size = f->get_32();
 		if (p_size_limit > 0 && (sw > p_size_limit || sh > p_size_limit)) {
-			// can't load this due to size limit
-			sw = MAX(sw >> 1, 1);
-			sh = MAX(sh >> 1, 1);
 			f->seek(f->get_position() + size);
 			return Ref<Image>();
 		}
@@ -4154,14 +4855,10 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_si
 			uint8_t* wr = pv.ptrw();
 			f->get_buffer(wr, size);
 		}
-		Ref<Image> img;
-		img = Image::basis_universal_unpacker(pv);
+		Ref<Image> img = Image::basis_universal_unpacker(pv);
 		if (img.is_null() || img->is_empty()) {
 			ERR_FAIL_COND_V(img.is_null() || img->is_empty(), Ref<Image>());
 		}
-		format = img->get_format();
-		sw = MAX(sw >> 1, 1);
-		sh = MAX(sh >> 1, 1);
 		return img;
 	}
 	else if (data_format == DATA_FORMAT_IMAGE) {
@@ -4175,33 +4872,21 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f, int p_si
 				if (ofs) {
 					f->seek(f->get_position() + ofs);
 				}
-				continue; // oops, size limit enforced, go to next
+				continue;
 			}
 
 			Vector<uint8_t> data;
 			data.resize(size - ofs);
-
 			{
 				uint8_t* wr = data.ptrw();
 				f->get_buffer(wr, data.size());
 			}
 
-			Ref<Image> image =
-				Image::create_from_data(tw, th, mipmaps - i ? true : false, format, data);
-
-			return image;
+			return Image::create_from_data(tw, th, mipmaps - i ? true : false, format, data);
 		}
 	}
 
 	return Ref<Image>();
-}
-
-CompressedTexture2D::~CompressedTexture2D()
-{
-	if (texture.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(texture);
-	}
 }
 
 // ---------------------------------------------------------------------------

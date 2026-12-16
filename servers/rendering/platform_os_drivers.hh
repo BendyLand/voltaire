@@ -282,136 +282,121 @@ class OS_MacOS;
 class RenderingContextDriver;
 class RenderingDevice;
 
-class DisplayServerMacOSBase : public DisplayServerDriver {
+struct MacOSHDROutput {
+	bool requested = false;
+	float max_luminance = -1.0f;
+
+	constexpr MacOSHDROutput() = default;
+	constexpr MacOSHDROutput(bool p_requested, float p_max_luminance) : requested(p_requested), max_luminance(p_max_luminance) {}
+};
+
+struct MacOSDisplayBaseState {
+	using HDROutput = MacOSHDROutput;
+	using LayoutInfo = Pair<String, String>;
+	using MouseApplyFn = void (*)(void *, DisplayServerEnums::MouseMode, DisplayServerEnums::MouseMode);
+	using SendWindowEventFn = void (*)(const void *, DisplayServerEnums::WindowEvent, DisplayServerEnums::WindowID);
+	using GetEdrValuesFn = void (*)(const void *, DisplayServerEnums::WindowID, CGFloat *, CGFloat *);
+
+	constexpr static CGFloat HARDWARE_REFERENCE_LUMINANCE_NITS = 100.0f;
+
+	_THREAD_SAFE_CLASS_
 
 	id tts = nullptr;
 	IOPMAssertionID screen_keep_on_assertion = kIOPMNullAssertionID;
 
-	using LayoutInfo = Pair<String, String>;
 	mutable Vector<LayoutInfo> kbd_layouts;
 	mutable int current_layout = 0;
 	mutable bool keyboard_layout_dirty = true;
 
 	Callable system_theme_changed;
 
-	constexpr static CGFloat HARDWARE_REFERENCE_LUMINANCE_NITS = 100.0f;
-
-public:
-	using HDROutput = Pair<bool, float>;
-
-protected:
-	_THREAD_SAFE_CLASS_
-
 	DisplayServerEnums::MouseMode mouse_mode = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_base = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_override = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	bool mouse_mode_override_enabled = false;
 
-	void _mouse_update_mode();
-	virtual void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) = 0;
-
 	String im_text;
 	Point2i im_selection;
 
-	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CURSOR_ARROW;
-
 	void initialize_tts() const;
+	static CGDirectDisplayID get_display_id_for_screen(NSScreen *p_screen);
 
-	static CGDirectDisplayID _get_display_id_for_screen(NSScreen *p_screen);
+	void update_keyboard_layouts() const;
+	static void keyboard_layout_changed(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef user_info);
 
-	void _update_keyboard_layouts() const;
-	static void _keyboard_layout_changed(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef user_info);
+	void mouse_update_mode(void *p_owner, MouseApplyFn p_apply);
+	void mouse_set_mode(DisplayServerEnums::MouseMode p_mode, void *p_owner, MouseApplyFn p_apply);
+	DisplayServerEnums::MouseMode mouse_get_mode() const;
+	void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode, void *p_owner, MouseApplyFn p_apply);
+	DisplayServerEnums::MouseMode mouse_get_mode_override() const;
+	void mouse_set_mode_override_enabled(bool p_override_enabled, void *p_owner, MouseApplyFn p_apply);
+	bool mouse_is_mode_override_enabled() const;
 
-#if defined(RD_ENABLED)
-	RenderingContextDriver *rendering_context = nullptr;
-	RenderingDevice *rendering_device = nullptr;
-#endif
-
-	virtual HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) = 0;
-	virtual const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const = 0;
-
-	constexpr float _calculate_current_reference_luminance(CGFloat p_max_potential_edr_value, CGFloat p_max_edr_value) const;
-	void _update_hdr_output(DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr);
-
-public:
-	virtual bool has_window(DisplayServerEnums::WindowID p_window) const { return p_window == DisplayServerEnums::MAIN_WINDOW_ID; }
-
-	virtual bool tts_is_speaking() const override;
-	virtual bool tts_is_paused() const override;
-	virtual TypedArray<Dictionary> tts_get_voices() const override;
-
-	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override;
-	virtual void tts_pause() override;
-	virtual void tts_resume() override;
-	virtual void tts_stop() override;
+	bool tts_is_speaking() const;
+	bool tts_is_paused() const;
+	TypedArray<Dictionary> tts_get_voices() const;
+	void tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt);
+	void tts_pause();
+	void tts_resume();
+	void tts_stop();
 
 	void emit_system_theme_changed();
-	virtual bool is_dark_mode_supported() const override;
-	virtual bool is_dark_mode() const override;
-	virtual Color get_accent_color() const override;
-	virtual Color get_base_color() const override;
-	virtual void set_system_theme_change_callback(const Callable &p_callable) override;
+	bool is_dark_mode_supported() const;
+	bool is_dark_mode() const;
+	Color get_accent_color() const;
+	Color get_base_color() const;
+	void set_system_theme_change_callback(const Callable &p_callable);
 
-	virtual void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const = 0;
+	void clipboard_set(const String &p_text);
+	String clipboard_get() const;
+	Ref<Image> clipboard_get_image() const;
+	bool clipboard_has() const;
+	bool clipboard_has_image() const;
 
-	virtual void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override;
-	virtual DisplayServerEnums::MouseMode mouse_get_mode() const override;
-	virtual void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode) override;
-	virtual DisplayServerEnums::MouseMode mouse_get_mode_override() const override;
-	virtual void mouse_set_mode_override_enabled(bool p_override_enabled) override;
-	virtual bool mouse_is_mode_override_enabled() const override;
+	int get_primary_screen() const;
+	float screen_get_refresh_rate(const DisplayServerDriver *p_ds, int p_screen) const;
+	void screen_set_keep_on(bool p_enable);
+	bool screen_is_kept_on() const;
 
-	virtual void clipboard_set(const String &p_text) override;
-	virtual String clipboard_get() const override;
-	virtual Ref<Image> clipboard_get_image() const override;
-	virtual bool clipboard_has() const override;
-	virtual bool clipboard_has_image() const override;
-
-	virtual int get_primary_screen() const override;
-	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-	virtual void screen_set_keep_on(bool p_enable) override;
-	virtual bool screen_is_kept_on() const override;
-
-	virtual int accessibility_should_increase_contrast() const override;
-	virtual int accessibility_should_reduce_animation() const override;
-	virtual int accessibility_should_reduce_transparency() const override;
-	virtual int accessibility_screen_reader_active() const override;
+	int accessibility_should_increase_contrast() const;
+	int accessibility_should_reduce_animation() const;
+	int accessibility_should_reduce_transparency() const;
+	int accessibility_screen_reader_active() const;
 
 	void update_im_text(const Point2i &p_selection, const String &p_text);
-	virtual Point2i ime_get_selection() const override;
-	virtual String ime_get_text() const override;
+	Point2i ime_get_selection() const;
+	String ime_get_text() const;
 
-	virtual DisplayServerEnums::CursorShape cursor_get_shape() const override;
+	void beep() const;
 
-	virtual void beep() const override;
+	int keyboard_get_layout_count() const;
+	int keyboard_get_current_layout() const;
+	void keyboard_set_current_layout(int p_index);
+	String keyboard_get_layout_language(int p_index) const;
+	String keyboard_get_layout_name(int p_index) const;
+	Key keyboard_get_keycode_from_physical(Key p_keycode) const;
+	Key keyboard_get_label_from_physical(Key p_keycode) const;
+	void show_emoji_and_symbol_picker() const;
 
-	virtual int keyboard_get_layout_count() const override;
-	virtual int keyboard_get_current_layout() const override;
-	virtual void keyboard_set_current_layout(int p_index) override;
-	virtual String keyboard_get_layout_language(int p_index) const override;
-	virtual String keyboard_get_layout_name(int p_index) const override;
-	virtual Key keyboard_get_keycode_from_physical(Key p_keycode) const override;
-	virtual Key keyboard_get_label_from_physical(Key p_keycode) const override;
-	virtual void show_emoji_and_symbol_picker() const override;
+	static constexpr float calculate_current_reference_luminance(CGFloat p_max_potential_edr_value, CGFloat p_max_edr_value) {
+		return (p_max_potential_edr_value * HARDWARE_REFERENCE_LUMINANCE_NITS) / p_max_edr_value;
+	}
 
-	virtual void window_get_edr_values(DisplayServerEnums::WindowID p_window, CGFloat *r_max_potential_edr_value = nullptr, CGFloat *r_max_edr_value = nullptr) const = 0;
-	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
+	static void update_hdr_output(RenderingContextDriver *p_rc, DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
+	static bool window_is_hdr_output_supported(RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr);
+	static void window_request_hdr_output(RenderingContextDriver *p_rc, RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enable, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
+	static bool window_is_hdr_output_requested(bool p_has_window, const HDROutput *p_hdr);
+	static bool window_is_hdr_output_enabled(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window);
+	static void window_set_hdr_output_reference_luminance(float p_reference_luminance);
+	static float window_get_hdr_output_reference_luminance();
+	static float window_get_hdr_output_current_reference_luminance(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window);
+	static void window_set_hdr_output_max_luminance(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window, float p_max_luminance, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
+	static float window_get_hdr_output_max_luminance(bool p_has_window, const HDROutput *p_hdr);
+	static float window_get_hdr_output_current_max_luminance(bool p_has_window, DisplayServerEnums::WindowID p_window, const HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr);
+	static float window_get_output_max_linear_value(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window);
 
-	virtual void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual float window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual float window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-
-	virtual void window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual float window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual float window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-
-	virtual float window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-
-	DisplayServerMacOSBase();
-	~DisplayServerMacOSBase();
+	MacOSDisplayBaseState();
+	~MacOSDisplayBaseState();
 };
 
 // Copyright 2014 The Chromium Authors. All rights reserved.
@@ -550,10 +535,30 @@ class EGLManager;
 #endif
 #endif
 
-class DisplayServerMacOS : public DisplayServerMacOSBase {
+class DisplayServerMacOS final : public DisplayServerDriver {
+public:
+	using HDROutput = MacOSHDROutput;
+	using KeyEvent = DisplayServerKeyEvent;
+
+private:
+	_THREAD_SAFE_CLASS_
+	MacOSDisplayBaseState base_state;
+	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CURSOR_ARROW;
+#if defined(RD_ENABLED)
+	RenderingContextDriver *rendering_context = nullptr;
+	RenderingDevice *rendering_device = nullptr;
+	RenderingContextDriver *_rc_ptr() const { return rendering_context; }
+	RenderingDevice *_rd_ptr() const { return rendering_device; }
+#else
+	RenderingContextDriver *_rc_ptr() const { return nullptr; }
+	RenderingDevice *_rd_ptr() const { return nullptr; }
+#endif
+	static void _mouse_apply_thunk(void *p_self, DisplayServerEnums::MouseMode p_prev, DisplayServerEnums::MouseMode p_new) { static_cast<DisplayServerMacOS *>(p_self)->_mouse_apply_mode(p_prev, p_new); }
+	static void _send_event_thunk(const void *p_self, DisplayServerEnums::WindowEvent p_ev, DisplayServerEnums::WindowID p_id) { static_cast<const DisplayServerMacOS *>(p_self)->send_window_event_by_id(p_ev, p_id); }
+	static void _get_edr_thunk(const void *p_self, DisplayServerEnums::WindowID p_win, CGFloat *r_pot, CGFloat *r_max) { static_cast<const DisplayServerMacOS *>(p_self)->window_get_edr_values(p_win, r_pot, r_max); }
+	void _update_hdr_output(DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr) { MacOSDisplayBaseState::update_hdr_output(_rc_ptr(), p_window, p_hdr, this, &_get_edr_thunk, &_send_event_thunk); }
 
 public:
-	using KeyEvent = DisplayServerKeyEvent;
 
 	struct WindowData {
 		GodotWindowDelegate *window_delegate;
@@ -642,10 +647,10 @@ private:
 	NativeMenuMacOS *native_menu = nullptr;
 
 	CGEventSourceRef event_source;
-	void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) override;
+	void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode);
 
-	HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) override;
-	const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const override;
+	HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window);
+	const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const;
 
 	bool drop_events = false;
 	bool in_dispatch_input_event = false;
@@ -699,7 +704,7 @@ private:
 public:
 	void menu_callback(id p_sender);
 
-	virtual bool has_window(DisplayServerEnums::WindowID p_window) const override;
+	bool has_window(DisplayServerEnums::WindowID p_window) const;
 	WindowData &get_window(DisplayServerEnums::WindowID p_window);
 
 	NSImage *_convert_to_nsimg(Ref<Image> &p_image) const;
@@ -709,7 +714,7 @@ public:
 
 	void send_event(NSEvent *p_event);
 	void send_window_event(const WindowData &p_wd, DisplayServerEnums::WindowEvent p_event) const;
-	virtual void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const override;
+	void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void release_pressed_events();
 	void sync_mouse_state();
 	void get_key_modifier_state(unsigned int p_macos_state, Ref<InputEventWithModifiers> r_state) const;
@@ -890,7 +895,72 @@ public:
 
 	virtual bool is_window_transparency_available() const override;
 
-	void window_get_edr_values(DisplayServerEnums::WindowID p_window, CGFloat *r_max_potential_edr_value, CGFloat *r_max_edr_value) const override;
+	void window_get_edr_values(DisplayServerEnums::WindowID p_window, CGFloat *r_max_potential_edr_value = nullptr, CGFloat *r_max_edr_value = nullptr) const;
+
+	virtual bool tts_is_speaking() const override { return base_state.tts_is_speaking(); }
+	virtual bool tts_is_paused() const override { return base_state.tts_is_paused(); }
+	virtual TypedArray<Dictionary> tts_get_voices() const override { return base_state.tts_get_voices(); }
+	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override { base_state.tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt); }
+	virtual void tts_pause() override { base_state.tts_pause(); }
+	virtual void tts_resume() override { base_state.tts_resume(); }
+	virtual void tts_stop() override { base_state.tts_stop(); }
+
+	void emit_system_theme_changed() { base_state.emit_system_theme_changed(); }
+	virtual bool is_dark_mode_supported() const override { return base_state.is_dark_mode_supported(); }
+	virtual bool is_dark_mode() const override { return base_state.is_dark_mode(); }
+	virtual Color get_accent_color() const override { return base_state.get_accent_color(); }
+	virtual Color get_base_color() const override { return base_state.get_base_color(); }
+	virtual void set_system_theme_change_callback(const Callable &p_callable) override { base_state.set_system_theme_change_callback(p_callable); }
+
+	virtual void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode(p_mode, this, &_mouse_apply_thunk); }
+	virtual DisplayServerEnums::MouseMode mouse_get_mode() const override { return base_state.mouse_get_mode(); }
+	virtual void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode_override(p_mode, this, &_mouse_apply_thunk); }
+	virtual DisplayServerEnums::MouseMode mouse_get_mode_override() const override { return base_state.mouse_get_mode_override(); }
+	virtual void mouse_set_mode_override_enabled(bool p_override_enabled) override { base_state.mouse_set_mode_override_enabled(p_override_enabled, this, &_mouse_apply_thunk); }
+	virtual bool mouse_is_mode_override_enabled() const override { return base_state.mouse_is_mode_override_enabled(); }
+
+	virtual void clipboard_set(const String &p_text) override { base_state.clipboard_set(p_text); }
+	virtual String clipboard_get() const override { return base_state.clipboard_get(); }
+	virtual Ref<Image> clipboard_get_image() const override { return base_state.clipboard_get_image(); }
+	virtual bool clipboard_has() const override { return base_state.clipboard_has(); }
+	virtual bool clipboard_has_image() const override { return base_state.clipboard_has_image(); }
+
+	virtual int get_primary_screen() const override { return base_state.get_primary_screen(); }
+	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { _THREAD_SAFE_METHOD_ return base_state.screen_get_refresh_rate(this, p_screen); }
+	virtual void screen_set_keep_on(bool p_enable) override { base_state.screen_set_keep_on(p_enable); }
+	virtual bool screen_is_kept_on() const override { return base_state.screen_is_kept_on(); }
+
+	virtual int accessibility_should_increase_contrast() const override { return base_state.accessibility_should_increase_contrast(); }
+	virtual int accessibility_should_reduce_animation() const override { return base_state.accessibility_should_reduce_animation(); }
+	virtual int accessibility_should_reduce_transparency() const override { return base_state.accessibility_should_reduce_transparency(); }
+	virtual int accessibility_screen_reader_active() const override { return base_state.accessibility_screen_reader_active(); }
+
+	void update_im_text(const Point2i &p_selection, const String &p_text) { base_state.update_im_text(p_selection, p_text); }
+	virtual Point2i ime_get_selection() const override { return base_state.ime_get_selection(); }
+	virtual String ime_get_text() const override { return base_state.ime_get_text(); }
+	virtual DisplayServerEnums::CursorShape cursor_get_shape() const override { return cursor_shape; }
+	virtual void beep() const override { base_state.beep(); }
+
+	virtual int keyboard_get_layout_count() const override { return base_state.keyboard_get_layout_count(); }
+	virtual int keyboard_get_current_layout() const override { return base_state.keyboard_get_current_layout(); }
+	virtual void keyboard_set_current_layout(int p_index) override { base_state.keyboard_set_current_layout(p_index); }
+	virtual String keyboard_get_layout_language(int p_index) const override { return base_state.keyboard_get_layout_language(p_index); }
+	virtual String keyboard_get_layout_name(int p_index) const override { return base_state.keyboard_get_layout_name(p_index); }
+	virtual Key keyboard_get_keycode_from_physical(Key p_keycode) const override { return base_state.keyboard_get_keycode_from_physical(p_keycode); }
+	virtual Key keyboard_get_label_from_physical(Key p_keycode) const override { return base_state.keyboard_get_label_from_physical(p_keycode); }
+	virtual void show_emoji_and_symbol_picker() const override { base_state.show_emoji_and_symbol_picker(); }
+
+	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(_rd_ptr(), has_window(p_window), p_window, this, &_get_edr_thunk); }
+	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), _rd_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_is_hdr_output_requested(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
+	virtual bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_enabled(_rc_ptr(), has_window(p_window), p_window); }
+	virtual void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { MacOSDisplayBaseState::window_set_hdr_output_reference_luminance(p_reference_luminance); }
+	virtual float window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return MacOSDisplayBaseState::window_get_hdr_output_reference_luminance(); }
+	virtual float window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_get_hdr_output_current_reference_luminance(_rc_ptr(), has_window(p_window), p_window); }
+	virtual void window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_set_hdr_output_max_luminance(_rc_ptr(), ok, p_window, p_max_luminance, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual float window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_get_hdr_output_max_luminance(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
+	virtual float window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_get_hdr_output_current_max_luminance(ok, p_window, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk); }
+	virtual float window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_get_output_max_linear_value(_rc_ptr(), has_window(p_window), p_window); }
 
 	static DisplayServerDriver *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
 	static Vector<String> get_rendering_drivers_func();
@@ -900,6 +970,8 @@ public:
 	DisplayServerMacOS(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
 	~DisplayServerMacOS();
 };
+
+using DisplayServerMacOSBase = DisplayServerMacOS;
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
 
@@ -1167,7 +1239,27 @@ void macos_embedded_state_serialize(const DisplayServerMacOSEmbeddedState &p_sta
 Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state, const PackedByteArray &p_data);
 
 /// "Embedded" as in "Embedded in the Godot editor window".
-class DisplayServerMacOSEmbedded : public DisplayServerMacOSBase {
+class DisplayServerMacOSEmbedded final : public DisplayServerDriver {
+public:
+	using HDROutput = MacOSHDROutput;
+
+private:
+	_THREAD_SAFE_CLASS_
+	MacOSDisplayBaseState base_state;
+	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CURSOR_ARROW;
+#if defined(RD_ENABLED)
+	RenderingContextDriver *rendering_context = nullptr;
+	RenderingDevice *rendering_device = nullptr;
+	RenderingContextDriver *_rc_ptr() const { return rendering_context; }
+	RenderingDevice *_rd_ptr() const { return rendering_device; }
+#else
+	RenderingContextDriver *_rc_ptr() const { return nullptr; }
+	RenderingDevice *_rd_ptr() const { return nullptr; }
+#endif
+	static void _mouse_apply_thunk(void *p_self, DisplayServerEnums::MouseMode p_prev, DisplayServerEnums::MouseMode p_new) { static_cast<DisplayServerMacOSEmbedded *>(p_self)->_mouse_apply_mode(p_prev, p_new); }
+	static void _send_event_thunk(const void *p_self, DisplayServerEnums::WindowEvent p_ev, DisplayServerEnums::WindowID p_id) { static_cast<const DisplayServerMacOSEmbedded *>(p_self)->send_window_event_by_id(p_ev, p_id); }
+	static void _get_edr_thunk(const void *p_self, DisplayServerEnums::WindowID p_win, CGFloat *r_pot, CGFloat *r_max) { static_cast<const DisplayServerMacOSEmbedded *>(p_self)->window_get_edr_values(p_win, r_pot, r_max); }
+	void _update_hdr_output(DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr) { MacOSDisplayBaseState::update_hdr_output(_rc_ptr(), p_window, p_hdr, this, &_get_edr_thunk, &_send_event_thunk); }
 
 	DisplayServerMacOSEmbeddedState state = make_macos_embedded_state();
 
@@ -1193,8 +1285,8 @@ class DisplayServerMacOSEmbedded : public DisplayServerMacOSBase {
 
 	HDROutput hdr_output = HDROutput(false, -1.0f);
 
-	HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) override;
-	const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const override;
+	HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window);
+	const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const;
 
 	Point2i ime_last_position;
 
@@ -1202,7 +1294,7 @@ class DisplayServerMacOSEmbedded : public DisplayServerMacOSBase {
 	// difference between display scale and render scale when hiDPI is disabled.
 	Size2i _source_to_render_size(const Size2i &p_source_size) const;
 
-	void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) override;
+	void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode);
 
 public:
 	static void register_embedded_driver();
@@ -1224,7 +1316,7 @@ public:
 	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
 	void send_input_event(const Ref<InputEvent> &p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void send_input_text(const String &p_text, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
-	virtual void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const override;
+	void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void _window_callback(const Callable &p_callable, const Variant &p_arg) const;
 
 	// MARK: - Mouse
@@ -1300,8 +1392,75 @@ public:
 	virtual void cursor_set_shape(DisplayServerEnums::CursorShape p_shape) override;
 	virtual void cursor_set_custom_image(const Ref<Resource> &p_cursor, DisplayServerEnums::CursorShape p_shape = DisplayServerEnums::CURSOR_ARROW, const Vector2 &p_hotspot = Vector2()) override;
 
-	void window_get_edr_values(DisplayServerEnums::WindowID p_window, CGFloat *r_max_potential_edr_value, CGFloat *r_max_edr_value) const override;
+	void window_get_edr_values(DisplayServerEnums::WindowID p_window, CGFloat *r_max_potential_edr_value = nullptr, CGFloat *r_max_edr_value = nullptr) const;
 	void update_screen_parameters();
+
+	bool has_window(DisplayServerEnums::WindowID p_window) const { return p_window == DisplayServerEnums::MAIN_WINDOW_ID; }
+
+	virtual bool tts_is_speaking() const override { return base_state.tts_is_speaking(); }
+	virtual bool tts_is_paused() const override { return base_state.tts_is_paused(); }
+	virtual TypedArray<Dictionary> tts_get_voices() const override { return base_state.tts_get_voices(); }
+	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override { base_state.tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt); }
+	virtual void tts_pause() override { base_state.tts_pause(); }
+	virtual void tts_resume() override { base_state.tts_resume(); }
+	virtual void tts_stop() override { base_state.tts_stop(); }
+
+	void emit_system_theme_changed() { base_state.emit_system_theme_changed(); }
+	virtual bool is_dark_mode_supported() const override { return base_state.is_dark_mode_supported(); }
+	virtual bool is_dark_mode() const override { return base_state.is_dark_mode(); }
+	virtual Color get_accent_color() const override { return base_state.get_accent_color(); }
+	virtual Color get_base_color() const override { return base_state.get_base_color(); }
+	virtual void set_system_theme_change_callback(const Callable &p_callable) override { base_state.set_system_theme_change_callback(p_callable); }
+
+	virtual void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode(p_mode, this, &_mouse_apply_thunk); }
+	virtual DisplayServerEnums::MouseMode mouse_get_mode() const override { return base_state.mouse_get_mode(); }
+	virtual void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode_override(p_mode, this, &_mouse_apply_thunk); }
+	virtual DisplayServerEnums::MouseMode mouse_get_mode_override() const override { return base_state.mouse_get_mode_override(); }
+	virtual void mouse_set_mode_override_enabled(bool p_override_enabled) override { base_state.mouse_set_mode_override_enabled(p_override_enabled, this, &_mouse_apply_thunk); }
+	virtual bool mouse_is_mode_override_enabled() const override { return base_state.mouse_is_mode_override_enabled(); }
+
+	virtual void clipboard_set(const String &p_text) override { base_state.clipboard_set(p_text); }
+	virtual String clipboard_get() const override { return base_state.clipboard_get(); }
+	virtual Ref<Image> clipboard_get_image() const override { return base_state.clipboard_get_image(); }
+	virtual bool clipboard_has() const override { return base_state.clipboard_has(); }
+	virtual bool clipboard_has_image() const override { return base_state.clipboard_has_image(); }
+
+	virtual int get_primary_screen() const override { return base_state.get_primary_screen(); }
+	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { _THREAD_SAFE_METHOD_ return base_state.screen_get_refresh_rate(this, p_screen); }
+	virtual void screen_set_keep_on(bool p_enable) override { base_state.screen_set_keep_on(p_enable); }
+	virtual bool screen_is_kept_on() const override { return base_state.screen_is_kept_on(); }
+
+	virtual int accessibility_should_increase_contrast() const override { return base_state.accessibility_should_increase_contrast(); }
+	virtual int accessibility_should_reduce_animation() const override { return base_state.accessibility_should_reduce_animation(); }
+	virtual int accessibility_should_reduce_transparency() const override { return base_state.accessibility_should_reduce_transparency(); }
+	virtual int accessibility_screen_reader_active() const override { return base_state.accessibility_screen_reader_active(); }
+
+	void update_im_text(const Point2i &p_selection, const String &p_text) { base_state.update_im_text(p_selection, p_text); }
+	virtual Point2i ime_get_selection() const override { return base_state.ime_get_selection(); }
+	virtual String ime_get_text() const override { return base_state.ime_get_text(); }
+	virtual DisplayServerEnums::CursorShape cursor_get_shape() const override { return cursor_shape; }
+	virtual void beep() const override { base_state.beep(); }
+
+	virtual int keyboard_get_layout_count() const override { return base_state.keyboard_get_layout_count(); }
+	virtual int keyboard_get_current_layout() const override { return base_state.keyboard_get_current_layout(); }
+	virtual void keyboard_set_current_layout(int p_index) override { base_state.keyboard_set_current_layout(p_index); }
+	virtual String keyboard_get_layout_language(int p_index) const override { return base_state.keyboard_get_layout_language(p_index); }
+	virtual String keyboard_get_layout_name(int p_index) const override { return base_state.keyboard_get_layout_name(p_index); }
+	virtual Key keyboard_get_keycode_from_physical(Key p_keycode) const override { return base_state.keyboard_get_keycode_from_physical(p_keycode); }
+	virtual Key keyboard_get_label_from_physical(Key p_keycode) const override { return base_state.keyboard_get_label_from_physical(p_keycode); }
+	virtual void show_emoji_and_symbol_picker() const override { base_state.show_emoji_and_symbol_picker(); }
+
+	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(_rd_ptr(), has_window(p_window), p_window, this, &_get_edr_thunk); }
+	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), _rd_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_is_hdr_output_requested(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
+	virtual bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_enabled(_rc_ptr(), has_window(p_window), p_window); }
+	virtual void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { MacOSDisplayBaseState::window_set_hdr_output_reference_luminance(p_reference_luminance); }
+	virtual float window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return MacOSDisplayBaseState::window_get_hdr_output_reference_luminance(); }
+	virtual float window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_get_hdr_output_current_reference_luminance(_rc_ptr(), has_window(p_window), p_window); }
+	virtual void window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_set_hdr_output_max_luminance(_rc_ptr(), ok, p_window, p_max_luminance, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual float window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_get_hdr_output_max_luminance(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
+	virtual float window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_get_hdr_output_current_max_luminance(ok, p_window, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk); }
+	virtual float window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_get_output_max_linear_value(_rc_ptr(), has_window(p_window), p_window); }
 
 	void set_state(const DisplayServerMacOSEmbeddedState &p_state);
 	virtual void swap_buffers() override;
@@ -1901,8 +2060,21 @@ int process_args(int p_argc, char **p_args, char **r_args);
 
 class InputEvent;
 /// "Embedded" as in "Embedded Device".
-class DisplayServerAppleEmbedded : public DisplayServerDriver {
+class DisplayServerAppleEmbedded final : public DisplayServerDriver {
+public:
+	struct PlatformConfig {
+		const char *name = "AppleEmbedded";
+		float reference_luminance_nits = 100.0f;
+		int (*get_dpi)(const DisplayServerAppleEmbedded *, int) = nullptr;
+		float (*get_scale)(const DisplayServerAppleEmbedded *, int) = nullptr;
+		float (*get_refresh_rate)(const DisplayServerAppleEmbedded *, int) = nullptr;
+		bool (*hdr_is_supported)() = nullptr;
+		float (*potential_edr_headroom)() = nullptr;
+		float (*current_edr_headroom)() = nullptr;
+	};
+	static inline PlatformConfig platform_config;
 
+private:
 	_THREAD_SAFE_CLASS_
 
 #if defined(RD_ENABLED)
@@ -1933,16 +2105,24 @@ class DisplayServerAppleEmbedded : public DisplayServerDriver {
 	void _update_hdr_output(bool edr_headroom_changed);
 	float _calculate_current_reference_luminance() const;
 
-protected:
-	virtual bool _screen_hdr_is_supported() const { return false; }
-	virtual float _screen_potential_edr_headroom() const { return 1.0f; }
-	virtual float _screen_current_edr_headroom() const { return 1.0f; }
-	float hardware_reference_luminance_nits = 100.0f;
+	bool _screen_hdr_is_supported() const { return platform_config.hdr_is_supported ? platform_config.hdr_is_supported() : false; }
+	float _screen_potential_edr_headroom() const { return platform_config.potential_edr_headroom ? platform_config.potential_edr_headroom() : 1.0f; }
+	float _screen_current_edr_headroom() const { return platform_config.current_edr_headroom ? platform_config.current_edr_headroom() : 1.0f; }
+	float hardware_reference_luminance_nits = platform_config.reference_luminance_nits;
 
+public:
 	DisplayServerAppleEmbedded(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
 	~DisplayServerAppleEmbedded();
 
-public:
+	static DisplayServerDriver *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
+		return memnew(DisplayServerAppleEmbedded(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error));
+	}
+
+	virtual String get_name() const override { return String::utf8(platform_config.name); }
+	virtual int screen_get_dpi(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { return platform_config.get_dpi ? platform_config.get_dpi(this, p_screen) : 72; }
+	virtual float screen_get_scale(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { return platform_config.get_scale ? platform_config.get_scale(this, p_screen) : 1.0f; }
+	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { return platform_config.get_refresh_rate ? platform_config.get_refresh_rate(this, p_screen) : SCREEN_REFRESH_RATE_FALLBACK; }
+
 	String rendering_driver;
 
 	static Vector<String> get_rendering_drivers_func();

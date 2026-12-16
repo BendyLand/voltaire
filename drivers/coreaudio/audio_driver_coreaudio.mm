@@ -1171,65 +1171,111 @@ Thread::~Thread() {
 @end
 
 //////////////////////////////////////////////////////////////////////////
-// CameraFeedApple - Subclass for camera feeds in macOS
+// AppleCameraFeedState - C-style state & hooks for camera feeds on Apple
 
-class CameraFeedApple : public CameraFeed {
-	VLTRSOFTCLASS(CameraFeedApple, CameraFeed);
-
-private:
-	AVCaptureDevice *device;
-	MyCaptureSession *capture_session;
-	bool device_locked;
+struct AppleCameraFeedState {
+	AVCaptureDevice *device = nullptr;
+	MyCaptureSession *capture_session = nullptr;
+	bool device_locked = false;
 	bool was_active_before_pause = false;
-
-public:
-	AVCaptureDevice *get_device() const;
-
-	CameraFeedApple();
-	~CameraFeedApple();
-
-	void set_device(AVCaptureDevice *p_device);
-
-	void handle_rotation_change(int p_orientation);
-	void handle_pause();
-	void handle_resume();
-
-	bool activate_feed() override;
-	void deactivate_feed() override;
 };
 
-AVCaptureDevice *CameraFeedApple::get_device() const {
-	return device;
+static _FORCE_INLINE_ AppleCameraFeedState *apple_camera_feed_get_state(const CameraFeed *p_feed) {
+	return p_feed ? static_cast<AppleCameraFeedState *>(p_feed->backend_hooks.userdata) : nullptr;
 }
 
-CameraFeedApple::CameraFeedApple() {
-	device = nullptr;
-	capture_session = nullptr;
-	device_locked = false;
-	transform = Transform2D(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+static AVCaptureDevice *apple_camera_feed_get_device(const CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	return state ? state->device : nullptr;
 }
 
-CameraFeedApple::~CameraFeedApple() {
-	if (is_active()) {
-		deactivate_feed();
+static bool apple_camera_feed_activate(CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	ERR_FAIL_NULL_V(state, false);
+
+	if (state->capture_session) {
+		// Already recording.
+		return true;
+	}
+
+	// Start camera capture, check permission.
+	AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
+	if (status == AVAuthorizationStatusAuthorized) {
+		state->capture_session = [[MyCaptureSession alloc] initForFeed:Ref<CameraFeed>(p_feed) andDevice:state->device];
+		return state->capture_session != nullptr;
+	} else if (status == AVAuthorizationStatusNotDetermined) {
+		// Request permission asynchronously.
+		Ref<CameraFeed> feed_ref(p_feed);
+		[AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+								 completionHandler:^(BOOL granted) {
+									 if (granted) {
+										 AppleCameraFeedState *async_state = apple_camera_feed_get_state(feed_ref.ptr());
+										 if (async_state && !async_state->capture_session) {
+											 async_state->capture_session = [[MyCaptureSession alloc] initForFeed:feed_ref andDevice:async_state->device];
+										 }
+									 }
+								 }];
+		return false;
+	} else if (status == AVAuthorizationStatusDenied) {
+		print_line("Camera permission denied by user.");
+		return false;
+	} else if (status == AVAuthorizationStatusRestricted) {
+		print_line("Camera access restricted.");
+		return false;
+	}
+	return false;
+}
+
+static void apple_camera_feed_deactivate(CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	if (!state) {
+		return;
+	}
+	// end camera capture if we have one
+	if (state->capture_session) {
+		[state->capture_session cleanup];
+		state->capture_session = nullptr;
+	}
+	if (state->device_locked) {
+		[state->device unlockForConfiguration];
+		state->device_locked = false;
 	}
 }
 
-void CameraFeedApple::set_device(AVCaptureDevice *p_device) {
-	device = p_device;
-
-	// get some info
-	NSString *device_name = p_device.localizedName;
-	name = String::utf8(device_name.UTF8String);
-	position = CameraFeed::FEED_UNSPECIFIED;
-	if ([p_device position] == AVCaptureDevicePositionBack) {
-		position = CameraFeed::FEED_BACK;
-	} else if ([p_device position] == AVCaptureDevicePositionFront) {
-		position = CameraFeed::FEED_FRONT;
-	};
+static void apple_camera_feed_destroy(CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	if (state) {
+		apple_camera_feed_deactivate(p_feed);
+		memdelete(state);
+	}
+	p_feed->backend_hooks = CameraFeed::BackendHooks();
 }
 
-void CameraFeedApple::handle_rotation_change(int p_orientation) {
+static void apple_camera_feed_init(CameraFeed *p_feed, AVCaptureDevice *p_device) {
+	AppleCameraFeedState *state = memnew(AppleCameraFeedState);
+	state->device = p_device;
+	p_feed->backend_hooks.userdata = state;
+	p_feed->backend_hooks.activate = &apple_camera_feed_activate;
+	p_feed->backend_hooks.deactivate = &apple_camera_feed_deactivate;
+	p_feed->backend_hooks.destroy = &apple_camera_feed_destroy;
+
+	p_feed->set_transform(Transform2D(1.0, 0.0, 0.0, 1.0, 0.0, 0.0));
+
+	NSString *device_name = p_device.localizedName;
+	p_feed->set_name(String::utf8(device_name.UTF8String));
+	CameraFeed::FeedPosition pos = CameraFeed::FEED_UNSPECIFIED;
+	if ([p_device position] == AVCaptureDevicePositionBack) {
+		pos = CameraFeed::FEED_BACK;
+	} else if ([p_device position] == AVCaptureDevicePositionFront) {
+		pos = CameraFeed::FEED_FRONT;
+	}
+	p_feed->set_position(pos);
+}
+
+static void apple_camera_feed_handle_rotation_change(CameraFeed *p_feed, int p_orientation) {
+	if (!apple_camera_feed_get_state(p_feed)) {
+		return;
+	}
 	// UIInterfaceOrientation values:
 	// 1 = UIInterfaceOrientationPortrait
 	// 2 = UIInterfaceOrientationPortraitUpsideDown
@@ -1256,68 +1302,35 @@ void CameraFeedApple::handle_rotation_change(int p_orientation) {
 
 	// iOS camera sensor orientation is 90 degrees.
 	int sensor_orientation = 90;
-	int sign = position == CameraFeed::FEED_FRONT ? 1 : -1;
+	int sign = p_feed->get_position() == CameraFeed::FEED_FRONT ? 1 : -1;
 	int image_rotation = (sensor_orientation - display_rotation * sign + 360) % 360;
 
-	transform = Transform2D();
-	transform = transform.rotated(Math::deg_to_rad((float)image_rotation));
+	Transform2D xform;
+	xform = xform.rotated(Math::deg_to_rad((float)image_rotation));
+	p_feed->set_transform(xform);
 }
 
-void CameraFeedApple::handle_pause() {
-	if (capture_session) {
-		was_active_before_pause = true;
-		deactivate_feed();
+static void apple_camera_feed_handle_pause(CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	if (!state) {
+		return;
+	}
+	if (state->capture_session) {
+		state->was_active_before_pause = true;
+		p_feed->deactivate_feed();
 	} else {
-		was_active_before_pause = false;
+		state->was_active_before_pause = false;
 	}
 }
 
-void CameraFeedApple::handle_resume() {
-	if (was_active_before_pause) {
-		activate_feed();
-		was_active_before_pause = false;
+static void apple_camera_feed_handle_resume(CameraFeed *p_feed) {
+	AppleCameraFeedState *state = apple_camera_feed_get_state(p_feed);
+	if (!state) {
+		return;
 	}
-}
-
-bool CameraFeedApple::activate_feed() {
-	if (capture_session) {
-		// Already recording.
-		return true;
-	}
-
-	// Start camera capture, check permission.
-	AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
-	if (status == AVAuthorizationStatusAuthorized) {
-		capture_session = [[MyCaptureSession alloc] initForFeed:this andDevice:device];
-		return capture_session != nullptr;
-	} else if (status == AVAuthorizationStatusNotDetermined) {
-		// Request permission asynchronously.
-		[AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
-								 completionHandler:^(BOOL granted) {
-									 if (granted) {
-										 capture_session = [[MyCaptureSession alloc] initForFeed:this andDevice:device];
-									 }
-								 }];
-		return false;
-	} else if (status == AVAuthorizationStatusDenied) {
-		print_line("Camera permission denied by user.");
-		return false;
-	} else if (status == AVAuthorizationStatusRestricted) {
-		print_line("Camera access restricted.");
-		return false;
-	}
-	return false;
-}
-
-void CameraFeedApple::deactivate_feed() {
-	// end camera capture if we have one
-	if (capture_session) {
-		[capture_session cleanup];
-		capture_session = nullptr;
-	};
-	if (device_locked) {
-		[device unlockForConfiguration];
-		device_locked = false;
+	if (state->was_active_before_pause) {
+		p_feed->activate_feed();
+		state->was_active_before_pause = false;
 	}
 }
 
@@ -1393,12 +1406,12 @@ void CameraApple::update_feeds() {
 
 	// Deactivate feeds that are gone before removing them.
 	for (int i = CameraServer::data->feeds.size() - 1; i >= 0; i--) {
-		Ref<CameraFeedApple> feed = (Ref<CameraFeedApple>)CameraServer::data->feeds[i];
-		if (feed.is_null()) {
+		Ref<CameraFeed> feed = CameraServer::data->feeds[i];
+		if (feed.is_null() || !apple_camera_feed_get_state(feed.ptr())) {
 			continue;
 		}
 
-		if (![devices containsObject:feed->get_device()]) {
+		if (![devices containsObject:apple_camera_feed_get_device(feed.ptr())]) {
 			if (feed->is_active()) {
 				feed->deactivate_feed();
 			}
@@ -1409,19 +1422,19 @@ void CameraApple::update_feeds() {
 	for (AVCaptureDevice *device in devices) {
 		bool found = false;
 		for (int i = 0; i < CameraServer::data->feeds.size() && !found; i++) {
-			Ref<CameraFeedApple> feed = (Ref<CameraFeedApple>)CameraServer::data->feeds[i];
-			if (feed.is_null()) {
+			Ref<CameraFeed> feed = CameraServer::data->feeds[i];
+			if (feed.is_null() || !apple_camera_feed_get_state(feed.ptr())) {
 				continue;
 			}
-			if (feed->get_device() == device) {
+			if (apple_camera_feed_get_device(feed.ptr()) == device) {
 				found = true;
 			}
 		}
 
 		if (!found) {
-			Ref<CameraFeedApple> newfeed;
+			Ref<CameraFeed> newfeed;
 			newfeed.instantiate();
-			newfeed->set_device(device);
+			apple_camera_feed_init(newfeed.ptr(), device);
 
 			CameraServer::add_feed(newfeed);
 		}
@@ -1460,9 +1473,9 @@ void CameraApple::set_monitoring_feeds(bool p_monitoring_feeds) {
 void CameraApple::handle_display_rotation_change(int p_orientation) {
 	ERR_FAIL_NULL(CameraServer::data);
 	for (int i = 0; i < CameraServer::data->feeds.size(); i++) {
-		Ref<CameraFeedApple> feed = (Ref<CameraFeedApple>)CameraServer::data->feeds[i];
+		Ref<CameraFeed> feed = CameraServer::data->feeds[i];
 		if (feed.is_valid()) {
-			feed->handle_rotation_change(p_orientation);
+			apple_camera_feed_handle_rotation_change(feed.ptr(), p_orientation);
 		}
 	}
 }
@@ -1470,9 +1483,9 @@ void CameraApple::handle_display_rotation_change(int p_orientation) {
 void CameraApple::handle_application_pause() {
 	ERR_FAIL_NULL(CameraServer::data);
 	for (int i = 0; i < CameraServer::data->feeds.size(); i++) {
-		Ref<CameraFeedApple> feed = (Ref<CameraFeedApple>)CameraServer::data->feeds[i];
+		Ref<CameraFeed> feed = CameraServer::data->feeds[i];
 		if (feed.is_valid()) {
-			feed->handle_pause();
+			apple_camera_feed_handle_pause(feed.ptr());
 		}
 	}
 }
@@ -1480,9 +1493,9 @@ void CameraApple::handle_application_pause() {
 void CameraApple::handle_application_resume() {
 	ERR_FAIL_NULL(CameraServer::data);
 	for (int i = 0; i < CameraServer::data->feeds.size(); i++) {
-		Ref<CameraFeedApple> feed = (Ref<CameraFeedApple>)CameraServer::data->feeds[i];
+		Ref<CameraFeed> feed = CameraServer::data->feeds[i];
 		if (feed.is_valid()) {
-			feed->handle_resume();
+			apple_camera_feed_handle_resume(feed.ptr());
 		}
 	}
 }

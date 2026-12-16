@@ -1131,43 +1131,48 @@ PackedStringArray PhysicsBody3D::get_configuration_warnings() const {
 #include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
-// PhysicalBoneSimulator3D
+// PhysicalBoneSimulator3D (flattened into SkeletonModifier3D)
 // ---------------------------------------------------------------------------
 
-void PhysicalBoneSimulator3D::_bone_pose_updated(Skeleton3D *p_skeleton, int p_bone_id) {
+void SkeletonModifier3D::_bone_pose_updated(Skeleton3D *p_skeleton, int p_bone_id) {
+	(void)p_skeleton;
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_bone_id, 0u);
 }
 
-void PhysicalBoneSimulator3D::_set_active(bool p_active) {}
+void SkeletonModifier3D::_pbs_set_active(bool p_active) { (void)p_active; }
 
-bool PhysicalBoneSimulator3D::is_simulating_physics() const {
-	return simulating;
+bool SkeletonModifier3D::is_simulating_physics() const {
+	return _ensure_physical_bone_state()->simulating;
 }
 
-int PhysicalBoneSimulator3D::get_bone_count() const {
+int SkeletonModifier3D::get_bone_count() const {
 	return 0;
 }
 
-PhysicsBody3D *PhysicalBoneSimulator3D::get_physical_bone(int p_bone) {
+PhysicsBody3D *SkeletonModifier3D::get_physical_bone(int p_bone) {
 	ERR_FAIL_INDEX_V(p_bone, 0, nullptr);
 	return nullptr;
 }
 
-PhysicsBody3D *PhysicalBoneSimulator3D::get_physical_bone_parent(int p_bone) {
+PhysicsBody3D *SkeletonModifier3D::get_physical_bone_parent(int p_bone) {
 	ERR_FAIL_INDEX_V(p_bone, 0, nullptr);
 	return nullptr;
 }
 
-Transform3D PhysicalBoneSimulator3D::get_bone_global_pose(int p_bone) const {
+Transform3D SkeletonModifier3D::get_bone_global_pose(int p_bone) const {
 	ERR_FAIL_INDEX_V(p_bone, 0, Transform3D());
 	return Transform3D();
 }
 
-void PhysicalBoneSimulator3D::set_bone_global_pose(int p_bone, const Transform3D &p_pose) {
+void SkeletonModifier3D::set_bone_global_pose(int p_bone, const Transform3D &p_pose) {
+	(void)p_pose;
 	ERR_FAIL_INDEX(p_bone, 0);
 }
 
-void PhysicalBoneSimulator3D::_skeleton_changed(Skeleton3D *p_old_skeleton, Skeleton3D *p_new_skeleton) {}
+void SkeletonModifier3D::_pbs_skeleton_changed(Skeleton3D *p_old_skeleton, Skeleton3D *p_new_skeleton) {
+	(void)p_old_skeleton;
+	(void)p_new_skeleton;
+}
 
 #include "servers/display/display_server.hh"
 

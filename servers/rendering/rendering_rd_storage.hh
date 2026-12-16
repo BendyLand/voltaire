@@ -1246,7 +1246,7 @@ public:
 	};
 
 	template <typename ShaderDataT, bool HasPriorityPass = false>
-	struct TypedMaterialData : public MaterialData
+	struct TypedMaterialData final : public MaterialData
 	{
 		ShaderDataT* shader_data = nullptr;
 		RID uniform_set;

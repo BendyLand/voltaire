@@ -250,8 +250,10 @@ void unregister_web_api();
 class JavaObject;
 #endif
 
-class JavaClass : public RefCounted
+class JavaClass
 {
+	VOLTAIRE_REFCOUNT_BODY(JavaClass)
+
 public:
 #ifdef ANDROID_ENABLED
 	enum ArgumentType
@@ -403,7 +405,7 @@ public:
 	bool has_java_method(const String& p_method) const;
 
 #ifdef ANDROID_ENABLED
-	virtual String _to_string() override;
+	String _to_string();
 #endif
 
 	JavaClass();
@@ -1565,53 +1567,64 @@ enum Features
 // Alias to make it easier to use.
 #define RSE RenderingServerEnums
 
+class BitMap;
+class Curve;
+class FastNoiseLite;
+class Gradient;
+class Material;
 class Mesh;
+class Viewport;
 
 using Texture = Resource;
 
-class Texture2D : public Resource
+struct Texture2DBaseState
 {
 	mutable RID placeholder_rid;
 	Size2 placeholder_size = Size2(1, 1);
 	bool is_placeholder = false;
-
-public:
-	virtual Image::Format get_format() const;
-	virtual int get_mipmap_count() const;
-	virtual int get_width() const;
-	virtual int get_height() const;
-	virtual Size2 get_size() const;
-
-	virtual bool is_pixel_opaque(int p_x, int p_y) const;
-
-	virtual bool has_alpha() const;
-	virtual bool has_mipmaps() const;
-
-	virtual RID get_rid() const override;
-	virtual RID get_scaled_rid() const { return get_rid(); }
-
-	virtual void draw(RID p_canvas_item, const Point2& p_pos,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const;
-	virtual void draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile = false,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const;
-	virtual void draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
-		bool p_clip_uv = true) const;
-	virtual bool get_rect_region(
-		const Rect2& p_rect, const Rect2& p_src_rect, Rect2& r_rect, Rect2& r_src_rect) const;
-
-	virtual Ref<Image> get_image() const;
-
-	static Ref<Texture2D> create_placeholder_2d(Size2 p_size = Size2(1, 1));
-	virtual Ref<Resource> create_placeholder() const;
-
-	Texture2D();
-	virtual ~Texture2D();
+	int pending_width = 0;
+	int pending_height = 0;
 };
 
-class CanvasTexture final : public Texture2D
+struct ViewportTextureData
+{
+	NodePath path;
+	Viewport* vp = nullptr;
+	bool vp_pending = false;
+	bool vp_changed = false;
+	mutable RID proxy_ph;
+	mutable RID proxy;
+};
+
+struct ImageTextureData;
+struct AtlasTextureData;
+struct CompressedTexture2DData;
+struct CanvasTextureData;
+struct GradientTexture2DData;
+struct CurveTextureData;
+struct NoiseTexture2DData;
+struct ExternalTextureData;
+struct DrawableTexture2DData;
+
+class Texture2D : public Resource
 {
 public:
+	enum TextureKind
+	{
+		KIND_PLACEHOLDER = 0,
+		KIND_IMAGE,
+		KIND_ATLAS,
+		KIND_COMPRESSED,
+		KIND_CANVAS,
+		KIND_GRADIENT,
+		KIND_CURVE,
+		KIND_NOISE,
+		KIND_VIEWPORT,
+		KIND_EXTERNAL,
+		KIND_DRAWABLE,
+	};
+
+	// KIND_CANVAS enums.
 	enum TextureFilter
 	{
 		TEXTURE_FILTER_PARENT_NODE,
@@ -1633,77 +1646,434 @@ public:
 		TEXTURE_REPEAT_MAX,
 	};
 
+	// KIND_GRADIENT enums.
+	enum Fill
+	{
+		FILL_LINEAR,
+		FILL_RADIAL,
+		FILL_SQUARE,
+		FILL_CONIC,
+	};
+
+	enum Repeat
+	{
+		REPEAT_NONE,
+		REPEAT,
+		REPEAT_MIRROR,
+	};
+
+	// KIND_CURVE enum.
+	enum TextureMode
+	{
+		TEXTURE_MODE_RGB,
+		TEXTURE_MODE_RED,
+		TEXTURE_MODE_XYZ,
+	};
+
+	// KIND_ATLAS constants & types.
+	enum
+	{
+		MAX_FRAMES = 256
+	};
+
+	using Frame = Pair<Ref<Texture2D>, float>;
+	using AnimData = FlatTuple<RWLock, RID, RID, LocalVector<Frame>, int, int, bool, bool, float, float, uint64_t>;
+
+	// KIND_IMAGE SVG types.
+	using SVGData = FlatTuple<String, float, float, bool, bool, RID, HashMap<double, RID>, HashMap<Color, Color>, Size2, Size2>;
+	using ScalingLevel = Pair<HashSet<Texture2D*>, int32_t>;
+
+	// KIND_COMPRESSED enums & callback types.
+	enum DataFormat
+	{
+		DATA_FORMAT_IMAGE,
+		DATA_FORMAT_PNG,
+		DATA_FORMAT_WEBP,
+		DATA_FORMAT_BASIS_UNIVERSAL,
+	};
+
+	enum PortableDataFormat
+	{
+		PORTABLE_DATA_FORMAT_UNDEFINED,
+		PORTABLE_DATA_FORMAT_IMAGE,
+		PORTABLE_DATA_FORMAT_PNG,
+		PORTABLE_DATA_FORMAT_WEBP,
+		PORTABLE_DATA_FORMAT_BASIS_UNIVERSAL,
+	};
+
+	enum CompressionMode
+	{
+		COMPRESSION_MODE_LOSSLESS,
+		COMPRESSION_MODE_LOSSY,
+		COMPRESSION_MODE_BASIS_UNIVERSAL,
+		COMPRESSION_MODE_S3TC,
+		COMPRESSION_MODE_ETC2,
+		COMPRESSION_MODE_BPTC,
+		COMPRESSION_MODE_ASTC,
+	};
+
+	enum
+	{
+		FORMAT_VERSION = 1
+	};
+
+	enum FormatBits
+	{
+		FORMAT_BIT_STREAM = 1 << 22,
+		FORMAT_BIT_HAS_MIPMAPS = 1 << 23,
+		FORMAT_BIT_DETECT_3D = 1 << 24,
+		// FORMAT_BIT_DETECT_SRGB = 1 << 25,
+		FORMAT_BIT_DETECT_NORMAL = 1 << 26,
+		FORMAT_BIT_DETECT_ROUGNESS = 1 << 27,
+	};
+
+	typedef void (*TextureFormatRequestCallback)(const Ref<Texture2D>&);
+	typedef void (*TextureFormatRoughnessRequestCallback)(const Ref<Texture2D>&,
+		const String& p_normal_path, RSE::TextureDetectRoughnessChannel p_roughness_channel);
+
+	static TextureFormatRequestCallback request_3d_callback;
+	static TextureFormatRoughnessRequestCallback request_roughness_callback;
+	static TextureFormatRequestCallback request_normal_callback;
+
+	// KIND_EXTERNAL enum.
+	enum SourceMode
+	{
+		SOURCE_EXTERNAL_BUFFER,
+		SOURCE_CAMERA_FEED,
+	};
+
+	// KIND_DRAWABLE enum.
+	enum DrawableFormat
+	{
+		DRAWABLE_FORMAT_RGBA8,
+		DRAWABLE_FORMAT_RGBA8_SRGB,
+		DRAWABLE_FORMAT_RGBAH,
+		DRAWABLE_FORMAT_RGBAF,
+	};
+
+	ViewportTextureData* viewport_data = nullptr;
+	ViewportTextureData* _ensure_viewport_data();
+
 private:
-	Ref<Texture2D> diffuse_texture;
-	Ref<Texture2D> normal_texture;
-	Ref<Texture2D> specular_texture;
-	Color specular = Color(1, 1, 1, 1);
-	real_t shininess = 1.0;
+	friend class Viewport;
 
-	RID canvas_texture;
+	static Mutex svg_mutex;
+	static HashMap<double, ScalingLevel> scaling_levels;
+	static bool keep_all_compressed_buffers;
 
-	TextureFilter texture_filter = TEXTURE_FILTER_PARENT_NODE;
-	TextureRepeat texture_repeat = TEXTURE_REPEAT_PARENT_NODE;
+	TextureKind kind = KIND_PLACEHOLDER;
+	Texture2DBaseState base_state;
 
-	// Optional 2D mesh drawing mode (folded from MeshTexture).
-	Ref<Mesh> mesh;
-	Ref<Texture2D> base_texture;
-	Size2i image_size;
+	ImageTextureData* image_data = nullptr;
+	AtlasTextureData* atlas_data = nullptr;
+	CompressedTexture2DData* compressed_data = nullptr;
+	CanvasTextureData* canvas_data = nullptr;
+	GradientTexture2DData* gradient_data = nullptr;
+	CurveTextureData* curve_data = nullptr;
+	NoiseTexture2DData* noise_data = nullptr;
+	ExternalTextureData* external_data = nullptr;
+	DrawableTexture2DData* drawable_data = nullptr;
+
+	ImageTextureData* _ensure_image_data();
+	AtlasTextureData* _ensure_atlas_data();
+	CompressedTexture2DData* _ensure_compressed_data();
+	CanvasTextureData* _ensure_canvas_data();
+	GradientTexture2DData* _ensure_gradient_data();
+	CurveTextureData* _ensure_curve_data();
+	NoiseTexture2DData* _ensure_noise_data();
+	ExternalTextureData* _ensure_external_data();
+	DrawableTexture2DData* _ensure_drawable_data();
+
+	// KIND_IMAGE SVG helpers.
+	SVGData* _ensure_svg_data();
+	void _svg_remove_scale(double p_scale);
+	RID _svg_ensure_scale(double p_scale) const;
+	RID _svg_load_at_scale(double p_scale, bool p_set_size) const;
+	void _svg_update_texture();
+	void _svg_clear();
+	void _svg_destroy();
+
+	// KIND_ATLAS helpers.
+	Rect2 _get_region_rect() const;
+	AnimData* _ensure_anim();
+	void _update_proxy() const;
+
+	// KIND_COMPRESSED helpers.
+	Error _load_data(const String& p_path, int& r_width, int& r_height, Ref<Image>& image,
+		bool& r_request_3d, bool& r_request_normal, bool& r_request_roughness, int& mipmap_limit,
+		int p_size_limit = 0);
+	static void _requested_3d(void* p_ud);
+	static void _requested_roughness(void* p_ud, const String& p_normal_path,
+		RSE::TextureDetectRoughnessChannel p_roughness_channel);
+	static void _requested_normal(void* p_ud);
+	Vector<uint8_t> _get_compressed_data() const;
+	void _set_compressed_data(const Vector<uint8_t>& p_data);
+
+	// KIND_GRADIENT helpers.
+	float _get_gradient_offset_at(int x, int y) const;
+	void _gradient_queue_update();
+	void _gradient_update() const;
+
+	// KIND_CURVE helper.
+	void _curve_update();
+
+	// KIND_NOISE helpers (implemented in servers/media_image_modules.cc).
+	void _free_noise_data();
+	void _noise_set_width(int p_width);
+	void _noise_set_height(int p_height);
+	int _noise_get_width() const;
+	int _noise_get_height() const;
+	RID _noise_get_rid() const;
+	Ref<Image> _noise_get_image() const;
+	void _noise_queue_update();
+	Ref<Image> _noise_generate_texture();
+	void _noise_set_texture_image(const Ref<Image>& p_image);
+	Ref<Image> _noise_modulate_with_gradient(Ref<Image> p_image, Ref<Gradient> p_gradient);
+
+	// KIND_EXTERNAL helper.
+	void _external_ensure_created() const;
+
+	// KIND_DRAWABLE helper.
+	void _drawable_initialize();
+
+protected:
+	void reset_local_to_scene() override;
 
 public:
+	TextureKind get_kind() const { return kind; }
+
+	Image::Format get_format() const;
+	int get_mipmap_count() const;
+	int get_width() const;
+	int get_height() const;
+	Size2 get_size() const;
+
+	void set_width(int p_width);
+	void set_height(int p_height);
+
+	bool is_pixel_opaque(int p_x, int p_y) const;
+	bool has_alpha() const;
+	bool has_mipmaps() const;
+
+	RID get_rid() const override;
+	RID get_scaled_rid() const;
+
+	void draw(RID p_canvas_item, const Point2& p_pos,
+		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const;
+	void draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile = false,
+		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const;
+	void draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
+		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
+		bool p_clip_uv = true) const;
+	bool get_rect_region(
+		const Rect2& p_rect, const Rect2& p_src_rect, Rect2& r_rect, Rect2& r_src_rect) const;
+
+	Ref<Image> get_image() const;
+
+	static Ref<Texture2D> create_placeholder_2d(Size2 p_size = Size2(1, 1));
+	Ref<Resource> create_placeholder() const;
+
+	void set_path(const String& p_path, bool p_take_over = false) override;
+	void reload_from_file() override;
+	void setup_local_to_scene() override;
+
+	// KIND_IMAGE operations.
+	void set_image(const Ref<Image>& p_image);
+	static Ref<Texture2D> create_from_image(const Ref<Image>& p_image);
+	static Ref<Texture2D> create_from_string(const String& p_source, float p_scale = 1.0f,
+		float p_saturation = 1.0f, const HashMap<Color, Color>& p_color_map = HashMap<Color, Color>());
+	bool is_svg() const;
+	void set_source(const String& p_source);
+	String get_source() const;
+	void set_fix_alpha_border(bool p_enabled);
+	bool get_fix_alpha_border() const;
+	void set_premult_alpha(bool p_enabled);
+	bool get_premult_alpha() const;
+	void set_base_scale(float p_scale);
+	float get_base_scale() const;
+	void set_saturation(float p_saturation);
+	float get_saturation() const;
+	void set_color_map(const HashMap<Color, Color>& p_color_map);
+	HashMap<Color, Color> get_color_map() const;
+	static void reference_scaling_level(double p_scale);
+	static void unreference_scaling_level(double p_scale);
+	void update(const Ref<Image>& p_image);
+	void draw_msdf_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
+		const Color& p_modulate = Color(1, 1, 1), int p_outline_size = 0, float p_px_range = 1.0,
+		float p_scale = 1.0) const;
+	void draw_lcd_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
+		const Color& p_modulate = Color(1, 1, 1)) const;
+	void set_size_override(const Size2& p_size);
+	void set_size_override(const Size2i& p_size) { set_size_override(Size2(p_size)); }
+	Size2 get_size_override() const;
+
+	// KIND_ATLAS operations.
+	void set_atlas(const Ref<Texture2D>& p_atlas);
+	Ref<Texture2D> get_atlas() const;
+	void set_region(const Rect2& p_region);
+	Rect2 get_region() const;
+	void set_margin(const Rect2& p_margin);
+	Rect2 get_margin() const;
+	void set_filter_clip(const bool p_enable);
+	bool has_filter_clip() const;
+	bool is_animated() const;
+	void set_frames(int p_frames);
+	int get_frames() const;
+	void set_current_frame(int p_frame);
+	int get_current_frame() const;
+	void set_pause(bool p_pause);
+	bool get_pause() const;
+	void set_one_shot(bool p_one_shot);
+	bool get_one_shot() const;
+	void set_frame_texture(int p_frame, const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_frame_texture(int p_frame) const;
+	void set_frame_duration(int p_frame, float p_duration);
+	float get_frame_duration(int p_frame) const;
+	void set_speed_scale(float p_scale);
+	float get_speed_scale() const;
+
+	// KIND_COMPRESSED operations.
+	static Ref<Image> load_image_from_file(Ref<FileAccess> p_file, int p_size_limit);
+	Error load(const String& p_path);
+	String get_load_path() const;
+	bool is_portable_texture() const;
+	CompressionMode get_compression_mode() const;
+	void create_from_image(const Ref<Image>& p_image, CompressionMode p_compression_mode,
+		bool p_normal_map = false, float p_lossy_quality = 0.8f);
+	void set_keep_compressed_buffer(bool p_keep);
+	bool is_keeping_compressed_buffer() const;
+	void set_basisu_compressor_params(int p_uastc_level, float p_rdo_quality_loss);
+	static void set_keep_all_compressed_buffers(bool p_keep);
+	static bool is_keeping_all_compressed_buffers();
+
+	// KIND_CANVAS operations.
 	void set_diffuse_texture(const Ref<Texture2D>& p_diffuse);
 	Ref<Texture2D> get_diffuse_texture() const;
-
 	void set_normal_texture(const Ref<Texture2D>& p_normal);
 	Ref<Texture2D> get_normal_texture() const;
-
 	void set_specular_texture(const Ref<Texture2D>& p_specular);
 	Ref<Texture2D> get_specular_texture() const;
-
 	void set_specular_color(const Color& p_color);
 	Color get_specular_color() const;
-
 	void set_specular_shininess(real_t p_shininess);
 	real_t get_specular_shininess() const;
-
 	void set_texture_filter(TextureFilter p_filter);
 	TextureFilter get_texture_filter() const;
-
 	void set_texture_repeat(TextureRepeat p_repeat);
 	TextureRepeat get_texture_repeat() const;
-
 	void set_mesh(const Ref<Mesh>& p_mesh);
 	Ref<Mesh> get_mesh() const;
-
 	void set_image_size(const Size2& p_size);
 	Size2 get_image_size() const;
-
 	void set_base_texture(const Ref<Texture2D>& p_texture);
 	Ref<Texture2D> get_base_texture() const;
 
-	virtual int get_width() const override;
-	virtual int get_height() const override;
+	// KIND_GRADIENT operations.
+	void set_gradient(Ref<Gradient> p_gradient);
+	Ref<Gradient> get_gradient() const;
+	bool is_1d_texture() const;
+	void set_use_hdr(bool p_enabled);
+	bool is_using_hdr() const;
+	void set_fill(Fill p_fill);
+	Fill get_fill() const;
+	void set_fill_from(Vector2 p_fill_from);
+	Vector2 get_fill_from() const;
+	void set_fill_to(Vector2 p_fill_to);
+	Vector2 get_fill_to() const;
+	void set_repeat(Repeat p_repeat);
+	Repeat get_repeat() const;
+	void update_now() const;
 
-	virtual bool is_pixel_opaque(int p_x, int p_y) const override;
-	virtual bool has_alpha() const override;
+	// KIND_CURVE operations.
+	void set_texture_mode(TextureMode p_mode);
+	TextureMode get_texture_mode() const;
+	void ensure_default_setup(float p_min = 0, float p_max = 1);
+	void set_curve(Ref<Curve> p_curve);
+	Ref<Curve> get_curve() const;
+	void set_curve_x(Ref<Curve> p_curve);
+	Ref<Curve> get_curve_x() const;
+	void set_curve_y(Ref<Curve> p_curve);
+	Ref<Curve> get_curve_y() const;
+	void set_curve_z(Ref<Curve> p_curve);
+	Ref<Curve> get_curve_z() const;
 
-	virtual Ref<Image> get_image() const override;
+	// KIND_NOISE operations (implemented in servers/media_image_modules.cc).
+	void set_noise(Ref<FastNoiseLite> p_noise);
+	Ref<FastNoiseLite> get_noise() const;
+	void set_invert(bool p_invert);
+	bool get_invert() const;
+	void set_in_3d_space(bool p_enable);
+	bool is_in_3d_space() const;
+	void set_generate_mipmaps(bool p_enable);
+	bool is_generating_mipmaps() const;
+	void set_seamless(bool p_seamless);
+	bool get_seamless() const;
+	void set_seamless_blend_skirt(real_t p_blend_skirt);
+	real_t get_seamless_blend_skirt() const;
+	void set_as_normal_map(bool p_as_normal_map);
+	bool is_normal_map() const;
+	void set_bump_strength(float p_bump_strength);
+	float get_bump_strength() const;
+	void set_normalize(bool p_normalize);
+	bool is_normalized() const;
+	void set_color_ramp(const Ref<Gradient>& p_gradient);
+	Ref<Gradient> get_color_ramp() const;
 
-	virtual RID get_rid() const override;
+	// KIND_VIEWPORT operations (implemented in scene/main/scene_tree.cc).
+	void set_viewport_path_in_scene(const NodePath& p_path);
+	NodePath get_viewport_path_in_scene() const;
+	void _err_print_viewport_not_set() const;
+	int _viewport_get_width() const;
+	int _viewport_get_height() const;
+	Size2 _viewport_get_size() const;
+	RID _viewport_get_rid() const;
+	Ref<Image> _viewport_get_image() const;
+	void _viewport_reset_local_to_scene();
+	void _viewport_cleanup();
 
-	virtual void draw(RID p_canvas_item, const Point2& p_pos,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const override;
-	virtual void draw_rect(RID p_canvas_item, const Rect2& p_rect, bool p_tile = false,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false) const override;
-	virtual void draw_rect_region(RID p_canvas_item, const Rect2& p_rect, const Rect2& p_src_rect,
-		const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
-		bool p_clip_uv = true) const override;
-	virtual bool get_rect_region(const Rect2& p_rect, const Rect2& p_src_rect, Rect2& r_rect,
-		Rect2& r_src_rect) const override;
+	// KIND_EXTERNAL operations.
+	void set_source_mode(SourceMode p_mode);
+	SourceMode get_source_mode() const;
+	uint64_t get_external_texture_id() const;
+	void set_size(const Size2& p_size);
+	void set_external_buffer_id(uint64_t p_external_buffer);
+	void set_camera_feed_id(int p_new_id);
+	int get_camera_feed_id() const;
+	void set_which_feed(int p_which);
+	int get_which_feed() const;
+	void set_camera_active(bool p_active);
+	bool get_camera_active() const;
 
-	CanvasTexture();
-	~CanvasTexture();
+	// KIND_DRAWABLE operations.
+	void set_drawable_format(DrawableFormat p_format);
+	DrawableFormat get_drawable_format() const;
+	void set_use_mipmaps(bool p_mipmaps);
+	bool get_use_mipmaps() const;
+	void setup(int p_width, int p_height, DrawableFormat p_format,
+		const Color& p_modulate = Color(1, 1, 1, 1), bool p_use_mipmaps = false);
+	void blit_rect(const Rect2i p_rect, const Ref<Texture2D>& p_source,
+		const Color& p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0);
+	void blit_rect(const Rect2i p_rect, const Ref<Texture2D>& p_source,
+		const Color& p_modulate, int p_mipmap, const Ref<Material>& p_material);
+	void generate_mipmaps();
+
+	explicit Texture2D(TextureKind p_kind = KIND_PLACEHOLDER);
+	explicit Texture2D(bool p_1d);
+	explicit Texture2D(TextureMode p_mode);
+	explicit Texture2D(SourceMode p_mode);
+	~Texture2D() override;
 };
+
+using ImageTexture = Texture2D;
+using AtlasTexture = Texture2D;
+using CompressedTexture2D = Texture2D;
+using CanvasTexture = Texture2D;
+using GradientTexture2D = Texture2D;
+using CurveTexture = Texture2D;
+using NoiseTexture2D = Texture2D;
+using ViewportTexture = Texture2D;
+using ExternalTexture = Texture2D;
+using DrawableTexture2D = Texture2D;
 
 /**
  * Tagged layered texture resource supporting placeholder, runtime image, and compressed data.
@@ -3028,8 +3398,10 @@ public:
 
 /*************************************************************************/
 
-class TextLine : public RefCounted
+class TextLine
 {
+	VOLTAIRE_REFCOUNT_BODY(TextLine)
+
 private:
 	RID rid;
 
@@ -3118,8 +3490,9 @@ public:
 
 /*************************************************************************/
 
-class TextParagraph : public RefCounted
+class TextParagraph
 {
+	VOLTAIRE_REFCOUNT_BODY(TextParagraph)
 	_THREAD_SAFE_CLASS_
 
 private:
@@ -3273,7 +3646,8 @@ public:
 };
 #include "core/io/ip.hh"
 
-class CanvasItem;
+class Node;
+using CanvasItem = Node;
 
 class StyleBox : public Resource
 {

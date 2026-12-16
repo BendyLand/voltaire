@@ -3760,77 +3760,73 @@ public:
 #include <cstdio>
 #include "core/io/file_access.hh"
 
-class FileAccessUnix : public FileAccess
+struct FileAccessUnix
 {
+	FileAccess* _owner = nullptr;
 	FILE* f = nullptr;
 	int flags = 0;
-	void check_errors(bool p_write = false) const;
 	mutable Error last_error = OK;
 	String save_path;
 	String path;
 	String path_src;
 
+	void check_errors(bool p_write = false) const;
 	void _close();
+	String fix_path(const String& p_path) const;
 
 #if defined(TOOLS_ENABLED)
-	String get_real_path() const; // Returns the resolved real path for the current open file.
+	String get_real_path() const;
 #endif
 
-public:
 	typedef void (*CloseNotificationFunc)(const String& p_file, int p_flags);
 	static CloseNotificationFunc close_notification_func;
 
-	virtual Error open_internal(const String& p_path, int p_mode_flags) override; ///< open a file
-	virtual bool is_open() const override; ///< true when file is open
+	Error open_internal(const String& p_path, int p_mode_flags);
+	bool is_open() const;
 
-	virtual String get_path() const override; /// returns the path for the current open file
-	virtual String
-	get_path_absolute() const override; /// returns the absolute path for the current open file
+	String get_path() const;
+	String get_path_absolute() const;
 
-	virtual void seek(uint64_t p_position) override;		///< seek to a given position
-	virtual void seek_end(int64_t p_position = 0) override; ///< seek from the end of file
-	virtual uint64_t get_position() const override;			///< get position in the file
-	virtual uint64_t get_length() const override;			///< get size of the file
+	void seek(uint64_t p_position);
+	void seek_end(int64_t p_position = 0);
+	uint64_t get_position() const;
+	uint64_t get_length() const;
 
-	virtual bool eof_reached() const override; ///< reading passed EOF
+	bool eof_reached() const;
+	uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const;
+	Error get_error() const;
 
-	virtual uint64_t get_buffer(uint8_t* p_dst, uint64_t p_length) const override;
+	Error resize(int64_t p_length);
+	void flush();
+	bool store_buffer(const uint8_t* p_src, uint64_t p_length);
 
-	virtual Error get_error() const override; ///< get last error
+	bool file_exists(const String& p_path);
 
-	virtual Error resize(int64_t p_length) override;
-	virtual void flush() override;
-	virtual bool store_buffer(
-		const uint8_t* p_src, uint64_t p_length) override; ///< store an array of bytes
+	uint64_t _get_modified_time(const String& p_file);
+	uint64_t _get_access_time(const String& p_file);
+	int64_t _get_size(const String& p_file);
+	uint32_t _get_unix_permissions(const String& p_file);
+	Error _set_unix_permissions(const String& p_file, uint32_t p_permissions);
 
-	virtual bool file_exists(const String& p_path) override; ///< return true if a file exists
+	bool _get_hidden_attribute(const String& p_file);
+	Error _set_hidden_attribute(const String& p_file, bool p_hidden);
+	bool _get_read_only_attribute(const String& p_file);
+	Error _set_read_only_attribute(const String& p_file, bool p_ro);
 
-	virtual uint64_t _get_modified_time(const String& p_file) override;
-	virtual uint64_t _get_access_time(const String& p_file) override;
-	virtual int64_t _get_size(const String& p_file) override;
-	virtual uint32_t _get_unix_permissions(
-		const String& p_file) override;
-	virtual Error _set_unix_permissions(
-		const String& p_file, uint32_t p_permissions) override;
+	PackedByteArray _get_extended_attribute(
+		const String& p_file, const String& p_attribute_name);
+	Error _set_extended_attribute(const String& p_file, const String& p_attribute_name,
+		const PackedByteArray& p_data);
+	Error _remove_extended_attribute(
+		const String& p_file, const String& p_attribute_name);
+	PackedStringArray _get_extended_attributes_list(const String& p_file);
 
-	virtual bool _get_hidden_attribute(const String& p_file) override;
-	virtual Error _set_hidden_attribute(const String& p_file, bool p_hidden) override;
-	virtual bool _get_read_only_attribute(const String& p_file) override;
-	virtual Error _set_read_only_attribute(const String& p_file, bool p_ro) override;
+	void close();
 
-	virtual PackedByteArray _get_extended_attribute(
-		const String& p_file, const String& p_attribute_name) override;
-	virtual Error _set_extended_attribute(const String& p_file, const String& p_attribute_name,
-		const PackedByteArray& p_data) override;
-	virtual Error _remove_extended_attribute(
-		const String& p_file, const String& p_attribute_name) override;
-	virtual PackedStringArray _get_extended_attributes_list(const String& p_file) override;
+	FileAccessUnix() = default;
+	~FileAccessUnix();
 
-	virtual void close() override;
-
-	FileAccessUnix() {}
-
-	virtual ~FileAccessUnix();
+	static Ref<FileAccess> create();
 };
 
 #endif // UNIX_ENABLED
@@ -3852,73 +3848,68 @@ public:
 #include <unistd.h>
 #include "core/io/net_socket.hh"
 
-class DirAccessUnix : public DirAccess
+struct DirAccessUnix
 {
+	DirAccess* _owner = nullptr;
 	DIR* dir_stream = nullptr;
-
 	bool _cisdir = false;
 	bool _cishidden = false;
-
-protected:
 	String current_dir;
 
 #ifdef MACOS_ENABLED
-	virtual String fix_unicode_name(const char* p_name) const;
+	String fix_unicode_name(const char* p_name) const;
 #else
-	virtual String fix_unicode_name(const char* p_name) const { return String::utf8(p_name); }
+	String fix_unicode_name(const char* p_name) const { return String::utf8(p_name); }
 #endif
 
-	virtual bool is_hidden(const String& p_name);
-	virtual String fix_path(const String& p_path) const override;
+	bool is_hidden(const String& p_name);
+	String fix_path(const String& p_path) const;
 
-public:
 	typedef void (*RemoveNotificationFunc)(const String& p_file);
 	static RemoveNotificationFunc remove_notification_func;
 
-	virtual Error list_dir_begin() override; ///< This starts dir listing
-	virtual String get_next() override;
-	virtual bool current_is_dir() const override;
-	virtual bool current_is_hidden() const override;
+	Error list_dir_begin();
+	String get_next();
+	bool current_is_dir() const;
+	bool current_is_hidden() const;
+	void list_dir_end();
 
-	virtual void list_dir_end() override; ///<
+	int get_drive_count();
+	String get_drive(int p_drive);
+	int get_current_drive();
+	bool drives_are_shortcuts();
 
-	virtual int get_drive_count() override;
-	virtual String get_drive(int p_drive) override;
-	virtual int get_current_drive() override;
-	virtual bool drives_are_shortcuts() override;
+	Error change_dir(String p_dir);
+	String get_current_dir(bool p_include_drive = true) const;
+	Error make_dir(String p_dir);
 
-	virtual Error change_dir(
-		String p_dir) override; ///< can be relative or absolute, return false on success
-	virtual String get_current_dir(
-		bool p_include_drive = true) const override; ///< return current dir location
-	virtual Error make_dir(String p_dir) override;
+	bool file_exists(String p_file);
+	bool dir_exists(String p_dir);
+	bool is_readable(String p_dir);
+	bool is_writable(String p_dir);
 
-	virtual bool file_exists(String p_file) override;
-	virtual bool dir_exists(String p_dir) override;
-	virtual bool is_readable(String p_dir) override;
-	virtual bool is_writable(String p_dir) override;
+	uint64_t get_modified_time(String p_file);
 
-	virtual uint64_t get_modified_time(String p_file);
+	Error rename(String p_path, String p_new_path);
+	Error remove(String p_path);
 
-	virtual Error rename(String p_path, String p_new_path) override;
-	virtual Error remove(String p_path) override;
+	bool is_link(String p_file);
+	String read_link(String p_file);
+	Error create_link(String p_source, String p_target);
 
-	virtual bool is_link(String p_file) override;
-	virtual String read_link(String p_file) override;
-	virtual Error create_link(String p_source, String p_target) override;
+	bool is_case_sensitive(const String& p_path) const;
+	bool is_equivalent(const String& p_path_a, const String& p_path_b) const;
 
-	virtual bool is_case_sensitive(const String& p_path) const override;
-	virtual bool is_equivalent(const String& p_path_a, const String& p_path_b) const override;
-
-	virtual uint64_t get_space_left() override;
-
-	virtual String get_filesystem_type() const override;
+	uint64_t get_space_left();
+	String get_filesystem_type() const;
 #ifdef MACOS_ENABLED
-	virtual bool is_bundle(const String& p_file) const override;
+	bool is_bundle(const String& p_file) const;
 #endif
 
-	DirAccessUnix();
+	explicit DirAccessUnix(DirAccess* p_owner = nullptr);
 	~DirAccessUnix();
+
+	static Ref<DirAccess> create();
 };
 
 #endif // UNIX_ENABLED

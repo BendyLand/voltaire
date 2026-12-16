@@ -38,7 +38,7 @@
 
 #ifndef VOLTAIRE_GAME_MODULE
 
-#define RB_SCOPE_FORWARD_CLUSTERED SNAME("forward_clustered")
+#define RB_SCOPE_FORWARD_CLUSTERED (::RendererSceneRenderImplementation::RenderForwardClustered::ScopeTag{})
 
 #define RB_TEX_SPECULAR SNAME("specular")
 #define RB_TEX_SPECULAR_MSAA SNAME("specular_msaa")
@@ -83,8 +83,17 @@ class RenderForwardClustered final
 public:
 	/* Framebuffer */
 
-	class RenderBufferDataForwardClustered final : public RefCounted
+	class RenderBufferDataForwardClustered;
+
+	struct ScopeTag
 	{
+		using RBScopeDataType = RenderBufferDataForwardClustered;
+		operator String() const { return SNAME("forward_clustered"); }
+	};
+
+	class RenderBufferDataForwardClustered final
+	{
+		VOLTAIRE_REFCOUNT_BODY(RenderBufferDataForwardClustered)
 
 	private:
 		RenderSceneBuffersRD* render_buffers = nullptr;
@@ -1223,7 +1232,7 @@ public:
 
 } // namespace RendererSceneRenderImplementation
 
-#define RB_SCOPE_MOBILE SNAME("mobile")
+#define RB_SCOPE_MOBILE (::RendererSceneRenderImplementation::RenderForwardMobile::ScopeTag{})
 
 namespace RendererSceneRenderImplementation
 {
@@ -1265,8 +1274,18 @@ private:
 
 	/* Render Buffer */
 
-	class RenderBufferDataForwardMobile final : public RefCounted
+	public:
+	class RenderBufferDataForwardMobile;
+
+	struct ScopeTag
 	{
+		using RBScopeDataType = RenderBufferDataForwardMobile;
+		operator String() const { return SNAME("mobile"); }
+	};
+
+	class RenderBufferDataForwardMobile final
+	{
+		VOLTAIRE_REFCOUNT_BODY(RenderBufferDataForwardMobile)
 
 	public:
 		enum FramebufferConfigType
@@ -1287,6 +1306,7 @@ private:
 		RenderSceneBuffersRD* render_buffers = nullptr;
 	};
 
+private:
 	static void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers);
 
 	using LTC = ForwardLTC;

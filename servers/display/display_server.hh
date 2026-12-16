@@ -2560,8 +2560,10 @@ public:
 
 struct AudioEffectState;
 
-class AudioEffectInstance final : public RefCounted
+class AudioEffectInstance final
 {
+	VOLTAIRE_REFCOUNT_BODY(AudioEffectInstance)
+
 public:
 	AudioEffectState* state = nullptr;
 
@@ -3437,8 +3439,10 @@ public:
 
 class AudioStream;
 
-class AudioSamplePlayback : public RefCounted
+class AudioSamplePlayback final
 {
+	VOLTAIRE_REFCOUNT_BODY(AudioSamplePlayback)
+
 public:
 	Ref<AudioStream> stream;
 	Ref<AudioStreamPlayback> stream_playback;
@@ -3449,8 +3453,10 @@ public:
 	String bus;
 };
 
-class AudioSample : public RefCounted
+class AudioSample final
 {
+	VOLTAIRE_REFCOUNT_BODY(AudioSample)
+
 public:
 	enum LoopMode
 	{
@@ -3914,8 +3920,10 @@ public:
 /**
  * Tagged audio stream playback state for active stream instances.
  */
-class AudioStreamPlayback final : public RefCounted
+class AudioStreamPlayback final
 {
+	VOLTAIRE_REFCOUNT_BODY(AudioStreamPlayback)
+
 public:
 	enum Kind
 	{

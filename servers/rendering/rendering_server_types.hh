@@ -2460,8 +2460,10 @@ struct SpvReflectShaderModule;
 struct SpvReflectDescriptorBinding;
 struct SpvReflectSpecializationConstant;
 
-class RenderingShaderContainer : public RefCounted
+class RenderingShaderContainer
 {
+	VOLTAIRE_REFCOUNT_BODY(RenderingShaderContainer)
+
 public:
 	static const uint32_t CONTAINER_MAGIC_NUMBER = 0x43535247;
 	static const uint32_t CONTAINER_VERSION = 2;
@@ -4283,8 +4285,9 @@ private:
 		}
 	};
 
-	struct Shader : public RDC::ShaderReflection
+	struct Shader
 	{
+		RDC::ShaderReflection reflection;
 		String name;
 		RDD::ShaderID driver_id;
 		uint32_t layout_hash = 0;

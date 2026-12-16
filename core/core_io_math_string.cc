@@ -61,7 +61,7 @@
 
 String DirAccess::_get_root_path() const
 {
-	switch (_access_type) {
+	switch (static_cast<AccessType>(state.access_type)) {
 	case ACCESS_RESOURCES:
 		return ProjectSettings::get_resource_path();
 	case ACCESS_USERDATA:
@@ -73,7 +73,7 @@ String DirAccess::_get_root_path() const
 
 String DirAccess::_get_root_string() const
 {
-	switch (_access_type) {
+	switch (static_cast<AccessType>(state.access_type)) {
 	case ACCESS_RESOURCES:
 		return "res://";
 	case ACCESS_USERDATA:
@@ -83,8 +83,53 @@ String DirAccess::_get_root_string() const
 	}
 }
 
+Error DirAccess::list_dir_begin()
+{
+	return (ops && ops->list_dir_begin) ? ops->list_dir_begin(backend_data) : ERR_UNCONFIGURED;
+}
+
+String DirAccess::get_next()
+{
+	return (ops && ops->get_next) ? ops->get_next(backend_data) : String();
+}
+
+bool DirAccess::current_is_dir() const
+{
+	return (ops && ops->current_is_dir) ? ops->current_is_dir(backend_data) : false;
+}
+
+bool DirAccess::current_is_hidden() const
+{
+	return (ops && ops->current_is_hidden) ? ops->current_is_hidden(backend_data) : false;
+}
+
+void DirAccess::list_dir_end()
+{
+	if (ops && ops->list_dir_end) {
+		ops->list_dir_end(backend_data);
+	}
+}
+
+int DirAccess::get_drive_count()
+{
+	return (ops && ops->get_drive_count) ? ops->get_drive_count(backend_data) : 0;
+}
+
+String DirAccess::get_drive(int p_drive)
+{
+	return (ops && ops->get_drive) ? ops->get_drive(backend_data, p_drive) : String();
+}
+
+String DirAccess::get_drive_label(int p_drive)
+{
+	return (ops && ops->get_drive_label) ? ops->get_drive_label(backend_data, p_drive) : String();
+}
+
 int DirAccess::get_current_drive()
 {
+	if (ops && ops->get_current_drive) {
+		return ops->get_current_drive(backend_data);
+	}
 	String path = get_current_dir().to_lower();
 	for (int i = 0; i < get_drive_count(); i++) {
 		String d = get_drive(i).to_lower();
@@ -96,7 +141,84 @@ int DirAccess::get_current_drive()
 	return 0;
 }
 
-bool DirAccess::drives_are_shortcuts() { return false; }
+bool DirAccess::drives_are_shortcuts()
+{
+	return (ops && ops->drives_are_shortcuts) ? ops->drives_are_shortcuts(backend_data) : false;
+}
+
+Error DirAccess::change_dir(String p_dir)
+{
+	return (ops && ops->change_dir) ? ops->change_dir(backend_data, p_dir) : ERR_UNCONFIGURED;
+}
+
+String DirAccess::get_current_dir(bool p_include_drive) const
+{
+	return (ops && ops->get_current_dir)
+		? ops->get_current_dir(backend_data, p_include_drive)
+		: String();
+}
+
+Error DirAccess::make_dir(String p_dir)
+{
+	return (ops && ops->make_dir) ? ops->make_dir(backend_data, p_dir) : ERR_UNCONFIGURED;
+}
+
+bool DirAccess::file_exists(String p_file)
+{
+	return (ops && ops->file_exists) ? ops->file_exists(backend_data, p_file) : false;
+}
+
+bool DirAccess::dir_exists(String p_dir)
+{
+	return (ops && ops->dir_exists) ? ops->dir_exists(backend_data, p_dir) : false;
+}
+
+bool DirAccess::is_readable(String p_dir)
+{
+	return (ops && ops->is_readable) ? ops->is_readable(backend_data, p_dir) : true;
+}
+
+bool DirAccess::is_writable(String p_dir)
+{
+	return (ops && ops->is_writable) ? ops->is_writable(backend_data, p_dir) : true;
+}
+
+uint64_t DirAccess::get_space_left()
+{
+	return (ops && ops->get_space_left) ? ops->get_space_left(backend_data) : 0;
+}
+
+Error DirAccess::rename(String p_from, String p_to)
+{
+	return (ops && ops->rename) ? ops->rename(backend_data, p_from, p_to) : ERR_UNCONFIGURED;
+}
+
+Error DirAccess::remove(String p_name)
+{
+	return (ops && ops->remove) ? ops->remove(backend_data, p_name) : ERR_UNCONFIGURED;
+}
+
+bool DirAccess::is_link(String p_file)
+{
+	return (ops && ops->is_link) ? ops->is_link(backend_data, p_file) : false;
+}
+
+String DirAccess::read_link(String p_file)
+{
+	return (ops && ops->read_link) ? ops->read_link(backend_data, p_file) : p_file;
+}
+
+Error DirAccess::create_link(String p_source, String p_target)
+{
+	return (ops && ops->create_link)
+		? ops->create_link(backend_data, p_source, p_target)
+		: FAILED;
+}
+
+String DirAccess::get_filesystem_type() const
+{
+	return (ops && ops->get_filesystem_type) ? ops->get_filesystem_type(backend_data) : String();
+}
 
 static Error _erase_recursive(DirAccess* p_dir)
 {
@@ -156,6 +278,9 @@ Error DirAccess::erase_contents_recursive() { return _erase_recursive(this); }
 
 Error DirAccess::make_dir_recursive(const String& p_dir)
 {
+	if (ops && ops->make_dir_recursive) {
+		return ops->make_dir_recursive(backend_data, p_dir);
+	}
 	if (p_dir.length() < 1) {
 		return OK;
 	}
@@ -213,11 +338,14 @@ Error DirAccess::make_dir_recursive(const String& p_dir)
 	return OK;
 }
 
-DirAccess::AccessType DirAccess::get_access_type() const { return _access_type; }
-
-String DirAccess::fix_path(const String& p_path) const
+DirAccess::AccessType DirAccess::get_access_type() const
 {
-	switch (_access_type) {
+	return static_cast<AccessType>(state.access_type);
+}
+
+String DirAccess::fix_path(const String& p_path, AccessType p_access)
+{
+	switch (p_access) {
 	case ACCESS_RESOURCES: {
 		if (ProjectSettings::is_initialized()) {
 			if (p_path.begins_with("res://")) {
@@ -247,6 +375,17 @@ String DirAccess::fix_path(const String& p_path) const
 		break; // Can't happen, but silences warning
 	}
 
+	return p_path;
+}
+
+String DirAccess::fix_path(const String& p_path)
+{
+	if (p_path.begins_with("res://")) {
+		return fix_path(p_path, ACCESS_RESOURCES);
+	}
+	if (p_path.begins_with("user://")) {
+		return fix_path(p_path, ACCESS_USERDATA);
+	}
 	return p_path;
 }
 
@@ -358,7 +497,7 @@ Ref<DirAccess> DirAccess::create(AccessType p_access)
 {
 	Ref<DirAccess> da = create_func[p_access] ? create_func[p_access]() : nullptr;
 	if (da.is_valid()) {
-		da->_access_type = p_access;
+		da->state.access_type = p_access;
 
 		// for ACCESS_RESOURCES and ACCESS_FILESYSTEM, current_dir already defaults to where game
 		// was started in case current directory is force changed elsewhere for ACCESS_RESOURCES
@@ -413,9 +552,9 @@ Ref<DirAccess> DirAccess::create_temp(const String& p_prefix, bool p_keep, Error
 		return Ref<DirAccess>();
 	}
 
-	dir_access->_is_temp = true;
-	dir_access->_temp_keep_after_free = p_keep;
-	dir_access->_temp_path = dir_access->get_current_dir();
+	dir_access->state.is_temp = true;
+	dir_access->state.temp_keep_after_free = p_keep;
+	dir_access->state.temp_path = dir_access->get_current_dir();
 
 	*r_error = OK;
 	return dir_access;
@@ -428,17 +567,17 @@ Ref<DirAccess> DirAccess::_create_temp(const String& p_prefix, bool p_keep)
 
 void DirAccess::_delete_temp()
 {
-	if (!_is_temp || _temp_keep_after_free) {
+	if (!state.is_temp || state.temp_keep_after_free) {
 		return;
 	}
 
-	if (!DirAccess::exists(_temp_path)) {
+	if (!DirAccess::exists(state.temp_path)) {
 		return;
 	}
 
 	Error err;
 	{
-		Ref<DirAccess> dir_access = DirAccess::open(_temp_path, &err);
+		Ref<DirAccess> dir_access = DirAccess::open(state.temp_path, &err);
 		if (err != OK) {
 			return;
 		}
@@ -448,7 +587,7 @@ void DirAccess::_delete_temp()
 		}
 	}
 
-	DirAccess::remove_absolute(_temp_path);
+	DirAccess::remove_absolute(state.temp_path);
 }
 
 Error DirAccess::get_open_error() { return last_dir_open_error; }
@@ -653,29 +792,52 @@ Vector<String> DirAccess::_get_contents(bool p_directories)
 String DirAccess::_get_next()
 {
 	String next = get_next();
-	while (!next.is_empty() && ((!include_navigational && (next == "." || next == "..")) ||
-								   (!include_hidden && current_is_hidden()))) {
+	while (!next.is_empty() && ((!state.include_navigational && (next == "." || next == "..")) ||
+								   (!state.include_hidden && current_is_hidden()))) {
 		next = get_next();
 	}
 	return next;
 }
 
-void DirAccess::set_include_navigational(bool p_enable) { include_navigational = p_enable; }
+void DirAccess::set_include_navigational(bool p_enable) { state.include_navigational = p_enable; }
 
-bool DirAccess::get_include_navigational() const { return include_navigational; }
+bool DirAccess::get_include_navigational() const { return state.include_navigational; }
 
-void DirAccess::set_include_hidden(bool p_enable) { include_hidden = p_enable; }
+void DirAccess::set_include_hidden(bool p_enable) { state.include_hidden = p_enable; }
 
-bool DirAccess::get_include_hidden() const { return include_hidden; }
+bool DirAccess::get_include_hidden() const { return state.include_hidden; }
 
-bool DirAccess::is_case_sensitive(const String& p_path) const { return true; }
+bool DirAccess::is_case_sensitive(const String& p_path) const
+{
+	return (ops && ops->is_case_sensitive) ? ops->is_case_sensitive(backend_data, p_path) : true;
+}
 
-bool DirAccess::is_equivalent(const String& p_path_a, const String& p_path_b) const
+bool DirAccess::is_bundle(const String& p_file) const
+{
+	return (ops && ops->is_bundle) ? ops->is_bundle(backend_data, p_file) : false;
+}
+
+bool DirAccess::check_equivalent(const String& p_path_a, const String& p_path_b) const
+{
+	return (ops && ops->is_equivalent)
+		? ops->is_equivalent(backend_data, p_path_a, p_path_b)
+		: (p_path_a == p_path_b);
+}
+
+bool DirAccess::is_equivalent(const String& p_path_a, const String& p_path_b)
 {
 	return p_path_a == p_path_b;
 }
 
-DirAccess::~DirAccess() { _delete_temp(); }
+DirAccess::~DirAccess()
+{
+	if (ops && ops->destroy_backend && backend_data) {
+		ops->destroy_backend(backend_data);
+		backend_data = nullptr;
+		ops = nullptr;
+	}
+	_delete_temp();
+}
 
 // ---------------------------------------------------------------------------
 // Logger
@@ -968,8 +1130,8 @@ void Resource::_add_resource_base_extension_to_classdb(
 
 void Resource::emit_changed()
 {
-	if (emit_changed_state != EMIT_CHANGED_UNBLOCKED) {
-		emit_changed_state = EMIT_CHANGED_BLOCKED_PENDING_EMIT;
+	if (res_data.emit_changed_state != RESOURCE_EMIT_CHANGED_UNBLOCKED) {
+		res_data.emit_changed_state = RESOURCE_EMIT_CHANGED_BLOCKED_PENDING_EMIT;
 		return;
 	}
 	if (ResourceLoader::is_within_load() && !Thread::is_main_thread()) {
@@ -980,15 +1142,15 @@ void Resource::emit_changed()
 
 void Resource::_block_emit_changed()
 {
-	if (emit_changed_state == EMIT_CHANGED_UNBLOCKED) {
-		emit_changed_state = EMIT_CHANGED_BLOCKED;
+	if (res_data.emit_changed_state == RESOURCE_EMIT_CHANGED_UNBLOCKED) {
+		res_data.emit_changed_state = RESOURCE_EMIT_CHANGED_BLOCKED;
 	}
 }
 
 void Resource::_unblock_emit_changed()
 {
-	bool emit = (emit_changed_state == EMIT_CHANGED_BLOCKED_PENDING_EMIT);
-	emit_changed_state = EMIT_CHANGED_UNBLOCKED;
+	bool emit = (res_data.emit_changed_state == RESOURCE_EMIT_CHANGED_BLOCKED_PENDING_EMIT);
+	res_data.emit_changed_state = RESOURCE_EMIT_CHANGED_UNBLOCKED;
 	if (emit) {
 		emit_changed();
 	}
@@ -998,7 +1160,7 @@ void Resource::_resource_path_changed() {}
 
 void Resource::set_path(const String& p_path, bool p_take_over)
 {
-	if (path_cache == p_path) {
+	if (res_data.path_cache == p_path) {
 		return;
 	}
 
@@ -1009,17 +1171,17 @@ void Resource::set_path(const String& p_path, bool p_take_over)
 	{
 		MutexLock lock(ResourceCache::lock);
 
-		if (!path_cache.is_empty()) {
-			ResourceCache::resources.erase(path_cache);
+		if (!res_data.path_cache.is_empty()) {
+			ResourceCache::resources.erase(res_data.path_cache);
 		}
 
-		path_cache = "";
+		res_data.path_cache = "";
 
 		Ref<Resource> existing = ResourceCache::get_ref(p_path);
 
 		if (existing.is_valid()) {
 			if (p_take_over) {
-				existing->path_cache = String();
+				existing->res_data.path_cache = String();
 				ResourceCache::resources.erase(p_path);
 			}
 			else {
@@ -1029,19 +1191,19 @@ void Resource::set_path(const String& p_path, bool p_take_over)
 			}
 		}
 
-		path_cache = p_path;
+		res_data.path_cache = p_path;
 
-		if (!path_cache.is_empty()) {
-			ResourceCache::resources[path_cache] = this;
+		if (!res_data.path_cache.is_empty()) {
+			ResourceCache::resources[res_data.path_cache] = this;
 		}
 	}
 
 	_resource_path_changed();
 }
 
-String Resource::get_path() const { return path_cache; }
+String Resource::get_path() const { return res_data.path_cache; }
 
-void Resource::set_path_cache(const String& p_path) { path_cache = p_path; }
+void Resource::set_path_cache(const String& p_path) { res_data.path_cache = p_path; }
 
 static thread_local RandomPCG unique_id_gen = RandomPCG(0);
 
@@ -1093,17 +1255,17 @@ void Resource::set_scene_unique_id(const String& p_id)
 	for (int i = 0; i < p_id.length(); i++) {
 		if (!is_ascii_identifier_char(p_id[i])) {
 			is_valid = false;
-			scene_unique_id = Resource::generate_scene_unique_id();
+			res_data.scene_unique_id = Resource::generate_scene_unique_id();
 			break;
 		}
 	}
 
 	ERR_FAIL_COND_MSG(
 		!is_valid, "The scene unique ID must contain only letters, numbers, and underscores.");
-	scene_unique_id = p_id;
+	res_data.scene_unique_id = p_id;
 }
 
-String Resource::get_scene_unique_id() const { return scene_unique_id; }
+String Resource::get_scene_unique_id() const { return res_data.scene_unique_id; }
 
 Ref<Resource> Resource::duplicate(bool p_deep) const
 {
@@ -1113,11 +1275,11 @@ Ref<Resource> Resource::duplicate(bool p_deep) const
 
 void Resource::set_name(const String& p_name)
 {
-	name = p_name;
+	res_data.name = p_name;
 	emit_changed();
 }
 
-String Resource::get_name() const { return name; }
+String Resource::get_name() const { return res_data.name; }
 
 void Resource::update_configuration_warning()
 {
@@ -1144,14 +1306,14 @@ void Resource::_set_path(const String& p_path) { set_path(p_path, false); }
 
 void Resource::_take_over_path(const String& p_path) { set_path(p_path, true); }
 
-void Resource::set_local_to_scene(bool p_enable) { local_to_scene = p_enable; }
+void Resource::set_local_to_scene(bool p_enable) { res_data.local_to_scene = p_enable; }
 
-bool Resource::is_local_to_scene() const { return local_to_scene; }
+bool Resource::is_local_to_scene() const { return res_data.local_to_scene; }
 
 Node* Resource::get_local_scene() const
 {
-	if (local_scene) {
-		return local_scene;
+	if (res_data.local_scene) {
+		return res_data.local_scene;
 	}
 
 	if (_get_local_scene_func) {
@@ -1174,7 +1336,7 @@ Ref<Resource> Resource::_duplicate(bool p_subresources) const
 
 String Resource::_to_string()
 {
-	return (name.is_empty() ? "" : String(name) + " ") + "(" + path_cache +
+	return (res_data.name.is_empty() ? "" : String(res_data.name) + " ") + "(" + res_data.path_cache +
 		   ")";
 }
 
@@ -1204,14 +1366,14 @@ String Resource::get_id_for_path(const String& p_referrer_path) const
 
 Resource::~Resource()
 {
-	if (unlikely(path_cache.is_empty())) {
+	if (unlikely(res_data.path_cache.is_empty())) {
 		return;
 	}
 
 	MutexLock lock(ResourceCache::lock);
 	// Only unregister from the cache if this is the actual resource listed there.
 	// (Other resources can have the same value in `path_cache` if loaded with `CACHE_IGNORE`.)
-	HashMap<String, Resource*>::Iterator E = ResourceCache::resources.find(path_cache);
+	HashMap<String, Resource*>::Iterator E = ResourceCache::resources.find(res_data.path_cache);
 	if (likely(E && E->value == this)) {
 		ResourceCache::resources.remove(E);
 	}
@@ -3188,7 +3350,7 @@ void ResourceLoaderBinary::_advance_padding(uint32_t p_len)
 
 static Error read_reals(real_t* r_dst, Ref<FileAccess>& r_file, size_t p_count)
 {
-	if (r_file->real_is_double) {
+	if (r_file->state.real_is_double) {
 		if constexpr (sizeof(real_t) == 8) {
 			// Ideal case with double-precision
 			r_file->get_buffer((uint8_t*)r_dst, p_count * sizeof(double));
@@ -3489,9 +3651,7 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	f->get_buffer(header, 4);
 	if (header[0] == 'R' && header[1] == 'S' && header[2] == 'C' && header[3] == 'C') {
 		// Compressed.
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		error = fac->open_after_magic(f);
+		Ref<FileAccess> fac = FileAccessCompressed::create_after_magic(f, &error);
 		if (error != OK) {
 			f.unref();
 			ERR_FAIL_MSG(vformat("Failed to open binary resource file: '%s'.", local_path));
@@ -3542,7 +3702,7 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	if (flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_UIDS) {
 		using_uids = true;
 	}
-	f->real_is_double =
+	f->state.real_is_double =
 		(flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_REAL_T_IS_DOUBLE) != 0;
 
 	if (using_uids) {
@@ -3637,9 +3797,7 @@ String ResourceLoaderBinary::recognize(Ref<FileAccess> p_file)
 	f->get_buffer(header, 4);
 	if (header[0] == 'R' && header[1] == 'S' && header[2] == 'C' && header[3] == 'C') {
 		// Compressed.
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		error = fac->open_after_magic(f);
+		Ref<FileAccess> fac = FileAccessCompressed::create_after_magic(f, &error);
 		if (error != OK) {
 			f.unref();
 			return "";
@@ -3680,9 +3838,7 @@ String ResourceLoaderBinary::recognize_script_class(Ref<FileAccess> p_file)
 	f->get_buffer(header, 4);
 	if (header[0] == 'R' && header[1] == 'S' && header[2] == 'C' && header[3] == 'C') {
 		// Compressed.
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		error = fac->open_after_magic(f);
+		Ref<FileAccess> fac = FileAccessCompressed::create_after_magic(f, &error);
 		if (error != OK) {
 			f.unref();
 			return "";
@@ -3814,16 +3970,13 @@ static Error _binary_res_rename_dependencies(
 	f->get_buffer(header, 4);
 	if (header[0] == 'R' && header[1] == 'S' && header[2] == 'C' && header[3] == 'C') {
 		// Compressed.
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		Error err = fac->open_after_magic(f);
+		Error err = OK;
+		Ref<FileAccess> fac = FileAccessCompressed::create_after_magic(f, &err);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot open file '%s'.", p_path));
 		f = fac;
 
-		Ref<FileAccessCompressed> facw;
-		facw.instantiate();
-		facw->configure("RSCC");
-		err = facw->open_internal(p_path + ".depren", FileAccess::WRITE);
+		Ref<FileAccess> facw = FileAccessCompressed::create_open(
+			p_path + ".depren", FileAccess::WRITE, "RSCC", Compression::MODE_ZSTD, 4096, &err);
 		ERR_FAIL_COND_V_MSG(
 			err, ERR_FILE_CORRUPT, vformat("Cannot create file '%s.depren'.", p_path));
 
@@ -4344,11 +4497,8 @@ Error ResourceFormatSaverBinaryInstance::save(
 	Error err;
 	Ref<FileAccess> f;
 	if (p_flags & ResourceSaver::FLAG_COMPRESS) {
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		fac->configure("RSCC");
-		f = fac;
-		err = fac->open_internal(p_path, FileAccess::WRITE);
+		f = FileAccessCompressed::create_open(
+			p_path, FileAccess::WRITE, "RSCC", Compression::MODE_ZSTD, 4096, &err);
 	}
 	else {
 		f = FileAccess::open(p_path, FileAccess::WRITE, &err);
@@ -4530,16 +4680,13 @@ Error BinaryResourceSaver::_set_uid_instance(const String& p_path, ResourceUID::
 	f->get_buffer(header, 4);
 	if (header[0] == 'R' && header[1] == 'S' && header[2] == 'C' && header[3] == 'C') {
 		// Compressed.
-		Ref<FileAccessCompressed> fac;
-		fac.instantiate();
-		Error err = fac->open_after_magic(f);
+		Error err = OK;
+		Ref<FileAccess> fac = FileAccessCompressed::create_after_magic(f, &err);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot open file '%s'.", p_path));
 		f = fac;
 
-		Ref<FileAccessCompressed> facw;
-		facw.instantiate();
-		facw->configure("RSCC");
-		err = facw->open_internal(p_path + ".uidren", FileAccess::WRITE);
+		Ref<FileAccess> facw = FileAccessCompressed::create_open(
+			p_path + ".uidren", FileAccess::WRITE, "RSCC", Compression::MODE_ZSTD, 4096, &err);
 		ERR_FAIL_COND_V_MSG(
 			err, ERR_FILE_CORRUPT, vformat("Cannot create file '%s.uidren'.", p_path));
 

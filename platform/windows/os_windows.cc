@@ -1555,13 +1555,8 @@ Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String
 	process_map->insert(pid, pi);
 	process_map_mutex.unlock();
 
-	Ref<FileAccessPipe> main_pipe;
-	main_pipe.instantiate();
-	main_pipe->open_existing(pipe_out[0], pipe_in[1], p_blocking);
-
-	Ref<FileAccessPipe> err_pipe;
-	err_pipe.instantiate();
-	err_pipe->open_existing(pipe_err[0], nullptr, p_blocking);
+	Ref<FileAccess> main_pipe = FileAccessPipe::create_existing(pipe_out[0], pipe_in[1], p_blocking);
+	Ref<FileAccess> err_pipe = FileAccessPipe::create_existing(pipe_err[0], nullptr, p_blocking);
 
 	ret["stdio"] = main_pipe;
 	ret["stderr"] = err_pipe;

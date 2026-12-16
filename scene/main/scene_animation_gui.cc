@@ -3207,11 +3207,34 @@ void AnimationNodeStateMachinePlayback::_clear_path_children(
 #endif // _3D_DISABLED
 
 // ---------------------------------------------------------------------------
-// AnimationMixer
 // ---------------------------------------------------------------------------
+// AnimationMixer (unified with AnimationPlayer & AnimationTree)
+// ---------------------------------------------------------------------------
+
+AnimationPlayerState* AnimationMixer::_ensure_player_state() const
+{
+	if (!player_state) {
+		player_state = memnew(AnimationPlayerState);
+	}
+	return player_state;
+}
+
+AnimationTreeState* AnimationMixer::_ensure_tree_state() const
+{
+	if (!tree_state) {
+		const_cast<AnimationMixer*>(this)->mixer_kind = MIXER_TREE;
+		const_cast<AnimationMixer*>(this)->mx.deterministic = true;
+		const_cast<AnimationMixer*>(this)->mx.callback_mode_discrete =
+			ANIMATION_CALLBACK_MODE_DISCRETE_FORCE_CONTINUOUS;
+		tree_state = memnew(AnimationTreeState);
+	}
+	return tree_state;
+}
 
 void AnimationMixer::_animation_added(const String& p_name, const String& p_library)
 {
+	(void)p_name;
+	(void)p_library;
 	_animation_set_cache_update();
 }
 
@@ -3220,27 +3243,48 @@ void AnimationMixer::_animation_removed(const String& p_name, const String& p_li
 	const String name =
 		p_library == String() ? p_name : String(String(p_library) + "/" + String(p_name));
 
-	if (!animation_set.has(name)) {
-		return; // No need to update because not the one from the library being used.
+	if (!mx.animation_set.has(name)) {
+		return;
 	}
 
 	_animation_set_cache_update();
-
 	_remove_animation(name);
+
+	if (mixer_kind == MIXER_PLAYER && player_state) {
+		LocalVector<BlendKey> to_erase;
+		for (const KeyValue<BlendKey, double>& E : player_state->blend_times) {
+			const BlendKey& bk = E.key;
+			if (bk.first == name || bk.second == name) {
+				to_erase.push_back(bk);
+			}
+		}
+		for (const BlendKey& bk : to_erase) {
+			player_state->blend_times.erase(bk);
+		}
+	}
 }
 
-void AnimationMixer::_animation_changed(const String& p_name) { _clear_caches(); }
+void AnimationMixer::_animation_changed(const String& p_name)
+{
+	_clear_caches();
+	if (mixer_kind == MIXER_PLAYER && player_state) {
+		if (player_state->pb_is_enabled && player_state->pb_animation_name == p_name &&
+			mx.animation_set.has(p_name)) {
+			player_state->pb_animation_length = mx.animation_set[p_name].first->get_length();
+		}
+	}
+}
 
 void AnimationMixer::get_animation_library_list(LocalVector<String>* p_libraries) const
 {
-	for (const AnimationLibraryData& lib : animation_libraries) {
+	for (const AnimationLibraryData& lib : mx.animation_libraries) {
 		p_libraries->push_back(lib.first);
 	}
 }
 
 Ref<AnimationLibrary> AnimationMixer::get_animation_library(const String& p_name) const
 {
-	for (const AnimationLibraryData& lib : animation_libraries) {
+	for (const AnimationLibraryData& lib : mx.animation_libraries) {
 		if (lib.first == p_name) {
 			return lib.second;
 		}
@@ -3250,18 +3294,17 @@ Ref<AnimationLibrary> AnimationMixer::get_animation_library(const String& p_name
 
 bool AnimationMixer::has_animation_library(const String& p_name) const
 {
-	for (const AnimationLibraryData& lib : animation_libraries) {
+	for (const AnimationLibraryData& lib : mx.animation_libraries) {
 		if (lib.first == p_name) {
 			return true;
 		}
 	}
-
 	return false;
 }
 
 const String& AnimationMixer::find_animation_library(const Ref<Animation>& p_animation) const
 {
-	for (const KeyValue<String, AnimationData>& E : animation_set) {
+	for (const KeyValue<String, AnimationData>& E : mx.animation_set) {
 		if (E.value.first == p_animation) {
 			return E.value.second;
 		}
@@ -3280,8 +3323,8 @@ LocalVector<String> AnimationMixer::get_sorted_animation_list() const
 
 void AnimationMixer::get_animation_list(LocalVector<String>* p_animations) const
 {
-	p_animations->reserve(p_animations->size() + animation_set.size());
-	for (const KeyValue<String, AnimationData>& E : animation_set) {
+	p_animations->reserve(p_animations->size() + mx.animation_set.size());
+	for (const KeyValue<String, AnimationData>& E : mx.animation_set) {
 		p_animations->push_back(E.key);
 	}
 }
@@ -3296,7 +3339,7 @@ const Ref<Animation>& AnimationMixer::get_animation(const String& p_name) const
 
 const Ref<Animation>& AnimationMixer::get_animation_or_null(const String& p_name) const
 {
-	const AnimationData* ad = animation_set.getptr(p_name);
+	const AnimationData* ad = mx.animation_set.getptr(p_name);
 	if (!ad) {
 		const static Ref<Animation> empty = Ref<Animation>();
 		return empty;
@@ -3306,12 +3349,12 @@ const Ref<Animation>& AnimationMixer::get_animation_or_null(const String& p_name
 
 bool AnimationMixer::has_animation(const String& p_name) const
 {
-	return animation_set.has(p_name);
+	return mx.animation_set.has(p_name);
 }
 
 String AnimationMixer::find_animation(const Ref<Animation>& p_animation) const
 {
-	for (const KeyValue<String, AnimationData>& E : animation_set) {
+	for (const KeyValue<String, AnimationData>& E : mx.animation_set) {
 		if (E.value.first == p_animation) {
 			return E.key;
 		}
@@ -3321,68 +3364,68 @@ String AnimationMixer::find_animation(const Ref<Animation>& p_animation) const
 
 void AnimationMixer::_set_process(bool p_process, bool p_force)
 {
-	if (processing == p_process && !p_force) {
+	if (mx.processing == p_process && !p_force) {
 		return;
 	}
 
-	switch (callback_mode_process) {
+	switch (mx.callback_mode_process) {
 	case ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS:
 #ifdef TOOLS_ENABLED
-		set_physics_process_internal(p_process && active && !editing);
+		set_physics_process_internal(p_process && mx.active && !mx.editing);
 #else
-		set_physics_process_internal(p_process && active);
+		set_physics_process_internal(p_process && mx.active);
 #endif // TOOLS_ENABLED
 		break;
 	case ANIMATION_CALLBACK_MODE_PROCESS_IDLE:
 #ifdef TOOLS_ENABLED
-		set_process_internal(p_process && active && !editing);
+		set_process_internal(p_process && mx.active && !mx.editing);
 #else
-		set_process_internal(p_process && active);
+		set_process_internal(p_process && mx.active);
 #endif // TOOLS_ENABLED
 		break;
 	case ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
 		break;
 	}
 
-	processing = p_process;
+	mx.processing = p_process;
 }
 
 void AnimationMixer::set_active(bool p_active)
 {
-	if (active == p_active) {
+	if (mx.active == p_active) {
 		return;
 	}
 
-	active = p_active;
-	_set_active(active);
-	_set_process(processing, true);
+	mx.active = p_active;
+	_set_active(mx.active);
+	_set_process(mx.processing, true);
 
-	if (!active && is_inside_tree()) {
+	if (!mx.active && is_inside_tree()) {
 		_clear_caches();
 	}
 }
 
-bool AnimationMixer::is_active() const { return active; }
+bool AnimationMixer::is_active() const { return mx.active; }
 
 void AnimationMixer::set_root_node(const NodePath& p_path)
 {
-	root_node = p_path;
+	mx.root_node = p_path;
 	_clear_caches();
 }
 
-NodePath AnimationMixer::get_root_node() const { return root_node; }
+NodePath AnimationMixer::get_root_node() const { return mx.root_node; }
 
 void AnimationMixer::set_deterministic(bool p_deterministic)
 {
-	deterministic = p_deterministic;
+	mx.deterministic = p_deterministic;
 	_clear_caches();
 }
 
-bool AnimationMixer::is_deterministic() const { return deterministic; }
+bool AnimationMixer::is_deterministic() const { return mx.deterministic; }
 
 void AnimationMixer::set_callback_mode_process(AnimationCallbackModeProcess p_mode)
 {
-	if (callback_mode_process == p_mode) {
+	if (mx.callback_mode_process == p_mode) {
 		return;
 	}
 
@@ -3391,7 +3434,7 @@ void AnimationMixer::set_callback_mode_process(AnimationCallbackModeProcess p_mo
 		set_active(false);
 	}
 
-	callback_mode_process = p_mode;
+	mx.callback_mode_process = p_mode;
 
 	if (was_active) {
 		set_active(true);
@@ -3400,55 +3443,51 @@ void AnimationMixer::set_callback_mode_process(AnimationCallbackModeProcess p_mo
 
 AnimationMixer::AnimationCallbackModeProcess AnimationMixer::get_callback_mode_process() const
 {
-	return callback_mode_process;
+	return mx.callback_mode_process;
 }
 
 AnimationMixer::AnimationCallbackModeMethod AnimationMixer::get_callback_mode_method() const
 {
-	return callback_mode_method;
+	return mx.callback_mode_method;
 }
 
 AnimationMixer::AnimationCallbackModeDiscrete AnimationMixer::get_callback_mode_discrete() const
 {
-	return callback_mode_discrete;
+	return mx.callback_mode_discrete;
 }
 
 void AnimationMixer::set_audio_max_polyphony(int p_audio_max_polyphony)
 {
 	ERR_FAIL_COND(p_audio_max_polyphony < 0 || p_audio_max_polyphony > 128);
-	audio_max_polyphony = p_audio_max_polyphony;
+	mx.audio_max_polyphony = p_audio_max_polyphony;
 }
 
-int AnimationMixer::get_audio_max_polyphony() const { return audio_max_polyphony; }
+int AnimationMixer::get_audio_max_polyphony() const { return mx.audio_max_polyphony; }
 
 #ifdef TOOLS_ENABLED
+bool AnimationMixer::is_editing() const { return mx.editing; }
 
-bool AnimationMixer::is_editing() const { return editing; }
+void AnimationMixer::set_dummy(bool p_dummy) { mx.dummy = p_dummy; }
 
-void AnimationMixer::set_dummy(bool p_dummy) { dummy = p_dummy; }
-
-bool AnimationMixer::is_dummy() const { return dummy; }
+bool AnimationMixer::is_dummy() const { return mx.dummy; }
 #endif // TOOLS_ENABLED
 
-void AnimationMixer::_clear_caches(bool p_clear_track_cache) {}
+void AnimationMixer::_clear_caches(bool p_clear_track_cache) { (void)p_clear_track_cache; }
 
 void AnimationMixer::_create_track_num_to_track_cache_for_animation(
 	const Ref<Animation>& p_animation)
 {
-	if (animation_track_num_to_track_cache.has(p_animation)) {
-		// In AnimationMixer::_update_caches, it retrieves all animations via
-		// AnimationMixer::get_animation_list Since multiple AnimationLibraries can share the same
-		// Animation, it is possible that the cache is already created.
+	if (mx.animation_track_num_to_track_cache.has(p_animation)) {
 		return;
 	}
 	LocalVector<TrackCache*>& track_num_to_track_cache =
-		animation_track_num_to_track_cache.insert_new(p_animation, LocalVector<TrackCache*>())
+		mx.animation_track_num_to_track_cache.insert_new(p_animation, LocalVector<TrackCache*>())
 			->value;
 	const LocalVector<Animation::Track*>& tracks = p_animation->get_tracks();
 
 	track_num_to_track_cache.resize(tracks.size());
 	for (uint32_t i = 0; i < tracks.size(); i++) {
-		TrackCache** track_ptr = track_cache.getptr(tracks[i]->get_unique_id());
+		TrackCache** track_ptr = mx.track_cache.getptr(tracks[i]->get_unique_id());
 		if (track_ptr == nullptr) {
 			track_num_to_track_cache[i] = nullptr;
 		}
@@ -3461,16 +3500,92 @@ void AnimationMixer::_create_track_num_to_track_cache_for_animation(
 bool AnimationMixer::_blend_pre_process(
 	double p_delta, int p_track_count, const AHashMap<NodePath, int>& p_track_map)
 {
+	if (mixer_kind == MIXER_PLAYER) {
+		return false;
+	}
+	if (mixer_kind == MIXER_TREE) {
+		AnimationTreeState* ts = _ensure_tree_state();
+		_update_properties();
+
+		if (ts->root_animation_node.is_null()) {
+			ts->process_state = AnimationNode::ProcessState();
+			return false;
+		}
+
+		if (ts->validation_dirty) {
+			_update_connections();
+			ts->validation_dirty = false;
+		}
+
+		AnimationNodeInstance& instance =
+			get_node_instance_by_path(SNAME(Animation::PARAMETERS_BASE_PATH.ascii().get_data()));
+
+		{
+			ts->process_pass++;
+			if (unlikely(ts->process_pass == 0)) {
+				ts->process_pass = 1;
+			}
+
+			ts->process_state = AnimationNode::ProcessState();
+			tuple_get<0>(ts->process_state) = this;
+			tuple_get<4>(ts->process_state) = true;
+			tuple_get<5>(ts->process_state).clear();
+			tuple_get<6>(ts->process_state) = ts->process_pass;
+			tuple_get<1>(ts->process_state) = &p_track_map;
+			tuple_get<2>(ts->process_state) = mx.track_map_version != ts->last_track_map_version;
+			tuple_get<3>(ts->process_state) = false;
+
+			ts->last_track_map_version = mx.track_map_version;
+
+			instance.track_weights.resize(p_track_count);
+			real_t* src_blendsw = instance.track_weights.ptr();
+			for (int i = 0; i < p_track_count; i++) {
+				src_blendsw[i] = 1.0;
+			}
+			instance.blended = true;
+			instance.path = SNAME(Animation::PARAMETERS_BASE_PATH.ascii().get_data());
+		}
+
+		{
+			PlaybackInfo pi;
+			tuple_get<1>(pi) = p_delta;
+
+			if (ts->started) {
+				ts->started = false;
+				tuple_get<4>(pi) = true;
+			}
+			else {
+				tuple_get<4>(pi) = false;
+			}
+
+			AnimationNode::tls_process_state = &ts->process_state;
+			ts->root_animation_node->_pre_process(ts->process_state, instance, pi, false);
+			AnimationNode::tls_process_state = nullptr;
+		}
+
+		if (!tuple_get<4>(ts->process_state)) {
+			return false;
+		}
+		return true;
+	}
 	return true;
 }
 
-void AnimationMixer::_blend_capture(double p_delta) { blend_capture(p_delta); }
+void AnimationMixer::_blend_capture(double p_delta)
+{
+	if (mixer_kind == MIXER_PLAYER) {
+		blend_capture(p_delta * Math::abs(_ensure_player_state()->speed_scale));
+	}
+	else {
+		blend_capture(p_delta);
+	}
+}
 
-void AnimationMixer::blend_capture(double p_delta) {}
+void AnimationMixer::blend_capture(double p_delta) { (void)p_delta; }
 
 void AnimationMixer::_blend_calc_total_weight()
 {
-	for (const AnimationInstance& ai : animation_instances) {
+	for (const AnimationInstance& ai : mx.animation_instances) {
 		const Ref<Animation>& a = ai.first;
 		real_t weight = tuple_get<7>(ai.second);
 		if (Math::is_zero_approx(weight)) {
@@ -3480,19 +3595,18 @@ void AnimationMixer::_blend_calc_total_weight()
 										 ? *tuple_get<8>(ai.second)
 										 : Span<real_t>();
 
-		LocalVector<TrackCache*>* t_cache = animation_track_num_to_track_cache.getptr(a);
+		LocalVector<TrackCache*>* t_cache = mx.animation_track_num_to_track_cache.getptr(a);
 		ERR_CONTINUE_EDMSG(!t_cache, "No animation in cache.");
 		LocalVector<TrackCache*>& track_num_to_track_cache = *t_cache;
 
-		uint64_t pass_id = ++animation_instance_weight_pass_counter;
-		// Handle wrap (slower but rare).
+		uint64_t pass_id = ++mx.animation_instance_weight_pass_counter;
 		if (unlikely(pass_id == 0)) {
-			for (KeyValue<Animation::TrackCacheID, TrackCache*>& kv : track_cache) {
+			for (KeyValue<Animation::TrackCacheID, TrackCache*>& kv : mx.track_cache) {
 				if (kv.value) {
 					kv.value->animation_instance_weight_applied_at = 0;
 				}
 			}
-			animation_instance_weight_pass_counter = 1;
+			mx.animation_instance_weight_pass_counter = 1;
 			pass_id = 1;
 		}
 
@@ -3506,20 +3620,14 @@ void AnimationMixer::_blend_calc_total_weight()
 			}
 			TrackCache* track = track_num_to_track_cache[i];
 			if (track == nullptr) {
-				// No path, but avoid error spamming.
 				continue;
 			}
-
-			// In some cases (e.g. transform TrackCache),
-			// multiple Animation::Tracks (e.g. TYPE_POSITION_3D, TYPE_ROTATION_3D and
-			// TYPE_SCALE_3D) can point to the same TrackCache instance. So we need to make sure
-			// that the weight is added only once per AnimationInstance.
 			if (track->animation_instance_weight_applied_at == pass_id) {
 				continue;
 			}
 
 			int blend_idx = track->blend_idx;
-			ERR_CONTINUE(blend_idx < 0 || blend_idx >= track_count);
+			ERR_CONTINUE(blend_idx < 0 || blend_idx >= mx.track_count);
 			real_t blend;
 			if (!track_weights.is_empty() && blend_idx < static_cast<int>(track_weights.size())) {
 				blend = track_weights[blend_idx] * weight;
@@ -3539,69 +3647,95 @@ void AnimationMixer::make_animation_instance(
 	const Ref<Animation>& animation = get_animation_or_null(p_name);
 	ERR_FAIL_COND(animation.is_null());
 
-	animation_instances.push_back(AnimationInstance(animation, p_playback_info));
+	mx.animation_instances.push_back(AnimationInstance(animation, p_playback_info));
 }
 
-void AnimationMixer::clear_animation_instances() { animation_instances.clear(); }
+void AnimationMixer::clear_animation_instances() { mx.animation_instances.clear(); }
 
-void AnimationMixer::advance(double p_time) { _process_animation(p_time); }
+void AnimationMixer::advance(double p_time)
+{
+	if (mixer_kind == MIXER_PLAYER) {
+		_check_immediately_after_start();
+	}
+	_process_animation(p_time);
+}
 
 void AnimationMixer::clear_caches() { _clear_caches(); }
 
-NodePath AnimationMixer::get_root_motion_track() const { return root_motion_track; }
+NodePath AnimationMixer::get_root_motion_track() const { return mx.root_motion_track; }
 
-void AnimationMixer::set_root_motion_local(bool p_enabled) { root_motion_local = p_enabled; }
+void AnimationMixer::set_root_motion_local(bool p_enabled) { mx.root_motion_local = p_enabled; }
 
-bool AnimationMixer::is_root_motion_local() const { return root_motion_local; }
+bool AnimationMixer::is_root_motion_local() const { return mx.root_motion_local; }
 
-Vector3 AnimationMixer::get_root_motion_position() const { return root_motion_position; }
+Vector3 AnimationMixer::get_root_motion_position() const { return mx.root_motion_position; }
 
-Quaternion AnimationMixer::get_root_motion_rotation() const { return root_motion_rotation; }
+Quaternion AnimationMixer::get_root_motion_rotation() const { return mx.root_motion_rotation; }
 
-Vector3 AnimationMixer::get_root_motion_scale() const { return root_motion_scale; }
+Vector3 AnimationMixer::get_root_motion_scale() const { return mx.root_motion_scale; }
 
 Vector3 AnimationMixer::get_root_motion_position_accumulator() const
 {
-	return root_motion_position_accumulator;
+	return mx.root_motion_position_accumulator;
 }
 
 Quaternion AnimationMixer::get_root_motion_rotation_accumulator() const
 {
-	return root_motion_rotation_accumulator;
+	return mx.root_motion_rotation_accumulator;
 }
 
 Vector3 AnimationMixer::get_root_motion_scale_accumulator() const
 {
-	return root_motion_scale_accumulator;
+	return mx.root_motion_scale_accumulator;
 }
 
-void AnimationMixer::set_reset_on_save_enabled(bool p_enabled) { reset_on_save = p_enabled; }
+void AnimationMixer::set_reset_on_save_enabled(bool p_enabled) { mx.reset_on_save = p_enabled; }
 
-bool AnimationMixer::is_reset_on_save_enabled() const { return reset_on_save; }
+bool AnimationMixer::is_reset_on_save_enabled() const { return mx.reset_on_save; }
 
 bool AnimationMixer::can_apply_reset() const { return has_animation(SceneString(RESET)); }
 
-void AnimationMixer::_node_removed(Node* p_node) { _clear_caches(); }
+void AnimationMixer::_node_removed(Node* p_node)
+{
+	(void)p_node;
+	_clear_caches();
+}
 
 void AnimationMixer::_notification(int p_what)
 {
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {
-		if (!processing) {
+		if (!mx.processing) {
 			set_physics_process_internal(false);
 			set_process_internal(false);
 		}
 		_clear_caches();
+		if (mixer_kind == MIXER_TREE) {
+			_setup_animation_player();
+			if (mx.active) {
+				_set_process(true);
+			}
+		}
+	} break;
+
+	case NOTIFICATION_READY: {
+		if (mixer_kind == MIXER_PLAYER && player_state) {
+			if (!Engine::is_editor_hint() && mx.animation_set.has(player_state->autoplay)) {
+				set_active(mx.active);
+				play(player_state->autoplay);
+				_check_immediately_after_start();
+			}
+		}
 	} break;
 
 	case NOTIFICATION_INTERNAL_PROCESS: {
-		if (active && callback_mode_process == ANIMATION_CALLBACK_MODE_PROCESS_IDLE) {
+		if (mx.active && mx.callback_mode_process == ANIMATION_CALLBACK_MODE_PROCESS_IDLE) {
 			_process_animation(get_process_delta_time());
 		}
 	} break;
 
 	case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-		if (active && callback_mode_process == ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS) {
+		if (mx.active && mx.callback_mode_process == ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS) {
 			_process_animation(get_physics_process_delta_time());
 		}
 	} break;
@@ -3617,6 +3751,12 @@ void AnimationMixer::get_argument_options(
 	const String& p_function, int p_idx, List<String>* r_options) const
 {
 	const String pf = p_function;
+	if (mixer_kind == MIXER_PLAYER && p_idx == 0 &&
+		(pf == "play" || pf == "play_backwards" || pf == "has_animation" || pf == "queue")) {
+		for (const String& name : get_sorted_animation_list()) {
+			r_options->push_back(String(name).quote());
+		}
+	}
 	if (p_idx == 0) {
 		if (pf == "get_animation" || pf == "has_animation") {
 			for (const String& name : get_sorted_animation_list()) {
@@ -3636,121 +3776,135 @@ void AnimationMixer::get_argument_options(
 }
 #endif
 
-AnimationMixer::AnimationMixer() { root_node = NodePath(".."); }
+AnimationMixer::AnimationMixer(MixerKind p_kind) : mixer_kind(p_kind)
+{
+	mx.root_node = NodePath("..");
+	if (p_kind == MIXER_PLAYER) {
+		player_state = memnew(AnimationPlayerState);
+	}
+	else if (p_kind == MIXER_TREE) {
+		mx.deterministic = true;
+		mx.callback_mode_discrete = ANIMATION_CALLBACK_MODE_DISCRETE_FORCE_CONTINUOUS;
+		tree_state = memnew(AnimationTreeState);
+	}
+}
 
-AnimationMixer::~AnimationMixer() {}
+AnimationMixer::~AnimationMixer()
+{
+	memdelete(player_state);
+	player_state = nullptr;
+	memdelete(tree_state);
+	tree_state = nullptr;
+}
 
 void AnimationMixer::_animation_set_cache_update() {}
 
-void AnimationMixer::_remove_animation(const String& p_name) {}
+void AnimationMixer::_remove_animation(const String& p_name) { (void)p_name; }
 
-void AnimationMixer::_process_animation(double p_delta, bool p_update_only) {}
+void AnimationMixer::_process_animation(double p_delta, bool p_update_only)
+{
+	(void)p_delta;
+	(void)p_update_only;
+}
 
 void AnimationMixer::_animation_renamed(
 	const String& p_name, const String& p_to_name, const String& p_library)
 {
+	(void)p_name;
+	(void)p_to_name;
+	(void)p_library;
 }
 
-void AnimationMixer::_set_active(bool p_active) {}
+void AnimationMixer::_set_active(bool p_active)
+{
+	if (mixer_kind == MIXER_TREE) {
+		_set_process(p_active);
+		_ensure_tree_state()->started = p_active;
+	}
+}
 
 uint32_t AnimationMixer::_get_libraries_property_usage() const { return 0; }
 
 void AnimationMixer::_blend_post_process() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-// ---------------------------------------------------------------------------
-// AnimationPlayer
-// ---------------------------------------------------------------------------
-
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-
-void AnimationPlayer::_set_process_callback_bind_compat_80813(
-	AnimationPlayer::AnimationProcessCallback p_mode)
+void AnimationMixer::_set_process_callback_bind_compat_80813(
+	AnimationMixer::AnimationProcessCallback p_mode)
 {
 	set_callback_mode_process(
 		static_cast<AnimationMixer::AnimationCallbackModeProcess>(static_cast<int>(p_mode)));
 }
 
-AnimationPlayer::AnimationProcessCallback
-AnimationPlayer::_get_process_callback_bind_compat_80813() const
+AnimationMixer::AnimationProcessCallback
+AnimationMixer::_get_process_callback_bind_compat_80813() const
 {
 	return static_cast<AnimationProcessCallback>(static_cast<int>(get_callback_mode_process()));
 }
 
-AnimationPlayer::AnimationMethodCallMode
-AnimationPlayer::_get_method_call_mode_bind_compat_80813() const
+AnimationMixer::AnimationMethodCallMode
+AnimationMixer::_get_method_call_mode_bind_compat_80813() const
 {
 	return static_cast<AnimationMethodCallMode>(static_cast<int>(get_callback_mode_method()));
 }
 
-void AnimationPlayer::_set_root_bind_compat_80813(const NodePath& p_root) { set_root_node(p_root); }
+void AnimationMixer::_set_root_bind_compat_80813(const NodePath& p_root) { set_root_node(p_root); }
 
-NodePath AnimationPlayer::_get_root_bind_compat_80813() const { return get_root_node(); }
+NodePath AnimationMixer::_get_root_bind_compat_80813() const { return get_root_node(); }
 
-void AnimationPlayer::_seek_bind_compat_80813(double p_time, bool p_update)
+void AnimationMixer::_seek_bind_compat_80813(double p_time, bool p_update)
 {
 	seek(p_time, p_update, false);
 }
 
-String AnimationPlayer::_get_current_animation_bind_compat_110767() const
+String AnimationMixer::_get_current_animation_bind_compat_110767() const
 {
 	return get_current_animation();
 }
 
-void AnimationPlayer::_set_current_animation_bind_compat_110767(const String& p_animation)
+void AnimationMixer::_set_current_animation_bind_compat_110767(const String& p_animation)
 {
 	set_current_animation(p_animation);
 }
 
-String AnimationPlayer::_get_assigned_animation_bind_compat_110767() const
+String AnimationMixer::_get_assigned_animation_bind_compat_110767() const
 {
 	return get_assigned_animation();
 }
 
-void AnimationPlayer::_set_assigned_animation_bind_compat_110767(const String& p_animation)
+void AnimationMixer::_set_assigned_animation_bind_compat_110767(const String& p_animation)
 {
 	set_assigned_animation(p_animation);
 }
 
-String AnimationPlayer::_get_autoplay_bind_compat_110767() const { return get_autoplay(); }
+String AnimationMixer::_get_autoplay_bind_compat_110767() const { return get_autoplay(); }
 
-void AnimationPlayer::_set_autoplay_bind_compat_110767(const String& p_name)
+void AnimationMixer::_set_autoplay_bind_compat_110767(const String& p_name)
 {
 	set_autoplay(p_name);
 }
 
-void AnimationPlayer::_bind_compatibility_methods() {}
+Ref<AnimationNode> AnimationMixer::_get_tree_root_bind_compat_80813() const
+{
+	return get_root_animation_node();
+}
+
+void AnimationMixer::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-void AnimationPlayer::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_READY: {
-		if (!Engine::is_editor_hint() && animation_set.has(autoplay)) {
-			set_active(active);
-			play(autoplay);
-			_check_immediately_after_start();
-		}
-	} break;
-	}
-}
-
-void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
+void AnimationMixer::_process_playback_data(double p_delta, float p_blend,
 	bool p_seeked, bool p_internal_seeked, bool p_started)
 {
-	double speed = speed_scale * pb_speed_scale;
-	bool backwards = std::signbit(speed); // Negative zero means playing backwards too.
+	AnimationPlayerState* ps = _ensure_player_state();
+	double speed = ps->speed_scale * ps->pb_speed_scale;
+	bool backwards = std::signbit(speed);
 	double delta = p_started ? 0 : p_delta * speed;
-	double next_pos = pb_pos + delta;
+	double next_pos = ps->pb_pos + delta;
 
-	double start = _pb_get_start_time();
-	double end = _pb_get_end_time();
-	AnimationData* p_from = &animation_set[pb_animation_name];
+	double start = ps->pb_get_start_time();
+	double end = ps->pb_get_end_time();
+	AnimationData* p_from = &mx.animation_set[ps->pb_animation_name];
 
 	Animation::LoopedFlag looped_flag = Animation::LOOPED_FLAG_NONE;
 
@@ -3762,17 +3916,16 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 		else if (Animation::is_greater_approx(next_pos, end)) {
 			next_pos = end;
 		}
-		delta = next_pos - pb_pos; // Fix delta (after determination of backwards because negative
-								   // zero is lost here).
+		delta = next_pos - ps->pb_pos;
 	} break;
 
 	case Animation::LOOP_LINEAR: {
 		if (Animation::is_less_approx(next_pos, start) &&
-			Animation::is_greater_or_equal_approx(pb_pos, start)) {
+			Animation::is_greater_or_equal_approx(ps->pb_pos, start)) {
 			looped_flag = Animation::LOOPED_FLAG_START;
 		}
 		if (Animation::is_greater_approx(next_pos, end) &&
-			Animation::is_less_or_equal_approx(pb_pos, end)) {
+			Animation::is_less_or_equal_approx(ps->pb_pos, end)) {
 			looped_flag = Animation::LOOPED_FLAG_END;
 		}
 		next_pos = Math::fposmod(next_pos - start, end - start) + start;
@@ -3780,13 +3933,13 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 
 	case Animation::LOOP_PINGPONG: {
 		if (Animation::is_less_approx(next_pos, start) &&
-			Animation::is_greater_or_equal_approx(pb_pos, start)) {
-			pb_speed_scale *= -1.0;
+			Animation::is_greater_or_equal_approx(ps->pb_pos, start)) {
+			ps->pb_speed_scale *= -1.0;
 			looped_flag = Animation::LOOPED_FLAG_START;
 		}
 		if (Animation::is_greater_approx(next_pos, end) &&
-			Animation::is_less_or_equal_approx(pb_pos, end)) {
-			pb_speed_scale *= -1.0;
+			Animation::is_less_or_equal_approx(ps->pb_pos, end)) {
+			ps->pb_speed_scale *= -1.0;
 			looped_flag = Animation::LOOPED_FLAG_END;
 		}
 		next_pos = Math::pingpong(next_pos - start, end - start) + start;
@@ -3796,34 +3949,28 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 		break;
 	}
 
-	double prev_pos = pb_pos; // The animation may be changed during process, so it is safer that
-							  // the state is changed before process.
+	double prev_pos = ps->pb_pos;
 
-	// End detection.
 	{
 		if (p_from->first->get_loop_mode() == Animation::LOOP_NONE) {
 			if (!backwards && Animation::is_less_or_equal_approx(prev_pos, end) &&
 				Math::is_equal_approx(next_pos, end)) {
-				// Playback finished.
-				next_pos = end; // Snap to the edge.
-				end_reached = true;
-				end_notify = Animation::is_less_approx(
-					prev_pos, end); // Notify only if not already at the end.
+				next_pos = end;
+				ps->end_reached = true;
+				ps->end_notify = Animation::is_less_approx(prev_pos, end);
 				p_blend = 1.0;
 			}
 			if (backwards && Animation::is_greater_or_equal_approx(prev_pos, start) &&
 				Math::is_equal_approx(next_pos, start)) {
-				// Playback finished.
-				next_pos = start; // Snap to the edge.
-				end_reached = true;
-				end_notify = Animation::is_greater_approx(
-					prev_pos, start); // Notify only if not already at the beginning.
+				next_pos = start;
+				ps->end_reached = true;
+				ps->end_notify = Animation::is_greater_approx(prev_pos, start);
 				p_blend = 1.0;
 			}
 		}
 	}
 
-	pb_pos = next_pos;
+	ps->pb_pos = next_pos;
 
 	PlaybackInfo pi;
 	if (p_started) {
@@ -3841,104 +3988,95 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 		tuple_get<4>(pi) = p_seeked;
 	}
 	if (Math::is_zero_approx(tuple_get<1>(pi)) && backwards) {
-		tuple_get<1>(pi) = -0.0; // Sign is needed to handle converted Continuous track from Discrete track
-						 // correctly.
+		tuple_get<1>(pi) = -0.0;
 	}
-	// Immediately after playback, discrete keys should be retrieved with EXACT mode since behind
-	// keys must be ignored at that time.
 	tuple_get<5>(pi) = !p_internal_seeked && !p_started;
 	tuple_get<6>(pi) = looped_flag;
 	tuple_get<7>(pi) = p_blend;
-	make_animation_instance(pb_animation_name, pi);
+	make_animation_instance(ps->pb_animation_name, pi);
 }
 
-float AnimationPlayer::get_current_blend_amount()
-{
-	return 1.0f;
-}
+float AnimationMixer::get_current_blend_amount() { return 1.0f; }
 
-void AnimationPlayer::_blend_playback_data(double p_delta, bool p_started)
+void AnimationMixer::_blend_playback_data(double p_delta, bool p_started)
 {
-	bool seeked = playback_seeked;
-	bool internal_seeked = playback_internal_seeked;
+	AnimationPlayerState* ps = _ensure_player_state();
+	bool seeked = ps->playback_seeked;
+	bool internal_seeked = ps->playback_internal_seeked;
 
 	if (!Math::is_zero_approx(p_delta)) {
-		playback_seeked = false;
-		playback_internal_seeked = false;
+		ps->playback_seeked = false;
+		ps->playback_internal_seeked = false;
 	}
 
-	_process_playback_data(
-		p_delta, 1.0f, seeked, internal_seeked, p_started);
+	_process_playback_data(p_delta, 1.0f, seeked, internal_seeked, p_started);
 
-	if (end_reached && end_notify) {
-		finished_anim = playback_assigned;
+	if (ps->end_reached && ps->end_notify) {
+		ps->finished_anim = ps->playback_assigned;
 	}
 }
 
-void AnimationPlayer::_blend_capture(double p_delta)
-{
-	blend_capture(p_delta * Math::abs(speed_scale));
-}
-
-void AnimationPlayer::queue(const String& p_name)
+void AnimationMixer::queue(const String& p_name)
 {
 	if (!is_playing()) {
 		play(p_name);
 	}
 	else {
-		playback_queue.push_back(p_name);
+		_ensure_player_state()->playback_queue.push_back(p_name);
 	}
 }
 
-void AnimationPlayer::clear_queue() { playback_queue.clear(); }
+void AnimationMixer::clear_queue() { _ensure_player_state()->playback_queue.clear(); }
 
-void AnimationPlayer::play_backwards(const String& p_name, double p_custom_blend)
+void AnimationMixer::play_backwards(const String& p_name, double p_custom_blend)
 {
 	play(p_name, p_custom_blend, -1, true);
 }
 
-void AnimationPlayer::play_section_with_markers_backwards(const String& p_name,
+void AnimationMixer::play_section_with_markers_backwards(const String& p_name,
 	const String& p_start_marker, const String& p_end_marker, double p_custom_blend)
 {
 	play_section_with_markers(p_name, p_start_marker, p_end_marker, p_custom_blend, -1, true);
 }
 
-void AnimationPlayer::play_section_backwards(
+void AnimationMixer::play_section_backwards(
 	const String& p_name, double p_start_time, double p_end_time, double p_custom_blend)
 {
 	play_section(p_name, p_start_time, p_end_time, p_custom_blend, -1, true);
 }
 
-void AnimationPlayer::play(
+void AnimationMixer::play(
 	const String& p_name, double p_custom_blend, float p_custom_scale, bool p_from_end)
 {
-	if (auto_capture) {
-		play_with_capture(p_name, auto_capture_duration, p_custom_blend, p_custom_scale, p_from_end,
-			auto_capture_transition_type, auto_capture_ease_type);
+	AnimationPlayerState* ps = _ensure_player_state();
+	if (ps->auto_capture) {
+		play_with_capture(p_name, ps->auto_capture_duration, p_custom_blend, p_custom_scale, p_from_end,
+			ps->auto_capture_transition_type, ps->auto_capture_ease_type);
 	}
 	else {
 		_play(p_name, p_custom_blend, p_custom_scale, p_from_end);
 	}
 }
 
-void AnimationPlayer::_play(
+void AnimationMixer::_play(
 	const String& p_name, double p_custom_blend, float p_custom_scale, bool p_from_end)
 {
 	play_section_with_markers(
 		p_name, String(), String(), p_custom_blend, p_custom_scale, p_from_end);
 }
 
-void AnimationPlayer::play_section_with_markers(const String& p_name,
+void AnimationMixer::play_section_with_markers(const String& p_name,
 	const String& p_start_marker, const String& p_end_marker, double p_custom_blend,
 	float p_custom_scale, bool p_from_end)
 {
+	AnimationPlayerState* ps = _ensure_player_state();
 	String name = p_name;
 
 	if (name == String()) {
-		name = playback_assigned;
+		name = ps->playback_assigned;
 	}
 
-	AnimationData* ad = animation_set.getptr(name);
+	AnimationData* ad = mx.animation_set.getptr(name);
 	ERR_FAIL_NULL_MSG(ad, vformat("Animation not found: %s.", name));
 
 	const Ref<Animation>& animation = ad->first;
@@ -3961,18 +4099,18 @@ void AnimationPlayer::play_section_with_markers(const String& p_name,
 	if (!p_start_marker.is_empty() && Animation::is_less_approx(start_time, 0)) {
 		WARN_PRINT_ED(vformat("Negative time start marker: %s is invalid in the section, so the "
 							  "start of the animation: %s is used instead.",
-			p_start_marker, pb_animation_name));
+			p_start_marker, ps->pb_animation_name));
 	}
 	if (!p_end_marker.is_empty() && Animation::is_less_approx(end_time, 0)) {
 		WARN_PRINT_ED(vformat("Negative time end marker: %s is invalid in the section, so the end "
 							  "of the animation: %s is used instead.",
-			p_end_marker, pb_animation_name));
+			p_end_marker, ps->pb_animation_name));
 	}
 
 	play_section(name, start_time, end_time, p_custom_blend, p_custom_scale, p_from_end);
 }
 
-void AnimationPlayer::play_with_capture(const String& p_name, double p_duration,
+void AnimationMixer::play_with_capture(const String& p_name, double p_duration,
 	double p_custom_blend, float p_custom_scale, bool p_from_end,
 	Tween::TransitionType p_trans_type, Tween::EaseType p_ease_type)
 {
@@ -3980,345 +4118,305 @@ void AnimationPlayer::play_with_capture(const String& p_name, double p_duration,
 	_play(p_name, p_custom_blend, p_custom_scale, p_from_end);
 }
 
-bool AnimationPlayer::is_playing() const { return playing; }
+bool AnimationMixer::is_playing() const { return _ensure_player_state()->playing; }
 
-String AnimationPlayer::get_current_animation() const
+String AnimationMixer::get_current_animation() const
 {
-	return (is_playing() ? playback_assigned : String());
+	return (is_playing() ? _ensure_player_state()->playback_assigned : String());
 }
 
-String AnimationPlayer::get_assigned_animation() const { return playback_assigned; }
+String AnimationMixer::get_assigned_animation() const { return _ensure_player_state()->playback_assigned; }
 
-void AnimationPlayer::pause() { _stop_internal(false, false); }
+void AnimationMixer::pause() { _stop_internal(false, false); }
 
-void AnimationPlayer::stop(bool p_keep_state) { _stop_internal(true, p_keep_state); }
+void AnimationMixer::stop(bool p_keep_state) { _stop_internal(true, p_keep_state); }
 
-void AnimationPlayer::set_speed_scale(float p_speed) { speed_scale = p_speed; }
+void AnimationMixer::set_speed_scale(float p_speed) { _ensure_player_state()->speed_scale = p_speed; }
 
-float AnimationPlayer::get_speed_scale() const { return speed_scale; }
+float AnimationMixer::get_speed_scale() const { return _ensure_player_state()->speed_scale; }
 
-float AnimationPlayer::get_playing_speed() const
+float AnimationMixer::get_playing_speed() const
 {
-	if (!playing) {
+	const AnimationPlayerState* ps = _ensure_player_state();
+	if (!ps->playing) {
 		return 0;
 	}
-	return speed_scale * pb_speed_scale;
+	return ps->speed_scale * ps->pb_speed_scale;
 }
 
-void AnimationPlayer::seek_internal(
+void AnimationMixer::seek_internal(
 	double p_time, bool p_update, bool p_update_only, bool p_is_internal_seek)
 {
-	if (!active) {
+	if (!mx.active) {
 		return;
 	}
 
-	bool is_backward = Animation::is_less_approx(p_time, pb_pos);
+	AnimationPlayerState* ps = _ensure_player_state();
+	bool is_backward = Animation::is_less_approx(p_time, ps->pb_pos);
 
 	_check_immediately_after_start();
 
-	pb_pos = p_time;
-	if (!pb_is_enabled) {
-		if (!playback_assigned.is_empty()) {
-			AnimationData* ad = animation_set.getptr(playback_assigned);
-			ERR_FAIL_NULL_MSG(ad, vformat("Animation not found: %s.", playback_assigned));
-			pb_is_enabled = true;
-			pb_animation_name = playback_assigned;
-			pb_animation_length = ad->first->get_length();
+	ps->pb_pos = p_time;
+	if (!ps->pb_is_enabled) {
+		if (!ps->playback_assigned.is_empty()) {
+			AnimationData* ad = mx.animation_set.getptr(ps->playback_assigned);
+			ERR_FAIL_NULL_MSG(ad, vformat("Animation not found: %s.", ps->playback_assigned));
+			ps->pb_is_enabled = true;
+			ps->pb_animation_name = ps->playback_assigned;
+			ps->pb_animation_length = ad->first->get_length();
 		}
-		if (!pb_is_enabled) {
-			return; // There is no animation.
+		if (!ps->pb_is_enabled) {
+			return;
 		}
 	}
 
-	double start = _pb_get_start_time();
-	double end = _pb_get_end_time();
+	double start = ps->pb_get_start_time();
+	double end = ps->pb_get_end_time();
 
-	// Clamp the seek position.
 	p_time = CLAMP(p_time, start, end);
 
-	playback_seeked = true;
-	playback_internal_seeked = p_is_internal_seek;
+	ps->playback_seeked = true;
+	ps->playback_internal_seeked = p_is_internal_seek;
 
 	if (p_update) {
 		_process_animation(is_backward ? -0.0 : 0.0, p_update_only);
-		playback_seeked =
-			false; // If animation was proceeded here, no more seek in internal process.
+		ps->playback_seeked = false;
 	}
 }
 
-void AnimationPlayer::seek(double p_time, bool p_update, bool p_update_only)
+void AnimationMixer::seek(double p_time, bool p_update, bool p_update_only)
 {
 	seek_internal(p_time, p_update, p_update_only);
 }
 
-void AnimationPlayer::advance(double p_time)
+void AnimationMixer::_check_immediately_after_start()
 {
-	_check_immediately_after_start();
-	AnimationMixer::advance(p_time);
-}
-
-void AnimationPlayer::_check_immediately_after_start()
-{
-	if (playback_started) {
-		_process_animation(
-			0); // Force process current key for Discrete/Method/Audio/AnimationPlayback. Then,
-				// started flag is cleared.
+	if (_ensure_player_state()->playback_started) {
+		_process_animation(0);
 	}
 }
 
-bool AnimationPlayer::is_valid() const { return pb_is_enabled; }
+bool AnimationMixer::is_valid() const { return _ensure_player_state()->pb_is_enabled; }
 
-double AnimationPlayer::get_current_animation_position() const
+double AnimationMixer::get_current_animation_position() const
 {
-	ERR_FAIL_COND_V_MSG(
-		!pb_is_enabled, 0, "AnimationPlayer has no current animation.");
-	return pb_pos;
+	const AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_V_MSG(!ps->pb_is_enabled, 0, "AnimationPlayer has no current animation.");
+	return ps->pb_pos;
 }
 
-double AnimationPlayer::get_current_animation_length() const
+double AnimationMixer::get_current_animation_length() const
 {
-	ERR_FAIL_COND_V_MSG(
-		!pb_is_enabled, 0, "AnimationPlayer has no current animation.");
-	return pb_animation_length;
+	const AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_V_MSG(!ps->pb_is_enabled, 0, "AnimationPlayer has no current animation.");
+	return ps->pb_animation_length;
 }
 
-void AnimationPlayer::set_section_with_markers(
+void AnimationMixer::set_section_with_markers(
 	const String& p_start_marker, const String& p_end_marker)
 {
-	ERR_FAIL_COND_MSG(!pb_is_enabled, "AnimationPlayer has no current animation.");
+	AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_MSG(!ps->pb_is_enabled, "AnimationPlayer has no current animation.");
 	ERR_FAIL_COND_MSG(p_start_marker == p_end_marker && !p_start_marker.is_empty(),
 		vformat("Start marker and end marker cannot be the same marker: %s.", p_start_marker));
 	ERR_FAIL_COND_MSG(
 		!p_start_marker.is_empty() &&
-			!animation_set[pb_animation_name].first->has_marker(p_start_marker),
+			!mx.animation_set[ps->pb_animation_name].first->has_marker(p_start_marker),
 		vformat("Marker %s not found in animation: %s.", p_start_marker,
-			pb_animation_name));
+			ps->pb_animation_name));
 	ERR_FAIL_COND_MSG(
 		!p_end_marker.is_empty() &&
-			!animation_set[pb_animation_name].first->has_marker(p_end_marker),
+			!mx.animation_set[ps->pb_animation_name].first->has_marker(p_end_marker),
 		vformat("Marker %s not found in animation: %s.", p_end_marker,
-			pb_animation_name));
+			ps->pb_animation_name));
 	double start_time =
-		!p_start_marker.is_empty() ? animation_set[pb_animation_name].first->get_marker_time(
+		!p_start_marker.is_empty() ? mx.animation_set[ps->pb_animation_name].first->get_marker_time(
 							 p_start_marker)
 					   : -1;
 	double end_time =
-		!p_end_marker.is_empty() ? animation_set[pb_animation_name].first->get_marker_time(
+		!p_end_marker.is_empty() ? mx.animation_set[ps->pb_animation_name].first->get_marker_time(
 						   p_end_marker)
 					 : -1;
 	if (!p_start_marker.is_empty() && Animation::is_less_approx(start_time, 0)) {
 		WARN_PRINT_ONCE_ED(vformat("Marker %s time must be positive in animation: %s.",
-			p_start_marker, pb_animation_name));
+			p_start_marker, ps->pb_animation_name));
 	}
 	if (!p_end_marker.is_empty() && Animation::is_less_approx(end_time, 0)) {
 		WARN_PRINT_ONCE_ED(vformat("Marker %s time must be positive in animation: %s.",
-			p_end_marker, pb_animation_name));
+			p_end_marker, ps->pb_animation_name));
 	}
 	set_section(start_time, end_time);
 }
 
-void AnimationPlayer::set_section(double p_start_time, double p_end_time)
+void AnimationMixer::set_section(double p_start_time, double p_end_time)
 {
-	ERR_FAIL_COND_MSG(!pb_is_enabled, "AnimationPlayer has no current animation.");
+	AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_MSG(!ps->pb_is_enabled, "AnimationPlayer has no current animation.");
 	ERR_FAIL_COND_MSG(Animation::is_greater_or_equal_approx(p_start_time, 0) &&
 						  Animation::is_greater_or_equal_approx(p_end_time, 0) &&
 						  Animation::is_greater_or_equal_approx(p_start_time, p_end_time),
 		vformat("Start time %f is greater than end time %f.", p_start_time, p_end_time));
-	pb_start_time = p_start_time;
-	pb_end_time = p_end_time;
-	pb_pos = CLAMP(
-		pb_pos, _pb_get_start_time(), _pb_get_end_time());
+	ps->pb_start_time = p_start_time;
+	ps->pb_end_time = p_end_time;
+	ps->pb_pos = CLAMP(ps->pb_pos, ps->pb_get_start_time(), ps->pb_get_end_time());
 }
 
-void AnimationPlayer::reset_section()
+void AnimationMixer::reset_section()
 {
-	pb_start_time = -1;
-	pb_end_time = -1;
+	AnimationPlayerState* ps = _ensure_player_state();
+	ps->pb_start_time = -1;
+	ps->pb_end_time = -1;
 }
 
-double AnimationPlayer::get_section_start_time() const
+double AnimationMixer::get_section_start_time() const
 {
-	ERR_FAIL_COND_V_MSG(!pb_is_enabled, pb_start_time,
+	const AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_V_MSG(!ps->pb_is_enabled, ps->pb_start_time,
 		"AnimationPlayer has no current animation.");
-	return _pb_get_start_time();
+	return ps->pb_get_start_time();
 }
 
-double AnimationPlayer::get_section_end_time() const
+double AnimationMixer::get_section_end_time() const
 {
-	ERR_FAIL_COND_V_MSG(!pb_is_enabled, pb_end_time,
+	const AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND_V_MSG(!ps->pb_is_enabled, ps->pb_end_time,
 		"AnimationPlayer has no current animation.");
-	return _pb_get_end_time();
+	return ps->pb_get_end_time();
 }
 
-bool AnimationPlayer::has_section() const
+bool AnimationMixer::has_section() const
 {
-	return Animation::is_greater_or_equal_approx(pb_start_time, 0) ||
-		   Animation::is_greater_or_equal_approx(pb_end_time, 0);
+	const AnimationPlayerState* ps = _ensure_player_state();
+	return Animation::is_greater_or_equal_approx(ps->pb_start_time, 0) ||
+		   Animation::is_greater_or_equal_approx(ps->pb_end_time, 0);
 }
 
-void AnimationPlayer::set_autoplay(const String& p_name)
+void AnimationMixer::set_autoplay(const String& p_name)
 {
 	if (is_inside_tree() && !Engine::is_editor_hint()) {
 		WARN_PRINT("Setting autoplay after the node has been added to the scene has no effect.");
 	}
-
-	autoplay = p_name;
+	_ensure_player_state()->autoplay = p_name;
 }
 
-String AnimationPlayer::get_autoplay() const { return autoplay; }
+String AnimationMixer::get_autoplay() const { return _ensure_player_state()->autoplay; }
 
-void AnimationPlayer::set_movie_quit_on_finish_enabled(bool p_enabled)
+void AnimationMixer::set_movie_quit_on_finish_enabled(bool p_enabled)
 {
-	movie_quit_on_finish = p_enabled;
+	_ensure_player_state()->movie_quit_on_finish = p_enabled;
 }
 
-bool AnimationPlayer::is_movie_quit_on_finish_enabled() const { return movie_quit_on_finish; }
-
-void AnimationPlayer::set_clear_cache_on_stop_enabled(bool p_enabled)
+bool AnimationMixer::is_movie_quit_on_finish_enabled() const
 {
-	clear_cache_on_stop = p_enabled;
+	return _ensure_player_state()->movie_quit_on_finish;
 }
 
-bool AnimationPlayer::is_clear_cache_on_stop_enabled() const { return clear_cache_on_stop; }
-
-void AnimationPlayer::_animation_changed(const String& p_name)
+void AnimationMixer::set_clear_cache_on_stop_enabled(bool p_enabled)
 {
-	AnimationMixer::_animation_changed(p_name);
-	if (pb_is_enabled && pb_animation_name == p_name &&
-		animation_set.has(p_name)) {
-		pb_animation_length = animation_set[p_name].first->get_length();
-	}
+	_ensure_player_state()->clear_cache_on_stop = p_enabled;
 }
 
-void AnimationPlayer::animation_set_next(const String& p_animation, const String& p_next)
+bool AnimationMixer::is_clear_cache_on_stop_enabled() const
+{
+	return _ensure_player_state()->clear_cache_on_stop;
+}
+
+void AnimationMixer::animation_set_next(const String& p_animation, const String& p_next)
 {
 	ERR_FAIL_COND_MSG(
-		!animation_set.has(p_animation), vformat("Animation not found: %s.", p_animation));
-	animation_next_set[p_animation] = p_next;
+		!mx.animation_set.has(p_animation), vformat("Animation not found: %s.", p_animation));
+	_ensure_player_state()->animation_next_set[p_animation] = p_next;
 }
 
-String AnimationPlayer::animation_get_next(const String& p_animation) const
+String AnimationMixer::animation_get_next(const String& p_animation) const
 {
-	const String* next = animation_next_set.getptr(p_animation);
-	if (!next) {
-		return String();
-	}
-	return *next;
+	const String* next = _ensure_player_state()->animation_next_set.getptr(p_animation);
+	return next ? *next : String();
 }
 
-void AnimationPlayer::set_default_blend_time(double p_default) { default_blend_time = p_default; }
+void AnimationMixer::set_default_blend_time(double p_default)
+{
+	_ensure_player_state()->default_blend_time = p_default;
+}
 
-double AnimationPlayer::get_default_blend_time() const { return default_blend_time; }
+double AnimationMixer::get_default_blend_time() const
+{
+	return _ensure_player_state()->default_blend_time;
+}
 
-void AnimationPlayer::set_blend_time(
+void AnimationMixer::set_blend_time(
 	const String& p_animation1, const String& p_animation2, double p_time)
 {
 	ERR_FAIL_COND_MSG(
-		!animation_set.has(p_animation1), vformat("Animation not found: %s.", p_animation1));
+		!mx.animation_set.has(p_animation1), vformat("Animation not found: %s.", p_animation1));
 	ERR_FAIL_COND_MSG(
-		!animation_set.has(p_animation2), vformat("Animation not found: %s.", p_animation2));
+		!mx.animation_set.has(p_animation2), vformat("Animation not found: %s.", p_animation2));
 	ERR_FAIL_COND_MSG(p_time < 0, "Blend time cannot be smaller than 0.");
 
+	AnimationPlayerState* ps = _ensure_player_state();
 	BlendKey bk(p_animation1, p_animation2);
 	if (Math::is_zero_approx(p_time)) {
-		blend_times.erase(bk);
+		ps->blend_times.erase(bk);
 	}
 	else {
-		blend_times[bk] = p_time;
+		ps->blend_times[bk] = p_time;
 	}
 }
 
-double AnimationPlayer::get_blend_time(
+double AnimationMixer::get_blend_time(
 	const String& p_animation1, const String& p_animation2) const
 {
 	BlendKey bk(p_animation1, p_animation2);
-
-	if (const double* blend_time = blend_times.getptr(bk)) {
+	if (const double* blend_time = _ensure_player_state()->blend_times.getptr(bk)) {
 		return *blend_time;
 	}
-	else {
-		return 0;
-	}
+	return 0;
 }
 
-bool AnimationPlayer::is_auto_capture() const { return auto_capture; }
-
-void AnimationPlayer::set_auto_capture_duration(double p_auto_capture_duration)
+void AnimationMixer::set_auto_capture(bool p_auto_capture)
 {
-	auto_capture_duration = p_auto_capture_duration;
+	_ensure_player_state()->auto_capture = p_auto_capture;
 }
 
-double AnimationPlayer::get_auto_capture_duration() const { return auto_capture_duration; }
+bool AnimationMixer::is_auto_capture() const { return _ensure_player_state()->auto_capture; }
 
-void AnimationPlayer::set_auto_capture_transition_type(
+void AnimationMixer::set_auto_capture_duration(double p_auto_capture_duration)
+{
+	_ensure_player_state()->auto_capture_duration = p_auto_capture_duration;
+}
+
+double AnimationMixer::get_auto_capture_duration() const
+{
+	return _ensure_player_state()->auto_capture_duration;
+}
+
+void AnimationMixer::set_auto_capture_transition_type(
 	Tween::TransitionType p_auto_capture_transition_type)
 {
-	auto_capture_transition_type = p_auto_capture_transition_type;
+	_ensure_player_state()->auto_capture_transition_type = p_auto_capture_transition_type;
 }
 
-Tween::TransitionType AnimationPlayer::get_auto_capture_transition_type() const
+Tween::TransitionType AnimationMixer::get_auto_capture_transition_type() const
 {
-	return auto_capture_transition_type;
+	return _ensure_player_state()->auto_capture_transition_type;
 }
 
-void AnimationPlayer::set_auto_capture_ease_type(Tween::EaseType p_auto_capture_ease_type)
+void AnimationMixer::set_auto_capture_ease_type(Tween::EaseType p_auto_capture_ease_type)
 {
-	auto_capture_ease_type = p_auto_capture_ease_type;
+	_ensure_player_state()->auto_capture_ease_type = p_auto_capture_ease_type;
 }
 
-Tween::EaseType AnimationPlayer::get_auto_capture_ease_type() const
+Tween::EaseType AnimationMixer::get_auto_capture_ease_type() const
 {
-	return auto_capture_ease_type;
+	return _ensure_player_state()->auto_capture_ease_type;
 }
 
-#ifdef TOOLS_ENABLED
-void AnimationPlayer::get_argument_options(
-	const String& p_function, int p_idx, List<String>* r_options) const
+void AnimationMixer::_rename_animation(const String& p_from_name, const String& p_to_name)
 {
-	const String pf = p_function;
-	if (p_idx == 0 &&
-		(pf == "play" || pf == "play_backwards" || pf == "has_animation" || pf == "queue")) {
-		for (const String& name : get_sorted_animation_list()) {
-			r_options->push_back(String(name).quote());
-		}
-	}
-	AnimationMixer::get_argument_options(p_function, p_idx, r_options);
-}
-#endif
-
-void AnimationPlayer::_animation_removed(const String& p_name, const String& p_library)
-{
-	AnimationMixer::_animation_removed(p_name, p_library);
-
-	const String& name =
-		p_library == String() ? p_name : String(String(p_library) + "/" + String(p_name));
-
-	if (!animation_set.has(name)) {
-		return; // No need to update because not the one from the library being used.
-	}
-
-	_animation_set_cache_update();
-
-	// Erase blends if needed
-	LocalVector<BlendKey> to_erase;
-	for (const KeyValue<BlendKey, double>& E : blend_times) {
-		const BlendKey& bk = E.key;
-		if (bk.first == name || bk.second == name) {
-			to_erase.push_back(bk);
-		}
-	}
-
-	for (const BlendKey& bk : to_erase) {
-		blend_times.erase(bk);
-	}
-}
-
-void AnimationPlayer::_rename_animation(const String& p_from_name, const String& p_to_name)
-{
-	// Rename autoplay or blends if needed.
+	AnimationPlayerState* ps = _ensure_player_state();
 	LocalVector<BlendKey> to_erase;
 	HashMap<BlendKey, double> to_insert;
-	for (const KeyValue<BlendKey, double>& E : blend_times) {
+	for (const KeyValue<BlendKey, double>& E : ps->blend_times) {
 		BlendKey bk = E.key;
 		BlendKey new_bk = bk;
 		bool erase = false;
@@ -4330,7 +4428,6 @@ void AnimationPlayer::_rename_animation(const String& p_from_name, const String&
 			new_bk.second = p_to_name;
 			erase = true;
 		}
-
 		if (erase) {
 			to_erase.push_back(bk);
 			to_insert[new_bk] = E.value;
@@ -4338,195 +4435,81 @@ void AnimationPlayer::_rename_animation(const String& p_from_name, const String&
 	}
 
 	for (const BlendKey& bk : to_erase) {
-		blend_times.erase(bk);
+		ps->blend_times.erase(bk);
 	}
 
 	while (to_insert.size()) {
-		blend_times[to_insert.begin()->key] = to_insert.begin()->value;
+		ps->blend_times[to_insert.begin()->key] = to_insert.begin()->value;
 		to_insert.remove(to_insert.begin());
 	}
 
-	if (autoplay == p_from_name) {
-		autoplay = p_to_name;
+	if (ps->autoplay == p_from_name) {
+		ps->autoplay = p_to_name;
 	}
 }
 
-AnimationPlayer::AnimationPlayer() {}
-
-AnimationPlayer::~AnimationPlayer() {}
-
-void AnimationPlayer::_capture(
+void AnimationMixer::_capture(
 	String const&, bool, double, Tween::TransitionType, Tween::EaseType)
 {
 }
 
-void AnimationPlayer::_stop_internal(bool, bool) {}
+void AnimationMixer::_stop_internal(bool, bool) {}
 
-void AnimationPlayer::play_section(String const&, double, double, double, float, bool) {}
+void AnimationMixer::play_section(String const&, double, double, double, float, bool) {}
 
-void AnimationPlayer::set_current_animation(String const&) {}
+void AnimationMixer::set_current_animation(String const&) {}
 
-void AnimationPlayer::set_assigned_animation(String const&) {}
+void AnimationMixer::set_assigned_animation(String const&) {}
 
-bool AnimationPlayer::_blend_pre_process(
-		double p_delta, int p_track_count, const AHashMap<NodePath, int>& p_track_map)
+void AnimationMixer::set_root_animation_node(const Ref<AnimationNode>& p_animation_node)
 {
-	return false;
+	AnimationTreeState* ts = _ensure_tree_state();
+	ts->root_animation_node = p_animation_node;
+	ts->validation_dirty = true;
+	ts->properties_dirty = true;
 }
 
-void AnimationPlayer::_blend_post_process() {}
-
-// ---------------------------------------------------------------------------
-// AnimationTree
-// ---------------------------------------------------------------------------
-
-#ifndef DISABLE_DEPRECATED
-
-#include "servers/display/display_server.hh"
-
-void AnimationTree::_set_process_callback_bind_compat_80813(
-	AnimationTree::AnimationProcessCallback p_mode)
+Ref<AnimationNode> AnimationMixer::get_root_animation_node() const
 {
-	set_callback_mode_process(
-		static_cast<AnimationMixer::AnimationCallbackModeProcess>(static_cast<int>(p_mode)));
+	return _ensure_tree_state()->root_animation_node;
 }
 
-AnimationTree::AnimationProcessCallback
-AnimationTree::_get_process_callback_bind_compat_80813() const
+void AnimationMixer::set_advance_expression_base_node(const NodePath& p_path)
 {
-	return static_cast<AnimationProcessCallback>(static_cast<int>(get_callback_mode_process()));
+	_ensure_tree_state()->advance_expression_base_node = p_path;
 }
 
-Ref<AnimationNode> AnimationTree::_get_tree_root_bind_compat_80813() const
+NodePath AnimationMixer::get_advance_expression_base_node() const
 {
-	return get_root_animation_node();
+	return _ensure_tree_state()->advance_expression_base_node;
 }
 
-void AnimationTree::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-void AnimationTree::set_root_animation_node(const Ref<AnimationNode>& p_animation_node)
+bool AnimationMixer::is_state_invalid() const
 {
-	root_animation_node = p_animation_node;
-	validation_dirty = true;
-	properties_dirty = true;
+	return !tuple_get<4>(_ensure_tree_state()->process_state);
 }
-
-Ref<AnimationNode> AnimationTree::get_root_animation_node() const
-{
-	return root_animation_node;
-}
-
-bool AnimationTree::_blend_pre_process(
-	double p_delta, int p_track_count, const AHashMap<NodePath, int>& p_track_map)
-{
-	_update_properties(); // If properties need updating, update them.
-
-	if (root_animation_node.is_null()) {
-		process_state = AnimationNode::ProcessState();
-		return false; // Abort after _update_properties() and init process_state.
-	}
-
-	if (validation_dirty) {
-		_update_connections();
-		validation_dirty = false;
-	}
-
-	AnimationNodeInstance& instance =
-		get_node_instance_by_path(SNAME(Animation::PARAMETERS_BASE_PATH.ascii().get_data()));
-
-	{ // Setup.
-		process_pass++;
-		if (unlikely(process_pass == 0)) {
-			process_pass = 1;
-		}
-
-		// Init process state.
-		process_state = AnimationNode::ProcessState();
-		tuple_get<0>(process_state) = this;
-		tuple_get<4>(process_state) = true;
-		tuple_get<5>(process_state).clear();
-		tuple_get<6>(process_state) = process_pass;
-		tuple_get<1>(process_state) = &p_track_map;
-		tuple_get<2>(process_state) = track_map_version != last_track_map_version;
-		tuple_get<3>(process_state) = false;
-
-		last_track_map_version = track_map_version;
-
-		// Init node state for root AnimationNode.
-		instance.track_weights.resize(p_track_count);
-		real_t* src_blendsw = instance.track_weights.ptr();
-		for (int i = 0; i < p_track_count; i++) {
-			src_blendsw[i] = 1.0; // By default all go to 1 for the root input.
-		}
-		instance.blended = true;
-		instance.path = SNAME(Animation::PARAMETERS_BASE_PATH.ascii().get_data());
-	}
-
-	// Process.
-	{
-		PlaybackInfo pi;
-		tuple_get<1>(pi) = p_delta;
-
-		if (started) {
-			started = false;
-			// If started, seek.
-			tuple_get<4>(pi) = true;
-		}
-		else {
-			tuple_get<4>(pi) = false;
-		}
-
-		AnimationNode::tls_process_state = &process_state;
-		root_animation_node->_pre_process(process_state, instance, pi, false);
-		AnimationNode::tls_process_state = nullptr;
-	}
-
-	if (!tuple_get<4>(process_state)) {
-		return false; // State is not valid, abort process.
-	}
-
-	return true;
-}
-
-void AnimationTree::_set_active(bool p_active)
-{
-	_set_process(p_active);
-	started = p_active;
-}
-
-void AnimationTree::set_advance_expression_base_node(const NodePath& p_path)
-{
-	advance_expression_base_node = p_path;
-}
-
-NodePath AnimationTree::get_advance_expression_base_node() const
-{
-	return advance_expression_base_node;
-}
-
-bool AnimationTree::is_state_invalid() const { return !tuple_get<4>(process_state); }
 
 const AHashMap<String, AnimationNode::InvalidInstance>&
-AnimationTree::get_invalid_instances() const
+AnimationMixer::get_invalid_instances() const
 {
-	return tuple_get<5>(process_state);
+	return tuple_get<5>(_ensure_tree_state()->process_state);
 }
 
-PackedStringArray AnimationTree::get_configuration_warnings() const
+PackedStringArray AnimationMixer::get_configuration_warnings() const
 {
-	PackedStringArray warnings = AnimationMixer::get_configuration_warnings();
-	if (root_animation_node.is_null()) {
+	PackedStringArray warnings = Node::get_configuration_warnings();
+	if (mixer_kind == MIXER_TREE && (!tree_state || tree_state->root_animation_node.is_null())) {
 		warnings.push_back(RTR("No root AnimationNode for the graph is set."));
 	}
 	return warnings;
 }
 
-void AnimationTree::_add_validation_error(
+void AnimationMixer::_add_validation_error(
 	const String& p_path, const String& p_error, int p_input_index) const
 {
-	AnimationNode::InvalidInstance& invalid_instance = const_cast<AHashMap<String, AnimationNode::InvalidInstance>&>(tuple_get<5>(process_state))[p_path];
+	AnimationNode::InvalidInstance& invalid_instance =
+		const_cast<AHashMap<String, AnimationNode::InvalidInstance>&>(
+			tuple_get<5>(_ensure_tree_state()->process_state))[p_path];
 
 	if (p_input_index == -1) {
 		if (invalid_instance.first.find(p_error) == -1) {
@@ -4543,22 +4526,18 @@ void AnimationTree::_add_validation_error(
 	}
 }
 
-void AnimationTree::_notification(int p_what)
+void AnimationMixer::set_animation_player(const NodePath& p_path)
 {
-	switch (p_what) {
-	case NOTIFICATION_ENTER_TREE: {
-		_setup_animation_player();
-		if (active) {
-			_set_process(true);
-		}
-	} break;
-	}
+	_ensure_tree_state()->animation_player = p_path;
 }
 
-NodePath AnimationTree::get_animation_player() const { return animation_player; }
+NodePath AnimationMixer::get_animation_player() const
+{
+	return _ensure_tree_state()->animation_player;
+}
 
 #ifdef ENABLE_ACTIVITY_TRACKING
-real_t AnimationTree::get_connection_activity(const String& p_path, int p_connection) const
+real_t AnimationMixer::get_connection_activity(const String& p_path, int p_connection) const
 {
 	const AnimationNodeInstance* a = get_node_instance_by_path_or_null(p_path);
 	if (!a) {
@@ -4567,7 +4546,7 @@ real_t AnimationTree::get_connection_activity(const String& p_path, int p_connec
 
 	const LocalVector<AnimationNodeInstance::Activity>& activity = a->input_activity;
 	if (p_connection < 0 || p_connection >= (int64_t)activity.size() ||
-		activity[p_connection].first != process_pass) {
+		activity[p_connection].first != _ensure_tree_state()->process_pass) {
 		return 0;
 	}
 
@@ -4576,7 +4555,7 @@ real_t AnimationTree::get_connection_activity(const String& p_path, int p_connec
 #endif
 
 #ifdef TOOLS_ENABLED
-String AnimationTree::get_editor_error_message() const
+String AnimationMixer::get_editor_error_message() const
 {
 	if (!is_active()) {
 		return TTR("The AnimationTree is inactive.\nActivate it in the inspector to enable "
@@ -4586,26 +4565,15 @@ String AnimationTree::get_editor_error_message() const
 		return TTR("The AnimationTree node (or one of its ancestors) has its process mode set to "
 				   "Disabled.\nChange the process mode in the inspector to allow playback.");
 	}
-
 	return "";
 }
 #endif
 
-AnimationTree::AnimationTree()
-{
-	deterministic = true;
-	callback_mode_discrete = ANIMATION_CALLBACK_MODE_DISCRETE_FORCE_CONTINUOUS;
-}
+void AnimationMixer::_update_properties() const {}
 
-AnimationTree::~AnimationTree() {}
+void AnimationMixer::_update_connections() {}
 
-uint32_t AnimationTree::_get_libraries_property_usage() const { return 0; }
-
-void AnimationTree::_update_properties() const {}
-
-void AnimationTree::_update_connections() {}
-
-void AnimationTree::_setup_animation_player() {}
+void AnimationMixer::_setup_animation_player() {}
 
 // ---------------------------------------------------------------------------
 // RootMotionView

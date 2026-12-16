@@ -6404,8 +6404,11 @@ public:
 	virtual ~OggPacketSequence() {}
 };
 
-class OggPacketSequencePlayback : public RefCounted
+class OggPacketSequencePlayback final
 {
+	VOLTAIRE_REFCOUNT_BODY(OggPacketSequencePlayback)
+
+private:
 	friend class OggPacketSequence;
 
 	Ref<OggPacketSequence> ogg_packet_sequence;
@@ -6441,7 +6444,7 @@ public:
 	bool set_page_number(int64_t p_page_number);
 
 	OggPacketSequencePlayback();
-	virtual ~OggPacketSequencePlayback();
+	~OggPacketSequencePlayback();
 };
 #include "servers/display/display_server.hh"
 

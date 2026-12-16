@@ -54,28 +54,8 @@ public:
 
 #include "servers/display/display_server.hh"
 
-class DisplayServerIOS final : public DisplayServerAppleEmbedded {
-
-	_THREAD_SAFE_CLASS_
-
-	DisplayServerIOS(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
-	~DisplayServerIOS();
-
-public:
-	static void register_ios_driver();
-	static DisplayServerDriver *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
-
-	virtual String get_name() const override;
-
-	virtual int screen_get_dpi(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-	virtual float screen_get_scale(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-
-protected:
-	virtual bool _screen_hdr_is_supported() const override;
-	virtual float _screen_potential_edr_headroom() const override;
-	virtual float _screen_current_edr_headroom() const override;
-};
+using DisplayServerIOS = DisplayServerAppleEmbedded;
+static void register_ios_display_driver();
 
 #import <Foundation/Foundation.h>
 
@@ -120,7 +100,7 @@ API_DEPRECATED("OpenGLES is deprecated", ios(2.0, 12.0))
 
 void OS_IOS::setup() {
 	OS_AppleEmbedded::setup();
-	DisplayServerIOS::register_ios_driver();
+	register_ios_display_driver();
 }
 
 String OS_IOS::get_name() {
@@ -504,30 +484,9 @@ String OS::get_name() {
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
 
-DisplayServerIOS::DisplayServerIOS(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) :
-		DisplayServerAppleEmbedded(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error) {
-	// See: https://github.com/godotengine/godot/pull/106814#discussion_r2854262156 for why this was set to 203 nits.
-	hardware_reference_luminance_nits = 203.0f;
-}
-
-DisplayServerIOS::~DisplayServerIOS() {
-}
-
-DisplayServerDriver *DisplayServerIOS::create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
-	return memnew(DisplayServerIOS(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error));
-}
-
-void DisplayServerIOS::register_ios_driver() {
-	DisplayServer::register_create_function("iOS", create_func, get_rendering_drivers_func);
-}
-
-String DisplayServerIOS::get_name() const {
-	return "iOS";
-}
-
-int DisplayServerIOS::screen_get_dpi(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
+static int ios_screen_get_dpi(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, 72);
 
 	struct utsname systemInfo;
@@ -566,10 +525,10 @@ int DisplayServerIOS::screen_get_dpi(int p_screen) const {
 	}
 }
 
-float DisplayServerIOS::screen_get_refresh_rate(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
-	ERR_FAIL_INDEX_V(p_screen, screen_count, SCREEN_REFRESH_RATE_FALLBACK);
+static float ios_screen_get_refresh_rate(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
+	ERR_FAIL_INDEX_V(p_screen, screen_count, DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK);
 
 	float fps = [UIScreen mainScreen].maximumFramesPerSecond;
 	if ([NSProcessInfo processInfo].lowPowerModeEnabled) {
@@ -578,33 +537,47 @@ float DisplayServerIOS::screen_get_refresh_rate(int p_screen) const {
 	return fps;
 }
 
-float DisplayServerIOS::screen_get_scale(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
+static float ios_screen_get_scale(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, 1.0f);
 
 	return [UIScreen mainScreen].scale;
 }
 
-bool DisplayServerIOS::_screen_hdr_is_supported() const {
+static bool ios_screen_hdr_is_supported() {
 	if (@available(iOS 16.0, *)) {
 		return [UIScreen mainScreen].potentialEDRHeadroom > 1.0;
 	}
 	return false;
 }
 
-float DisplayServerIOS::_screen_potential_edr_headroom() const {
+static float ios_screen_potential_edr_headroom() {
 	if (@available(iOS 16.0, *)) {
 		return [UIScreen mainScreen].potentialEDRHeadroom;
 	}
 	return 1.0f;
 }
 
-float DisplayServerIOS::_screen_current_edr_headroom() const {
+static float ios_screen_current_edr_headroom() {
 	if (@available(iOS 16.0, *)) {
 		return [UIScreen mainScreen].currentEDRHeadroom;
 	}
 	return 1.0f;
+}
+
+static void register_ios_display_driver() {
+	DisplayServerAppleEmbedded::PlatformConfig &cfg = DisplayServerAppleEmbedded::platform_config;
+	cfg.name = "iOS";
+	// See: https://github.com/godotengine/godot/pull/106814#discussion_r2854262156 for why this was set to 203 nits.
+	cfg.reference_luminance_nits = 203.0f;
+	cfg.get_dpi = &ios_screen_get_dpi;
+	cfg.get_scale = &ios_screen_get_scale;
+	cfg.get_refresh_rate = &ios_screen_get_refresh_rate;
+	cfg.hdr_is_supported = &ios_screen_hdr_is_supported;
+	cfg.potential_edr_headroom = &ios_screen_potential_edr_headroom;
+	cfg.current_edr_headroom = &ios_screen_current_edr_headroom;
+	DisplayServer::register_create_function("iOS", DisplayServerAppleEmbedded::create_func, DisplayServerAppleEmbedded::get_rendering_drivers_func);
 }
 
 // ---------------------------------------------------------------------------

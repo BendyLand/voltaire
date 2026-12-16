@@ -1048,8 +1048,10 @@ namespace RendererEnvironmentStorage
 
 #include "core/io/ip.hh"
 
-class RenderSceneBuffersConfiguration : public RefCounted
+class RenderSceneBuffersConfiguration final
 {
+	VOLTAIRE_REFCOUNT_BODY(RenderSceneBuffersConfiguration)
+
 private:
 	RID render_target;
 
@@ -1136,11 +1138,13 @@ public:
 
 	RenderSceneBuffersConfiguration() {}
 
-	virtual ~RenderSceneBuffersConfiguration() {}
+	~RenderSceneBuffersConfiguration() {}
 };
 
-class RenderSceneBuffers : public RefCounted
+class RenderSceneBuffers
 {
+	VOLTAIRE_REFCOUNT_BODY(RenderSceneBuffers)
+
 protected:
 
 public:

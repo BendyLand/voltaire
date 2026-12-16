@@ -1209,6 +1209,40 @@ FileAccessAndroid::~FileAccessAndroid() {
 	_close();
 }
 
+static const FileAccessOps *_get_file_access_android_ops() {
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void *d, const String &p, int m) { return static_cast<FileAccessAndroid *>(d)->open_internal(p, m); };
+		o.is_open = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->is_open(); };
+		o.get_path = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->get_path(); };
+		o.get_path_absolute = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->get_path_absolute(); };
+		o.seek = [](void *d, uint64_t p) { static_cast<FileAccessAndroid *>(d)->seek(p); };
+		o.seek_end = [](void *d, int64_t p) { static_cast<FileAccessAndroid *>(d)->seek_end(p); };
+		o.get_position = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->get_position(); };
+		o.get_length = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->get_length(); };
+		o.eof_reached = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->eof_reached(); };
+		o.get_buffer = [](const void *d, uint8_t *dst, uint64_t len) { return static_cast<const FileAccessAndroid *>(d)->get_buffer(dst, len); };
+		o.get_error = [](const void *d) { return static_cast<const FileAccessAndroid *>(d)->get_error(); };
+		o.flush = [](void *d) { static_cast<FileAccessAndroid *>(d)->flush(); };
+		o.store_buffer = [](void *d, const uint8_t *src, uint64_t len) { return static_cast<FileAccessAndroid *>(d)->store_buffer(src, len); };
+		o.close = [](void *d) { static_cast<FileAccessAndroid *>(d)->close(); };
+		o.file_exists = [](void *d, const String &n) { return static_cast<FileAccessAndroid *>(d)->file_exists(n); };
+		o.get_size = [](void *d, const String &f) { return static_cast<FileAccessAndroid *>(d)->_get_size(f); };
+		o.destroy_backend = [](void *d) { memdelete(static_cast<FileAccessAndroid *>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessAndroid::create() {
+	Ref<FileAccess> fa;
+	fa.instantiate();
+	FileAccessAndroid *backend = memnew(FileAccessAndroid);
+	backend->_owner = fa.ptr();
+	fa->_bind_backend(_get_file_access_android_ops(), backend);
+	return fa;
+}
+
 void FileAccessAndroid::setup(jobject p_asset_manager) {
 	JNIEnv *env = get_jni_env();
 	j_asset_manager = env->NewGlobalRef(p_asset_manager);
@@ -1589,6 +1623,44 @@ FileAccessFilesystemJAndroid::~FileAccessFilesystemJAndroid() {
 	if (is_open()) {
 		_close();
 	}
+}
+
+static const FileAccessOps *_get_file_access_fs_jandroid_ops() {
+	static const FileAccessOps s_ops = []() {
+		FileAccessOps o;
+		o.open_internal = [](void *d, const String &p, int m) { return static_cast<FileAccessFilesystemJAndroid *>(d)->open_internal(p, m); };
+		o.is_open = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->is_open(); };
+		o.get_path = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_path(); };
+		o.get_path_absolute = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_path_absolute(); };
+		o.seek = [](void *d, uint64_t p) { static_cast<FileAccessFilesystemJAndroid *>(d)->seek(p); };
+		o.seek_end = [](void *d, int64_t p) { static_cast<FileAccessFilesystemJAndroid *>(d)->seek_end(p); };
+		o.get_position = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_position(); };
+		o.get_length = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_length(); };
+		o.eof_reached = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->eof_reached(); };
+		o.get_buffer = [](const void *d, uint8_t *dst, uint64_t len) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_buffer(dst, len); };
+		o.get_line = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_line(); };
+		o.get_error = [](const void *d) { return static_cast<const FileAccessFilesystemJAndroid *>(d)->get_error(); };
+		o.resize = [](void *d, int64_t len) { return static_cast<FileAccessFilesystemJAndroid *>(d)->resize(len); };
+		o.flush = [](void *d) { static_cast<FileAccessFilesystemJAndroid *>(d)->flush(); };
+		o.store_buffer = [](void *d, const uint8_t *src, uint64_t len) { return static_cast<FileAccessFilesystemJAndroid *>(d)->store_buffer(src, len); };
+		o.close = [](void *d) { static_cast<FileAccessFilesystemJAndroid *>(d)->close(); };
+		o.file_exists = [](void *d, const String &n) { return static_cast<FileAccessFilesystemJAndroid *>(d)->file_exists(n); };
+		o.get_modified_time = [](void *d, const String &f) { return static_cast<FileAccessFilesystemJAndroid *>(d)->_get_modified_time(f); };
+		o.get_access_time = [](void *d, const String &f) { return static_cast<FileAccessFilesystemJAndroid *>(d)->_get_access_time(f); };
+		o.get_size = [](void *d, const String &f) { return static_cast<FileAccessFilesystemJAndroid *>(d)->_get_size(f); };
+		o.destroy_backend = [](void *d) { memdelete(static_cast<FileAccessFilesystemJAndroid *>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<FileAccess> FileAccessFilesystemJAndroid::create() {
+	Ref<FileAccess> fa;
+	fa.instantiate();
+	FileAccessFilesystemJAndroid *backend = memnew(FileAccessFilesystemJAndroid);
+	backend->_owner = fa.ptr();
+	fa->_bind_backend(_get_file_access_fs_jandroid_ops(), backend);
+	return fa;
 }
 
 
@@ -2041,10 +2113,10 @@ String DirAccessJAndroid::get_drive(int p_drive) {
 }
 
 String DirAccessJAndroid::_get_root_string() const {
-	if (get_access_type() == ACCESS_FILESYSTEM) {
+	if (get_access_type() == DirAccess::ACCESS_FILESYSTEM) {
 		return "/";
 	}
-	return DirAccessUnix::_get_root_string();
+	return _owner ? _owner->_get_root_string() : String();
 }
 
 String DirAccessJAndroid::get_current_dir(bool p_include_drive) const {
@@ -2238,10 +2310,54 @@ void DirAccessJAndroid::terminate() {
 }
 
 DirAccessJAndroid::DirAccessJAndroid() {
+	char real_current_dir_name[2048];
+	if (getcwd(real_current_dir_name, 2048) != nullptr) {
+		if (current_dir.append_utf8(real_current_dir_name) != OK) {
+			current_dir = real_current_dir_name;
+		}
+	}
 }
 
 DirAccessJAndroid::~DirAccessJAndroid() {
 	list_dir_end();
+}
+
+static const DirAccessOps *_get_dir_access_jandroid_ops() {
+	static const DirAccessOps s_ops = []() {
+		DirAccessOps o;
+		o.list_dir_begin = [](void *d) { return static_cast<DirAccessJAndroid *>(d)->list_dir_begin(); };
+		o.get_next = [](void *d) { return static_cast<DirAccessJAndroid *>(d)->get_next(); };
+		o.current_is_dir = [](const void *d) { return static_cast<const DirAccessJAndroid *>(d)->current_is_dir(); };
+		o.current_is_hidden = [](const void *d) { return static_cast<const DirAccessJAndroid *>(d)->current_is_hidden(); };
+		o.list_dir_end = [](void *d) { static_cast<DirAccessJAndroid *>(d)->list_dir_end(); };
+		o.get_drive_count = [](void *d) { return static_cast<DirAccessJAndroid *>(d)->get_drive_count(); };
+		o.get_drive = [](void *d, int idx) { return static_cast<DirAccessJAndroid *>(d)->get_drive(idx); };
+		o.drives_are_shortcuts = [](void *) { return true; };
+		o.change_dir = [](void *d, String p) { return static_cast<DirAccessJAndroid *>(d)->change_dir(p); };
+		o.get_current_dir = [](const void *d, bool inc) { return static_cast<const DirAccessJAndroid *>(d)->get_current_dir(inc); };
+		o.make_dir = [](void *d, String p) { return static_cast<DirAccessJAndroid *>(d)->make_dir(p); };
+		o.make_dir_recursive = [](void *d, const String &p) { return static_cast<DirAccessJAndroid *>(d)->make_dir_recursive(p); };
+		o.file_exists = [](void *d, String p) { return static_cast<DirAccessJAndroid *>(d)->file_exists(p); };
+		o.dir_exists = [](void *d, String p) { return static_cast<DirAccessJAndroid *>(d)->dir_exists(p); };
+		o.get_space_left = [](void *d) { return static_cast<DirAccessJAndroid *>(d)->get_space_left(); };
+		o.rename = [](void *d, String from, String to) { return static_cast<DirAccessJAndroid *>(d)->rename(from, to); };
+		o.remove = [](void *d, String n) { return static_cast<DirAccessJAndroid *>(d)->remove(n); };
+		o.is_link = [](void *d, String f) { return static_cast<DirAccessJAndroid *>(d)->is_link(f); };
+		o.read_link = [](void *d, String f) { return static_cast<DirAccessJAndroid *>(d)->read_link(f); };
+		o.create_link = [](void *d, String s, String t) { return static_cast<DirAccessJAndroid *>(d)->create_link(s, t); };
+		o.destroy_backend = [](void *d) { memdelete(static_cast<DirAccessJAndroid *>(d)); };
+		return o;
+	}();
+	return &s_ops;
+}
+
+Ref<DirAccess> DirAccessJAndroid::create() {
+	Ref<DirAccess> da;
+	da.instantiate();
+	DirAccessJAndroid *backend = memnew(DirAccessJAndroid);
+	backend->_owner = da.ptr();
+	da->_bind_backend(_get_dir_access_jandroid_ops(), backend);
+	return da;
 }
 
 int DirAccessJAndroid::dir_open(String p_path) {

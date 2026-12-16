@@ -2761,6 +2761,36 @@ private:
 		Microsoft::WRL::ComPtr<D3D12MA::Allocation> owner_allocation;
 		States owner_states;
 		States *states_ptr = nullptr; // Own or from another if it doesn't own the D3D12 resource.
+
+		// Buffer state
+		D3D12_GPU_VIRTUAL_ADDRESS gpu_virtual_address = {};
+		DataFormat texel_format = DATA_FORMAT_MAX;
+		uint64_t size = 0;
+		uint32_t frame_idx = UINT32_MAX;
+		uint8_t *persistent_ptr = nullptr;
+#ifdef DEBUG_ENABLED
+		uint64_t last_frame_mapped = 0;
+#endif
+		bool flag_is_dynamic = false;
+
+		bool is_dynamic() const { return flag_is_dynamic; }
+
+		// Texture state
+		DataFormat format = DATA_FORMAT_MAX;
+		CD3DX12_RESOURCE_DESC desc = {};
+		uint32_t base_layer = 0;
+		uint32_t layers = 0;
+		uint32_t base_mip = 0;
+		uint32_t mipmaps = 0;
+
+		D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
+		D3D12_UNORDERED_ACCESS_VIEW_DESC uav_desc = {};
+
+		ResourceInfo *main_texture = nullptr;
+
+#ifdef DEBUG_ENABLED
+		bool created_from_extension = false;
+#endif
 	};
 
 	struct BarrierRequest {
@@ -2788,19 +2818,7 @@ private:
 	/**** BUFFERS ****/
 	/*****************/
 
-	struct BufferInfo : public ResourceInfo {
-		D3D12_GPU_VIRTUAL_ADDRESS gpu_virtual_address = {};
-		DataFormat texel_format = DATA_FORMAT_MAX;
-		uint64_t size = 0;
-		uint32_t frame_idx = UINT32_MAX;
-		uint8_t *persistent_ptr = nullptr;
-#ifdef DEBUG_ENABLED
-		uint64_t last_frame_mapped = 0;
-#endif
-		bool flag_is_dynamic = false;
-
-		bool is_dynamic() const { return flag_is_dynamic; }
-	};
+	using BufferInfo = ResourceInfo;
 
 public:
 	virtual BufferID buffer_create(uint64_t p_size, uint32_t p_usage, MemoryAllocationType p_allocation_type, uint64_t p_frames_drawn) override final;
@@ -2817,23 +2835,7 @@ public:
 	/**** TEXTURE ****/
 	/*****************/
 private:
-	struct TextureInfo : public ResourceInfo {
-		DataFormat format = DATA_FORMAT_MAX;
-		CD3DX12_RESOURCE_DESC desc = {};
-		uint32_t base_layer = 0;
-		uint32_t layers = 0;
-		uint32_t base_mip = 0;
-		uint32_t mipmaps = 0;
-
-		D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
-		D3D12_UNORDERED_ACCESS_VIEW_DESC uav_desc = {};
-
-		TextureInfo *main_texture = nullptr;
-
-#ifdef DEBUG_ENABLED
-		bool created_from_extension = false;
-#endif
-	};
+	using TextureInfo = ResourceInfo;
 
 	HashMap<DXGI_FORMAT, uint32_t> format_sample_counts_mask_cache;
 	Mutex format_sample_counts_mask_cache_mutex;
@@ -3346,10 +3348,7 @@ private:
 	/*********************/
 
 	using VersatileResource = VersatileResourceTemplate<
-			BufferInfo,
-			TextureInfo,
-			TextureInfo,
-			TextureInfo,
+			ResourceInfo,
 			VertexFormatInfo,
 			CommandBufferInfo,
 			FramebufferInfo,

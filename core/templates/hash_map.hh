@@ -2936,8 +2936,10 @@ struct HashMapHasherDefaultImpl<Ref<T>> {
 	}
 };
 
-class Expression : public RefCounted
+class Expression
 {
+	VOLTAIRE_REFCOUNT_BODY(Expression)
+
 protected:
 	String expression;
 
@@ -3179,8 +3181,10 @@ public:
 	int random(int p_from, int p_to);
 };
 
-class RandomNumberGenerator : public RefCounted
+class RandomNumberGenerator
 {
+	VOLTAIRE_REFCOUNT_BODY(RandomNumberGenerator)
+
 protected:
 	RandomPCG randbase;
 
@@ -4642,8 +4646,32 @@ public:                                                                         
                                                                                                    \
 private:
 
-class Resource : public RefCounted
+enum ResourceEmitChangedState
 {
+	RESOURCE_EMIT_CHANGED_UNBLOCKED,
+	RESOURCE_EMIT_CHANGED_BLOCKED,
+	RESOURCE_EMIT_CHANGED_BLOCKED_PENDING_EMIT,
+};
+
+struct ResourceData
+{
+	String name;
+	String path_cache;
+	String scene_unique_id;
+#ifdef TOOLS_ENABLED
+	uint64_t last_modified_time = 0;
+	uint64_t import_last_modified_time = 0;
+	String import_path;
+#endif
+	ResourceEmitChangedState emit_changed_state = RESOURCE_EMIT_CHANGED_UNBLOCKED;
+	bool local_to_scene = false;
+	Node* local_scene = nullptr;
+};
+
+class Resource
+{
+	VOLTAIRE_REFCOUNT_BODY(Resource)
+
 public:
 	static void register_custom_data_to_otdb();
 
@@ -4654,28 +4682,8 @@ protected:
 		const String& p_extension, const String& p_class);
 
 private:
-
-	String name;
-	String path_cache;
-	String scene_unique_id;
-
-#ifdef TOOLS_ENABLED
-	uint64_t last_modified_time = 0;
-	uint64_t import_last_modified_time = 0;
-	String import_path;
-#endif
-
-	enum EmitChangedState
-	{
-		EMIT_CHANGED_UNBLOCKED,
-		EMIT_CHANGED_BLOCKED,
-		EMIT_CHANGED_BLOCKED_PENDING_EMIT,
-	};
-
-	EmitChangedState emit_changed_state = EMIT_CHANGED_UNBLOCKED;
-	bool local_to_scene = false;
+	ResourceData res_data;
 	friend class SceneState;
-	Node* local_scene = nullptr;
 
 	SelfList<Resource> remapped_list = { this };
 
@@ -4721,8 +4729,8 @@ public:
 
 	_FORCE_INLINE_ bool is_built_in() const
 	{
-		return path_cache.is_empty() || path_cache.contains("::") ||
-			   path_cache.begins_with("local://");
+		return res_data.path_cache.is_empty() || res_data.path_cache.contains("::") ||
+			   res_data.path_cache.begins_with("local://");
 	}
 
 	static void seed_scene_unique_id(uint32_t p_seed);
@@ -4756,7 +4764,7 @@ public:
 	String get_id_for_path(const String& p_referrer_path) const;
 
 	Resource() = default;
-	~Resource();
+	virtual ~Resource();
 };
 
 namespace ResourceCache

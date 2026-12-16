@@ -54,28 +54,8 @@ public:
 
 #include "servers/display/display_server.hh"
 
-class DisplayServerVisionOS : public DisplayServerAppleEmbedded {
-
-	_THREAD_SAFE_CLASS_
-
-	DisplayServerVisionOS(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
-	~DisplayServerVisionOS();
-
-public:
-	static void register_visionos_driver();
-	static DisplayServerDriver *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
-
-	virtual String get_name() const override;
-
-	virtual int screen_get_dpi(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-	virtual float screen_get_scale(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-	virtual float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
-
-protected:
-	virtual bool _screen_hdr_is_supported() const override;
-	virtual float _screen_potential_edr_headroom() const override;
-	virtual float _screen_current_edr_headroom() const override;
-};
+using DisplayServerVisionOS = DisplayServerAppleEmbedded;
+static void register_visionos_display_driver();
 
 @interface GDTMetalLayer : CAMetalLayer <GDTDisplayLayer>
 @end
@@ -89,7 +69,7 @@ protected:
 
 void OS_VisionOS::setup() {
 	OS_AppleEmbedded::setup();
-	DisplayServerVisionOS::register_visionos_driver();
+	register_visionos_display_driver();
 }
 
 String OS_VisionOS::get_name() {
@@ -126,64 +106,58 @@ String OS::get_name() {
 // DisplayServerVisionOS
 // ---------------------------------------------------------------------------
 
-DisplayServerVisionOS::DisplayServerVisionOS(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) :
-		DisplayServerAppleEmbedded(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error) {
-}
-
-DisplayServerVisionOS::~DisplayServerVisionOS() {
-}
-
-DisplayServerDriver *DisplayServerVisionOS::create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
-	return memnew(DisplayServerVisionOS(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error));
-}
-
-void DisplayServerVisionOS::register_visionos_driver() {
-	DisplayServer::register_create_function("visionOS", create_func, get_rendering_drivers_func);
-}
-
-String DisplayServerVisionOS::get_name() const {
-	return "visionOS";
-}
-
-int DisplayServerVisionOS::screen_get_dpi(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
+static int visionos_screen_get_dpi(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, 72);
 
 	// TODO(Apple): Compute this properly from SwiftUI Metric APIs
 	return 72;
 }
 
-float DisplayServerVisionOS::screen_get_refresh_rate(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
-	ERR_FAIL_INDEX_V(p_screen, screen_count, SCREEN_REFRESH_RATE_FALLBACK);
+static float visionos_screen_get_refresh_rate(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
+	ERR_FAIL_INDEX_V(p_screen, screen_count, DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK);
 
 	return 90;
 }
 
-float DisplayServerVisionOS::screen_get_scale(int p_screen) const {
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
+static float visionos_screen_get_scale(const DisplayServerAppleEmbedded *p_ds, int p_screen) {
+	p_screen = p_ds->_get_screen_index(p_screen);
+	int screen_count = p_ds->get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, 1.0f);
 
 	return 1;
 }
 
-bool DisplayServerVisionOS::_screen_hdr_is_supported() const {
+static bool visionos_screen_hdr_is_supported() {
 	return true;
 }
 
-float DisplayServerVisionOS::_screen_potential_edr_headroom() const {
+static float visionos_screen_potential_edr_headroom() {
 	// Current Apple Vision Pro hardware supports an EDR headroom of 2.0 (two times the SDR range).
 	// See https://developer.apple.com/videos/play/wwdc2023/10089?time=603
 	return 2.0f;
 }
 
-float DisplayServerVisionOS::_screen_current_edr_headroom() const {
-	// Current Apple Vision Pro hardware  supports an EDR headroom of 2.0 (two times the SDR range).
+static float visionos_screen_current_edr_headroom() {
+	// Current Apple Vision Pro hardware supports an EDR headroom of 2.0 (two times the SDR range).
 	// See https://developer.apple.com/videos/play/wwdc2023/10089?time=603
 	return 2.0f;
+}
+
+static void register_visionos_display_driver() {
+	DisplayServerAppleEmbedded::PlatformConfig &cfg = DisplayServerAppleEmbedded::platform_config;
+	cfg.name = "visionOS";
+	cfg.reference_luminance_nits = 100.0f;
+	cfg.get_dpi = &visionos_screen_get_dpi;
+	cfg.get_scale = &visionos_screen_get_scale;
+	cfg.get_refresh_rate = &visionos_screen_get_refresh_rate;
+	cfg.hdr_is_supported = &visionos_screen_hdr_is_supported;
+	cfg.potential_edr_headroom = &visionos_screen_potential_edr_headroom;
+	cfg.current_edr_headroom = &visionos_screen_current_edr_headroom;
+	DisplayServer::register_create_function("visionOS", DisplayServerAppleEmbedded::create_func, DisplayServerAppleEmbedded::get_rendering_drivers_func);
 }
 
 // ---------------------------------------------------------------------------

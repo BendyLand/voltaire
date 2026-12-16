@@ -36,8 +36,10 @@
 
 using PacketPeerUDP = PacketPeer;
 
-class UDPServer final : public RefCounted
+class UDPServer final
 {
+	VOLTAIRE_REFCOUNT_BODY(UDPServer)
+
 protected:
 	enum
 	{
