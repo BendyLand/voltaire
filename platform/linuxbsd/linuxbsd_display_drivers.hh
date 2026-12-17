@@ -40,6 +40,10 @@
 #include "core/os/mutex.hh"
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
+#include "platform/linuxbsd/linuxbsd_os_drivers.hh"
 
 #ifndef Bool
 #define Bool int

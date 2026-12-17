@@ -29,19 +29,13 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
-
-#ifndef SERVERS_RENDERING_SERVER_TYPES_H
-#include "servers/rendering/rendering_server_types.hh"
-#endif
-
+#pragma once
 #ifndef SERVERS_RENDERING_STORAGE_TYPES_H
 #define SERVERS_RENDERING_STORAGE_TYPES_H
 
+#include "servers/rendering/rendering_server_types.hh"
+
 #ifndef VOLTAIRE_GAME_MODULE
-#include "core/io/ip.hh"
 
 #define RD_SETGET(m_type, m_member)                                                                \
 	void set_##m_member(m_type p_##m_member)                                                       \
@@ -125,13 +119,6 @@ public:
 		OpenIncludeFunction p_include_func = nullptr, void* p_include_func_userdata = nullptr);
 };
 #endif // !VOLTAIRE_GAME_MODULE
-#include "core/io/net_socket.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
 
 #include <cstdint>
 
@@ -259,12 +246,6 @@ using RenderInfo = FixedArray<int[RSE::VIEWPORT_RENDER_INFO_MAX], RSE::VIEWPORT_
 } // namespace RenderingServerTypes
 
 #ifndef VOLTAIRE_GAME_MODULE
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
-#include "core/templates/list.hh"
-#include "core/math/vector2.hh"
 
 class DependencyTracker;
 
@@ -421,6 +402,7 @@ namespace RendererCompositor
 
     _ALWAYS_INLINE_ bool is_low_end() { return low_end; }
 
+    inline void (*make_gles3_current)(bool p_gl_extensions) = nullptr;
     inline RendererCanvasRender* (*get_canvas)() = nullptr;
 
     inline void (*set_boot_image_with_stretch)(
@@ -472,7 +454,6 @@ namespace RendererCompositor
 
 namespace RC = RendererCompositor;
 
-#include "core/io/ip.hh"
 
 namespace RendererCameraAttributes
 {
@@ -580,17 +561,7 @@ namespace RendererCameraAttributes
 	}
 } // namespace RendererCameraAttributes
 
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
 
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
 
 // Base implementation of RenderGeometryInstance shared by internal renderers.
 class RenderGeometryInstance {
@@ -685,7 +656,6 @@ public:
 	virtual void set_softshadow_projector_pairing(bool p_softshadow, bool p_projector) {}
 };
 
-#include "core/io/ip.hh"
 
 namespace RendererCompositorStorage
 {
@@ -744,7 +714,6 @@ namespace RendererCompositorStorage
 		bool p_enabled_only = true);
 } // namespace RendererCompositorStorage
 
-#include "core/io/ip.hh"
 
 namespace RendererEnvironmentStorage
 {
@@ -1046,7 +1015,6 @@ namespace RendererEnvironmentStorage
 	RID environment_get_color_correction(RID p_env);
 } // namespace RendererEnvironmentStorage
 
-#include "core/io/ip.hh"
 
 class RenderSceneBuffersConfiguration final
 {
@@ -1523,8 +1491,6 @@ public:
 
 #include <initializer_list>
 #include <type_traits>
-#include "core/typedefs.hh"
-#include "core/io/ip.hh"
 
 template <typename T, typename P> T construct_vector(const std::initializer_list<P>& values)
 {
@@ -2927,9 +2893,6 @@ namespace RendererMaterialStorage
         }
     }
 } // namespace RendererMaterialStorage
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
 
 using InterpolationData = Pair<LocalVector<RID>, Pair<FixedArray<LocalVector<RID>, 2>, uint32_t>>;
 inline void interpolation_data_notify_free_multimesh(InterpolationData& r_data, RID p_rid)
@@ -3130,12 +3093,6 @@ namespace RendererMeshStorage
     void update_interpolation_tick(bool p_process = true);
     void update_interpolation_frame(bool p_process = true);
 } // namespace RendererMeshStorage
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/typedefs.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
 
 namespace RendererParticlesStorage
 {
@@ -3347,11 +3304,6 @@ namespace RendererParticlesStorage
 		particles_collision_instance_set_active = T::particles_collision_instance_set_active;
 	}
 } // namespace RendererParticlesStorage
-#include "core/io/net_socket.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
 
 
 template <typename ElemT, typename InfoT = uint8_t>
@@ -3562,5 +3514,6 @@ struct InstanceSort
 };
 
 #endif // !VOLTAIRE_GAME_MODULE
+
 
 #endif // SERVERS_RENDERING_STORAGE_TYPES_H

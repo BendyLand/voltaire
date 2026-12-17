@@ -42,7 +42,6 @@
 #include "core/io/packet_peer_dtls.hh"
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
-#include "scene/main/scene_tree.hh"
 #include "servers/display/display_server.hh"
 #include "drivers/vulkan/rendering_device_driver_vulkan.hh"
 

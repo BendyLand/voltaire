@@ -53,7 +53,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
 // Interactive Music (AudioStream::KIND_INTERACTIVE)
@@ -4123,7 +4122,11 @@ void uninitialize_jpg_module(ModuleInitializationLevel p_level) {
 #define Font KtxVkX11Font
 #define Time KtxVkX11Time
 #endif
-#include "drivers/vulkan/godot_vulkan.h"
+#ifdef USE_VOLK
+#include <volk.h>
+#else
+#include <vulkan/vulkan.h>
+#endif
 #ifdef X11_ENABLED
 #undef Time
 #undef Font

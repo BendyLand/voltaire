@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
 // Renderer
@@ -614,6 +613,7 @@ void Renderer::get_argument_options(
 
 void Renderer::initialize()
 {
+	ResourceLoader::render_sync_callback = &Renderer::sync;
 	data = memnew(Data);
 	RendererCameraAttributes::initialize();
 	RendererCompositorStorage::initialize();
@@ -6013,7 +6013,8 @@ Error RendererCompositor::create()
 
 #if defined(GLES3_ENABLED)
 	if (driver_name == "opengl3" || driver_name == "opengl3_es" || driver_name == "opengl3_angle") {
-		RasterizerGLES3::make_current(driver_name == "opengl3");
+		ERR_FAIL_NULL_V_MSG(RendererCompositor::make_gles3_current, ERR_UNAVAILABLE, "GLES3 driver not registered.");
+		RendererCompositor::make_gles3_current(driver_name == "opengl3");
 		return OK;
 	}
 #endif

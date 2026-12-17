@@ -53,6 +53,8 @@ public:
 #endif // IOS_ENABLED
 
 #include "servers/display/display_server.hh"
+#include "platform/macos_apple_drivers.hh"
+#include "main/main_runtime.hh"
 
 using DisplayServerIOS = DisplayServerAppleEmbedded;
 static void register_ios_display_driver();
@@ -659,7 +661,6 @@ GDTView *GDTViewCreate() {
 // ---------------------------------------------------------------------------
 
 #include "core/os/os.hh"
-#include "core/profiling/profiling.h"
 #import "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  rendering_textures_2d.hh                                              */
+/*  rendering_shader_canvas.hh                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -29,1239 +29,2073 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
+#pragma once
+#ifndef SERVERS_RENDERING_SHADER_CANVAS_HH
+#define SERVERS_RENDERING_SHADER_CANVAS_HH
 
-#ifndef SERVERS_RENDERING_MATERIALS_RD_H
-#include "servers/rendering/rendering_materials_rd.hh"
-#endif
+#include "servers/rendering/rendering_scene_cull.hh"
 
-#ifndef SERVERS_RENDERING_TEXTURES_2D_H
-#define SERVERS_RENDERING_TEXTURES_2D_H
+class ShaderInclude;
 
-#include <thirdparty/misc/ok_color.h>
-#include "core/io/ip.hh"
+#ifndef VOLTAIRE_GAME_MODULE
+class Renderer;
 
-class Gradient : public Resource
+typedef uint64_t PolygonID;
+
+namespace RCR // RendererCanvasRender
 {
-public:
-	enum InterpolationMode
-	{
-		GRADIENT_INTERPOLATE_LINEAR,
-		GRADIENT_INTERPOLATE_CONSTANT,
-		GRADIENT_INTERPOLATE_CUBIC,
-	};
 
-	enum ColorSpace
-	{
-		GRADIENT_COLOR_SPACE_SRGB,
-		GRADIENT_COLOR_SPACE_LINEAR_SRGB,
-		GRADIENT_COLOR_SPACE_OKLAB,
-	};
-
-	using Point = Pair<float, Color>;
-
-private:
-	LocalVector<Point> points;
-	bool is_sorted = true;
-	InterpolationMode interpolation_mode = GRADIENT_INTERPOLATE_LINEAR;
-	ColorSpace interpolation_color_space = GRADIENT_COLOR_SPACE_SRGB;
-
-	struct PointCompare
-	{
-		_FORCE_INLINE_ bool operator()(const Point& a, const Point& b) const { return a.first < b.first; }
-	};
-
-	_FORCE_INLINE_ void _update_sorting()
-	{
-		if (!is_sorted) {
-			SortArray<Point, PointCompare> sorter;
-			sorter.sort(points.ptr(), points.size());
-			is_sorted = true;
-		}
-	}
-
-	_FORCE_INLINE_ Color transform_color_space(const Color p_color) const
-	{
-		switch (interpolation_color_space) {
-		case GRADIENT_COLOR_SPACE_SRGB:
-		default:
-			return p_color;
-
-		case GRADIENT_COLOR_SPACE_LINEAR_SRGB:
-			return p_color.srgb_to_linear();
-
-		case GRADIENT_COLOR_SPACE_OKLAB:
-			Color linear_color = p_color.srgb_to_linear();
-			ok_color::RGB rgb{};
-			rgb.r = linear_color.r;
-			rgb.g = linear_color.g;
-			rgb.b = linear_color.b;
-
-			ok_color ok_color;
-			ok_color::Lab lab_color = ok_color.linear_srgb_to_oklab(rgb);
-
-			// Constructs an RGB color using the Lab values directly. This allows reusing the
-			// interpolation code.
-			return {lab_color.L, lab_color.a, lab_color.b, linear_color.a};
-		}
-	}
-
-	_FORCE_INLINE_ Color inv_transform_color_space(const Color p_color) const
-	{
-		switch (interpolation_color_space) {
-		case GRADIENT_COLOR_SPACE_SRGB:
-		default:
-			return p_color;
-
-		case GRADIENT_COLOR_SPACE_LINEAR_SRGB:
-			return p_color.linear_to_srgb();
-
-		case GRADIENT_COLOR_SPACE_OKLAB:
-			ok_color::Lab lab{};
-			lab.L = p_color.r;
-			lab.a = p_color.g;
-			lab.b = p_color.b;
-
-			ok_color new_ok_color;
-			ok_color::RGB ok_rgb = new_ok_color.oklab_to_linear_srgb(lab);
-			Color linear{ok_rgb.r, ok_rgb.g, ok_rgb.b, p_color.a};
-			return linear.linear_to_srgb();
-		}
-	}
-
-protected:
-
-public:
-	Gradient();
-	virtual ~Gradient();
-
-	void add_point(float p_offset, const Color& p_color);
-	void remove_point(int p_index);
-	void reverse();
-
-	void set_offset(int pos, const float offset);
-	float get_offset(int pos);
-
-	void set_color(int pos, const Color& color);
-	Color get_color(int pos);
-
-	void set_offsets(const Vector<float>& p_offsets);
-	Vector<float> get_offsets() const;
-
-	void set_colors(const Vector<Color>& p_colors);
-	Vector<Color> get_colors() const;
-
-	void set_interpolation_mode(InterpolationMode p_interp_mode);
-	InterpolationMode get_interpolation_mode();
-
-	void set_interpolation_color_space(Gradient::ColorSpace p_color_space);
-	ColorSpace get_interpolation_color_space();
-
-	_FORCE_INLINE_ Color get_color_at_offset(float p_offset)
-	{
-		if (points.is_empty()) {
-			return Color(0, 0, 0, 1);
-		}
-
-		_update_sorting();
-
-		// Binary search.
-		int low = 0;
-		int high = points.size() - 1;
-		int middle = 0;
-
-#ifdef DEBUG_ENABLED
-		if (low > high) {
-			ERR_PRINT("low > high, this may be a bug");
-		}
-#endif
-
-		while (low <= high) {
-			middle = (low + high) / 2;
-			const Point& point = points[middle];
-			if (point.first > p_offset) {
-				high = middle - 1; // search low end of array
-			}
-			else if (point.first < p_offset) {
-				low = middle + 1; // search high end of array
-			}
-			else {
-				return point.second;
-			}
-		}
-
-		// Return sampled value.
-		if (points[middle].first > p_offset) {
-			middle--;
-		}
-		int first = middle;
-		int second = middle + 1;
-		if (second >= (int)points.size()) {
-			return points[points.size() - 1].second;
-		}
-		if (first < 0) {
-			return points[0].second;
-		}
-		const Point& point1 = points[first];
-		const Point& point2 = points[second];
-		float weight = (p_offset - point1.first) / (point2.first - point1.first);
-
-		switch (interpolation_mode) {
-		case GRADIENT_INTERPOLATE_CONSTANT: {
-			return point1.second;
-		}
-		case GRADIENT_INTERPOLATE_LINEAR:
-		default: { // Fallback to linear interpolation.
-			Color color1 = transform_color_space(point1.second);
-			Color color2 = transform_color_space(point2.second);
-
-			Color interpolated = color1.lerp(color2, weight);
-			return inv_transform_color_space(interpolated);
-		}
-		case GRADIENT_INTERPOLATE_CUBIC: {
-			int p0 = first - 1;
-			int p3 = second + 1;
-			if (p3 >= (int)points.size()) {
-				p3 = second;
-			}
-			if (p0 < 0) {
-				p0 = first;
-			}
-			const Point& point0 = points[p0];
-			const Point& point3 = points[p3];
-
-			Color color0 = transform_color_space(point0.second);
-			Color color1 = transform_color_space(point1.second);
-			Color color2 = transform_color_space(point2.second);
-			Color color3 = transform_color_space(point3.second);
-
-			Color interpolated;
-			interpolated[0] =
-				Math::cubic_interpolate(color1[0], color2[0], color0[0], color3[0], weight);
-			interpolated[1] =
-				Math::cubic_interpolate(color1[1], color2[1], color0[1], color3[1], weight);
-			interpolated[2] =
-				Math::cubic_interpolate(color1[2], color2[2], color0[2], color3[2], weight);
-			interpolated[3] =
-				Math::cubic_interpolate(color1[3], color2[3], color0[3], color3[3], weight);
-
-			return inv_transform_color_space(interpolated);
-		}
-		}
-	}
-
-	int get_point_count() const;
-};
-
-#include "core/io/ip.hh"
-
-class Sky;
-
-class Environment : public Resource
+struct Item
 {
-public:
-	enum BGMode
+	static constexpr size_t COMMAND_BLOCK_MAX_SIZE = 4096;
+	using CommandBlock = Pair<uint32_t, uint8_t*>;
+
+	struct Command
 	{
-		BG_CLEAR_COLOR,
-		BG_COLOR,
-		BG_SKY,
-		BG_CANVAS,
-		BG_KEEP,
-		BG_CAMERA_FEED,
-		BG_MAX
-	};
-
-	enum AmbientSource
-	{
-		AMBIENT_SOURCE_BG,
-		AMBIENT_SOURCE_DISABLED,
-		AMBIENT_SOURCE_COLOR,
-		AMBIENT_SOURCE_SKY,
-	};
-
-	enum ReflectionSource
-	{
-		REFLECTION_SOURCE_BG,
-		REFLECTION_SOURCE_DISABLED,
-		REFLECTION_SOURCE_SKY,
-	};
-
-	enum ToneMapper
-	{
-		TONE_MAPPER_LINEAR,
-		TONE_MAPPER_REINHARDT,
-		TONE_MAPPER_FILMIC,
-		TONE_MAPPER_ACES,
-		TONE_MAPPER_AGX,
-	};
-
-	enum SDFGIYScale
-	{
-		SDFGI_Y_SCALE_50_PERCENT,
-		SDFGI_Y_SCALE_75_PERCENT,
-		SDFGI_Y_SCALE_100_PERCENT,
-	};
-
-	enum FogMode
-	{
-		FOG_MODE_EXPONENTIAL,
-		FOG_MODE_DEPTH,
-	};
-
-	enum GlowBlendMode
-	{
-		GLOW_BLEND_MODE_ADDITIVE,
-		GLOW_BLEND_MODE_SCREEN,
-		GLOW_BLEND_MODE_SOFTLIGHT,
-		GLOW_BLEND_MODE_REPLACE,
-		GLOW_BLEND_MODE_MIX,
-	};
-
-private:
-	RID environment;
-
-	// Background
-	BGMode bg_mode = BG_CLEAR_COLOR;
-	Ref<Sky> bg_sky;
-	float bg_sky_custom_fov = 0.0;
-	Vector3 bg_sky_rotation;
-	Color bg_color;
-	int bg_canvas_max_layer = 0;
-	int bg_camera_feed_id = 1;
-	float bg_energy_multiplier = 1.0;
-	float bg_intensity = 30000.0; // Measured in nits or candela/m^2
-	void _update_bg_energy();
-
-	// Ambient light
-	Color ambient_color;
-	AmbientSource ambient_source = AMBIENT_SOURCE_BG;
-	float ambient_energy = 1.0;
-	float ambient_sky_contribution = 1.0;
-	ReflectionSource reflection_source = REFLECTION_SOURCE_BG;
-	void _update_ambient_light();
-
-	// Tonemap
-	ToneMapper tone_mapper = TONE_MAPPER_LINEAR;
-	float tonemap_exposure = 1.0;
-	float tonemap_white = 1.0;
-	float tonemap_agx_white = 16.29;   // Default to Blender's AgX white.
-	float tonemap_agx_contrast = 1.25; // Default to approximately Blender's AgX contrast.
-	void _update_tonemap();
-
-	// SSR
-	bool ssr_enabled = false;
-	int ssr_max_steps = 64;
-	float ssr_fade_in = 0.15;
-	float ssr_fade_out = 2.0;
-	float ssr_depth_tolerance = 0.5;
-	void _update_ssr();
-
-	// SSAO
-	bool ssao_enabled = false;
-	float ssao_radius = 1.0;
-	float ssao_intensity = 2.0;
-	float ssao_power = 1.5;
-	float ssao_detail = 0.5;
-	float ssao_horizon = 0.06;
-	float ssao_sharpness = 0.98;
-	float ssao_direct_light_affect = 0.0;
-	float ssao_ao_channel_affect = 0.0;
-	void _update_ssao();
-
-	// SSIL
-	bool ssil_enabled = false;
-	float ssil_radius = 5.0;
-	float ssil_intensity = 1.0;
-	float ssil_sharpness = 0.98;
-	float ssil_normal_rejection = 1.0;
-
-	void _update_ssil();
-
-	// SDFGI
-	bool sdfgi_enabled = false;
-	int sdfgi_cascades = 4;
-	float sdfgi_min_cell_size = 0.2;
-	SDFGIYScale sdfgi_y_scale = SDFGI_Y_SCALE_75_PERCENT;
-	bool sdfgi_use_occlusion = false;
-	float sdfgi_bounce_feedback = 0.5;
-	bool sdfgi_read_sky_light = true;
-	float sdfgi_energy = 1.0;
-	float sdfgi_normal_bias = 1.1;
-	float sdfgi_probe_bias = 1.1;
-	void _update_sdfgi();
-
-	// Glow
-	bool glow_enabled = false;
-	Vector<float> glow_levels;
-	bool glow_normalize_levels = false;
-	float glow_intensity = 0.3;
-	float glow_strength = 1.0;
-	float glow_mix = 0.05;
-	float glow_bloom = 0.0;
-	GlowBlendMode glow_blend_mode = GLOW_BLEND_MODE_SCREEN;
-	float glow_hdr_bleed_threshold = 1.0;
-	float glow_hdr_bleed_scale = 2.0;
-	float glow_hdr_luminance_cap = 12.0;
-	float glow_map_strength = 0.8f;
-	Ref<Texture> glow_map;
-	void _update_glow();
-
-	// Fog
-	bool fog_enabled = false;
-	FogMode fog_mode = FOG_MODE_EXPONENTIAL;
-	Color fog_light_color = Color(0.518, 0.553, 0.608);
-	float fog_light_energy = 1.0;
-	float fog_sun_scatter = 0.0;
-	float fog_density = 0.01;
-	float fog_height = 0.0;
-	float fog_height_density = 0.0; // can be negative to invert effect
-	float fog_aerial_perspective = 0.0;
-	float fog_sky_affect = 1.0;
-
-	void _update_fog();
-
-	// Depth Fog
-	float fog_depth_curve = 1.0;
-	float fog_depth_begin = 10.0;
-	float fog_depth_end = 100.0;
-
-	void _update_fog_depth();
-
-	// Volumetric Fog
-	bool volumetric_fog_enabled = false;
-	float volumetric_fog_density = 0.05;
-	Color volumetric_fog_albedo = Color(1.0, 1.0, 1.0);
-	Color volumetric_fog_emission = Color(0.0, 0.0, 0.0);
-	float volumetric_fog_emission_energy = 1.0;
-	float volumetric_fog_anisotropy = 0.2;
-	float volumetric_fog_length = 64.0;
-	float volumetric_fog_detail_spread = 2.0;
-	float volumetric_fog_gi_inject = 1.0;
-	float volumetric_fog_ambient_inject = 0.0;
-	float volumetric_fog_sky_affect = 1.0;
-	bool volumetric_fog_temporal_reproject = true;
-	float volumetric_fog_temporal_reproject_amount = 0.9;
-	void _update_volumetric_fog();
-
-	// Adjustment
-	bool adjustment_enabled = false;
-	float adjustment_brightness = 1.0;
-	float adjustment_contrast = 1.0;
-	float adjustment_saturation = 1.0;
-	bool use_1d_color_correction = true;
-	Ref<Texture> adjustment_color_correction;
-	void _update_adjustment();
-
-protected:
-
-public:
-	virtual RID get_rid() const override;
-
-	// Background
-	void set_background(BGMode p_bg);
-	BGMode get_background() const;
-	void set_sky(const Ref<Sky>& p_sky);
-	Ref<Sky> get_sky() const;
-	void set_sky_custom_fov(float p_scale);
-	float get_sky_custom_fov() const;
-	void set_sky_rotation(const Vector3& p_rotation);
-	Vector3 get_sky_rotation() const;
-	void set_bg_color(const Color& p_color);
-	Color get_bg_color() const;
-	void set_bg_energy_multiplier(float p_energy);
-	float get_bg_energy_multiplier() const;
-	void set_bg_intensity(float p_energy);
-	float get_bg_intensity() const;
-	void set_canvas_max_layer(int p_max_layer);
-	int get_canvas_max_layer() const;
-	void set_camera_feed_id(int p_id);
-	int get_camera_feed_id() const;
-
-	// Ambient light
-	void set_ambient_light_color(const Color& p_color);
-	Color get_ambient_light_color() const;
-	void set_ambient_source(AmbientSource p_source);
-	AmbientSource get_ambient_source() const;
-	void set_ambient_light_energy(float p_energy);
-	float get_ambient_light_energy() const;
-	void set_ambient_light_sky_contribution(float p_ratio);
-	float get_ambient_light_sky_contribution() const;
-	void set_reflection_source(ReflectionSource p_source);
-	ReflectionSource get_reflection_source() const;
-
-	// Tonemap
-	void set_tonemapper(ToneMapper p_tone_mapper);
-	ToneMapper get_tonemapper() const;
-	void set_tonemap_exposure(float p_exposure);
-	float get_tonemap_exposure() const;
-	void set_tonemap_white(float p_white);
-	float get_tonemap_white() const;
-	void set_tonemap_agx_white(float p_white);
-	float get_tonemap_agx_white() const;
-	void set_tonemap_agx_contrast(float p_agx_contrast);
-	float get_tonemap_agx_contrast() const;
-
-	// SSR
-	void set_ssr_enabled(bool p_enabled);
-	bool is_ssr_enabled() const;
-	void set_ssr_max_steps(int p_steps);
-	int get_ssr_max_steps() const;
-	void set_ssr_fade_in(float p_fade_in);
-	float get_ssr_fade_in() const;
-	void set_ssr_fade_out(float p_fade_out);
-	float get_ssr_fade_out() const;
-	void set_ssr_depth_tolerance(float p_depth_tolerance);
-	float get_ssr_depth_tolerance() const;
-
-	// SSAO
-	void set_ssao_enabled(bool p_enabled);
-	bool is_ssao_enabled() const;
-	void set_ssao_radius(float p_radius);
-	float get_ssao_radius() const;
-	void set_ssao_intensity(float p_intensity);
-	float get_ssao_intensity() const;
-	void set_ssao_power(float p_power);
-	float get_ssao_power() const;
-	void set_ssao_detail(float p_detail);
-	float get_ssao_detail() const;
-	void set_ssao_horizon(float p_horizon);
-	float get_ssao_horizon() const;
-	void set_ssao_sharpness(float p_sharpness);
-	float get_ssao_sharpness() const;
-	void set_ssao_direct_light_affect(float p_direct_light_affect);
-	float get_ssao_direct_light_affect() const;
-	void set_ssao_ao_channel_affect(float p_ao_channel_affect);
-	float get_ssao_ao_channel_affect() const;
-
-	// SSIL
-	void set_ssil_enabled(bool p_enabled);
-	bool is_ssil_enabled() const;
-	void set_ssil_radius(float p_radius);
-	float get_ssil_radius() const;
-	void set_ssil_intensity(float p_intensity);
-	float get_ssil_intensity() const;
-	void set_ssil_sharpness(float p_sharpness);
-	float get_ssil_sharpness() const;
-	void set_ssil_normal_rejection(float p_normal_rejection);
-	float get_ssil_normal_rejection() const;
-
-	// SDFGI
-	void set_sdfgi_enabled(bool p_enabled);
-	bool is_sdfgi_enabled() const;
-	void set_sdfgi_cascades(int p_cascades);
-	int get_sdfgi_cascades() const;
-	void set_sdfgi_min_cell_size(float p_size);
-	float get_sdfgi_min_cell_size() const;
-	void set_sdfgi_max_distance(float p_distance);
-	float get_sdfgi_max_distance() const;
-	void set_sdfgi_cascade0_distance(float p_distance);
-	float get_sdfgi_cascade0_distance() const;
-	void set_sdfgi_y_scale(SDFGIYScale p_y_scale);
-	SDFGIYScale get_sdfgi_y_scale() const;
-	void set_sdfgi_use_occlusion(bool p_enabled);
-	bool is_sdfgi_using_occlusion() const;
-	void set_sdfgi_bounce_feedback(float p_amount);
-	float get_sdfgi_bounce_feedback() const;
-	void set_sdfgi_read_sky_light(bool p_enabled);
-	bool is_sdfgi_reading_sky_light() const;
-	void set_sdfgi_energy(float p_energy);
-	float get_sdfgi_energy() const;
-	void set_sdfgi_normal_bias(float p_bias);
-	float get_sdfgi_normal_bias() const;
-	void set_sdfgi_probe_bias(float p_bias);
-	float get_sdfgi_probe_bias() const;
-
-	// Glow
-	void set_glow_enabled(bool p_enabled);
-	bool is_glow_enabled() const;
-	void set_glow_level(int p_level, float p_intensity);
-	float get_glow_level(int p_level) const;
-	void set_glow_normalized(bool p_normalized);
-	bool is_glow_normalized() const;
-	void set_glow_intensity(float p_intensity);
-	float get_glow_intensity() const;
-	void set_glow_strength(float p_strength);
-	float get_glow_strength() const;
-	void set_glow_mix(float p_mix);
-	float get_glow_mix() const;
-	void set_glow_bloom(float p_threshold);
-	float get_glow_bloom() const;
-	void set_glow_blend_mode(GlowBlendMode p_mode);
-	GlowBlendMode get_glow_blend_mode() const;
-	void set_glow_hdr_bleed_threshold(float p_threshold);
-	float get_glow_hdr_bleed_threshold() const;
-	void set_glow_hdr_bleed_scale(float p_scale);
-	float get_glow_hdr_bleed_scale() const;
-	void set_glow_hdr_luminance_cap(float p_amount);
-	float get_glow_hdr_luminance_cap() const;
-	void set_glow_map_strength(float p_strength);
-	float get_glow_map_strength() const;
-	void set_glow_map(Ref<Texture> p_glow_map);
-	Ref<Texture> get_glow_map() const;
-
-	// Fog
-
-	void set_fog_enabled(bool p_enabled);
-	bool is_fog_enabled() const;
-	void set_fog_mode(FogMode p_mode);
-	FogMode get_fog_mode() const;
-	void set_fog_light_color(const Color& p_light_color);
-	Color get_fog_light_color() const;
-	void set_fog_light_energy(float p_amount);
-	float get_fog_light_energy() const;
-	void set_fog_sun_scatter(float p_amount);
-	float get_fog_sun_scatter() const;
-
-	void set_fog_density(float p_amount);
-	float get_fog_density() const;
-	void set_fog_height(float p_amount);
-	float get_fog_height() const;
-	void set_fog_height_density(float p_amount);
-	float get_fog_height_density() const;
-	void set_fog_aerial_perspective(float p_aerial_perspective);
-	float get_fog_aerial_perspective() const;
-	void set_fog_sky_affect(float p_sky_affect);
-	float get_fog_sky_affect() const;
-
-	// Depth Fog
-	void set_fog_depth_curve(float p_curve);
-	float get_fog_depth_curve() const;
-	void set_fog_depth_begin(float p_begin);
-	float get_fog_depth_begin() const;
-	void set_fog_depth_end(float p_end);
-	float get_fog_depth_end() const;
-
-	// Volumetric Fog
-	void set_volumetric_fog_enabled(bool p_enable);
-	bool is_volumetric_fog_enabled() const;
-	void set_volumetric_fog_density(float p_density);
-	float get_volumetric_fog_density() const;
-	void set_volumetric_fog_albedo(Color p_color);
-	Color get_volumetric_fog_albedo() const;
-	void set_volumetric_fog_emission(Color p_color);
-	Color get_volumetric_fog_emission() const;
-	void set_volumetric_fog_emission_energy(float p_begin);
-	float get_volumetric_fog_emission_energy() const;
-	void set_volumetric_fog_anisotropy(float p_anisotropy);
-	float get_volumetric_fog_anisotropy() const;
-	void set_volumetric_fog_length(float p_length);
-	float get_volumetric_fog_length() const;
-	void set_volumetric_fog_detail_spread(float p_detail_spread);
-	float get_volumetric_fog_detail_spread() const;
-	void set_volumetric_fog_gi_inject(float p_gi_inject);
-	float get_volumetric_fog_gi_inject() const;
-	void set_volumetric_fog_ambient_inject(float p_ambient_inject);
-	float get_volumetric_fog_ambient_inject() const;
-	void set_volumetric_fog_sky_affect(float p_sky_affect);
-	float get_volumetric_fog_sky_affect() const;
-	void set_volumetric_fog_temporal_reprojection_enabled(bool p_enable);
-	bool is_volumetric_fog_temporal_reprojection_enabled() const;
-	void set_volumetric_fog_temporal_reprojection_amount(float p_amount);
-	float get_volumetric_fog_temporal_reprojection_amount() const;
-
-	// Adjustment
-	void set_adjustment_enabled(bool p_enabled);
-	bool is_adjustment_enabled() const;
-	void set_adjustment_brightness(float p_brightness);
-	float get_adjustment_brightness() const;
-	void set_adjustment_contrast(float p_contrast);
-	float get_adjustment_contrast() const;
-	void set_adjustment_saturation(float p_saturation);
-	float get_adjustment_saturation() const;
-	void set_adjustment_color_correction(Ref<Texture> p_color_correction);
-	Ref<Texture> get_adjustment_color_correction() const;
-
-	Environment();
-	~Environment();
-};
-
-#include "core/io/ip.hh"
-
-class RenderDataRD;
-
-/* Compositor Effect */
-
-class CompositorEffect : public Resource
-{
-public:
-	enum EffectCallbackType
-	{
-		EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
-		EFFECT_CALLBACK_TYPE_POST_OPAQUE,
-		EFFECT_CALLBACK_TYPE_POST_SKY,
-		EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT,
-		EFFECT_CALLBACK_TYPE_POST_TRANSPARENT,
-		EFFECT_CALLBACK_TYPE_MAX
-	};
-
-private:
-	RID rid;
-	bool enabled = true;
-	EffectCallbackType effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT;
-
-	bool access_resolved_color = false;
-	bool access_resolved_depth = false;
-	bool needs_motion_vectors = false;
-	bool needs_normal_roughness = false;
-	bool needs_separate_specular = false;
-
-protected:
-
-	void _call_render_callback(int p_effect_callback_type, const RenderDataRD* p_render_data);
-
-public:
-	virtual RID get_rid() const override { return rid; }
-
-	void set_enabled(bool p_enabled);
-	bool get_enabled() const;
-
-	void set_effect_callback_type(EffectCallbackType p_callback_type);
-	EffectCallbackType get_effect_callback_type() const;
-
-	void set_access_resolved_color(bool p_enabled);
-	bool get_access_resolved_color() const;
-
-	void set_access_resolved_depth(bool p_enabled);
-	bool get_access_resolved_depth() const;
-
-	void set_needs_motion_vectors(bool p_enabled);
-	bool get_needs_motion_vectors() const;
-
-	void set_needs_normal_roughness(bool p_enabled);
-	bool get_needs_normal_roughness() const;
-
-	void set_needs_separate_specular(bool p_enabled);
-	bool get_needs_separate_specular() const;
-
-	CompositorEffect();
-	~CompositorEffect();
-};
-
-/* Compositor */
-
-class Compositor : public Resource
-{
-private:
-	RID compositor;
-
-	// Compositor effects
-	LocalVector<Ref<CompositorEffect>> effects;
-
-protected:
-
-public:
-	virtual RID get_rid() const override { return compositor; }
-
-	Compositor();
-	~Compositor();
-};
-
-#include "core/io/ip.hh"
-
-class Sky : public Resource
-{
-public:
-	enum RadianceSize
-	{
-		RADIANCE_SIZE_32,
-		RADIANCE_SIZE_64,
-		RADIANCE_SIZE_128,
-		RADIANCE_SIZE_256,
-		RADIANCE_SIZE_512,
-		RADIANCE_SIZE_1024,
-		RADIANCE_SIZE_2048,
-		RADIANCE_SIZE_MAX
-	};
-
-	enum ProcessMode
-	{
-		PROCESS_MODE_AUTOMATIC,
-		PROCESS_MODE_QUALITY,
-		PROCESS_MODE_INCREMENTAL,
-		PROCESS_MODE_REALTIME
-	};
-
-private:
-	RID sky;
-	ProcessMode mode = PROCESS_MODE_AUTOMATIC;
-	RadianceSize radiance_size = RADIANCE_SIZE_256;
-	Ref<Material> sky_material;
-
-protected:
-
-public:
-	void set_radiance_size(RadianceSize p_size);
-	RadianceSize get_radiance_size() const;
-
-	void set_process_mode(ProcessMode p_mode);
-	ProcessMode get_process_mode() const;
-
-	void set_material(const Ref<Material>& p_material);
-	Ref<Material> get_material() const;
-
-	virtual RID get_rid() const override;
-
-	Sky();
-	~Sky();
-};
-
-#include "core/os/mutex.hh"
-#include "core/io/ip.hh"
-#include "core/io/net_socket.hh"
-#include "core/io/ip.hh"
-
-template <typename T> class TypedArray;
-
-class BitMap : public Resource
-{
-	Vector<uint8_t> bitmask;
-	int width = 0;
-	int height = 0;
-
-	Vector<Vector<Vector2>> _march_square(const Rect2i& p_rect, const Point2i& p_start) const;
-
-	TypedArray<PackedVector2Array> _opaque_to_polygons_bind(
-		const Rect2i& p_rect, float p_epsilon) const;
-
-public:
-	void create(const Size2i& p_size);
-
-	void set_bitv(const Point2i& p_pos, bool p_value);
-	void set_bit(int p_x, int p_y, bool p_value);
-	void set_bit_rect(const Rect2i& p_rect, bool p_value);
-	bool get_bitv(const Point2i& p_pos) const;
-	bool get_bit(int p_x, int p_y) const;
-
-	int get_true_bit_count() const;
-
-	Size2i get_size() const;
-	void resize(const Size2i& p_new_size);
-
-	void grow_mask(int p_pixels, const Rect2i& p_rect);
-	void shrink_mask(int p_pixels, const Rect2i& p_rect);
-
-	void blit(const Vector2i& p_pos, const Ref<BitMap>& p_bitmap);
-	Ref<Image> convert_to_image() const;
-
-	Vector<Vector<Vector2>> clip_opaque_to_polygons(
-		const Rect2i& p_rect, float p_epsilon = 2.0) const;
-};
-
-#include "core/os/mutex.hh"
-#include "core/string/ustring.hh"
-#include "core/io/net_socket.hh"
-
-#include "core/io/net_socket.hh"
-
-Error save_dds(const String &p_path, const Ref<Image> &p_img);
-Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img);
-
-#include <thirdparty/misc/FastNoiseLite.h>
-#include "core/io/net_socket.hh"
-
-typedef fastnoiselite::FastNoiseLite _FastNoiseLite;
-
-class FastNoiseLite final : public Resource
-{
-public:
-	enum NoiseType
-	{
-		TYPE_SIMPLEX = _FastNoiseLite::NoiseType_OpenSimplex2,
-		TYPE_SIMPLEX_SMOOTH = _FastNoiseLite::NoiseType_OpenSimplex2S,
-		TYPE_CELLULAR = _FastNoiseLite::NoiseType_Cellular,
-		TYPE_PERLIN = _FastNoiseLite::NoiseType_Perlin,
-		TYPE_VALUE_CUBIC = _FastNoiseLite::NoiseType_ValueCubic,
-		TYPE_VALUE = _FastNoiseLite::NoiseType_Value,
-	};
-
-	enum FractalType
-	{
-		FRACTAL_NONE = _FastNoiseLite::FractalType_None,
-		FRACTAL_FBM = _FastNoiseLite::FractalType_FBm,
-		FRACTAL_RIDGED = _FastNoiseLite::FractalType_Ridged,
-		FRACTAL_PING_PONG = _FastNoiseLite::FractalType_PingPong,
-	};
-
-	enum CellularDistanceFunction
-	{
-		DISTANCE_EUCLIDEAN = _FastNoiseLite::CellularDistanceFunction_Euclidean,
-		DISTANCE_EUCLIDEAN_SQUARED = _FastNoiseLite::CellularDistanceFunction_EuclideanSq,
-		DISTANCE_MANHATTAN = _FastNoiseLite::CellularDistanceFunction_Manhattan,
-		DISTANCE_HYBRID = _FastNoiseLite::CellularDistanceFunction_Hybrid
-	};
-
-	enum CellularReturnType
-	{
-		RETURN_CELL_VALUE = _FastNoiseLite::CellularReturnType_CellValue,
-		RETURN_DISTANCE = _FastNoiseLite::CellularReturnType_Distance,
-		RETURN_DISTANCE2 = _FastNoiseLite::CellularReturnType_Distance2,
-		RETURN_DISTANCE2_ADD = _FastNoiseLite::CellularReturnType_Distance2Add,
-		RETURN_DISTANCE2_SUB = _FastNoiseLite::CellularReturnType_Distance2Sub,
-		RETURN_DISTANCE2_MUL = _FastNoiseLite::CellularReturnType_Distance2Mul,
-		RETURN_DISTANCE2_DIV = _FastNoiseLite::CellularReturnType_Distance2Div
-	};
-
-	enum DomainWarpType
-	{
-		DOMAIN_WARP_SIMPLEX = _FastNoiseLite::DomainWarpType_OpenSimplex2,
-		DOMAIN_WARP_SIMPLEX_REDUCED = _FastNoiseLite::DomainWarpType_OpenSimplex2Reduced,
-		DOMAIN_WARP_BASIC_GRID = _FastNoiseLite::DomainWarpType_BasicGrid
-	};
-
-	enum DomainWarpFractalType
-	{
-		DOMAIN_WARP_FRACTAL_NONE,
-		DOMAIN_WARP_FRACTAL_PROGRESSIVE,
-		DOMAIN_WARP_FRACTAL_INDEPENDENT
-	};
-
-private:
-	// Helper struct for get_seamless_image().
-	template <typename T> struct img_buff
-	{
-		T* img = nullptr;
-		int width; // Array dimensions & default modulo for image.
-		int height;
-		int offset_x; // Offset index location on image (wrapped by specified modulo).
-		int offset_y;
-		int alt_width; // Alternate module for image.
-		int alt_height;
-
-		enum ALT_MODULO
+		enum Type
 		{
-			DEFAULT = 0,
-			ALT_X,
-			ALT_Y,
-			ALT_XY
+			TYPE_RECT,
+			TYPE_NINEPATCH,
+			TYPE_POLYGON,
+			TYPE_PRIMITIVE,
+			TYPE_MESH,
+			TYPE_MULTIMESH,
+			TYPE_PARTICLES,
+			TYPE_TRANSFORM,
+			TYPE_CLIP_IGNORE,
+			TYPE_ANIMATION_SLICE,
 		};
 
-		// Multi-dimensional array indexer (e.g. img[x][y]) that supports multiple modulos.
-		T& operator()(int x, int y, ALT_MODULO mode = DEFAULT)
-		{
-			switch (mode) {
-			case ALT_XY:
-				return img[(x + offset_x) % alt_width + ((y + offset_y) % alt_height) * width];
-			case ALT_X:
-				return img[(x + offset_x) % alt_width + ((y + offset_y) % height) * width];
-			case ALT_Y:
-				return img[(x + offset_x) % width + ((y + offset_y) % alt_height) * width];
-			default:
-				return img[(x + offset_x) % width + ((y + offset_y) % height) * width];
-			}
-		}
+		Command* next = nullptr;
+		Type type = TYPE_RECT;
+
+		Rect2 rect;
+		Rect2 source;
+		Color modulate;
+		Color color;
+		RID texture;
+		RID mesh;
+		RID mesh_instance;
+		RID multimesh;
+		RID particles;
+		Transform2D transform;
+		Transform2D xform;
+		PolygonID polygon_id = 0;
+		Vector2 points[4];
+		Vector2 uvs[4];
+		Color colors[4];
+		double animation_length = 0;
+		double slice_begin = 0;
+		double slice_end = 0;
+		double offset = 0;
+		float margin[4] = {};
+		float outline = 0;
+		float px_range = 1;
+		uint32_t point_count = 0;
+		RSE::PrimitiveType primitive = RSE::PRIMITIVE_MAX;
+		RSE::NinePatchAxisMode axis_x = RSE::NINE_PATCH_STRETCH;
+		RSE::NinePatchAxisMode axis_y = RSE::NINE_PATCH_STRETCH;
+		uint16_t flags = 0;
+		bool draw_center = true;
+		bool ignore = false;
+
+		explicit Command(Type p_type = TYPE_RECT) : type(p_type) {}
+
+		void create_polygon(const Vector<int>& p_indices, const Vector<Point2>& p_points,
+			const Vector<Color>& p_colors, const Vector<Point2>& p_uvs = Vector<Point2>(),
+			const Vector<int>& p_bones = Vector<int>(),
+			const Vector<float>& p_weights = Vector<float>(), int p_count = -1);
 	};
 
-	union l2c
+	using CommandRect = Command;
+	using CommandNinePatch = Command;
+	using CommandPolygon = Command;
+	using CommandPrimitive = Command;
+	using CommandMesh = Command;
+	using CommandMultiMesh = Command;
+	using CommandParticles = Command;
+	using CommandTransform = Command;
+	using CommandClipIgnore = Command;
+	using CommandAnimationSlice = Command;
+
+
+	Transform2D xform_curr;
+	Transform2D xform_prev;
+
+	bool clip : 1;
+	bool visible : 1;
+	bool behind : 1;
+	bool update_when_visible : 1;
+	bool on_interpolate_transform_list : 1;
+	bool interpolated : 1;
+	bool use_identity_transform : 1;
+
+	using CanvasGroup = Pair<Pair<RSE::CanvasGroupMode, bool>, Pair<float, Pair<bool, float>>>;
+
+	CanvasGroup* canvas_group = nullptr;
+	bool use_canvas_group = false;
+	int light_mask;
+	int z_final;
+
+	mutable bool custom_rect;
+	mutable bool rect_dirty;
+	mutable Rect2 rect;
+	RID material;
+	RID skeleton;
+
+	int32_t instance_allocated_shader_uniforms_offset = -1;
+
+	Item* next = nullptr;
+
+	Rect2 copy_back_buffer_rect;
+	bool has_copy_back_buffer = false;
+	bool copy_back_buffer_full = false;
+
+	Color final_modulate;
+	Transform2D final_transform;
+	Rect2 final_clip_rect;
+	Item* final_clip_owner = nullptr;
+	Item* material_owner = nullptr;
+	Item* canvas_group_owner = nullptr;
+	bool distance_field;
+	bool light_masked;
+	bool repeat_source;
+	Point2 repeat_size;
+	int repeat_times = 1;
+	Item* repeat_source_item = nullptr;
+
+	Rect2 global_rect_cache;
+
+	const Rect2& get_rect() const;
+
+	Command* commands = nullptr;
+	Command* last_command = nullptr;
+	Vector<CommandBlock> blocks;
+	uint32_t current_block;
+#ifdef DEBUG_ENABLED
+	mutable double debug_redraw_time = 0;
+#endif
+
+	Command* alloc_command(Command::Type p_type)
 	{
-		uint32_t l;
-		uint8_t c[4];
-	};
-
-	template <typename T> T _alpha_blend(T p_bg, T p_fg, int p_alpha) const
-	{
-		l2c fg, bg, out;
-
-		fg.l = p_fg;
-		bg.l = p_bg;
-
-		uint16_t alpha;
-		uint16_t inv_alpha;
-
-		// If no alpha argument specified, use the alpha channel in the color
-		if (p_alpha == -1) {
-			alpha = fg.c[3] + 1;
-			inv_alpha = 256 - fg.c[3];
+		Command* command = nullptr;
+		if (commands == nullptr) {
+			command = memnew_placement(memalloc(sizeof(Command)), Command(p_type));
+			command->next = nullptr;
+			commands = command;
+			last_command = command;
 		}
 		else {
-			alpha = p_alpha + 1;
-			inv_alpha = 256 - p_alpha;
+			while (true) {
+				if (unlikely(current_block == (uint32_t)blocks.size())) {
+					CommandBlock cb(0, (uint8_t*)memalloc(COMMAND_BLOCK_MAX_SIZE));
+					blocks.push_back(cb);
+				}
+
+				CommandBlock* c = &blocks.write[current_block];
+				size_t space_left = COMMAND_BLOCK_MAX_SIZE - c->first;
+				if (space_left < sizeof(Command)) {
+					current_block++;
+					continue;
+				}
+
+				void* memory = c->second + c->first;
+				command = memnew_placement(memory, Command(p_type));
+				command->next = nullptr;
+				last_command->next = command;
+				last_command = command;
+				c->first += sizeof(Command);
+				break;
+			}
 		}
 
-		out.c[0] = (uint8_t)((alpha * fg.c[0] + inv_alpha * bg.c[0]) >> 8);
-		out.c[1] = (uint8_t)((alpha * fg.c[1] + inv_alpha * bg.c[1]) >> 8);
-		out.c[2] = (uint8_t)((alpha * fg.c[2] + inv_alpha * bg.c[2]) >> 8);
-		out.c[3] = 0xFF;
-
-		return out.l;
+		rect_dirty = true;
+		return command;
 	}
 
-	template <typename T>
-	Vector<Ref<Image>> _generate_seamless_image(Vector<Ref<Image>> p_src, int p_width, int p_height,
-		int p_depth, bool p_invert, real_t p_blend_skirt) const
+	void clear();
+
+	RSE::CanvasItemTextureFilter texture_filter;
+	RSE::CanvasItemTextureRepeat texture_repeat;
+
+	Item()
 	{
-		ERR_FAIL_COND_V(p_blend_skirt < 0, Vector<Ref<Image>>());
-
-		int skirt_width = MAX(1, p_width * p_blend_skirt);
-		int skirt_height = MAX(1, p_height * p_blend_skirt);
-		int src_width = p_width + skirt_width;
-		int src_height = p_height + skirt_height;
-		int half_width = p_width * 0.5;
-		int half_height = p_height * 0.5;
-		int skirt_edge_x = half_width + skirt_width;
-		int skirt_edge_y = half_height + skirt_height;
-
-		Image::Format format = p_src[0]->get_format();
-		int pixel_size = Image::get_format_pixel_size(format);
-
-		Vector<Ref<Image>> images;
-		images.resize(p_src.size());
-
-		// First blend across x and y for all slices.
-		for (int d = 0; d < images.size(); d++) {
-			Vector<uint8_t> dest;
-			dest.resize(p_width * p_height * pixel_size);
-
-			img_buff<T> rd_src = {(T*)p_src[d]->get_data().ptr(), src_width, src_height, half_width,
-				half_height, p_width, p_height};
-
-			// `wr` is setup for straight x/y coordinate array access.
-			img_buff<T> wr = {(T*)dest.ptrw(), p_width, p_height, 0, 0, 0, 0};
-			// `rd_dest` is a readable pointer to `wr`, i.e. what has already been written to the
-			// output buffer.
-			img_buff<T> rd_dest = {(T*)dest.ptr(), p_width, p_height, 0, 0, 0, 0};
-
-			// Swap the quadrants to make edges seamless.
-			for (int y = 0; y < p_height; y++) {
-				for (int x = 0; x < p_width; x++) {
-					wr(x, y) = rd_src(x, y, img_buff<T>::ALT_XY);
-				}
-			}
-
-			// Blend the vertical skirt over the middle seam.
-			for (int x = half_width; x < skirt_edge_x; x++) {
-				int alpha = 255 * (1 - Math::smoothstep(
-										   0.1f, 0.9f, float(x - half_width) / float(skirt_width)));
-				for (int y = 0; y < p_height; y++) {
-					// Skip the center square
-					if (y == half_height) {
-						y = skirt_edge_y - 1;
-					}
-					else {
-						wr(x, y) =
-							_alpha_blend<T>(rd_dest(x, y), rd_src(x, y, img_buff<T>::ALT_Y), alpha);
-					}
-				}
-			}
-
-			// Blend the horizontal skirt over the middle seam.
-			for (int y = half_height; y < skirt_edge_y; y++) {
-				int alpha = 255 * (1 - Math::smoothstep(0.1f, 0.9f,
-										   float(y - half_height) / float(skirt_height)));
-				for (int x = 0; x < p_width; x++) {
-					// Skip the center square
-					if (x == half_width) {
-						x = skirt_edge_x - 1;
-					}
-					else {
-						wr(x, y) =
-							_alpha_blend<T>(rd_dest(x, y), rd_src(x, y, img_buff<T>::ALT_X), alpha);
-					}
-				}
-			}
-
-			// Fill in the center square.
-			for (int y = half_height; y < skirt_edge_y; y++) {
-				for (int x = half_width; x < skirt_edge_x; x++) {
-					int xpos = 255 * (1 - Math::smoothstep(0.1f, 0.9f,
-											  float(x - half_width) / float(skirt_width)));
-					int ypos = 255 * (1 - Math::smoothstep(0.1f, 0.9f,
-											  float(y - half_height) / float(skirt_height)));
-
-					T top_blend = _alpha_blend<T>(
-						rd_src(x, y, img_buff<T>::ALT_X), rd_src(x, y, img_buff<T>::DEFAULT), xpos);
-					T bottom_blend = _alpha_blend<T>(
-						rd_src(x, y, img_buff<T>::ALT_XY), rd_src(x, y, img_buff<T>::ALT_Y), xpos);
-					wr(x, y) = _alpha_blend<T>(bottom_blend, top_blend, ypos);
-				}
-			}
-			Ref<Image> image = memnew(Image(p_width, p_height, false, format, dest));
-			p_src.write[d].unref();
-			images.write[d] = image;
-		}
-
-		// Now blend across z.
-		if (p_depth > 1) {
-			int skirt_depth = MAX(1, p_depth * p_blend_skirt);
-			int half_depth = p_depth * 0.5;
-			int skirt_edge_z = half_depth + skirt_depth;
-
-			// Swap halves on depth.
-			for (int i = 0; i < half_depth; i++) {
-				Ref<Image> img = images[i];
-				images.write[i] = images[i + half_depth];
-				images.write[i + half_depth] = img;
-			}
-
-			Vector<Ref<Image>> new_images = images;
-			new_images.resize(p_depth);
-
-			// Scale seamless generation to third dimension.
-			for (int z = half_depth; z < skirt_edge_z; z++) {
-				int alpha = 255 * (1 - Math::smoothstep(
-										   0.1f, 0.9f, float(z - half_depth) / float(skirt_depth)));
-
-				Vector<uint8_t> img = images[z % p_depth]->get_data();
-				Vector<uint8_t> skirt = images[(z - half_depth) + p_depth]->get_data();
-
-				Vector<uint8_t> dest;
-				dest.resize(images[0]->get_width() * images[0]->get_height() *
-							Image::get_format_pixel_size(images[0]->get_format()));
-
-				for (int i = 0; i < img.size(); i++) {
-					uint8_t fg = skirt[i];
-					uint8_t bg = img[i];
-
-					uint16_t a = alpha + 1;
-					uint16_t inv_a = 256 - alpha;
-
-					dest.write[i] = (uint8_t)((a * fg + inv_a * bg) >> 8);
-				}
-
-				Ref<Image> new_image = memnew(Image(images[0]->get_width(), images[0]->get_height(),
-					false, images[0]->get_format(), dest));
-				new_images.write[z % p_depth] = new_image;
-			}
-			return new_images;
-		}
-		return images;
+		commands = nullptr;
+		last_command = nullptr;
+		current_block = 0;
+		light_mask = 1;
+		next = nullptr;
+		final_clip_owner = nullptr;
+		canvas_group_owner = nullptr;
+		clip = false;
+		final_modulate = Color(1, 1, 1, 1);
+		visible = true;
+		rect_dirty = true;
+		custom_rect = false;
+		behind = false;
+		material_owner = nullptr;
+		has_copy_back_buffer = false;
+		distance_field = false;
+		light_masked = false;
+		update_when_visible = false;
+		z_final = 0;
+		texture_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
+		texture_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
+		repeat_source = false;
+		on_interpolate_transform_list = false;
+		interpolated = true;
+		use_identity_transform = false;
 	}
 
-	_FastNoiseLite _noise;
-	_FastNoiseLite _domain_warp_noise;
-
-	Vector3 offset;
-	NoiseType noise_type = TYPE_SIMPLEX_SMOOTH;
-
-	int seed = 0;
-	real_t frequency = 0.01;
-
-	// Fractal specific.
-	FractalType fractal_type = FRACTAL_FBM;
-	int fractal_octaves = 5;
-	real_t fractal_lacunarity = 2;
-	real_t fractal_gain = 0.5;
-	real_t fractal_weighted_strength = 0;
-	real_t fractal_ping_pong_strength = 2;
-
-	// Cellular specific.
-	CellularDistanceFunction cellular_distance_function = DISTANCE_EUCLIDEAN;
-	CellularReturnType cellular_return_type = RETURN_DISTANCE;
-	real_t cellular_jitter = 1.0;
-
-	// Domain warp specific.
-	bool domain_warp_enabled = false;
-	DomainWarpType domain_warp_type = DOMAIN_WARP_SIMPLEX;
-	real_t domain_warp_amplitude = 30.0;
-	real_t domain_warp_frequency = 0.05;
-	DomainWarpFractalType domain_warp_fractal_type = DOMAIN_WARP_FRACTAL_PROGRESSIVE;
-	int domain_warp_fractal_octaves = 5;
-	real_t domain_warp_fractal_lacunarity = 6;
-	real_t domain_warp_fractal_gain = 0.5;
-
-	_FastNoiseLite::FractalType _convert_domain_warp_fractal_type_enum(
-		DomainWarpFractalType p_domain_warp_fractal_type);
-
-public:
-	FastNoiseLite();
-	~FastNoiseLite();
-
-	// General noise settings.
-
-	void set_noise_type(NoiseType p_noise_type);
-	NoiseType get_noise_type() const;
-
-	void set_seed(int p_seed);
-	int get_seed() const;
-
-	void set_frequency(real_t p_freq);
-	real_t get_frequency() const;
-
-	void set_offset(Vector3 p_offset);
-	Vector3 get_offset() const;
-
-	// Fractal specific.
-
-	void set_fractal_type(FractalType p_type);
-	FractalType get_fractal_type() const;
-
-	void set_fractal_octaves(int p_octaves);
-	int get_fractal_octaves() const;
-
-	void set_fractal_lacunarity(real_t p_lacunarity);
-	real_t get_fractal_lacunarity() const;
-
-	void set_fractal_gain(real_t p_gain);
-	real_t get_fractal_gain() const;
-
-	void set_fractal_weighted_strength(real_t p_weighted_strength);
-	real_t get_fractal_weighted_strength() const;
-
-	void set_fractal_ping_pong_strength(real_t p_ping_pong_strength);
-	real_t get_fractal_ping_pong_strength() const;
-
-	// Cellular specific.
-
-	void set_cellular_distance_function(CellularDistanceFunction p_func);
-	CellularDistanceFunction get_cellular_distance_function() const;
-
-	void set_cellular_return_type(CellularReturnType p_ret);
-	CellularReturnType get_cellular_return_type() const;
-
-	void set_cellular_jitter(real_t p_jitter);
-	real_t get_cellular_jitter() const;
-
-	// Domain warp specific.
-
-	void set_domain_warp_enabled(bool p_enabled);
-	bool is_domain_warp_enabled() const;
-
-	void set_domain_warp_type(DomainWarpType p_domain_warp_type);
-	DomainWarpType get_domain_warp_type() const;
-
-	void set_domain_warp_amplitude(real_t p_amplitude);
-	real_t get_domain_warp_amplitude() const;
-
-	void set_domain_warp_frequency(real_t p_frequency);
-	real_t get_domain_warp_frequency() const;
-
-	void set_domain_warp_fractal_type(DomainWarpFractalType p_domain_warp_fractal_type);
-	DomainWarpFractalType get_domain_warp_fractal_type() const;
-
-	void set_domain_warp_fractal_octaves(int p_octaves);
-	int get_domain_warp_fractal_octaves() const;
-
-	void set_domain_warp_fractal_lacunarity(real_t p_lacunarity);
-	real_t get_domain_warp_fractal_lacunarity() const;
-
-	void set_domain_warp_fractal_gain(real_t p_gain);
-	real_t get_domain_warp_fractal_gain() const;
-
-	// Noise evaluation & image generation methods.
-	real_t get_noise_1d(real_t p_x) const;
-
-	real_t get_noise_2dv(Vector2 p_v) const;
-	real_t get_noise_2d(real_t p_x, real_t p_y) const;
-
-	real_t get_noise_3dv(Vector3 p_v) const;
-	real_t get_noise_3d(real_t p_x, real_t p_y, real_t p_z) const;
-
-	Vector<Ref<Image>> _get_image(int p_width, int p_height, int p_depth, bool p_invert = false,
-		bool p_in_3d_space = false, bool p_normalize = true) const;
-	Ref<Image> get_image(int p_width, int p_height, bool p_invert = false,
-		bool p_in_3d_space = false, bool p_normalize = true) const;
-
-	Vector<Ref<Image>> _get_seamless_image(int p_width, int p_height, int p_depth,
-		bool p_invert = false, bool p_in_3d_space = false, real_t p_blend_skirt = 0.1,
-		bool p_normalize = true) const;
-	Ref<Image> get_seamless_image(int p_width, int p_height, bool p_invert = false,
-		bool p_in_3d_space = false, real_t p_blend_skirt = 0.1, bool p_normalize = true) const;
-
-	void _changed();
+	~Item()
+	{
+		clear();
+		for (int i = 0; i < blocks.size(); i++) {
+			memfree(blocks[i].second);
+		}
+	}
 };
 
-template <> uint8_t FastNoiseLite::_alpha_blend<uint8_t>(uint8_t p_bg, uint8_t p_fg, int p_alpha) const;
+}; // namespace RCR
+#endif // !VOLTAIRE_GAME_MODULE
+
+#ifndef VOLTAIRE_GAME_MODULE
+class RendererCanvasRender
+{
+public:
+	RendererCanvasRender() = delete;
+	RendererCanvasRender(const RendererCanvasRender&) = delete;
+	~RendererCanvasRender() = delete;
+
+	enum CanvasRectFlags
+	{
+		CANVAS_RECT_REGION = 1,
+		CANVAS_RECT_TILE = 2,
+		CANVAS_RECT_FLIP_H = 4,
+		CANVAS_RECT_FLIP_V = 8,
+		CANVAS_RECT_TRANSPOSE = 16,
+		CANVAS_RECT_CLIP_UV = 32,
+		CANVAS_RECT_IS_GROUP = 64,
+		CANVAS_RECT_MSDF = 128,
+		CANVAS_RECT_LCD = 256,
+	};
+
+	struct Light
+	{
+		bool enabled : 1;
+		bool on_interpolate_transform_list : 1;
+		bool interpolated : 1;
+		Color color;
+		Transform2D xform_curr;
+		Transform2D xform_prev;
+		float height;
+		float energy;
+		float scale;
+		int z_min;
+		int z_max;
+		int layer_min;
+		int layer_max;
+		int item_mask;
+		int item_shadow_mask;
+		float directional_distance;
+		RSE::CanvasLightMode mode;
+		RSE::CanvasLightBlendMode blend_mode;
+		RID texture;
+		Vector2 texture_offset;
+		RID canvas;
+		bool use_shadow;
+		int shadow_buffer_size;
+		RSE::CanvasLightShadowFilter shadow_filter;
+		Color shadow_color;
+		float shadow_smooth;
+
+		Rect2 rect_cache;
+		Transform2D xform_cache;
+		float radius_cache;
+
+		Transform2D light_shader_xform;
+
+		Light* shadows_next_ptr = nullptr;
+		Light* filter_next_ptr = nullptr;
+		Light* next_ptr = nullptr;
+		Light* directional_next_ptr = nullptr;
+
+		RID light_internal;
+		uint64_t version;
+
+		int32_t render_index_cache;
+
+		Light()
+		{
+			version = 0;
+			enabled = true;
+			on_interpolate_transform_list = false;
+			interpolated = true;
+			color = Color(1, 1, 1);
+			shadow_color = Color(0, 0, 0, 0);
+			height = 0;
+			z_min = -1024;
+			z_max = 1024;
+			layer_min = 0;
+			layer_max = 0;
+			item_mask = 1;
+			scale = 1.0;
+			energy = 1.0;
+			item_shadow_mask = 1;
+			mode = RSE::CANVAS_LIGHT_MODE_POINT;
+			blend_mode = RSE::CANVAS_LIGHT_BLEND_MODE_ADD;
+			next_ptr = nullptr;
+			directional_next_ptr = nullptr;
+			filter_next_ptr = nullptr;
+			use_shadow = false;
+			shadow_buffer_size = 2048;
+			shadow_filter = RSE::CANVAS_LIGHT_FILTER_NONE;
+			shadow_smooth = 0.0;
+			render_index_cache = -1;
+			directional_distance = 10000.0;
+		}
+	};
+
+	static inline PolygonID (*request_polygon)(const Vector<int>& p_indices,
+		const Vector<Point2>& p_points, const Vector<Color>& p_colors, const Vector<Point2>& p_uvs,
+		const Vector<int>& p_bones, const Vector<float>& p_weights, int p_count) = nullptr;
+	static inline void (*free_polygon)(PolygonID p_polygon) = nullptr;
+
+	struct LightOccluderInstance
+	{
+		bool enabled : 1;
+		bool on_interpolate_transform_list : 1;
+		bool sdf_collision = false;
+		bool interpolated : 1;
+		RID canvas;
+		RID polygon;
+		RID occluder;
+		Rect2 aabb_cache;
+		Transform2D xform_curr;
+		Transform2D xform_prev;
+		Transform2D xform_cache;
+		int light_mask;
+		RSE::CanvasOccluderPolygonCullMode cull_cache;
+
+		LightOccluderInstance* next = nullptr;
+
+		LightOccluderInstance()
+		{
+			enabled = true;
+			on_interpolate_transform_list = false;
+			interpolated = false;
+			sdf_collision = false;
+			next = nullptr;
+			light_mask = 1;
+			cull_cache = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
+		}
+	};
+
+	// Lifecycle dispatch
+	static inline void (*initialize)() = nullptr;
+	static inline void (*finalize)() = nullptr;
+
+	// Draw and update dispatch
+	static inline void (*canvas_render_items)(RID p_to_render_target, RCR::Item* p_item_list,
+		const Color& p_modulate, Light* p_light_list, Light* p_directional_list,
+		const Transform2D& p_canvas_transform, RSE::CanvasItemTextureFilter p_default_filter,
+		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel,
+		bool& r_sdf_used, RenderingServerTypes::RenderInfo* r_render_info) = nullptr;
+
+	static inline void (*set_time)(double p_time) = nullptr;
+	static inline void (*update)() = nullptr;
+
+	// Lighting and occluder dispatch
+	static inline RID (*light_create)() = nullptr;
+	static inline void (*light_set_texture)(RID p_rid, RID p_texture) = nullptr;
+	static inline void (*light_set_use_shadow)(RID p_rid, bool p_enable) = nullptr;
+	static inline void (*light_update_shadow)(RID p_rid, int p_shadow_index,
+		const Transform2D& p_light_xform, int p_light_mask, float p_near, float p_far,
+		LightOccluderInstance* p_occluders, const Rect2& p_light_rect) = nullptr;
+	static inline void (*light_update_directional_shadow)(RID p_rid, int p_shadow_index,
+		const Transform2D& p_light_xform, int p_light_mask, float p_cull_distance,
+		const Rect2& p_clip_rect, LightOccluderInstance* p_occluders) = nullptr;
+
+	static inline void (*render_sdf)(
+		RID p_render_target, LightOccluderInstance* p_occluders) = nullptr;
+
+	static inline RID (*occluder_polygon_create)() = nullptr;
+	static inline void (*occluder_polygon_set_shape)(
+		RID p_occluder, const Vector<Vector2>& p_points, bool p_closed) = nullptr;
+	static inline void (*occluder_polygon_set_cull_mode)(
+		RID p_occluder, RSE::CanvasOccluderPolygonCullMode p_mode) = nullptr;
+	static inline void (*set_shadow_texture_size)(int p_size) = nullptr;
+
+	// Resource cleanup and diagnostics
+	static inline bool (*free)(RID p_rid) = nullptr;
+	static inline void (*set_debug_redraw)(
+		bool p_enabled, double p_time, const Color& p_color) = nullptr;
+	static inline uint32_t (*get_pipeline_compilations)(RSE::PipelineSource p_source) = nullptr;
+
+    template <typename T>
+    static void bind()
+    {
+        initialize = &T::initialize;
+        finalize = &T::finalize;
+
+        request_polygon = &T::request_polygon;
+        free_polygon = &T::free_polygon;
+
+        canvas_render_items = &T::canvas_render_items;
+        set_time = &T::set_time;
+        update = &T::update;
+        free = &T::free;
+        set_debug_redraw = &T::set_debug_redraw;
+        get_pipeline_compilations = &T::get_pipeline_compilations;
+
+        light_create = &T::light_create;
+        light_set_texture = &T::light_set_texture;
+        light_set_use_shadow = &T::light_set_use_shadow;
+        light_update_shadow = &T::light_update_shadow;
+        light_update_directional_shadow = &T::light_update_directional_shadow;
+
+        render_sdf = &T::render_sdf;
+
+        occluder_polygon_create = &T::occluder_polygon_create;
+        occluder_polygon_set_shape = &T::occluder_polygon_set_shape;
+        occluder_polygon_set_cull_mode = &T::occluder_polygon_set_cull_mode;
+        set_shadow_texture_size = &T::set_shadow_texture_size;
+    }
+};
+
+class RendererCanvasCull
+{
+	static void _dependency_changed(
+		Dependency::DependencyChangedNotification p_notification, DependencyTracker* p_tracker);
+	static void _dependency_deleted(const RID& p_dependency, DependencyTracker* p_tracker);
+
+public:
+	struct Item : public RCR::Item
+	{
+		RID parent; // canvas it belongs to
+		RID self;
+		List<Item*>::Element* E;
+		int z_index;
+		bool z_relative;
+		bool sort_y;
+		Color modulate;
+		Color self_modulate;
+		bool use_parent_material;
+		int index;
+		bool children_order_dirty;
+		int ysort_children_count;
+		Color ysort_modulate;
+		Transform2D ysort_xform; // Relative to y-sorted subtree's root item (identity for such
+								 // root). Its `origin.y` is used for sorting.
+		int ysort_index;
+		int ysort_parent_abs_z_index; // Absolute Z index of parent. Only populated and used when
+									  // y-sorting.
+		uint32_t visibility_layer = 0xffffffff;
+
+		Vector<Item*> child_items;
+
+		struct VisibilityNotifierData
+		{
+			Rect2 area;
+			bool just_visible = false;
+			uint64_t visible_in_frame = 0;
+			SelfList<VisibilityNotifierData> visible_element;
+
+			VisibilityNotifierData() : visible_element(this) {}
+		};
+
+		VisibilityNotifierData* visibility_notifier = nullptr;
+
+		DependencyTracker dependency_tracker;
+		InstanceUniforms instance_uniforms;
+		SelfList<Item> update_item;
+
+		bool update_dependencies = false;
+
+		Item() : update_item(this)
+		{
+			children_order_dirty = true;
+			E = nullptr;
+			z_index = 0;
+			modulate = Color(1, 1, 1, 1);
+			self_modulate = Color(1, 1, 1, 1);
+			sort_y = false;
+			use_parent_material = false;
+			z_relative = true;
+			index = 0;
+			ysort_children_count = -1;
+			ysort_xform = Transform2D();
+			ysort_index = 0;
+			ysort_parent_abs_z_index = 0;
+
+			dependency_tracker.userdata = this;
+			dependency_tracker.changed_callback = &RendererCanvasCull::_dependency_changed;
+			dependency_tracker.deleted_callback = &RendererCanvasCull::_dependency_deleted;
+		}
+	};
+
+	void _item_queue_update(Item* p_item, bool p_update_dependencies);
+	SelfList<Item>::List _item_update_list;
+
+
+	using LightOccluderPolygon = FlatTuple<bool, Rect2, RSE::CanvasOccluderPolygonCullMode, RID, HashSet<RendererCanvasRender::LightOccluderInstance*>>;
+
+	RID_Owner<LightOccluderPolygon, true> canvas_light_occluder_polygon_owner;
+
+	RID_Owner<RendererCanvasRender::LightOccluderInstance, true> canvas_light_occluder_owner;
+
+	struct Canvas
+	{
+		HashSet<RID> viewports;
+
+		HashSet<RendererCanvasRender::Light*> lights;
+		HashSet<RendererCanvasRender::Light*> directional_lights;
+
+		HashSet<RendererCanvasRender::LightOccluderInstance*> occluders;
+
+		bool children_order_dirty;
+		Vector<Item*> child_items;
+		Color modulate;
+		RID parent;
+		float parent_scale;
+
+		int find_item(Item* p_item)
+		{
+			for (int i = 0; i < child_items.size(); i++) {
+				if (child_items[i] == p_item) {
+					return i;
+				}
+			}
+			return -1;
+		}
+
+		void erase_item(Item* p_item)
+		{
+			int idx = find_item(p_item);
+			if (idx >= 0) {
+				child_items.remove_at(idx);
+			}
+		}
+
+		Canvas()
+		{
+			modulate = Color(1, 1, 1, 1);
+			children_order_dirty = true;
+			parent_scale = 1.0;
+		}
+	};
+
+	mutable RID_Owner<Canvas, true> canvas_owner;
+	RID_Owner<Item, true> canvas_item_owner{65536, 4194304};
+	RID_Owner<RendererCanvasRender::Light, true> canvas_light_owner;
+
+	bool disable_scale;
+	bool sdf_used = false;
+	bool snapping_2d_transforms_to_pixel = false;
+
+	bool debug_redraw = false;
+	double debug_redraw_time = 0;
+	Color debug_redraw_color;
+
+	PagedAllocator<Item::VisibilityNotifierData> visibility_notifier_allocator;
+	SelfList<Item::VisibilityNotifierData>::List visibility_notifier_list;
+
+	_FORCE_INLINE_ void _attach_canvas_item_for_draw(Item* ci, Item* p_canvas_clip,
+		RCR::Item** r_z_list, RCR::Item** r_z_last_list,
+		const Transform2D& p_transform, const Rect2& p_clip_rect, Rect2 p_global_rect,
+		const Color& modulate, int p_z, RendererCanvasCull::Item* p_material_owner,
+		bool p_use_canvas_group, RCR::Item* r_canvas_group_from);
+
+private:
+	void _render_canvas_item_tree(RID p_to_render_target, Item** p_child_items,
+		int p_child_item_count, const Transform2D& p_transform, const Rect2& p_clip_rect,
+		const Color& p_modulate, RendererCanvasRender::Light* p_lights,
+		RendererCanvasRender::Light* p_directional_lights,
+		RSE::CanvasItemTextureFilter p_default_filter,
+		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel,
+		uint32_t p_canvas_cull_mask, RenderingServerTypes::RenderInfo* r_render_info = nullptr);
+	void _cull_canvas_item(Item* p_canvas_item, const Transform2D& p_parent_xform,
+		const Rect2& p_clip_rect, const Color& p_modulate, int p_z,
+		RCR::Item** r_z_list, RCR::Item** r_z_last_list,
+		Item* p_canvas_clip, Item* p_material_owner, bool p_is_already_y_sorted,
+		uint32_t p_canvas_cull_mask, const Point2& p_repeat_size, int p_repeat_times,
+		RCR::Item* p_repeat_source_item);
+
+	void _collect_ysort_children(RendererCanvasCull::Item* p_canvas_item,
+		RendererCanvasCull::Item* p_material_owner, const Color& p_modulate,
+		RendererCanvasCull::Item** r_items, int& r_index, int& r_ysort_children_count, int p_z,
+		uint32_t p_canvas_cull_mask);
+	int _count_ysort_children(RendererCanvasCull::Item* p_canvas_item);
+	void _mark_ysort_dirty(RendererCanvasCull::Item* ysort_owner);
+
+	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
+
+	RCR::Item** z_list = nullptr;
+	RCR::Item** z_last_list = nullptr;
+
+	Transform2D _current_camera_transform;
+
+public:
+	void render_canvas(RID p_render_target, Canvas* p_canvas, const Transform2D& p_transform,
+		RendererCanvasRender::Light* p_lights, RendererCanvasRender::Light* p_directional_lights,
+		const Rect2& p_clip_rect, RSE::CanvasItemTextureFilter p_default_filter,
+		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_transforms_to_pixel,
+		bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask,
+		RenderingServerTypes::RenderInfo* r_render_info = nullptr);
+
+	bool was_sdf_used();
+
+	RID canvas_allocate();
+	void canvas_initialize(RID p_rid);
+
+	void canvas_set_item_mirroring(RID p_canvas, RID p_item, const Point2& p_mirroring);
+	void canvas_set_item_repeat(RID p_item, const Point2& p_repeat_size, int p_repeat_times);
+	void canvas_set_modulate(RID p_canvas, const Color& p_color);
+	void canvas_set_parent(RID p_canvas, RID p_parent, float p_scale);
+	void canvas_set_disable_scale(bool p_disable);
+
+	RID canvas_item_allocate();
+	void canvas_item_initialize(RID p_rid);
+
+	void canvas_item_set_parent(RID p_item, RID p_parent);
+
+	void canvas_item_set_visible(RID p_item, bool p_visible);
+	void canvas_item_set_light_mask(RID p_item, int p_mask);
+
+	void canvas_item_set_visibility_layer(RID p_item, uint32_t p_layer);
+	uint32_t canvas_item_get_visibility_layer(RID p_item);
+
+	void canvas_item_set_transform(RID p_item, const Transform2D& p_transform);
+	void canvas_item_set_clip(RID p_item, bool p_clip);
+	void canvas_item_set_distance_field_mode(RID p_item, bool p_enable);
+	void canvas_item_set_custom_rect(RID p_item, bool p_custom_rect, const Rect2& p_rect = Rect2());
+	void canvas_item_set_modulate(RID p_item, const Color& p_color);
+	void canvas_item_set_self_modulate(RID p_item, const Color& p_color);
+
+	void canvas_item_set_draw_behind_parent(RID p_item, bool p_enable);
+	void canvas_item_set_use_identity_transform(RID p_item, bool p_enable);
+
+	void canvas_item_set_update_when_visible(RID p_item, bool p_update);
+
+	float canvas_item_get_compensated_antialiasing_width(float p_width) const;
+
+	void canvas_item_add_line(RID p_item, const Point2& p_from, const Point2& p_to,
+		const Color& p_color, float p_width = -1.0, bool p_antialiased = false);
+	void canvas_item_add_polyline(RID p_item, const Vector<Point2>& p_points,
+		const Vector<Color>& p_colors, float p_width = -1.0, bool p_antialiased = false);
+	void canvas_item_add_multiline(RID p_item, const Vector<Point2>& p_points,
+		const Vector<Color>& p_colors, float p_width = -1.0, bool p_antialiased = false);
+	void canvas_item_add_rect(
+		RID p_item, const Rect2& p_rect, const Color& p_color, bool p_antialiased);
+	void canvas_item_add_ellipse(RID p_item, const Point2& p_pos, float p_major, float p_minor,
+		const Color& p_color, bool p_antialiased = false);
+	void canvas_item_add_circle(
+		RID p_item, const Point2& p_pos, float p_radius, const Color& p_color, bool p_antialiased);
+	void canvas_item_add_texture_rect(RID p_item, const Rect2& p_rect, RID p_texture,
+		bool p_tile = false, const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false);
+	void canvas_item_add_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
+		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
+		bool p_clip_uv = false);
+	void canvas_item_add_msdf_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
+		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1), int p_outline_size = 0,
+		float p_px_range = 1.0, float p_scale = 1.0);
+	void canvas_item_add_lcd_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
+		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1));
+	void canvas_item_add_nine_patch(RID p_item, const Rect2& p_rect, const Rect2& p_source,
+		RID p_texture, const Vector2& p_topleft, const Vector2& p_bottomright,
+		RSE::NinePatchAxisMode p_x_axis_mode = RSE::NINE_PATCH_STRETCH,
+		RSE::NinePatchAxisMode p_y_axis_mode = RSE::NINE_PATCH_STRETCH, bool p_draw_center = true,
+		const Color& p_modulate = Color(1, 1, 1));
+	void canvas_item_add_primitive(RID p_item, const Vector<Point2>& p_points,
+		const Vector<Color>& p_colors, const Vector<Point2>& p_uvs, RID p_texture);
+	void canvas_item_add_polygon(RID p_item, const Vector<Point2>& p_points,
+		const Vector<Color>& p_colors, const Vector<Point2>& p_uvs = Vector<Point2>(),
+		RID p_texture = RID());
+	void canvas_item_add_triangle_array(RID p_item, const Vector<int>& p_indices,
+		const Vector<Point2>& p_points, const Vector<Color>& p_colors,
+		const Vector<Point2>& p_uvs = Vector<Point2>(), const Vector<int>& p_bones = Vector<int>(),
+		const Vector<float>& p_weights = Vector<float>(), RID p_texture = RID(), int p_count = -1);
+	void canvas_item_add_mesh(RID p_item, const RID& p_mesh,
+		const Transform2D& p_transform = Transform2D(), const Color& p_modulate = Color(1, 1, 1),
+		RID p_texture = RID());
+	void canvas_item_add_multimesh(RID p_item, RID p_mesh, RID p_texture = RID());
+	void canvas_item_add_particles(RID p_item, RID p_particles, RID p_texture);
+	void canvas_item_add_set_transform(RID p_item, const Transform2D& p_transform);
+	void canvas_item_add_clip_ignore(RID p_item, bool p_ignore);
+	void canvas_item_add_animation_slice(RID p_item, double p_animation_length,
+		double p_slice_begin, double p_slice_end, double p_offset);
+
+	void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable);
+	void canvas_item_set_z_index(RID p_item, int p_z);
+	void canvas_item_set_z_as_relative_to_parent(RID p_item, bool p_enable);
+	void canvas_item_set_copy_to_backbuffer(RID p_item, bool p_enable, const Rect2& p_rect);
+	void canvas_item_attach_skeleton(RID p_item, RID p_skeleton);
+
+	void canvas_item_clear(RID p_item);
+	void canvas_item_set_draw_index(RID p_item, int p_index);
+
+	void canvas_item_set_material(RID p_item, RID p_material);
+
+	void canvas_item_set_use_parent_material(RID p_item, bool p_enable);
+
+	void canvas_item_set_canvas_group_mode(RID p_item, RSE::CanvasGroupMode p_mode,
+		float p_clear_margin = 5.0, bool p_fit_empty = false, float p_fit_margin = 0.0,
+		bool p_blur_mipmaps = false);
+
+	void canvas_item_set_debug_redraw(bool p_enabled);
+	bool canvas_item_get_debug_redraw() const;
+
+	void canvas_item_set_interpolated(RID p_item, bool p_interpolated);
+	void canvas_item_reset_physics_interpolation(RID p_item);
+	void canvas_item_transform_physics_interpolation(RID p_item, const Transform2D& p_transform);
+
+	RID canvas_light_allocate();
+	void canvas_light_initialize(RID p_rid);
+
+	void update();
+
+	void canvas_light_set_mode(RID p_light, RSE::CanvasLightMode p_mode);
+	void canvas_light_attach_to_canvas(RID p_light, RID p_canvas);
+	void canvas_light_set_enabled(RID p_light, bool p_enabled);
+	void canvas_light_set_texture_scale(RID p_light, float p_scale);
+	void canvas_light_set_transform(RID p_light, const Transform2D& p_transform);
+	void canvas_light_set_texture(RID p_light, RID p_texture);
+	void canvas_light_set_texture_offset(RID p_light, const Vector2& p_offset);
+	void canvas_light_set_color(RID p_light, const Color& p_color);
+	void canvas_light_set_height(RID p_light, float p_height);
+	void canvas_light_set_energy(RID p_light, float p_energy);
+	void canvas_light_set_z_range(RID p_light, int p_min_z, int p_max_z);
+	void canvas_light_set_layer_range(RID p_light, int p_min_layer, int p_max_layer);
+	void canvas_light_set_item_cull_mask(RID p_light, int p_mask);
+	void canvas_light_set_item_shadow_cull_mask(RID p_light, int p_mask);
+	void canvas_light_set_directional_distance(RID p_light, float p_distance);
+
+	void canvas_light_set_blend_mode(RID p_light, RSE::CanvasLightBlendMode p_mode);
+
+	void canvas_light_set_shadow_enabled(RID p_light, bool p_enabled);
+	void canvas_light_set_shadow_filter(RID p_light, RSE::CanvasLightShadowFilter p_filter);
+	void canvas_light_set_shadow_color(RID p_light, const Color& p_color);
+	void canvas_light_set_shadow_smooth(RID p_light, float p_smooth);
+
+	void canvas_light_set_interpolated(RID p_light, bool p_interpolated);
+	void canvas_light_reset_physics_interpolation(RID p_light);
+	void canvas_light_transform_physics_interpolation(RID p_light, const Transform2D& p_transform);
+
+	RID canvas_light_occluder_allocate();
+	void canvas_light_occluder_initialize(RID p_rid);
+
+	void canvas_light_occluder_attach_to_canvas(RID p_occluder, RID p_canvas);
+	void canvas_light_occluder_set_enabled(RID p_occluder, bool p_enabled);
+	void canvas_light_occluder_set_polygon(RID p_occluder, RID p_polygon);
+	void canvas_light_occluder_set_as_sdf_collision(RID p_occluder, bool p_enable);
+	void canvas_light_occluder_set_transform(RID p_occluder, const Transform2D& p_xform);
+	void canvas_light_occluder_set_light_mask(RID p_occluder, int p_mask);
+
+	void canvas_light_occluder_set_interpolated(RID p_occluder, bool p_interpolated);
+	void canvas_light_occluder_reset_physics_interpolation(RID p_occluder);
+	void canvas_light_occluder_transform_physics_interpolation(
+		RID p_occluder, const Transform2D& p_transform);
+
+	RID canvas_occluder_polygon_allocate();
+	void canvas_occluder_polygon_initialize(RID p_rid);
+
+	void canvas_occluder_polygon_set_shape(
+		RID p_occluder_polygon, const Vector<Vector2>& p_shape, bool p_closed);
+
+	void canvas_occluder_polygon_set_cull_mode(
+		RID p_occluder_polygon, RSE::CanvasOccluderPolygonCullMode p_mode);
+
+	void canvas_set_shadow_texture_size(int p_size);
+
+	RID canvas_texture_allocate();
+	void canvas_texture_initialize(RID p_rid);
+
+	void canvas_texture_set_channel(
+		RID p_canvas_texture, RSE::CanvasTextureChannel p_channel, RID p_texture);
+	void canvas_texture_set_shading_parameters(
+		RID p_canvas_texture, const Color& p_base_color, float p_shininess);
+
+	void canvas_texture_set_texture_filter(RID p_item, RSE::CanvasItemTextureFilter p_filter);
+	void canvas_texture_set_texture_repeat(RID p_item, RSE::CanvasItemTextureRepeat p_repeat);
+
+	void canvas_item_set_default_texture_filter(RID p_item, RSE::CanvasItemTextureFilter p_filter);
+	void canvas_item_set_default_texture_repeat(RID p_item, RSE::CanvasItemTextureRepeat p_repeat);
+
+	void update_visibility_notifiers();
+
+	void _update_dirty_item(Item* p_item);
+
+	Rect2 _debug_canvas_item_get_rect(RID p_item);
+
+	void finalize();
+
+	/* INTERPOLATION */
+
+	void tick();
+	void update_interpolation_tick(bool p_process = true);
+
+	void set_physics_interpolation_enabled(bool p_enabled)
+	{
+		interpolation_enabled = p_enabled;
+	}
+
+	void notify_free_canvas_item(RID p_rid, RendererCanvasCull::Item& r_canvas_item);
+	void notify_free_canvas_light(RID p_rid, RendererCanvasRender::Light& r_canvas_light);
+	void notify_free_canvas_light_occluder(
+		RID p_rid, RendererCanvasRender::LightOccluderInstance& r_canvas_light_occluder);
+
+	LocalVector<RID> canvas_item_transform_update_lists[2];
+	LocalVector<RID>* canvas_item_transform_update_list_curr =
+		&canvas_item_transform_update_lists[0];
+	LocalVector<RID>* canvas_item_transform_update_list_prev =
+		&canvas_item_transform_update_lists[1];
+
+	LocalVector<RID> canvas_light_transform_update_lists[2];
+	LocalVector<RID>* canvas_light_transform_update_list_curr =
+		&canvas_light_transform_update_lists[0];
+	LocalVector<RID>* canvas_light_transform_update_list_prev =
+		&canvas_light_transform_update_lists[1];
+
+	LocalVector<RID> canvas_light_occluder_transform_update_lists[2];
+	LocalVector<RID>* canvas_light_occluder_transform_update_list_curr =
+		&canvas_light_occluder_transform_update_lists[0];
+	LocalVector<RID>* canvas_light_occluder_transform_update_list_prev =
+		&canvas_light_occluder_transform_update_lists[1];
+
+	bool interpolation_enabled = false;
+
+	RendererCanvasCull();
+	~RendererCanvasCull();
+};
+#endif // !VOLTAIRE_GAME_MODULE
+
+
+#ifdef DEBUG_ENABLED
+
+
+class ShaderWarning final
+{
+public:
+	enum Code
+	{
+		FLOAT_COMPARISON,
+		UNUSED_CONSTANT,
+		UNUSED_FUNCTION,
+		UNUSED_STRUCT,
+		UNUSED_UNIFORM,
+		UNUSED_VARYING,
+		UNUSED_LOCAL_VARIABLE,
+		FORMATTING_ERROR,
+		DEVICE_LIMIT_EXCEEDED,
+		MAGIC_POSITION_WRITE,
+		WARNING_MAX,
+	};
+
+	enum CodeFlags : uint32_t
+	{
+		NONE_FLAG = 0U,
+		FLOAT_COMPARISON_FLAG = 1U,
+		UNUSED_CONSTANT_FLAG = 2U,
+		UNUSED_FUNCTION_FLAG = 4U,
+		UNUSED_STRUCT_FLAG = 8U,
+		UNUSED_UNIFORM_FLAG = 16U,
+		UNUSED_VARYING_FLAG = 32U,
+		UNUSED_LOCAL_VARIABLE_FLAG = 64U,
+		FORMATTING_ERROR_FLAG = 128U,
+		DEVICE_LIMIT_EXCEEDED_FLAG = 256U,
+		MAGIC_POSITION_WRITE_FLAG = 512U,
+	};
+
+private:
+	Code code;
+	int line;
+	String subject;
+
+public:
+	Code get_code() const;
+	int get_line() const;
+	const String& get_subject() const;
+	String get_message() const;
+	String get_name() const;
+
+	static String get_name_from_code(Code p_code);
+	static Code get_code_from_name(const String& p_name);
+	static CodeFlags get_flags_from_codemap(const HashMap<Code, bool>& p_map);
+};
+
+#endif // DEBUG_ENABLED
+
+class ShaderLanguage
+{
+public:
+	using TkPos = Pair<int, int>;
+
+	enum TokenType
+	{
+		TK_EMPTY,
+		TK_IDENTIFIER,
+		TK_TRUE,
+		TK_FALSE,
+		TK_FLOAT_CONSTANT,
+		TK_INT_CONSTANT,
+		TK_UINT_CONSTANT,
+		TK_STRING_CONSTANT,
+		TK_TYPE_VOID,
+		TK_TYPE_BOOL,
+		TK_TYPE_BVEC2,
+		TK_TYPE_BVEC3,
+		TK_TYPE_BVEC4,
+		TK_TYPE_INT,
+		TK_TYPE_IVEC2,
+		TK_TYPE_IVEC3,
+		TK_TYPE_IVEC4,
+		TK_TYPE_UINT,
+		TK_TYPE_UVEC2,
+		TK_TYPE_UVEC3,
+		TK_TYPE_UVEC4,
+		TK_TYPE_FLOAT,
+		TK_TYPE_VEC2,
+		TK_TYPE_VEC3,
+		TK_TYPE_VEC4,
+		TK_TYPE_MAT2,
+		TK_TYPE_MAT3,
+		TK_TYPE_MAT4,
+		TK_TYPE_SAMPLER2D,
+		TK_TYPE_ISAMPLER2D,
+		TK_TYPE_USAMPLER2D,
+		TK_TYPE_SAMPLER2DARRAY,
+		TK_TYPE_ISAMPLER2DARRAY,
+		TK_TYPE_USAMPLER2DARRAY,
+		TK_TYPE_SAMPLER3D,
+		TK_TYPE_ISAMPLER3D,
+		TK_TYPE_USAMPLER3D,
+		TK_TYPE_SAMPLERCUBE,
+		TK_TYPE_SAMPLERCUBEARRAY,
+		TK_TYPE_SAMPLEREXT,
+		TK_INTERPOLATION_FLAT,
+		TK_INTERPOLATION_SMOOTH,
+		TK_CONST,
+		TK_STRUCT,
+		TK_PRECISION_LOW,
+		TK_PRECISION_MID,
+		TK_PRECISION_HIGH,
+		TK_OP_EQUAL,
+		TK_OP_NOT_EQUAL,
+		TK_OP_LESS,
+		TK_OP_LESS_EQUAL,
+		TK_OP_GREATER,
+		TK_OP_GREATER_EQUAL,
+		TK_OP_AND,
+		TK_OP_OR,
+		TK_OP_NOT,
+		TK_OP_ADD,
+		TK_OP_SUB,
+		TK_OP_MUL,
+		TK_OP_DIV,
+		TK_OP_MOD,
+		TK_OP_SHIFT_LEFT,
+		TK_OP_SHIFT_RIGHT,
+		TK_OP_ASSIGN,
+		TK_OP_ASSIGN_ADD,
+		TK_OP_ASSIGN_SUB,
+		TK_OP_ASSIGN_MUL,
+		TK_OP_ASSIGN_DIV,
+		TK_OP_ASSIGN_MOD,
+		TK_OP_ASSIGN_SHIFT_LEFT,
+		TK_OP_ASSIGN_SHIFT_RIGHT,
+		TK_OP_ASSIGN_BIT_AND,
+		TK_OP_ASSIGN_BIT_OR,
+		TK_OP_ASSIGN_BIT_XOR,
+		TK_OP_BIT_AND,
+		TK_OP_BIT_OR,
+		TK_OP_BIT_XOR,
+		TK_OP_BIT_INVERT,
+		TK_OP_INCREMENT,
+		TK_OP_DECREMENT,
+		TK_CF_IF,
+		TK_CF_ELSE,
+		TK_CF_FOR,
+		TK_CF_WHILE,
+		TK_CF_DO,
+		TK_CF_SWITCH,
+		TK_CF_CASE,
+		TK_CF_DEFAULT,
+		TK_CF_BREAK,
+		TK_CF_CONTINUE,
+		TK_CF_RETURN,
+		TK_CF_DISCARD,
+		TK_BRACKET_OPEN,
+		TK_BRACKET_CLOSE,
+		TK_CURLY_BRACKET_OPEN,
+		TK_CURLY_BRACKET_CLOSE,
+		TK_PARENTHESIS_OPEN,
+		TK_PARENTHESIS_CLOSE,
+		TK_QUESTION,
+		TK_COMMA,
+		TK_COLON,
+		TK_SEMICOLON,
+		TK_PERIOD,
+		TK_UNIFORM,
+		TK_UNIFORM_GROUP,
+		TK_INSTANCE,
+		TK_GLOBAL,
+		TK_VARYING,
+		TK_ARG_IN,
+		TK_ARG_OUT,
+		TK_ARG_INOUT,
+		TK_RENDER_MODE,
+		TK_STENCIL_MODE,
+		TK_HINT_DEFAULT_WHITE_TEXTURE,
+		TK_HINT_DEFAULT_BLACK_TEXTURE,
+		TK_HINT_DEFAULT_TRANSPARENT_TEXTURE,
+		TK_HINT_NORMAL_TEXTURE,
+		TK_HINT_ROUGHNESS_NORMAL_TEXTURE,
+		TK_HINT_ROUGHNESS_R,
+		TK_HINT_ROUGHNESS_G,
+		TK_HINT_ROUGHNESS_B,
+		TK_HINT_ROUGHNESS_A,
+		TK_HINT_ROUGHNESS_GRAY,
+		TK_HINT_ANISOTROPY_TEXTURE,
+		TK_HINT_SOURCE_COLOR,
+		TK_HINT_COLOR_CONVERSION_DISABLED,
+		TK_HINT_RANGE,
+		TK_HINT_ENUM,
+		TK_HINT_INSTANCE_INDEX,
+		TK_HINT_SCREEN_TEXTURE,
+		TK_HINT_NORMAL_ROUGHNESS_TEXTURE,
+		TK_HINT_DEPTH_TEXTURE,
+		TK_HINT_BLIT_SOURCE0,
+		TK_HINT_BLIT_SOURCE1,
+		TK_HINT_BLIT_SOURCE2,
+		TK_HINT_BLIT_SOURCE3,
+		TK_FILTER_NEAREST,
+		TK_FILTER_LINEAR,
+		TK_FILTER_NEAREST_MIPMAP,
+		TK_FILTER_LINEAR_MIPMAP,
+		TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC,
+		TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC,
+		TK_REPEAT_ENABLE,
+		TK_REPEAT_DISABLE,
+		TK_SHADER_TYPE,
+		TK_CURSOR,
+		TK_ERROR,
+		TK_EOF,
+		TK_MAX
+	};
+
+/* COMPILER */
+
+// lame work around to Apple defining this as a macro in 10.12 SDK
+#ifdef TYPE_BOOL
+#undef TYPE_BOOL
+#endif
+
+	enum DataType
+	{
+		TYPE_VOID,
+		TYPE_BOOL,
+		TYPE_BVEC2,
+		TYPE_BVEC3,
+		TYPE_BVEC4,
+		TYPE_INT,
+		TYPE_IVEC2,
+		TYPE_IVEC3,
+		TYPE_IVEC4,
+		TYPE_UINT,
+		TYPE_UVEC2,
+		TYPE_UVEC3,
+		TYPE_UVEC4,
+		TYPE_FLOAT,
+		TYPE_VEC2,
+		TYPE_VEC3,
+		TYPE_VEC4,
+		TYPE_MAT2,
+		TYPE_MAT3,
+		TYPE_MAT4,
+		TYPE_SAMPLER2D,
+		TYPE_ISAMPLER2D,
+		TYPE_USAMPLER2D,
+		TYPE_SAMPLER2DARRAY,
+		TYPE_ISAMPLER2DARRAY,
+		TYPE_USAMPLER2DARRAY,
+		TYPE_SAMPLER3D,
+		TYPE_ISAMPLER3D,
+		TYPE_USAMPLER3D,
+		TYPE_SAMPLERCUBE,
+		TYPE_SAMPLERCUBEARRAY,
+		TYPE_SAMPLEREXT,
+		TYPE_STRUCT,
+		TYPE_MAX
+	};
+
+	enum DataPrecision
+	{
+		PRECISION_LOWP,
+		PRECISION_MEDIUMP,
+		PRECISION_HIGHP,
+		PRECISION_DEFAULT,
+	};
+
+	enum DataInterpolation
+	{
+		INTERPOLATION_FLAT,
+		INTERPOLATION_SMOOTH,
+		INTERPOLATION_DEFAULT,
+	};
+
+	enum Operator
+	{
+		OP_EQUAL,
+		OP_NOT_EQUAL,
+		OP_LESS,
+		OP_LESS_EQUAL,
+		OP_GREATER,
+		OP_GREATER_EQUAL,
+		OP_AND,
+		OP_OR,
+		OP_NOT,
+		OP_NEGATE,
+		OP_ADD,
+		OP_SUB,
+		OP_MUL,
+		OP_DIV,
+		OP_MOD,
+		OP_SHIFT_LEFT,
+		OP_SHIFT_RIGHT,
+		OP_ASSIGN,
+		OP_ASSIGN_ADD,
+		OP_ASSIGN_SUB,
+		OP_ASSIGN_MUL,
+		OP_ASSIGN_DIV,
+		OP_ASSIGN_MOD,
+		OP_ASSIGN_SHIFT_LEFT,
+		OP_ASSIGN_SHIFT_RIGHT,
+		OP_ASSIGN_BIT_AND,
+		OP_ASSIGN_BIT_OR,
+		OP_ASSIGN_BIT_XOR,
+		OP_BIT_AND,
+		OP_BIT_OR,
+		OP_BIT_XOR,
+		OP_BIT_INVERT,
+		OP_INCREMENT,
+		OP_DECREMENT,
+		OP_SELECT_IF,
+		OP_SELECT_ELSE, // used only internally, then only IF appears with 3 arguments
+		OP_POST_INCREMENT,
+		OP_POST_DECREMENT,
+		OP_CALL,
+		OP_CONSTRUCT,
+		OP_STRUCT,
+		OP_INDEX,
+		OP_EMPTY,
+		OP_MAX
+	};
+
+	enum FlowOperation
+	{
+		FLOW_OP_IF,
+		FLOW_OP_RETURN,
+		FLOW_OP_FOR,
+		FLOW_OP_WHILE,
+		FLOW_OP_DO,
+		FLOW_OP_BREAK,
+		FLOW_OP_SWITCH,
+		FLOW_OP_CASE,
+		FLOW_OP_DEFAULT,
+		FLOW_OP_CONTINUE,
+		FLOW_OP_DISCARD
+	};
+
+	enum ArgumentQualifier
+	{
+		ARGUMENT_QUALIFIER_IN,
+		ARGUMENT_QUALIFIER_OUT,
+		ARGUMENT_QUALIFIER_INOUT,
+	};
+
+	enum SubClassTag
+	{
+		TAG_GLOBAL,
+		TAG_ARRAY,
+	};
+
+	enum TextureFilter
+	{
+		FILTER_NEAREST,
+		FILTER_LINEAR,
+		FILTER_NEAREST_MIPMAP,
+		FILTER_LINEAR_MIPMAP,
+		FILTER_NEAREST_MIPMAP_ANISOTROPIC,
+		FILTER_LINEAR_MIPMAP_ANISOTROPIC,
+		FILTER_DEFAULT,
+	};
+
+	enum TextureRepeat
+	{
+		REPEAT_DISABLE,
+		REPEAT_ENABLE,
+		REPEAT_DEFAULT,
+	};
+
+	enum
+	{
+		MAX_INSTANCE_UNIFORM_INDICES = 16
+	};
+
+	using VaryingFunctionNames = FixedArray<String, 3>;
+
+	union Scalar
+	{
+		bool boolean = false;
+		float real;
+		int32_t sint;
+		uint32_t uint;
+	};
+
+	struct Node
+	{
+		Node* next = nullptr;
+
+		enum Type
+		{
+			NODE_TYPE_SHADER,
+			NODE_TYPE_FUNCTION,
+			NODE_TYPE_BLOCK,
+			NODE_TYPE_VARIABLE,
+			NODE_TYPE_VARIABLE_DECLARATION,
+			NODE_TYPE_CONSTANT,
+			NODE_TYPE_OPERATOR,
+			NODE_TYPE_CONTROL_FLOW,
+			NODE_TYPE_MEMBER,
+			NODE_TYPE_ARRAY,
+			NODE_TYPE_ARRAY_CONSTRUCT,
+			NODE_TYPE_STRUCT,
+		};
+
+		enum BlockType
+		{
+			BLOCK_TYPE_STANDARD,
+			BLOCK_TYPE_FOR_INIT,
+			BLOCK_TYPE_FOR_CONDITION,
+			BLOCK_TYPE_FOR_EXPRESSION,
+			BLOCK_TYPE_SWITCH,
+			BLOCK_TYPE_CASE,
+			BLOCK_TYPE_DEFAULT,
+		};
+
+		using Declaration = Pair<Pair<String, uint32_t>, Pair<Node*, Pair<Vector<Node*>, bool>>>;
+
+		struct Variable
+		{
+			DataType type;
+			String struct_name;
+			DataPrecision precision;
+			int line;
+			int array_size;
+			bool is_const;
+			Vector<Scalar> values;
+		};
+
+		struct Argument
+		{
+			ArgumentQualifier qualifier;
+			String name;
+			DataType type;
+			String struct_name;
+			DataPrecision precision;
+			bool tex_argument_check;
+			TextureFilter tex_argument_filter;
+			TextureRepeat tex_argument_repeat;
+			bool tex_builtin_check;
+			String tex_builtin;
+			int tex_hint = 0;
+			bool is_const;
+			int array_size;
+
+			HashMap<String, HashSet<int>> tex_argument_connect;
+		};
+
+		Type type;
+
+		// Expression / statement AST fields:
+		DataType return_cache = TYPE_VOID;
+		DataPrecision return_precision_cache = PRECISION_DEFAULT;
+		int return_array_size = 0;
+		Operator op = OP_EQUAL;
+		DataType datatype_cache = TYPE_VOID;
+		DataType datatype = TYPE_VOID;
+		DataType basetype = TYPE_VOID;
+		DataPrecision precision = PRECISION_DEFAULT;
+		FlowOperation flow_op = FLOW_OP_IF;
+		int array_size = 0;
+		bool is_const = false;
+		bool is_local = false;
+		bool basetype_const = false;
+		bool has_swizzling_duplicates = false;
+		String name;
+		String rname;
+		String struct_name;
+		String base_struct_name;
+		Node* owner = nullptr;
+		Node* index_expression = nullptr;
+		Node* call_expression = nullptr;
+		Node* assign_expression = nullptr;
+		Vector<Node*> arguments;
+		Vector<Scalar> values;
+		Vector<Declaration> declarations;
+		Vector<Declaration> array_declarations;
+		Vector<Node*> initializer;
+		Vector<Node*> expressions;
+		Vector<Node*> blocks;
+		List<Node*> members;
+
+		// Block AST fields:
+		Node* parent_function = nullptr;
+		Node* parent_block = nullptr;
+		int block_type = BLOCK_TYPE_STANDARD;
+		SubClassTag block_tag = SubClassTag::TAG_GLOBAL;
+		HashMap<String, Variable> variables;
+		List<Node*> statements;
+		bool single_statement = false;
+		bool use_comma_between_statements = false;
+		bool use_op_eval = true;
+		DataType expected_type = TYPE_VOID;
+		HashSet<int> constants;
+
+		// Function AST fields:
+		DataType return_type = TYPE_VOID;
+		String return_struct_name;
+		DataPrecision return_precision = PRECISION_DEFAULT;
+		Vector<Argument> func_arguments;
+		Node* body = nullptr;
+		bool can_discard = false;
+
+		DataType get_datatype() const
+		{
+			switch (type) {
+			case NODE_TYPE_FUNCTION:
+				return return_type;
+			case NODE_TYPE_OPERATOR:
+				return return_cache;
+			case NODE_TYPE_VARIABLE:
+				return datatype_cache;
+			case NODE_TYPE_VARIABLE_DECLARATION:
+			case NODE_TYPE_ARRAY_CONSTRUCT:
+			case NODE_TYPE_CONSTANT:
+				return datatype;
+			case NODE_TYPE_ARRAY:
+				return call_expression ? call_expression->get_datatype() : datatype_cache;
+			case NODE_TYPE_MEMBER:
+				return call_expression ? call_expression->get_datatype() : datatype;
+			default:
+				return TYPE_VOID;
+			}
+		}
+
+		String get_datatype_name() const
+		{
+			switch (type) {
+			case NODE_TYPE_FUNCTION:
+				return return_struct_name;
+			case NODE_TYPE_OPERATOR:
+			case NODE_TYPE_VARIABLE:
+			case NODE_TYPE_ARRAY_CONSTRUCT:
+			case NODE_TYPE_CONSTANT:
+				return struct_name;
+			case NODE_TYPE_ARRAY:
+			case NODE_TYPE_MEMBER:
+				return call_expression ? call_expression->get_datatype_name() : struct_name;
+			default:
+				return "";
+			}
+		}
+
+		int get_array_size() const
+		{
+			switch (type) {
+			case NODE_TYPE_FUNCTION:
+			case NODE_TYPE_OPERATOR:
+				return return_array_size;
+			case NODE_TYPE_ARRAY:
+			case NODE_TYPE_MEMBER:
+				return (index_expression || call_expression) ? 0 : array_size;
+			case NODE_TYPE_ARRAY_CONSTRUCT:
+				return initializer.size();
+			case NODE_TYPE_CONSTANT:
+				return array_size;
+			default:
+				return 0;
+			}
+		}
+
+		bool is_indexed() const
+		{
+			switch (type) {
+			case NODE_TYPE_OPERATOR:
+				return op == OP_INDEX;
+			case NODE_TYPE_ARRAY:
+				return index_expression != nullptr;
+			case NODE_TYPE_MEMBER:
+				return index_expression != nullptr || call_expression != nullptr;
+			default:
+				return false;
+			}
+		}
+
+		Vector<Scalar> get_values() const
+		{
+			if (type == NODE_TYPE_OPERATOR || type == NODE_TYPE_CONSTANT) {
+				return values;
+			}
+			return Vector<Scalar>();
+		}
+
+		Node(Type t) : type(t) {}
+		~Node() {}
+	};
+
+	using OperatorNode = Node;
+	using VariableNode = Node;
+	using VariableDeclarationNode = Node;
+	using ArrayNode = Node;
+	using ArrayConstructNode = Node;
+	using ConstantNode = Node;
+	using ControlFlowNode = Node;
+	using MemberNode = Node;
+	using StructNode = Node;
+	using BlockNode = Node;
+	using FunctionNode = Node;
+
+	template <typename T> T* alloc_node()
+	{
+		T* node = memnew(T);
+		node->next = nodes;
+		nodes = node;
+		return node;
+	}
+
+	Node* alloc_node(Node::Type p_type)
+	{
+		Node* node = memnew(Node(p_type));
+		node->next = nodes;
+		nodes = node;
+		return node;
+	}
+
+	Node* nodes = nullptr;
+
+	struct ShaderNode : public Node
+	{
+		struct Constant
+		{
+			String name;
+			DataType type;
+			String struct_name;
+			DataPrecision precision;
+			Node* initializer = nullptr;
+			int array_size;
+		};
+
+		using Function = FlatTuple<String, String, FunctionNode*, HashSet<String>, bool>;
+
+		using Struct = Pair<String, StructNode*>;
+
+		struct Varying
+		{
+			enum Stage
+			{
+				STAGE_UNKNOWN,
+				STAGE_VERTEX,
+				STAGE_FRAGMENT,
+			};
+
+			Stage stage = STAGE_UNKNOWN;
+			DataType type = TYPE_VOID;
+			DataInterpolation interpolation = INTERPOLATION_FLAT;
+			DataPrecision precision = PRECISION_DEFAULT;
+			int array_size = 0;
+			TkPos tkpos;
+
+			uint32_t get_size() const
+			{
+				uint32_t size = 1;
+				if (array_size > 0) {
+					size = (uint32_t)array_size;
+				}
+
+				switch (type) {
+				case TYPE_MAT2:
+					size *= 2;
+					break;
+				case TYPE_MAT3:
+					size *= 3;
+					break;
+				case TYPE_MAT4:
+					size *= 4;
+					break;
+				default:
+					break;
+				}
+				return size;
+			}
+
+			Varying() {}
+		};
+
+		struct Uniform
+		{
+			enum Hint
+			{
+				HINT_NONE,
+				HINT_RANGE,
+				HINT_ENUM,
+				HINT_SOURCE_COLOR,
+				HINT_COLOR_CONVERSION_DISABLED,
+				HINT_NORMAL,
+				HINT_ROUGHNESS_NORMAL,
+				HINT_ROUGHNESS_R,
+				HINT_ROUGHNESS_G,
+				HINT_ROUGHNESS_B,
+				HINT_ROUGHNESS_A,
+				HINT_ROUGHNESS_GRAY,
+				HINT_DEFAULT_BLACK,
+				HINT_DEFAULT_WHITE,
+				HINT_DEFAULT_TRANSPARENT,
+				HINT_ANISOTROPY,
+				HINT_SCREEN_TEXTURE,
+				HINT_BLIT_SOURCE0,
+				HINT_BLIT_SOURCE1,
+				HINT_BLIT_SOURCE2,
+				HINT_BLIT_SOURCE3,
+				HINT_NORMAL_ROUGHNESS_TEXTURE,
+				HINT_DEPTH_TEXTURE,
+				HINT_MAX
+			};
+
+			enum Scope
+			{
+				SCOPE_LOCAL,
+				SCOPE_INSTANCE,
+				SCOPE_GLOBAL,
+			};
+
+			int order = 0;
+			int prop_order = 0;
+			int texture_order = 0;
+			int texture_binding = 0;
+			DataType type = TYPE_VOID;
+			DataPrecision precision = PRECISION_DEFAULT;
+			int array_size = 0;
+			Vector<Scalar> default_value;
+			Scope scope = SCOPE_LOCAL;
+			Hint hint = HINT_NONE;
+			bool use_color = false;
+			TextureFilter filter = FILTER_DEFAULT;
+			TextureRepeat repeat = REPEAT_DEFAULT;
+			float hint_range[3];
+			PackedStringArray hint_enum_names;
+			int instance_index = 0;
+			String group;
+
+			_FORCE_INLINE_ bool is_texture() const
+			{
+				// Order is assigned to -1 for texture uniforms.
+				return order < 0;
+			}
+
+			Uniform()
+			{
+				hint_range[0] = 0.0f;
+				hint_range[1] = 1.0f;
+				hint_range[2] = 0.001f;
+			}
+		};
+
+		HashMap<String, Constant> constants;
+		HashMap<String, Varying> varyings;
+		HashMap<String, Uniform> uniforms;
+		HashMap<String, Struct> structs;
+		HashMap<String, Function> functions;
+		Vector<String> render_modes;
+		Vector<String> stencil_modes;
+		int stencil_reference = -1;
+
+		Vector<Function> vfunctions;
+		Vector<Constant> vconstants;
+		Vector<Struct> vstructs;
+
+		ShaderNode() : Node(NODE_TYPE_SHADER) {}
+	};
+
+
+	struct Expression
+	{
+		bool is_op;
+
+		union
+		{
+			Operator op;
+			Node* node = nullptr;
+		};
+	};
+
+	using ExpressionInfo = Pair<Vector<Expression>*, Pair<TokenType, bool>>;
+
+
+	enum CompletionType
+	{
+		COMPLETION_NONE,
+		COMPLETION_SHADER_TYPE,
+		COMPLETION_RENDER_MODE,
+		COMPLETION_STENCIL_MODE,
+		COMPLETION_MAIN_FUNCTION,
+		COMPLETION_IDENTIFIER,
+		COMPLETION_FUNCTION_CALL,
+		COMPLETION_CALL_ARGUMENTS,
+		COMPLETION_INDEX,
+		COMPLETION_STRUCT,
+		COMPLETION_HINT,
+	};
+
+	struct Token
+	{
+		TokenType type;
+		String text;
+		double constant;
+		uint16_t line;
+
+		bool is_integer_constant() const
+		{
+			return type == TK_INT_CONSTANT || type == TK_UINT_CONSTANT;
+		}
+	};
+
+	static String get_operator_text(Operator p_op);
+	static String get_token_text(Token p_token);
+
+	static bool is_token_datatype(TokenType p_type);
+	static bool is_token_variable_datatype(TokenType p_type);
+	static DataType get_token_datatype(TokenType p_type);
+	static bool is_token_interpolation(TokenType p_type);
+	static DataInterpolation get_token_interpolation(TokenType p_type);
+	static bool is_token_precision(TokenType p_type);
+	static bool is_token_arg_qual(TokenType p_type);
+	static DataPrecision get_token_precision(TokenType p_type);
+	static String get_precision_name(DataPrecision p_type);
+	static String get_interpolation_name(DataInterpolation p_interpolation);
+	static String get_datatype_name(DataType p_type);
+	static String get_uniform_hint_name(ShaderNode::Uniform::Hint p_hint);
+	static String get_texture_filter_name(TextureFilter p_filter);
+	static String get_texture_repeat_name(TextureRepeat p_repeat);
+	static bool is_token_nonvoid_datatype(TokenType p_type);
+	static bool is_token_operator(TokenType p_type);
+	static bool is_token_operator_assign(TokenType p_type);
+	static bool is_token_hint(TokenType p_type);
+
+	static bool convert_constant(
+		ConstantNode* p_constant, DataType p_to_type, Scalar* p_value = nullptr);
+	static DataType get_scalar_type(DataType p_type);
+	static int get_cardinality(DataType p_type);
+	static bool is_scalar_type(DataType p_type);
+	static bool is_float_type(DataType p_type);
+	static bool is_sampler_type(DataType p_type);
+	static bool is_hint_color(ShaderNode::Uniform::Hint p_hint);
+	static uint32_t get_datatype_size(DataType p_type);
+	static uint32_t get_datatype_component_count(DataType p_type);
+
+	static void get_keyword_list(List<String>* r_keywords);
+	static bool is_control_flow_keyword(String p_keyword);
+	static void get_builtin_funcs(List<String>* r_keywords);
+
+	static SafeNumeric<int> instance_counter;
+
+	using BuiltInInfo = Pair<Pair<DataType, bool>, Vector<Scalar>>;
+
+	using StageFunctionInfo = Pair<Vector<Pair<String, DataType>>, Pair<DataType, String>>;
+
+	using ModeInfo = Pair<String, Vector<String>>;
+
+	using FunctionInfo = Pair<Pair<HashMap<String, BuiltInInfo>, HashMap<String, StageFunctionInfo>>, Pair<bool, bool>>;
+
+	static bool has_builtin(const HashMap<String, ShaderLanguage::FunctionInfo>& p_functions,
+		const String& p_name, bool p_check_global_funcs = false);
+
+	typedef DataType (*GlobalShaderUniformGetTypeFunc)(const String& p_name);
+
+	using FilePosition = Pair<String, int>;
+
+private:
+	using KeyWord = Pair<TokenType, const char*>;
+
+	static const KeyWord keyword_list[];
+
+	GlobalShaderUniformGetTypeFunc global_shader_uniform_get_type_func = nullptr;
+
+	bool error_set = false;
+	String error_str;
+	int error_line = 0;
+
+	Vector<FilePosition> include_positions;
+	HashSet<String> include_markers_handled;
+	HashMap<String, int> function_overload_count;
+
+	// Additional function information (eg. call hierarchy). No need to expose it to compiler.
+	struct CallInfo
+	{
+		enum ItemType
+		{
+			ITEM_TYPE_BUILTIN,
+			ITEM_TYPE_VARYING,
+		};
+		using Item = Pair<ItemType, TkPos>;
+
+		String name;
+		List<Pair<String, Item>> uses_restricted_items;
+		List<CallInfo*> calls;
+	};
+
+	RBMap<String, CallInfo> calls_info;
+
+#ifdef DEBUG_ENABLED
+	using Usage = Pair<int, bool>;
+
+	HashMap<String, Usage> used_constants;
+	HashMap<String, Usage> used_varyings;
+	HashMap<String, Usage> used_uniforms;
+	HashMap<String, Usage> used_functions;
+	HashMap<String, Usage> used_structs;
+	HashMap<ShaderWarning::Code, HashMap<String, Usage>*> warnings_check_map;
+
+	HashMap<String, HashMap<String, Usage>> used_local_vars;
+	HashMap<ShaderWarning::Code, HashMap<String, HashMap<String, Usage>>*>
+		warnings_check_map2;
+
+	List<ShaderWarning> warnings;
+
+	bool check_warnings = false;
+	uint32_t warning_flags = 0;
+	void _check_warning_accums();
+#endif // DEBUG_ENABLED
+
+	String code;
+	int char_idx = 0;
+	int tk_line = 0;
+
+	String shader_type_identifier;
+	String current_function;
+	bool is_const_decl = false;
+	String last_name;
+	bool is_shader_inc = false;
+
+	String current_uniform_group_name;
+
+	VaryingFunctionNames varying_function_names = {"fragment", "vertex", "light"};
+	uint32_t base_varying_index = 0;
+
+	TkPos _get_tkpos() { return TkPos(char_idx, tk_line); }
+
+	void _set_tkpos(TkPos p_pos)
+	{
+		char_idx = p_pos.first;
+		tk_line = p_pos.second;
+	}
+
+	void _set_error(const String& p_str)
+	{
+		if (error_set) {
+			return;
+		}
+
+		error_line = tk_line;
+		error_set = true;
+		error_str = p_str;
+		include_positions.write[include_positions.size() - 1].second = tk_line;
+	}
+
+	void _set_expected_error(const String& p_what)
+	{
+		_set_error(vformat(RTR("Expected a '%s'."), p_what));
+	}
+
+	void _set_expected_error(const String& p_first, const String p_second)
+	{
+		_set_error(vformat(RTR("Expected a '%s' or '%s'."), p_first, p_second));
+	}
+
+	void _set_expected_after_error(const String& p_what, const String& p_after)
+	{
+		_set_error(vformat(RTR("Expected a '%s' after '%s'."), p_what, p_after));
+	}
+
+	void _set_redefinition_error(const String& p_what)
+	{
+		_set_error(vformat(RTR("Redefinition of '%s'."), p_what));
+	}
+
+	void _set_parsing_error() { _set_error("Parser bug."); }
+
+	static const char* token_names[TK_MAX];
+
+	Token _make_token(TokenType p_type, const String& p_text = String());
+	Token _get_token();
+	bool _lookup_next(Token& r_tk);
+	Token _peek();
+
+	ShaderNode* shader = nullptr;
+
+	enum IdentifierType
+	{
+		IDENTIFIER_FUNCTION,
+		IDENTIFIER_UNIFORM,
+		IDENTIFIER_VARYING,
+		IDENTIFIER_FUNCTION_ARGUMENT,
+		IDENTIFIER_LOCAL_VAR,
+		IDENTIFIER_BUILTIN_VAR,
+		IDENTIFIER_CONSTANT,
+		IDENTIFIER_MAX,
+	};
+
+	IdentifierType last_type = IDENTIFIER_MAX;
+
+	bool _find_identifier(const BlockNode* p_block, bool p_allow_reassign,
+		const FunctionInfo& p_function_info, const String& p_identifier,
+		DataType* r_data_type = nullptr, IdentifierType* r_type = nullptr,
+		bool* r_is_const = nullptr, int* r_array_size = nullptr,
+		String* r_struct_name = nullptr, Vector<Scalar>* r_constant_values = nullptr);
+#ifdef DEBUG_ENABLED
+	void _parse_used_identifier(
+		const String& p_identifier, IdentifierType p_type, const String& p_function);
+#endif // DEBUG_ENABLED
+	bool _is_operator_assign(Operator p_op) const;
+	bool _validate_assign(
+		Node* p_node, const FunctionInfo& p_function_info, String* r_message = nullptr);
+	bool _validate_operator(const BlockNode* p_block, const FunctionInfo& p_function_info,
+		OperatorNode* p_op, DataType* r_ret_type = nullptr, int* r_ret_size = nullptr,
+		String* r_ret_struct_name = nullptr);
+
+	Vector<Scalar> _get_node_values(
+		const BlockNode* p_block, const FunctionInfo& p_function_info, Node* p_node);
+	bool _eval_operator(
+		const BlockNode* p_block, const FunctionInfo& p_function_info, OperatorNode* p_op);
+	Scalar _eval_unary_scalar(const Scalar& p_a, Operator p_op, DataType p_ret_type);
+	Scalar _eval_scalar(
+		const Scalar& p_a, const Scalar& p_b, Operator p_op, DataType p_ret_type, bool& r_is_valid);
+	Vector<Scalar> _eval_unary_vector(
+		const Vector<Scalar>& p_va, DataType p_ret_type, Operator p_op);
+	Vector<Scalar> _eval_vector(const Vector<Scalar>& p_va, const Vector<Scalar>& p_vb,
+		DataType p_left_type, DataType p_right_type, DataType p_ret_type, Operator p_op,
+		bool& r_is_valid);
+	Vector<Scalar> _eval_vector_transform(const Vector<Scalar>& p_va, const Vector<Scalar>& p_vb,
+		DataType p_left_type, DataType p_right_type, DataType p_ret_type);
+
+
+	struct BuiltinFuncDef
+	{
+		enum
+		{
+			MAX_ARGS = 5
+		};
+
+		const char* name;
+		DataType rettype;
+		const DataType args[MAX_ARGS];
+		const char* args_names[MAX_ARGS];
+		SubClassTag tag;
+		bool high_end;
+	};
+
+	static constexpr int BUILTIN_FUNC_OUT_MAX_ARGS = 2;
+	using BuiltinFuncOutArgs = Pair<const char*, FixedArray<int, BUILTIN_FUNC_OUT_MAX_ARGS>>;
+	using BuiltinFuncConstArgs = Pair<const char*, FixedArray<int, 3>>;
+
+	CompletionType completion_type;
+	ShaderNode::Uniform::Hint current_uniform_hint = ShaderNode::Uniform::HINT_NONE;
+	TextureFilter current_uniform_filter = FILTER_DEFAULT;
+	TextureRepeat current_uniform_repeat = REPEAT_DEFAULT;
+	bool current_uniform_instance_index_defined = false;
+	int completion_line = 0;
+	BlockNode* completion_block = nullptr;
+	DataType completion_base;
+	bool completion_base_array = false;
+	SubClassTag completion_class;
+	String completion_function;
+	String completion_struct;
+	int completion_argument = 0;
+
+#ifdef DEBUG_ENABLED
+	uint32_t keyword_completion_context;
+#endif // DEBUG_ENABLED
+
+	const HashMap<String, FunctionInfo>* stages = nullptr;
+	bool is_supported_frag_only_funcs = false;
+	bool is_discard_supported = false;
+
+	bool _get_completable_identifier(
+		BlockNode* p_block, CompletionType p_type, String& identifier);
+	static const BuiltinFuncDef builtin_func_defs[];
+	static const BuiltinFuncOutArgs builtin_func_out_args[];
+	static const BuiltinFuncConstArgs builtin_func_const_args[];
+	static const char* const frag_only_func_defs[];
+
+	static bool is_const_suffix_lut_initialized;
+
+	Error _validate_precision(DataType p_type, DataPrecision p_precision);
+	bool _compare_datatypes(DataType p_datatype_a, String p_datatype_name_a, int p_array_size_a,
+		DataType p_datatype_b, String p_datatype_name_b, int p_array_size_b);
+	bool _compare_datatypes_in_nodes(Node* a, Node* b);
+
+	bool _validate_function_call(BlockNode* p_block, const FunctionInfo& p_function_info,
+		OperatorNode* p_func, DataType* r_ret_type, String* r_ret_type_str,
+		bool* r_is_custom_function = nullptr);
+	bool _parse_function_arguments(BlockNode* p_block, const FunctionInfo& p_function_info,
+		OperatorNode* p_func, int* r_complete_arg = nullptr);
+	ShaderNode::Uniform::Hint _sanitize_hint(ShaderNode::Uniform::Hint p_hint);
+	bool _propagate_function_call_sampler_uniform_settings(const String& p_name, int p_argument,
+		TextureFilter p_filter, TextureRepeat p_repeat, ShaderNode::Uniform::Hint p_hint);
+	bool _propagate_function_call_sampler_builtin_reference(
+		const String& p_name, int p_argument, const String& p_builtin);
+	bool _validate_varying_assign(ShaderNode::Varying& p_varying, String* r_message);
+	bool _check_node_constness(const Node* p_node) const;
+
+	bool _check_restricted_func(
+		const String& p_name, const String& p_current_function) const;
+	bool _validate_restricted_func(
+		const String& p_call_name, const CallInfo* p_func_info, bool p_is_builtin_hint = false);
+
+	Node* _parse_expression(BlockNode* p_block, const FunctionInfo& p_function_info,
+		const ExpressionInfo* p_previous_expression_info = nullptr);
+	Error _parse_array_size(BlockNode* p_block, const FunctionInfo& p_function_info,
+		bool p_forbid_unknown_size, Node** r_size_expression, int* r_array_size,
+		bool* r_unknown_size);
+	Node* _parse_array_constructor(BlockNode* p_block, const FunctionInfo& p_function_info);
+	Node* _parse_array_constructor(BlockNode* p_block, const FunctionInfo& p_function_info,
+		DataType p_type, const String& p_struct_name, int p_array_size);
+	ShaderLanguage::Node* _reduce_expression(BlockNode* p_block, ShaderLanguage::Node* p_node);
+
+	Node* _parse_and_reduce_expression(BlockNode* p_block, const FunctionInfo& p_function_info,
+		const ExpressionInfo* p_previous_expression_info = nullptr);
+	Error _parse_block(BlockNode* p_block, const FunctionInfo& p_function_info,
+		bool p_just_one = false, bool p_can_break = false, bool p_can_continue = false);
+	String _get_shader_type_list(const HashSet<String>& p_shader_types) const;
+	String _get_qualifier_str(ArgumentQualifier p_qualifier) const;
+
+	bool _parse_numeric_constant_expression(const FunctionInfo& p_function_info, float& r_constant);
+	Error _parse_shader(const HashMap<String, FunctionInfo>& p_functions,
+		const Vector<ModeInfo>& p_render_modes, const Vector<ModeInfo>& p_stencil_modes,
+		const HashSet<String>& p_shader_types);
+
+	Error _find_last_flow_op_in_block(BlockNode* p_block, FlowOperation p_op);
+	Error _find_last_flow_op_in_op(ControlFlowNode* p_flow, FlowOperation p_op);
+
+	Error _parse_shader_mode(bool p_is_stencil, const Vector<ModeInfo>& p_modes,
+		HashMap<String, String>& r_defined_modes);
+
+public:
+#ifdef DEBUG_ENABLED
+	List<ShaderWarning>::Element* get_warnings_ptr();
+
+	void enable_warning_checking(bool p_enabled);
+	bool is_warning_checking_enabled() const;
+
+	void set_warning_flags(uint32_t p_flags);
+	uint32_t get_warning_flags() const;
+#endif // DEBUG_ENABLED
+
+	// static void get_keyword_list(ShaderType p_type,List<String> *p_keywords);
+
+	static void finish();
+	void clear();
+
+	static String get_shader_type(const String& p_code);
+	static bool is_builtin_func_out_parameter(const String& p_name, int p_param);
+
+	using ShaderCompileInfo = FlatTuple<HashMap<String, FunctionInfo>, Vector<ModeInfo>, Vector<ModeInfo>, VaryingFunctionNames, HashSet<String>, GlobalShaderUniformGetTypeFunc, bool, uint32_t>;
+	static ShaderCompileInfo make_shader_compile_info()
+	{
+		return ShaderCompileInfo(HashMap<String, FunctionInfo>(), Vector<ModeInfo>(), Vector<ModeInfo>(), VaryingFunctionNames{"fragment", "vertex", "light"}, HashSet<String>(), nullptr, false, 0);
+	}
+
+	Error compile(const String& p_code, const ShaderCompileInfo& p_info);
+
+	String get_error_text();
+	Vector<FilePosition> get_include_positions();
+
+	CompletionType get_completion_type() const { return completion_type; }
+
+	int get_error_line();
+
+	ShaderNode* get_shader();
+
+	String token_debug(const String& p_code);
+
+	ShaderLanguage();
+	~ShaderLanguage();
+};
+
+
+class ShaderCompiler final
+{
+public:
+	enum Stage
+	{
+		STAGE_VERTEX,
+		STAGE_FRAGMENT,
+		STAGE_COMPUTE,
+		STAGE_RAYGEN,
+		STAGE_ANY_HIT,
+		STAGE_CLOSEST_HIT,
+		STAGE_MISS,
+		STAGE_INTERSECTION,
+		STAGE_MAX
+	};
+
+	using IdentifierActions = FlatTuple<HashMap<String, Stage>, HashMap<String, Pair<int*, int>>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, Pair<int*, int>>, int*, HashMap<String, ShaderLanguage::ShaderNode::Uniform>*>;
+
+	using GeneratedCodeTexture = FlatTuple<String, ShaderLanguage::DataType, ShaderLanguage::ShaderNode::Uniform::Hint, bool, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, bool, int>;
+	using GeneratedCode = FlatTuple<Vector<String>, Vector<GeneratedCodeTexture>, Vector<uint32_t>, uint32_t, String, FixedArray<String, STAGE_MAX>, HashMap<String, String>, bool, bool, bool, bool, bool, bool, bool>;
+	using DefaultIdentifierActions = FlatTuple<HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, HashMap<String, String>, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, int, int, String, String, String, uint32_t, bool, bool>;
+	static inline DefaultIdentifierActions make_default_identifier_actions()
+	{
+		return DefaultIdentifierActions(HashMap<String, String>(), HashMap<String, String>(), HashMap<String, String>(), HashMap<String, String>(), ShaderLanguage::TextureFilter::FILTER_NEAREST, ShaderLanguage::TextureRepeat::REPEAT_DISABLE, 0, 0, String(), String(), String(), 0, false, false);
+	}
+
+private:
+	ShaderLanguage parser;
+
+	String _get_sampler_name(
+		ShaderLanguage::TextureFilter p_filter, ShaderLanguage::TextureRepeat p_repeat);
+
+	void _dump_function_deps(const ShaderLanguage::ShaderNode* p_node, const String& p_for_func,
+		const HashMap<String, String>& p_func_code, String& r_to_add,
+		HashSet<String>& added);
+	String _dump_node_code(const ShaderLanguage::Node* p_node, int p_level,
+		GeneratedCode& r_gen_code, IdentifierActions& p_actions,
+		const DefaultIdentifierActions& p_default_actions, bool p_assigning, bool p_scope = true);
+
+	const ShaderLanguage::ShaderNode* shader = nullptr;
+	const ShaderLanguage::FunctionNode* function = nullptr;
+	String current_func_name;
+	String time_name;
+	HashSet<String> texture_functions;
+
+	HashSet<String> used_name_defines;
+	HashSet<String> used_flag_pointers;
+	HashSet<String> used_rmode_defines;
+	HashSet<String> internal_functions;
+	HashSet<String> fragment_varyings;
+
+	DefaultIdentifierActions actions = make_default_identifier_actions();
+
+	static ShaderLanguage::DataType _get_global_shader_uniform_type(const String& p_name);
+
+public:
+	Error compile(RSE::ShaderMode p_mode, const String& p_code, IdentifierActions* p_actions,
+		const String& p_path, GeneratedCode& r_gen_code);
+
+	void initialize(DefaultIdentifierActions p_actions);
+	ShaderCompiler();
+};
+
 
 class ShaderPreprocessor
 {
@@ -1455,7 +2289,6 @@ namespace ShaderTypes
     void finalize();
 } // namespace ShaderTypes
 
-#include "core/io/ip.hh"
 
 namespace ShaderIncludeDB
 {
@@ -1472,9 +2305,6 @@ namespace ShaderIncludeDB
 } // namespace ShaderIncludeDB
 
 #ifndef VOLTAIRE_GAME_MODULE
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
 
 class DependencyTracker;
 class Image;
@@ -3338,4 +4168,5 @@ public:
 
 #endif // !VOLTAIRE_GAME_MODULE
 
-#endif // SERVERS_RENDERING_TEXTURES_2D_H
+
+#endif // SERVERS_RENDERING_SHADER_CANVAS_HH

@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 #if !defined(XR_DISABLED)
 
@@ -1260,17 +1259,12 @@ static Transform3D _webxr_js_matrix_to_transform(float *p_js_matrix) {
 }
 
 static Vector2 _webxr_get_screen_position_from_joy_vector(const Vector2 &p_joy_vector) {
-	if (!SceneTree::is_initialized()) {
-		return Vector2();
-	}
-
-	Window *viewport = SceneTree::get_root();
-	if (!viewport) {
+	if (!DisplayServer::is_initialized()) {
 		return Vector2();
 	}
 
 	Vector2 position_percentage((p_joy_vector.x + 1.0f) / 2.0f, ((p_joy_vector.y) + 1.0f) / 2.0f);
-	return (Size2)viewport->get_size() * position_percentage;
+	return (Size2)DisplayServer::window_get_size() * position_percentage;
 }
 
 static Size2 _webxr_get_render_target_size(XRInterface::WebXRData *p_data) {
@@ -1297,14 +1291,14 @@ static RID _webxr_get_texture(XRInterface::WebXRData *p_data, unsigned int p_tex
 		return cache->get();
 	}
 
-	if (!GLES3::TextureStorage::is_initialized()) {
+	if (!RendererTextureStorage::_fp_gles3_texture_create_from_native_handle) {
 		return RID();
 	}
 
 	uint32_t view_count = godot_webxr_get_view_count();
 	Size2 texture_size = _webxr_get_render_target_size(p_data);
 
-	RID texture = GLES3::TextureStorage::texture_create_from_native_handle(
+	RID texture = RendererTextureStorage::_fp_gles3_texture_create_from_native_handle(
 			view_count == 1 ? RSE::TEXTURE_TYPE_2D : RSE::TEXTURE_TYPE_LAYERED,
 			Image::FORMAT_RGBA8,
 			p_texture_id,
@@ -7197,7 +7191,9 @@ bool XRInterface::initialize()
 				ERR_PRINT("WebXR is unsupported by this web browser.");
 				return false;
 			}
-			if (web_data->session_mode == "immersive-vr" && !GLES3::Config::multiview_supported) {
+			if (web_data->session_mode == "immersive-vr" &&
+				(!RendererTextureStorage::_fp_gles3_multiview_supported ||
+					!RendererTextureStorage::_fp_gles3_multiview_supported())) {
 				ERR_PRINT("Stereo rendering in Godot requires multiview, but this web browser doesn't support it.");
 				return false;
 			}
@@ -7285,11 +7281,9 @@ void XRInterface::uninitialize()
 
 			godot_webxr_uninitialize();
 
-			if (GLES3::TextureStorage::is_initialized()) {
+			if (RendererTextureStorage::_fp_gles3_webxr_free_texture) {
 				for (KeyValue<unsigned int, RID>& E : web_data->texture_cache) {
-					GLES3::Texture* texture = GLES3::TextureStorage::get_texture(E.value);
-					texture->is_render_target = false;
-					GLES3::TextureStorage::texture_free(E.value);
+					RendererTextureStorage::_fp_gles3_webxr_free_texture(E.value);
 				}
 			}
 
@@ -7840,12 +7834,12 @@ bool XRInterface::pre_draw_viewport(RID p_render_target)
 	switch (kind) {
 	case KIND_WEBXR: {
 #if defined(MODULE_WEBXR_ENABLED) && defined(WEB_ENABLED)
-		if (!web_data || !GLES3::TextureStorage::is_initialized()) {
+		if (!web_data || !RendererTextureStorage::_fp_gles3_render_target_set_reattach_textures) {
 			return false;
 		}
 		web_data->color_texture = _webxr_get_color_texture(web_data);
 		web_data->depth_texture = _webxr_get_depth_texture(web_data);
-		GLES3::TextureStorage::render_target_set_reattach_textures(p_render_target, true);
+		RendererTextureStorage::_fp_gles3_render_target_set_reattach_textures(p_render_target, true);
 		return true;
 #else
 		return true;
@@ -7917,10 +7911,10 @@ Vector<RenderingServerTypes::BlitToScreen> XRInterface::post_draw_viewport(
 	case KIND_WEBXR: {
 #if defined(MODULE_WEBXR_ENABLED) && defined(WEB_ENABLED)
 		Vector<RenderingServerTypes::BlitToScreen> blit_to_screen;
-		if (!GLES3::TextureStorage::is_initialized()) {
+		if (!RendererTextureStorage::_fp_gles3_render_target_set_reattach_textures) {
 			return blit_to_screen;
 		}
-		GLES3::TextureStorage::render_target_set_reattach_textures(p_render_target, false);
+		RendererTextureStorage::_fp_gles3_render_target_set_reattach_textures(p_render_target, false);
 		return blit_to_screen;
 #else
 		return Vector<RenderingServerTypes::BlitToScreen>();

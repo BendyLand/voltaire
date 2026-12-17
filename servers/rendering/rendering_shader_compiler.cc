@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_reassign,
 	const FunctionInfo& p_function_info, const String& p_identifier, DataType* r_data_type,

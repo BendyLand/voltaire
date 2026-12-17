@@ -4026,17 +4026,25 @@ project "voltaire"
     -- Engine Source Files (core, main, scene, servers, common drivers & modules)
     -- -------------------------------------------------------------------------
     files {
-        -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
+        -- Core Foundation (Layer 1)
         "core/register_core_types.cc",
         "core/core_crypto_network.cc",
-        "core/core_math_geometry.cc",
-        "core/core_io_math_string.cc",
-        "core/core_image_string.cc",
+        "core/core_file_archive.cc",
+        "core/core_geometry.cc",
+        "core/core_image.cc",
+        "core/core_math.cc",
+        "core/core_resource_io.cc",
         "core/core_ustring.cc",
         "core/core_translation.cc",
-        "core/main_loop.cc",
-        "core/main_editor_ui.cc",
-        "core/editor_settings_importers.cc",
+
+        -- Top-Level Main, Scripting, C ABI & Editor (Layer 6)
+        "main/main_loop.cc",
+        "main/voltaire_scripting_c_api.cc",
+        "main/main_editor_ui.cc",
+        "main/editor_composer_script_ui.cc",
+        "main/editor_settings_importers.cc",
+
+        -- Hardware & OS Drivers (Layer 3) + MbedTLS Godot platform glue
         "drivers/register_driver_types.cc",
         "drivers/unix_vulkan_drivers.cc",
         "drivers/vulkan_pipelines_commands.cc",
@@ -4515,7 +4523,7 @@ project "voltaire"
         buildoptions { "-fmodules", "-fcxx-modules" }
         files {
             "drivers/coreaudio/audio_driver_coreaudio.mm",
-            "drivers/apple_embedded/os_apple_embedded.mm",
+            "platform/apple_embedded/os_apple_embedded.mm",
         }
         if target_platform == "ios" then
             files {

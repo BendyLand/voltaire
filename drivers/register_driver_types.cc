@@ -42,9 +42,13 @@
 #include "core/io/packet_peer_dtls.hh"
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
-#include "scene/main/scene_tree.hh"
 
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 
 static Error _png_load_image(Ref<Image> p_image, Ref<FileAccess> f, uint32_t p_flags, float p_scale);
 static Ref<Image> _png_load_mem(const uint8_t *p_png, int p_size);
@@ -61,6 +65,11 @@ static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img);
 
 #include <accesskit.h>
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 
 /* AccessKit accessibility server state. */
 struct AccessibilityServer::AccessibilityKitState
@@ -232,9 +241,58 @@ struct AccessibilityServer::AccessibilityKitState
 static Ref<ImageFormatLoader> image_loader_png;
 static Ref<ResourceFormatSaver> resource_saver_png;
 
+static RenderingContextDriver* _create_default_rendering_context() {
+	RenderingContextDriver* rcd = nullptr;
+#if defined(VULKAN_ENABLED)
+	rcd = memnew(RenderingContextDriverVulkan);
+#endif
+#ifdef D3D12_ENABLED
+	if (rcd == nullptr) {
+		rcd = memnew(RenderingContextDriverD3D12);
+	}
+#endif
+#ifdef METAL_ENABLED
+	if (rcd == nullptr) {
+		GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wunguarded-availability")
+		rcd = memnew(RenderingContextDriverMetal);
+		GODOT_CLANG_WARNING_POP
+	}
+#endif
+	return rcd;
+}
+
+#if defined(D3D12_ENABLED)
+static Ref<RenderingShaderContainer> _create_d3d12_shader_container(void* p_lib_d3d12) {
+	return memnew(RenderingShaderContainerD3D12(p_lib_d3d12));
+}
+#endif
+
+#if defined(METAL_ENABLED)
+static Ref<RenderingShaderContainer> _create_metal_shader_container(bool p_export_mode, const void* p_device_profile) {
+	GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wunguarded-availability")
+	Ref<RenderingShaderContainerMetal> result;
+	result.instantiate();
+	result->set_export_mode(p_export_mode);
+	result->set_device_profile(static_cast<const MetalDeviceProfile*>(p_device_profile));
+	return result;
+	GODOT_CLANG_WARNING_POP
+}
+#endif
+
 void register_core_driver_types() {
 #ifdef ACCESSKIT_ENABLED
 	AccessibilityServer::AccessibilityKitState::register_create_func();
+#endif
+
+#if defined(GLES3_ENABLED)
+	RendererCompositor::make_gles3_current = &RasterizerGLES3::make_current;
+#endif
+	DisplayServer::create_default_rendering_context = &_create_default_rendering_context;
+#if defined(D3D12_ENABLED)
+	RenderingShaderContainerFormat::create_d3d12_container = &_create_d3d12_shader_container;
+#endif
+#if defined(METAL_ENABLED)
+	RenderingShaderContainerFormat::create_metal_container = &_create_metal_shader_container;
 #endif
 
 	Image::_png_mem_loader_func = _png_load_mem;
@@ -271,6 +329,11 @@ void unregister_driver_types() {
 #ifdef ACCESSKIT_ENABLED
 
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 
 _FORCE_INLINE_ accesskit_role AccessibilityServer::AccessibilityKitState::_accessibility_role(
 	AccessibilityServerEnums::AccessibilityRole p_role) const
@@ -2283,6 +2346,11 @@ void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Col
 
 #ifdef WINDOWS_ENABLED
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 #endif
 
 #if defined(EGL_STATIC)
@@ -5158,6 +5226,11 @@ void _ip_windows_make_default()
 #ifdef WINDOWS_ENABLED
 
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 
 #include <mswsock.h>
 #include <winsock2.h>
@@ -5757,6 +5830,11 @@ Error NetSocket::leave_multicast_group(const IPAddress &p_multi_address, const S
 #ifdef WINDOWS_ENABLED
 
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 
 #include <windows.h>
 
@@ -7847,17 +7925,7 @@ bool RenderingShaderContainer::_set_code_from_spirv(const ReflectShader& p_shade
 // Vulkan Extension Hooks (VulkanHooks)
 // ---------------------------------------------------------------------------
 
-void VulkanHooks::reset()
-{
-	create_vulkan_instance = &_default_create_vulkan_instance;
-	get_physical_device = &_default_get_physical_device;
-	create_vulkan_device = &_default_create_vulkan_device;
-	set_direct_queue_family_and_index = &_default_set_direct_queue_family_and_index;
-	use_fragment_density_offsets = &_default_use_fragment_density_offsets;
-	get_fragment_density_offsets = &_default_get_fragment_density_offsets;
-	use_subsampled_images = &_default_use_subsampled_images;
-	_is_bound = false;
-}
+// VulkanHooks::reset() is now inline in servers/xr_camera_physics_servers.hh.
 
 #ifdef None
 #undef None

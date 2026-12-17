@@ -31,6 +31,8 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
+#include "platform/android_win_web_drivers.hh"
+#include "main/main_runtime.hh"
 #include "core/io/ip.hh"
 #include "core/io/net_socket.hh"
 #include <sys/socket.h>

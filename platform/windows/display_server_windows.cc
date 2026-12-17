@@ -31,9 +31,10 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
+#include "platform/android_win_web_drivers.hh"
+#include "main/main_runtime.hh"
 #include "core/io/packet_peer_udp.hh"
 #include "core/os/os.hh"
-#include "core/debugger/script_debugger.h"
 #include "core/version_generated.gen.h"
 
 #include <avrt.h>

@@ -56,6 +56,7 @@
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include <Metal/Metal.hpp>
 #include <os/log.h>
@@ -75,6 +76,7 @@ typedef uint64_t MTLGPUAddress;
 // Metal Pixel Formats
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 
 #if TARGET_OS_IPHONE || TARGET_OS_TV
@@ -1082,10 +1084,12 @@ void PixelFormats::buildDFFormatMaps() {
 // RenderingContextDriverMetal
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include <objc/message.h>
 #include <os/log.h>
@@ -1555,12 +1559,14 @@ void RenderingContextDriverMetal::surface_destroy(SurfaceID p_surface) {
 // RenderingShaderContainerMetal
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include <thirdparty/spirv-reflect/spirv_reflect.h>
 
@@ -2390,10 +2396,12 @@ MinOsVersion::MinOsVersion(const String &p_version) {
 #undef UNKNOWN
 #endif
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 namespace MTL3 {
 
@@ -2722,6 +2730,7 @@ RDD::CommandBufferID RenderingDeviceDriverMetal::command_buffer_create(CommandPo
 // Metal 3 Command Buffer & Objects
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/metal/rendering_metal.hh"
 
 
 #include <algorithm>
@@ -4485,3 +4494,147 @@ void MDCommandBuffer::_bind_uniforms_argument_buffers_compute(MDUniformSet *p_se
 }
 
 GODOT_CLANG_WARNING_POP
+
+#ifdef METAL_ENABLED
+
+/* MetalFX Spatial Scaler */
+
+void SpatialUpscaler::_metalfx_callback(
+	RDD* p_driver, RDD::CommandBufferID p_command_buffer, MetalFXCallbackArgs* p_userdata)
+{
+	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
+	obj->end();
+
+	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(p_userdata->src_texture.id);
+	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(p_userdata->dst_texture.id);
+
+	MTLFX::SpatialScalerBase* scaler = p_userdata->scaler;
+	scaler->setColorTexture(src_texture);
+	scaler->setOutputTexture(dst_texture);
+	MTLFX::SpatialScaler* s = static_cast<MTLFX::SpatialScaler*>(scaler);
+	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
+	s->encodeToCommandBuffer(cmd->get_command_buffer());
+	obj->retain_resource(scaler);
+
+	_free_metalfx_callback_args(&p_userdata);
+}
+
+MFXSpatialContext* SpatialUpscaler::create_context(CreateParams p_params) const
+{
+	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_SPATIAL));
+
+	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	PixelFormats& pf = rdd->get_pixel_formats();
+	MTL::Device* dev = rdd->get_device();
+
+	NS::SharedPtr<MTLFX::SpatialScalerDescriptor> desc =
+		NS::TransferPtr(MTLFX::SpatialScalerDescriptor::alloc()->init());
+	desc->setInputWidth((NS::UInteger)p_params.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.height);
+
+	desc->setOutputWidth((NS::UInteger)p_params.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.second.height);
+
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.first));
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.second));
+	desc->setColorProcessingMode(MTLFX::SpatialScalerColorProcessingModeLinear);
+
+	return desc->newSpatialScaler(dev);
+}
+
+#ifdef METAL_MFXTEMPORAL_ENABLED
+
+/* MetalFX Temporal Scaler */
+
+
+
+MFXTemporalEffect::MFXTemporalEffect() {}
+MFXTemporalEffect::~MFXTemporalEffect() {}
+
+MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) const
+{
+	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_TEMPORAL));
+
+	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	PixelFormats& pf = rdd->get_pixel_formats();
+	MTL::Device* dev = rdd->get_device();
+
+	NS::SharedPtr<MTLFX::TemporalScalerDescriptor> desc =
+		NS::TransferPtr(MTLFX::TemporalScalerDescriptor::alloc()->init());
+	desc->setInputWidth((NS::UInteger)p_params.first.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.first.height);
+
+	desc->setOutputWidth((NS::UInteger)p_params.first.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.first.second.height);
+
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[0]));
+	desc->setDepthTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[1]));
+	desc->setMotionTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[2]));
+	desc->setAutoExposureEnabled(false);
+
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[4]));
+
+	MFXTemporalContext* scaler = desc->newTemporalScaler(dev);
+	scaler->setMotionVectorScaleX(p_params.first.second.x);
+	scaler->setMotionVectorScaleY(p_params.first.second.y);
+	scaler->setDepthReversed(true);
+
+	return scaler;
+}
+
+void MFXTemporalEffect::process(
+	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
+{
+	CallbackArgs* userdata = args_allocator.alloc(this, p_ctx,
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<0>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<1>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<2>(p_params))),
+		tuple_get<3>(p_params).is_valid()
+			? RDD::TextureID(
+				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<3>(p_params)))
+			: RDD::TextureID(),
+		tuple_get<5>(p_params),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, tuple_get<4>(p_params))),
+		tuple_get<6>(p_params));
+	RD::CallbackResource res[3] = {
+		RD::CallbackResource(tuple_get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(tuple_get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(tuple_get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
+	};
+	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
+		VectorView<RD::CallbackResource>(res, 3));
+}
+
+void MFXTemporalEffect::callback(
+	RDD* p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs* p_userdata)
+{
+	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
+	obj->end();
+
+	MTL::Texture* src_texture = reinterpret_cast<MTL::Texture*>(tuple_get<2>(*p_userdata).id);
+	MTL::Texture* depth = reinterpret_cast<MTL::Texture*>(tuple_get<3>(*p_userdata).id);
+	MTL::Texture* motion = reinterpret_cast<MTL::Texture*>(tuple_get<4>(*p_userdata).id);
+	MTL::Texture* exposure = reinterpret_cast<MTL::Texture*>(tuple_get<5>(*p_userdata).id);
+
+	MTL::Texture* dst_texture = reinterpret_cast<MTL::Texture*>(tuple_get<7>(*p_userdata).id);
+
+	MTLFX::TemporalScalerBase* scaler = tuple_get<1>(*p_userdata);
+	scaler->setReset(tuple_get<8>(*p_userdata));
+	scaler->setColorTexture(src_texture);
+	scaler->setDepthTexture(depth);
+	scaler->setMotionTexture(motion);
+	scaler->setExposureTexture(exposure);
+	scaler->setJitterOffsetX(tuple_get<6>(*p_userdata).x);
+	scaler->setJitterOffsetY(tuple_get<6>(*p_userdata).y);
+	scaler->setOutputTexture(dst_texture);
+	MTLFX::TemporalScaler* s = static_cast<MTLFX::TemporalScaler*>(scaler);
+	MTL3::MDCommandBuffer* cmd = (MTL3::MDCommandBuffer*)(p_command_buffer.id);
+	s->encodeToCommandBuffer(cmd->get_command_buffer());
+	obj->retain_resource(scaler);
+
+	free_callback_args(&p_userdata);
+}
+
+#endif // METAL_MFXTEMPORAL_ENABLED
+
+#endif // METAL_ENABLED

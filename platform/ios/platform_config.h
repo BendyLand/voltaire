@@ -31,4 +31,4 @@
 
 #pragma once
 
-#import "drivers/apple_embedded/platform_config.h"
+#import "platform/apple_embedded/platform_config.h"

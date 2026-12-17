@@ -47,7 +47,6 @@
 #include "core/io/packet_peer_dtls.hh"
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
-#include "scene/main/scene_tree.hh"
 
 #if defined(MODULE_ENET_ENABLED)
 #include <enet/enet.h>
@@ -3269,24 +3268,9 @@ bool DisplayServer::is_rendering_device_supported()
 	}
 #else // WINDOWS_ENABLED
 
-	RenderingContextDriver* rcd = nullptr;
-
-#if defined(VULKAN_ENABLED)
-	rcd = memnew(RenderingContextDriverVulkan);
-#endif
-#ifdef D3D12_ENABLED
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverD3D12);
-	}
-#endif
-#ifdef METAL_ENABLED
-	if (rcd == nullptr) {
-		GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wunguarded-availability")
-		// Eliminate "RenderingContextDriverMetal is only available on iOS 14.0 or newer".
-		rcd = memnew(RenderingContextDriverMetal);
-		GODOT_CLANG_WARNING_POP
-	}
-#endif
+	RenderingContextDriver* rcd = DisplayServer::create_default_rendering_context
+		? DisplayServer::create_default_rendering_context()
+		: nullptr;
 
 	if (rcd != nullptr) {
 		err = rcd->initialize();
@@ -6753,7 +6737,7 @@ void CameraFeed::PlatformData::_set_rotation() {
 	if (has_rotation) {
 		image_rotation = static_cast<float>(calculated_rotation);
 	} else {
-		int display_rotation = DisplayServer::driver_as<DisplayServerAndroid>()->get_display_rotation();
+		int display_rotation = DisplayServer::is_initialized() ? DisplayServer::get_driver()->get_display_rotation() : 0;
 		switch (display_rotation) {
 			case 90:
 				display_rotation = 270;
@@ -7314,14 +7298,14 @@ int CameraFeed::PlatformData::normalize_angle(int p_angle) {
 }
 
 int CameraFeed::PlatformData::get_display_rotation() {
-	return DisplayServer::driver_as<DisplayServerAndroid>()->get_display_rotation();
+	return DisplayServer::is_initialized() ? DisplayServer::get_driver()->get_display_rotation() : 0;
 }
 
 int CameraFeed::PlatformData::get_app_orientation() {
-	GodotIOJavaWrapper *godot_io_java = OS_Android::get_godot_io_java();
-	ERR_FAIL_NULL_V(godot_io_java, 0);
-
-	int orientation = godot_io_java->get_screen_orientation();
+	if (!DisplayServer::is_initialized()) {
+		return 0;
+	}
+	int orientation = (int)DisplayServer::screen_get_orientation();
 	switch (orientation) {
 		case 0: // SCREEN_LANDSCAPE
 			return 90;

@@ -54,7 +54,7 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
 
 #ifdef GLES3_ENABLED
 
@@ -3806,9 +3806,11 @@ ShaderGLES3::~ShaderGLES3()
 #endif
 
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
 
 #if defined(EGL_ENABLED) || defined(ANDROID_ENABLED)
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
 #endif
 
 #if defined(GLAD_ENABLED) || defined(EGL_ENABLED) || defined(ANDROID_ENABLED)
@@ -4261,6 +4263,24 @@ void RasterizerGLES3::finalize()
 	GLES3::Config::finalize();
 }
 
+static bool _gles3_multiview_supported() { return GLES3::Config::multiview_supported; }
+static RID _gles3_texture_create_from_native_handle(RSE::TextureType p_type, Image::Format p_format, uint64_t p_native_handle, int p_width, int p_height, int p_depth, int p_layers)
+{
+	return GLES3::TextureStorage::texture_create_from_native_handle(p_type, p_format, p_native_handle, p_width, p_height, p_depth, p_layers);
+}
+static void _gles3_webxr_free_texture(RID p_rid)
+{
+	GLES3::Texture* texture = GLES3::TextureStorage::get_texture(p_rid);
+	if (texture) {
+		texture->is_render_target = false;
+	}
+	GLES3::TextureStorage::texture_free(p_rid);
+}
+static void _gles3_render_target_set_reattach_textures(RID p_rt, bool p_enable)
+{
+	GLES3::TextureStorage::render_target_set_reattach_textures(p_rt, p_enable);
+}
+
 void RasterizerGLES3::make_current(bool p_gles_over_gl)
 {
 	RasterizerUtilGLES3::set_gles_over_gl(p_gles_over_gl);
@@ -4268,6 +4288,10 @@ void RasterizerGLES3::make_current(bool p_gles_over_gl)
 
 	RendererCompositor::low_end = true;
 	RendererCompositor::bind_compositor<RasterizerGLES3>();
+	RendererTextureStorage::_fp_gles3_multiview_supported = &_gles3_multiview_supported;
+	RendererTextureStorage::_fp_gles3_texture_create_from_native_handle = &_gles3_texture_create_from_native_handle;
+	RendererTextureStorage::_fp_gles3_webxr_free_texture = &_gles3_webxr_free_texture;
+	RendererTextureStorage::_fp_gles3_render_target_set_reattach_textures = &_gles3_render_target_set_reattach_textures;
 }
 
 void RasterizerGLES3::_blit_render_target_to_screen(DisplayServerEnums::WindowID p_screen,

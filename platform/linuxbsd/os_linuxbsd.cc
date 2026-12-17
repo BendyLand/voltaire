@@ -35,6 +35,8 @@
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
+#include "platform/linuxbsd/linuxbsd_os_drivers.hh"
+#include "main/main_runtime.hh"
 
 #ifdef SDL_ENABLED
 #endif
@@ -3788,8 +3790,6 @@ int main(int argc, char* argv[])
 #if defined(LIBGODOT_ENABLED)
 #include "servers/display/display_server.hh"
 
-#include "core/extension/godot_instance.h"
-#include "core/extension/libgodot.h"
 #include "servers/display/display_server.hh"
 
 static OS_LinuxBSD *os = nullptr;

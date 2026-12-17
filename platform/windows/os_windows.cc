@@ -31,6 +31,8 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
+#include "platform/android_win_web_drivers.hh"
+#include "main/main_runtime.hh"
 #include "core/io/packet_peer_udp.hh"
 
 #include "servers/display/display_server.hh"
@@ -199,7 +201,6 @@ static const _WinLocale _win_locales[] = {
 
 #include "servers/display/display_server.hh"
 
-#include "core/debugger/script_debugger.h"
 #include "core/os/os.hh"
 #include "core/version_generated.gen.h"
 #include "servers/display/display_server.hh"
@@ -3494,8 +3495,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #if defined(LIBGODOT_ENABLED)
 #include "servers/display/display_server.hh"
 
-#include "core/extension/godot_instance.h"
-#include "core/extension/libgodot.h"
 #include "servers/display/display_server.hh"
 
 static OS_Windows *os = nullptr;

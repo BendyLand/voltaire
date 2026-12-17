@@ -29,12 +29,11 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
-
+#pragma once
 #ifndef SERVERS_RENDERING_FORWARD_RD_H
 #define SERVERS_RENDERING_FORWARD_RD_H
+
+#include "servers/rendering/rendering_rd_scene.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
 
@@ -885,7 +884,6 @@ public:
 #endif // !VOLTAIRE_GAME_MODULE
 #ifndef VOLTAIRE_GAME_MODULE
 
-#include "core/io/ip.hh"
 
 namespace RendererSceneRenderImplementation
 {
@@ -2532,8 +2530,6 @@ public:
 	~RendererCanvasRenderRD();
 };
 
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
 
 namespace RendererRD
 {
@@ -3336,8 +3332,6 @@ public:
 
 } // namespace RendererRD
 
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
 
 namespace RendererRD
 {
@@ -3868,7 +3862,6 @@ public:
 
 } // namespace RendererRD
 
-#include "core/io/ip.hh"
 
 namespace RendererRD
 {
@@ -4128,6 +4121,5 @@ namespace RCRD = RendererCompositorRD;
 
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include "servers/rendering/rendering_gles3_xr.hh"
 
 #endif // SERVERS_RENDERING_FORWARD_RD_H

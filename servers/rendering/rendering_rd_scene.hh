@@ -29,16 +29,11 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
-
-#ifndef SERVERS_RENDERING_RD_STORAGE_H
-#include "servers/rendering/rendering_rd_storage.hh"
-#endif
-
+#pragma once
 #ifndef SERVERS_RENDERING_RD_SCENE_H
 #define SERVERS_RENDERING_RD_SCENE_H
+
+#include "servers/rendering/rendering_rd_storage.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
 #define RB_SCOPE_SSLF SNAME("rb_sslf")
@@ -301,14 +296,12 @@ namespace SSEffects
 
 } // namespace RendererRD
 
-#include "core/io/ip.hh"
 
 #if defined(METAL_ENABLED) && !defined(VISIONOS_ENABLED)
 #define METAL_MFXTEMPORAL_ENABLED
 #endif
 
 #ifdef METAL_ENABLED
-#include "core/io/ip.hh"
 
 namespace MTLFX
 {
@@ -1160,7 +1153,6 @@ public:
 	WeightBuffers weight_buffers[4]; // Only used in raster
 };
 
-#include "core/io/ip.hh"
 
 #include <cstdint>
 
@@ -3601,7 +3593,6 @@ public:
 	}
 };
 
-#include "core/io/ip.hh"
 
 namespace RendererSceneRenderImplementation
 {
@@ -3995,5 +3986,6 @@ public:
 
 } // namespace RendererSceneRenderImplementation
 #endif // !VOLTAIRE_GAME_MODULE
+
 
 #endif // SERVERS_RENDERING_RD_SCENE_H

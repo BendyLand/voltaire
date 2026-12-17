@@ -38,12 +38,13 @@
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
-#include "core/profiling/profiling.h"
 #import "servers/display/display_server.hh"
 #ifdef SDL_ENABLED
 #include "core/os/os.hh"
 #endif
 #include "servers/display/display_server.hh"
+#include "platform/macos_apple_drivers.hh"
+#include "main/main_runtime.hh"
 
 #import <AVFoundation/AVFAudio.h>
 #import <AudioToolbox/AudioServices.h>
@@ -1185,7 +1186,6 @@ static GDTViewController *mainViewController = nil;
 
 #import "servers/display/display_server.hh"
 
-#include "core/object/class_db.h"
 #import "servers/display/display_server.hh"
 
 #import <CoreHaptics/CoreHaptics.h>

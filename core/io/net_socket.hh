@@ -762,6 +762,7 @@ private:
 	static String _validate_local_path(const String& p_path);
 
 public:
+	static inline void (*render_sync_callback)() = nullptr;
 	static Error load_threaded_request(const String& p_path, const String& p_type_hint = "",
 		bool p_use_sub_threads = false, CacheMode p_cache_mode = CACHE_MODE_REUSE);
 	static ThreadLoadStatus load_threaded_get_status(

@@ -53,7 +53,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
 // MovieWriter
@@ -261,10 +260,9 @@ void MovieWriter::add_frame()
 			String::num(movie_time_seconds % 60, 0).pad_zeros(2),
 			String::num(frame_remainder, 0).pad_zeros(2));
 
-	Window* main_window = Window::get_from_id(DisplayServerEnums::MAIN_WINDOW_ID);
-	if (main_window) {
-		main_window->set_title(vformat("MovieWriter: Frame %d (time: %s) - %s",
-			Engine::get_frames_drawn(), movie_time, project_name));
+	if (DisplayServer::is_initialized()) {
+		DisplayServer::window_set_title(vformat("MovieWriter: Frame %d (time: %s) - %s",
+			Engine::get_frames_drawn(), movie_time, project_name), DisplayServerEnums::MAIN_WINDOW_ID);
 	}
 
 	RID main_vp_rid = Renderer::viewport_find_from_screen_attachment(

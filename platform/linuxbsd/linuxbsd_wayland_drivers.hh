@@ -39,6 +39,10 @@
 
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
+#include "platform/linuxbsd/linuxbsd_os_drivers.hh"
 #ifdef WAYLAND_ENABLED
 #include "core/os/os.hh"
 #include "core/io/ip.hh"

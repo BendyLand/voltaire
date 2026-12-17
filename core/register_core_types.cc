@@ -29,25 +29,34 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include <cfloat>
+#include <climits>
+#include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "core/typedefs.hh"
 #include "core/version_generated.gen.h"
 #include "core/os/memory.hh"
 #include "core/os/mutex.hh"
-#include "core/os/os.hh"
+#include "core/os/condition_variable.hh"
 #include "core/string/ustring.hh"
 #include "core/math/vector2.hh"
+#include "core/math/math_3d.hh"
+#include "core/math/geometry.hh"
+#include "core/templates/list.hh"
 #include "core/templates/rb_set.hh"
-#include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
-#include "core/io/file_access.hh"
+#include "core/templates/hash_map.hh"
+#include "core/io/resource.hh"
 #include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
+#include "core/io/file_access.hh"
+#include "core/io/net_socket.hh"
+#include "core/io/packet_peer_udp.hh"
+#include "core/io/packet_peer_dtls.hh"
+#include "core/os/os.hh"
 
 // ---------------------------------------------------------------------------
 // Core Type & Format Registration
@@ -1132,8 +1141,8 @@ void Engine::set_max_fps(int p_fps)
 {
 	_max_fps = p_fps > 0 ? p_fps : 0;
 
-	if (RD::data) {
-		RD::_set_max_fps(_max_fps);
+	if (max_fps_changed_callback) {
+		max_fps_changed_callback(_max_fps);
 	}
 }
 
@@ -8659,4 +8668,281 @@ _GlobalNil::_GlobalNil()
 }
 
 namespace _GlobalNilClass { _GlobalNil _nil; }
+
+
+// ---------------------------------------------------------------------------
+// Logger
+// ---------------------------------------------------------------------------
+
+#if defined(MINGW_ENABLED) || defined(_MSC_VER)
+#define sprintf sprintf_s
+#endif
+
+bool Logger::should_log(bool p_err)
+{
+	return (!p_err || CoreGlobals::print_error_enabled) &&
+		   (p_err || CoreGlobals::print_line_enabled);
+}
+
+void Logger::set_flush_stdout_on_print(bool p_value) { _flush_stdout_on_print = p_value; }
+
+void Logger::logf(const char* p_format, ...)
+{
+	if (!should_log(false)) {
+		return;
+	}
+
+	va_list argp;
+	va_start(argp, p_format);
+
+	logv(p_format, argp, false);
+
+	va_end(argp);
+}
+
+void Logger::logf_error(const char* p_format, ...)
+{
+	if (!should_log(true)) {
+		return;
+	}
+
+	va_list argp;
+	va_start(argp, p_format);
+
+	logv(p_format, argp, true);
+
+	va_end(argp);
+}
+
+void Logger::clear_old_backups()
+{
+	if (!file_state) {
+		return;
+	}
+	int max_backups = file_state->max_files - 1; // -1 for the current file
+
+	String basename = file_state->base_path.get_file().get_basename();
+	String extension = file_state->base_path.get_extension();
+
+	Ref<DirAccess> da = DirAccess::open(file_state->base_path.get_base_dir());
+	if (da.is_null()) {
+		return;
+	}
+
+	da->list_dir_begin();
+	String f = da->get_next();
+	// backups is a RBSet because it guarantees that iterating on it is done in sorted order.
+	// Rotated file logging depends on this behavior to delete the oldest log file first.
+	RBSet<String> backups;
+	while (!f.is_empty()) {
+		if (!da->current_is_dir() && f.begins_with(basename) && f.get_extension() == extension &&
+			f != file_state->base_path.get_file()) {
+			backups.insert(f);
+		}
+		f = da->get_next();
+	}
+	da->list_dir_end();
+
+	if (backups.size() > max_backups) {
+		int to_delete = backups.size() - max_backups;
+		for (RBSet<String>::Element* E = backups.front(); E && to_delete > 0;
+			 E = E->next(), --to_delete) {
+			da->remove(E->get());
+		}
+	}
+}
+
+void Logger::rotate_file()
+{
+	if (!file_state) {
+		return;
+	}
+	file_state->file.unref();
+
+	if (FileAccess::exists(file_state->base_path)) {
+		if (file_state->max_files > 1) {
+			String timestamp =
+				Time::get_datetime_string_from_system().replace_char(':', '.');
+			String backup_name = file_state->base_path.get_basename() + timestamp;
+			if (!file_state->base_path.get_extension().is_empty()) {
+				backup_name += "." + file_state->base_path.get_extension();
+			}
+
+			Ref<DirAccess> da = DirAccess::open(file_state->base_path.get_base_dir());
+			if (da.is_valid()) {
+				da->copy(file_state->base_path, backup_name);
+			}
+			clear_old_backups();
+		}
+	}
+	else {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_USERDATA);
+		if (da.is_valid()) {
+			da->make_dir_recursive(file_state->base_path.get_base_dir());
+		}
+	}
+
+	file_state->file = FileAccess::open(file_state->base_path, FileAccess::WRITE);
+}
+
+Logger::Logger(const String& p_base_path, int p_max_files)
+	: kind(KIND_ROTATED_FILE)
+{
+	file_state = memnew(RotatedFileState);
+	file_state->base_path = p_base_path.simplify_path();
+	file_state->max_files = p_max_files > 0 ? p_max_files : 1;
+	rotate_file();
+
+#ifdef MODULE_REGEX_ENABLED
+	file_state->strip_ansi_regex.instantiate();
+	file_state->strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
+#endif // MODULE_REGEX_ENABLED
+}
+
+Logger::Logger(const Vector<Logger*>& p_loggers)
+	: kind(KIND_COMPOSITE), loggers(p_loggers)
+{
+}
+
+#if defined(UNIX_ENABLED)
+#include <syslog.h>
+#endif
+#if defined(ANDROID_ENABLED)
+#include <android/log.h>
+#endif
+#if defined(__APPLE__)
+#include <os/log.h>
+Logger::Logger(const char* p_subsystem) :
+	kind(KIND_BACKEND),
+	backend(BACKEND_OS_LOG),
+	os_log_handle((void*)os_log_create(p_subsystem ? p_subsystem : "org.voltaire.engine", "engine"))
+{
+}
+#endif
+
+void Logger::logv(const char* p_format, va_list p_list, bool p_err)
+{
+	if (!should_log(p_err)) {
+		return;
+	}
+
+	if (kind == KIND_COMPOSITE) {
+		for (int i = 0; i < loggers.size(); ++i) {
+			va_list list_copy;
+			va_copy(list_copy, p_list);
+			loggers[i]->logv(p_format, list_copy, p_err);
+			va_end(list_copy);
+		}
+		return;
+	}
+
+	if (kind == KIND_ROTATED_FILE) {
+		if (file_state && file_state->file.is_valid()) {
+			const int static_buf_size = 512;
+			char static_buf[static_buf_size];
+			char* buf = static_buf;
+			va_list list_copy;
+			va_copy(list_copy, p_list);
+			int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+			if (len >= static_buf_size) {
+				buf = (char*)Memory::alloc_static(len + 1);
+				vsnprintf(buf, len + 1, p_format, list_copy);
+			}
+			va_end(list_copy);
+
+#ifdef MODULE_REGEX_ENABLED
+			file_state->file->store_string(file_state->strip_ansi_regex->sub(String::utf8(buf), "", true));
+#else
+			file_state->file->store_buffer((uint8_t*)buf, len);
+#endif // MODULE_REGEX_ENABLED
+
+			if (len >= static_buf_size) {
+				Memory::free_static(buf);
+			}
+
+			if (p_err || _flush_stdout_on_print) {
+				file_state->file->flush();
+			}
+		}
+		return;
+	}
+
+#if defined(UNIX_ENABLED)
+	if (backend == BACKEND_SYSLOG) {
+		vsyslog(p_err ? LOG_ERR : LOG_INFO, p_format, p_list);
+		return;
+	}
+#endif
+#if defined(ANDROID_ENABLED)
+	if (backend == BACKEND_ANDROID) {
+		__android_log_vprint(p_err ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "voltaire", p_format, p_list);
+		return;
+	}
+#endif
+#if defined(__APPLE__)
+	if (backend == BACKEND_OS_LOG) {
+		char static_buf[1024];
+		char* buf = static_buf;
+		va_list list_copy;
+		va_copy(list_copy, p_list);
+		int len = vsnprintf(buf, sizeof(static_buf), p_format, p_list);
+		if (len >= (int)sizeof(static_buf)) {
+			buf = (char*)Memory::alloc_static(len + 1);
+			vsnprintf(buf, len + 1, p_format, list_copy);
+		}
+		va_end(list_copy);
+		os_log_with_type((os_log_t)os_log_handle, p_err ? OS_LOG_TYPE_ERROR : OS_LOG_TYPE_INFO, "%{public}s", buf);
+		if (len >= (int)sizeof(static_buf)) {
+			Memory::free_static(buf);
+		}
+		return;
+	}
+#endif
+#if defined(WINDOWS_ENABLED)
+	if (backend == BACKEND_WINDOWS_TERMINAL) {
+		const unsigned int BUFFER_SIZE = 16384;
+		char buf[BUFFER_SIZE + 1];
+		int len = vsnprintf(buf, BUFFER_SIZE, p_format, p_list);
+		if (len > 0) {
+			fflush(stdout);
+			DWORD written = 0;
+			HANDLE h = p_err ? GetStdHandle(STD_ERROR_HANDLE) : GetStdHandle(STD_OUTPUT_HANDLE);
+			WriteFile(h, buf, MIN((unsigned int)len, BUFFER_SIZE), &written, nullptr);
+#ifdef DEBUG_ENABLED
+			FlushFileBuffers(h);
+#endif
+		}
+		return;
+	}
+#endif
+
+	if (p_err) {
+		vfprintf(stderr, p_format, p_list);
+	}
+	else {
+		vprintf(p_format, p_list);
+		if (_flush_stdout_on_print) {
+			fflush(stdout);
+		}
+	}
+}
+
+void Logger::add_logger(Logger* p_logger)
+{
+	loggers.push_back(p_logger);
+}
+
+Logger::~Logger()
+{
+	if (file_state) {
+		memdelete(file_state);
+		file_state = nullptr;
+	}
+	for (int i = 0; i < loggers.size(); ++i) {
+		memdelete(loggers[i]);
+	}
+}
+#ifdef sprintf
+#undef sprintf
+#endif
 

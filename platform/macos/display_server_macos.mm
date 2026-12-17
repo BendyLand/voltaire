@@ -37,17 +37,16 @@
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
-#include "core/object/callable_mp.h"
+#include "platform/macos_apple_drivers.hh"
+#include "main/main_runtime.hh"
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
-#include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
 
 #ifdef TOOLS_ENABLED
 #import "servers/display/display_server.hh"
 
-#import "editor/embedded_process_macos.h"
 #endif
 
 // Rendering drivers - include after general Godot deps as they imply system includes
@@ -4828,7 +4827,6 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 
 
 #include "core/os/os.hh"
-#include "core/profiling/profiling.h"
 #include "servers/display/display_server.hh"
 
 @implementation GodotContentLayerDelegate

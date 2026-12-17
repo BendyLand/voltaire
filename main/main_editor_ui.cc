@@ -53,7 +53,14 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/gles3/gles3_rasterizer.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
+#include "drivers/metal/rendering_metal.hh"
+#include "drivers/vulkan/rendering_context_vulkan.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 #include "scene/main/scene_tree.hh"
+#include "main/main_runtime.hh"
+#include "main/editor_system.hh"
 
 extern bool s_quit_requested;
 

@@ -29,12 +29,11 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
-
+#pragma once
 #ifndef SERVERS_RENDERING_RD_STORAGE_H
 #define SERVERS_RENDERING_RD_STORAGE_H
+
+#include "servers/rendering/rendering_shader_canvas.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
 class RasterizerSceneDummy final : public RendererSceneRender
@@ -261,9 +260,7 @@ public:
 
 using RDummy = RasterizerDummy;
 
-#include "core/io/net_socket.hh"
 
-#include "core/io/ip.hh"
 #ifndef MAIN_SPLASH_GEN_H
 #define MAIN_SPLASH_GEN_H
 #define _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
@@ -275,10 +272,6 @@ using RDummy = RasterizerDummy;
 #undef MAIN_SPLASH_GEN_H
 #undef _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
 #endif
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
 
 template <bool SortByWidth>
 struct RendererAtlasSortItemT
@@ -940,7 +933,6 @@ public:
 
 } // namespace RendererRD
 
-#include "core/io/ip.hh"
 
 struct Projection;
 
@@ -1583,16 +1575,8 @@ public:
 
 } // namespace RendererRD
 
-#include "core/string/ustring.hh"
 
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
 
-#include "core/os/mutex.hh"
-#include "core/io/ip.hh"
-#include "core/templates/rb_set.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
 
 namespace FramebufferCacheRD
 {
@@ -3330,9 +3314,7 @@ public:
 
 } // namespace RendererRD
 
-#include "core/io/ip.hh"
 
-#include "core/io/ip.hh"
 
 class RenderSceneBuffersRD;
 
@@ -3637,7 +3619,6 @@ public:
 
 } // namespace RendererRD
 
-#include "core/io/ip.hh"
 
 #define RB_LUMINANCE_BUFFERS SNAME("luminance_buffers")
 
@@ -3964,6 +3945,5 @@ public:
 
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include "servers/rendering/rendering_rd_scene.hh"
 
 #endif // SERVERS_RENDERING_RD_STORAGE_H

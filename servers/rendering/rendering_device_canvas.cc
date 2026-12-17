@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 
 // ---------------------------------------------------------------------------
@@ -2702,17 +2701,13 @@ RenderingShaderContainer::~RenderingShaderContainer() {}
 Ref<RenderingShaderContainer> RenderingShaderContainerFormat::create_container() const
 {
 #if defined(D3D12_ENABLED)
-	if (backend == BACKEND_D3D12) {
-		return memnew(RenderingShaderContainerD3D12(lib_d3d12));
+	if (backend == BACKEND_D3D12 && create_d3d12_container != nullptr) {
+		return create_d3d12_container(lib_d3d12);
 	}
 #endif
 #if defined(METAL_ENABLED)
-	if (backend == BACKEND_METAL) {
-		Ref<RenderingShaderContainerMetal> result;
-		result.instantiate();
-		result->set_export_mode(export_mode);
-		result->set_device_profile(static_cast<const MetalDeviceProfile*>(device_profile));
-		return result;
+	if (backend == BACKEND_METAL && create_metal_container != nullptr) {
+		return create_metal_container(export_mode, device_profile);
 	}
 #endif
 	return memnew(RenderingShaderContainer(debug_info_enabled));

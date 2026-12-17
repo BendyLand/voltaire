@@ -35,6 +35,8 @@
 #ifdef COREAUDIO_ENABLED
 
 #include "core/os/os.hh"
+#include "servers/display/display_server.hh"
+#include "drivers/unix_and_audio_drivers.hh"
 #include "core/io/ip.hh"
 #include "core/os/os.hh"
 

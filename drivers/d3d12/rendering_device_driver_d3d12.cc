@@ -31,9 +31,11 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 // ---------------------------------------------------------------------------
 // NIR / DXIL Compiler Headers
@@ -6364,6 +6366,7 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
 // D3D12 Hooks
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 void D3D12Hooks::reset()
 {
@@ -6383,6 +6386,7 @@ void D3D12Hooks::reset()
 // https://github.com/microsoft/hlsl-specs/blob/main/proposals/infra/INF-0004-validator-hashing.md
 
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 #include <memory.h>
 
@@ -6564,6 +6568,7 @@ void compute_dxil_hash(const BYTE *pData, UINT byteCount, BYTE *pOutHash) {
 // RenderingContextDriverD3D12
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
@@ -6929,9 +6934,11 @@ bool RenderingContextDriverD3D12::get_tearing_supported() const {
 // RenderingShaderContainerD3D12
 // ---------------------------------------------------------------------------
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 #include "core/string/ustring.hh"
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 
 #include <wrl/client.h>
@@ -7883,10 +7890,12 @@ RenderingShaderContainerD3D12::ShaderReflectionD3D12 RenderingShaderContainerD3D
 
 #define WANT_OPENXR_PLATFORM_INC
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 #ifdef D3D12_ENABLED
 
 #include "servers/display/display_server.hh"
+#include "drivers/d3d12/rendering_d3d12.hh"
 
 void OpenXRD3D12Extension::initialize()
 {

@@ -42,9 +42,10 @@
 #include "core/os/os.hh"
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
-#include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
 #include "servers/display/display_server.hh"
+#include "platform/macos_apple_drivers.hh"
+#include "main/main_runtime.hh"
 
 #ifdef SDL_ENABLED
 #include "core/os/os.hh"
@@ -1415,7 +1416,6 @@ void MIDIDriverCoreMidi::close() {
 #import "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
-#include "core/object/script_language.h"
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
@@ -2382,7 +2382,6 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
-#include "core/object/callable_mp.h"
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
@@ -2390,7 +2389,6 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 #ifdef TOOLS_ENABLED
 #import "servers/display/display_server.hh"
 
-#import "editor/embedded_process_macos.h"
 #endif
 
 // Rendering drivers - include after general Godot deps as they imply system includes
@@ -3280,7 +3278,6 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 // NativeMenuMacOS
 // ---------------------------------------------------------------------------
 
-#include "core/object/callable_mp.h"
 #include "servers/display/display_server.hh"
 
 void NativeMenuMacOS::_register_system_menus(NSMenu *p_main_menu, NSMenu *p_application_menu, NSMenu *p_window_menu, NSMenu *p_help_menu, NSMenu *p_dock_menu) {
@@ -5895,7 +5892,6 @@ Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state,
 // EmbeddedDebugger (macOS)
 // ---------------------------------------------------------------------------
 
-#include "core/debugger/engine_debugger.h"
 #include "core/os/os.hh"
 
 void EmbeddedDebugger::initialize(DisplayServerMacOSEmbedded* p_ds)

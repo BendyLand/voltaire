@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 #ifndef PHYSICS_3D_DISABLED
 #include "core/version_generated.gen.h"

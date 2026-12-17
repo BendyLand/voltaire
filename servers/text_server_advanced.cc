@@ -53,7 +53,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
 // TextServerManager & Glyph

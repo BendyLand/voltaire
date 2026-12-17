@@ -92,6 +92,7 @@ namespace Engine
 	inline int server_syncs = 0;
 	inline bool frame_server_synced = false;
 	inline bool freeze_time_scale = false;
+	inline void (*max_fps_changed_callback)(int) = nullptr;
 	void _update_time_scale();
 	void set_physics_ticks_per_second(int p_ips);
 	int get_physics_ticks_per_second();
@@ -3242,4 +3243,18 @@ public:
 	RegEx(const String& p_pattern);
 	~RegEx();
 };
+
+#ifndef MODULE_INITIALIZATION_LEVEL_DEFINED
+#define MODULE_INITIALIZATION_LEVEL_DEFINED
+enum ModuleInitializationLevel {
+	MODULE_INITIALIZATION_LEVEL_CORE = 0,
+	MODULE_INITIALIZATION_LEVEL_SERVERS = 1,
+	MODULE_INITIALIZATION_LEVEL_SCENE = 2,
+	MODULE_INITIALIZATION_LEVEL_EDITOR = 3
+};
+
+void initialize_modules(ModuleInitializationLevel p_level);
+void uninitialize_modules(ModuleInitializationLevel p_level);
+#endif // MODULE_INITIALIZATION_LEVEL_DEFINED
+
 

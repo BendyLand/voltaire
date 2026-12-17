@@ -47,6 +47,8 @@
 
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
+#include "platform/linuxbsd/linuxbsd_display_drivers.hh"
+#include "main/main_runtime.hh"
 
 #ifdef RD_ENABLED
 #ifdef VULKAN_ENABLED

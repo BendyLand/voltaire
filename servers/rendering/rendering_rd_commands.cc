@@ -54,7 +54,6 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 #define FORCE_SEPARATE_PRESENT_QUEUE 0
 #define PRINT_FRAMEBUFFER_FORMAT 0
@@ -3371,6 +3370,7 @@ Error RenderingDevice::initialize(
 		data = memnew(Data);
 		data->render_thread_id = Thread::get_caller_id();
 	}
+	Engine::max_fps_changed_callback = &RenderingDevice::_set_max_fps;
 
 	data->context = p_context;
 	data->driver = data->context->driver_create();
@@ -3474,6 +3474,9 @@ void RenderingDevice::finalize()
 {
 	if (data == nullptr) {
 		return;
+	}
+	if (Engine::max_fps_changed_callback == &RenderingDevice::_set_max_fps) {
+		Engine::max_fps_changed_callback = nullptr;
 	}
 
 	if (!data->frames.is_empty()) {

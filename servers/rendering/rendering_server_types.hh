@@ -29,184 +29,12 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SERVERS_DISPLAY_SERVER_H
-#include "servers/display/display_server.hh"
-#endif
-
+#pragma once
 #ifndef SERVERS_RENDERING_SERVER_TYPES_H
 #define SERVERS_RENDERING_SERVER_TYPES_H
 
-class Font;
-class Node;
-class StyleBox;
-class Texture2D;
-class ThemeContext;
+#include "servers/audio_server_enums.hh"
 
-namespace ThemeDB
-{
-	typedef void (*ThemeItemSetter)(Node*, const String&, const String&);
-
-	// Binding descriptor mapping a Control property to a Theme item and setter callback.
-	struct ThemeItemBind
-	{
-		Theme::DataType data_type = (Theme::DataType)0;
-		String class_name;
-		String item_name;
-		String type_name;
-		bool external = false;
-		ThemeItemSetter setter = nullptr;
-	};
-
-	struct Data
-	{
-		Ref<Theme> default_theme;
-		Ref<Theme> project_theme;
-
-		float fallback_base_scale = 1.0f;
-		Ref<Font> fallback_font;
-		int fallback_font_size = 16;
-		Ref<Texture2D> fallback_icon;
-		Ref<StyleBox> fallback_stylebox;
-
-		ThemeContext* default_theme_context = nullptr;
-		HashMap<Node*, ThemeContext*> theme_contexts;
-
-		HashMap<String, HashMap<String, ThemeItemBind>> theme_item_binds;
-		HashMap<String, List<ThemeItemBind>> theme_item_binds_list;
-	};
-
-	inline Data* data = nullptr;
-
-	void _propagate_theme_context(Node* p_from_node, ThemeContext* p_context);
-	void _init_default_theme_context();
-	void _finalize_theme_contexts();
-	void _sort_theme_items();
-
-	void initialize();
-	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
-
-	void initialize_theme();
-	void initialize_theme_noproject();
-	void finalize_theme();
-
-	void set_default_theme(const Ref<Theme>& p_default);
-	Ref<Theme> get_default_theme();
-
-	void set_project_theme(const Ref<Theme>& p_project_default);
-	Ref<Theme> get_project_theme();
-
-	void set_fallback_base_scale(float p_base_scale);
-	float get_fallback_base_scale();
-
-	void set_fallback_font(const Ref<Font>& p_font);
-	Ref<Font> get_fallback_font();
-
-	void set_fallback_font_size(int p_font_size);
-	int get_fallback_font_size();
-
-	void set_fallback_icon(const Ref<Texture2D>& p_icon);
-	Ref<Texture2D> get_fallback_icon();
-
-	void set_fallback_stylebox(const Ref<StyleBox>& p_stylebox);
-	Ref<StyleBox> get_fallback_stylebox();
-
-	void get_native_type_dependencies(const String& p_base_type, Vector<String>& r_result);
-
-	ThemeContext* create_theme_context(Node* p_node, Vector<Ref<Theme>>& p_themes);
-	void destroy_theme_context(Node* p_node);
-
-	ThemeContext* get_theme_context(Node* p_node);
-	ThemeContext* get_default_theme_context();
-	ThemeContext* get_nearest_theme_context(Node* p_for_node);
-
-	void bind_class_item(Theme::DataType p_data_type, const String& p_class_name,
-		const String& p_prop_name, const String& p_item_name, ThemeItemSetter p_setter);
-	void bind_class_external_item(Theme::DataType p_data_type, const String& p_class_name,
-		const String& p_prop_name, const String& p_item_name, const String& p_type_name,
-		ThemeItemSetter p_setter);
-	void update_class_instance_items(Node* p_instance);
-
-	void get_class_items(const String& p_class_name, List<ThemeItemBind>* r_list,
-		bool p_include_inherited = false, Theme::DataType p_filter_type = Theme::DATA_TYPE_MAX);
-} // namespace ThemeDB
-
-class ThemeContext
-{
-public:
-
-	Node* node = nullptr;
-	ThemeContext* parent = nullptr;
-
-	// Themes are stacked in the order of relevance, for easy iteration.
-	// This means that the first theme is the one you should check first,
-	// and the last theme is the fallback theme where every lookup ends.
-	Vector<Ref<Theme>> themes;
-
-	void _emit_changed();
-
-public:
-	void set_themes(Vector<Ref<Theme>>& p_themes);
-	const Vector<Ref<Theme>> get_themes() const;
-	Ref<Theme> get_fallback_theme() const;
-};
-
-class Control;
-class Node;
-class ThemeContext;
-
-class ThemeOwner
-{
-	Node* holder = nullptr;
-
-	Node* owner_node = nullptr;
-	ThemeContext* owner_context = nullptr;
-
-	void _owner_context_changed();
-	ThemeContext* _get_active_owner_context() const;
-
-	Node* _get_next_owner_node(Node* p_from_node) const;
-	Ref<Theme> _get_owner_node_theme(Node* p_owner_node) const;
-
-public:
-	// Theme owner node.
-	void set_owner_node(Node* p_node);
-
-	Node* get_owner_node() const { return owner_node; }
-
-	bool has_owner_node() const { return owner_node != nullptr; }
-
-	void set_owner_context(ThemeContext* p_context, bool p_propagate = true);
-
-	// Theme propagation.
-
-	void assign_theme_on_parented(Node* p_for_node);
-	void clear_theme_on_unparented(Node* p_for_node);
-	void propagate_theme_changed(Node* p_to_node, Node* p_owner_node, bool p_notify, bool p_assign);
-
-	// Theme lookup.
-
-	void get_theme_type_dependencies(
-		const Node* p_for_node, const String& p_theme_type, Vector<String>& r_result) const;
-
-	bool has_theme_item_in_types(Theme::DataType p_data_type, const String& p_name,
-		const Vector<String>& p_theme_types);
-
-	float get_theme_default_base_scale();
-	Ref<Font> get_theme_default_font();
-	int get_theme_default_font_size();
-
-	ThemeOwner(Node* p_holder) { holder = p_holder; }
-};
-
-#include "core/io/net_socket.hh"
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
 
 namespace RendererFog
 {
@@ -240,8 +68,6 @@ namespace RendererFog
 		fog_volume_get_shape = T::fog_volume_get_shape;
 	}
 } // namespace RendererFog
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
 
 namespace RendererGI
 {
@@ -330,17 +156,8 @@ namespace RendererGI
 	}
 } // namespace RendererGI
 
-#include "core/io/net_socket.hh"
 
-#include "core/os/condition_variable.hh"
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
-#include "core/templates/rb_set.hh"
-#include "core/io/ip.hh"
 
-#include "core/io/ip.hh"
-#include "core/typedefs.hh"
 
 #define STEPIFY(m_number, m_alignment)                                         \
     ((((m_number) + ((m_alignment)-1)) / (m_alignment)) * (m_alignment))
@@ -1519,10 +1336,7 @@ Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_sta
 //   There's no backwards communication from the driver to query data from RenderingDevice.
 // ---------------------------------------------------------------------------
 
-#include "core/io/ip.hh"
 #include <cstdint>
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
 
 class RenderingDeviceDriver;
 
@@ -2454,7 +2268,6 @@ public:
 
 using RDD = RenderingDeviceDriver;
 
-#include "core/io/ip.hh"
 
 struct SpvReflectShaderModule;
 struct SpvReflectDescriptorBinding;
@@ -2787,6 +2600,9 @@ private:
 	const void* device_profile = nullptr;
 
 public:
+	static inline Ref<RenderingShaderContainer> (*create_d3d12_container)(void* p_lib_d3d12) = nullptr;
+	static inline Ref<RenderingShaderContainer> (*create_metal_container)(bool p_export_mode, const void* p_device_profile) = nullptr;
+
 	Ref<RenderingShaderContainer> create_container() const;
 	RDC::ShaderLanguageVersion get_shader_language_version() const
 	{
@@ -2814,7 +2630,6 @@ public:
 };
 
 #ifdef DEV_ENABLED
-#include "core/io/ip.hh"
 #endif
 
 // Buffer barriers have not shown any significant improvement or shown to be
@@ -4575,7 +4390,6 @@ public:
 
 using RD = RenderingDevice;
 
-#include "core/typedefs.hh"
 
 namespace Utils
 {
@@ -4586,6 +4400,5 @@ namespace Utils
 
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include "servers/rendering/rendering_storage_types.hh"
 
 #endif // SERVERS_RENDERING_SERVER_TYPES_H

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_2d_3d.hh                                                  */
+/*  physics_backends_2d_3d.hh                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -29,24 +29,13 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef SCENE_TREE_H
-#include "scene/main/scene_tree.hh"
-#endif
+#pragma once
+#ifndef SERVERS_PHYSICS_BACKENDS_2D_3D_HH
+#define SERVERS_PHYSICS_BACKENDS_2D_3D_HH
 
-#ifndef SCENE_NODES_2D_3D_H
-#define SCENE_NODES_2D_3D_H
+#include "servers/xr_camera_physics_servers.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
-#include "core/io/ip.hh"
-#include "core/io/ip.hh"
-#include "core/templates/list.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
-#include "core/typedefs.hh"
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
 
 class GodotCollisionObject2D;
 
@@ -1308,8 +1297,6 @@ using GodotJoint2D = GodotConstraint2D;
 // to a simpler tree.
 // Note that MAX_CHILDREN should be fixed at 2 for now.
 
-#include "core/io/ip.hh"
-#include "core/io/ip.hh"
 
 #include <cfloat> // FLT_MAX
 
@@ -1562,8 +1549,6 @@ struct BVH_ABB {
 	}
 };
 
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
 
 #define BVHABB_CLASS BVH_ABB<BOUNDS, POINT>
 
@@ -1949,7 +1934,6 @@ private:
 
 #undef VERBOSE_PRINT
 
-#include "core/os/mutex.hh"
 
 #include <climits> // INT_MAX
 
@@ -2683,10 +2667,6 @@ private:
 
 #undef BVHTREE_CLASS
 
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/string/ustring.hh"
-#include "core/typedefs.hh"
 
 class GodotConstraint2D;
 
@@ -3159,895 +3139,637 @@ public:
 };
 #endif // !VOLTAIRE_GAME_MODULE
 
-#include "core/io/ip.hh"
-#include "core/math/vector2.hh"
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "core/math/vector2.hh"
-#include "core/io/ip.hh"
-#include "core/string/ustring.hh"
-#include "core/io/ip.hh"
-#include "core/io/ip.hh"
-#include "core/os/mutex.hh"
+#ifndef VOLTAIRE_GAME_MODULE
 
-class NavigationMeshSourceGeometryData2D : public Resource
+class JoltArea3D;
+class JoltBody3D;
+class JoltJobSystem;
+class JoltJoint3D;
+class JoltShape3D;
+class JoltSoftBody3D;
+class JoltSpace3D;
+class JoltTempAllocator;
+
+class JoltPhysicsServer3D final
 {
-public:
-	RWLock geometry_rwlock;
+	mutable RID_PtrOwner<JoltSpace3D, true> space_owner;
+	mutable RID_PtrOwner<JoltArea3D, true> area_owner;
+	mutable RID_PtrOwner<JoltBody3D, true> body_owner{65536, 1048576};
+	mutable RID_PtrOwner<JoltSoftBody3D, true> soft_body_owner;
+	mutable RID_PtrOwner<JoltShape3D, true> shape_owner;
+	mutable RID_PtrOwner<JoltJoint3D, true> joint_owner;
 
-	Vector<Vector<Vector2>> traversable_outlines;
-	Vector<Vector<Vector2>> obstruction_outlines;
+	HashSet<JoltSpace3D*> active_spaces;
 
-	Rect2 bounds;
-	bool bounds_dirty = true;
+	JoltJobSystem* job_system = nullptr;
+	JoltTempAllocator* temp_allocator = nullptr;
 
-	using ProjectedObstruction = Pair<Pair<Vector<float>, bool>, Pair<float, float>>;
-
-	Vector<ProjectedObstruction> _projected_obstructions;
-
-	void _set_traversable_outlines(const Vector<Vector<Vector2>>& p_traversable_outlines);
-	const Vector<Vector<Vector2>>& _get_traversable_outlines() const;
-
-	void _set_obstruction_outlines(const Vector<Vector<Vector2>>& p_obstruction_outlines);
-	const Vector<Vector<Vector2>>& _get_obstruction_outlines() const;
-
-	void _add_traversable_outline(const Vector<Vector2>& p_shape_outline);
-	void _add_obstruction_outline(const Vector<Vector2>& p_shape_outline);
-
-	// kept root node transform here on the geometry data
-	// if we add this transform to all exposed functions we need to break comp on all functions
-	// later when navmesh changes from global transform to relative to navregion but if it stays
-	// here we can just remove it and change the internal functions only
-	Transform2D root_node_transform;
-
-	void add_traversable_outline(const PackedVector2Array& p_shape_outline);
-	void add_obstruction_outline(const PackedVector2Array& p_shape_outline);
-
-	bool has_data();
-	void clear();
-	void clear_projected_obstructions();
-
-	void add_projected_obstruction(const Vector<Vector2>& p_vertices, bool p_carve);
-	Vector<ProjectedObstruction> _get_projected_obstructions() const;
-
-	void merge(const Ref<NavigationMeshSourceGeometryData2D>& p_other_geometry);
-
-	void set_data(const Vector<Vector<Vector2>>& p_traversable_outlines,
-		const Vector<Vector<Vector2>>& p_obstruction_outlines,
-		Vector<ProjectedObstruction>& p_projected_obstructions);
-	void get_data(Vector<Vector<Vector2>>& r_traversable_outlines,
-		Vector<Vector<Vector2>>& r_obstruction_outlines,
-		Vector<ProjectedObstruction>& r_projected_obstructions);
-
-	Rect2 get_bounds();
-
-	~NavigationMeshSourceGeometryData2D() { clear(); }
-};
-
-class NavigationPolygon : public Resource
-{
-	RWLock rwlock;
-
-	Vector<Vector2> vertices;
-	Vector<Vector<int>> polygons;
-	Vector<Vector<Vector2>> outlines;
-
-	mutable Rect2 item_rect;
-	mutable bool rect_cache_dirty = true;
-
-	Mutex navigation_mesh_generation;
-	// Navigation mesh
-	Ref<NavigationMesh> navigation_mesh;
-
-	real_t cell_size = 1.0f;
-	real_t border_size = 0.0f;
-
-	Rect2 baking_rect;
-	Vector2 baking_rect_offset;
-
-protected:
+	bool on_separate_thread = false;
+	bool active = true;
+	bool flushing_queries = false;
+	bool doing_sync = false;
 
 public:
-	NavigationPolygon();
-
-#ifdef DEBUG_ENABLED
-	Rect2 _edit_get_rect() const;
-	bool _edit_is_selected_on_click(const Point2& p_point, double p_tolerance) const;
-#endif // DEBUG_ENABLED
-
-	enum SamplePartitionType
+	enum HingeJointParamJolt
 	{
-		SAMPLE_PARTITION_CONVEX_PARTITION = 0,
-		SAMPLE_PARTITION_TRIANGULATE,
-		SAMPLE_PARTITION_MAX
+		HINGE_JOINT_LIMIT_SPRING_FREQUENCY = 100,
+		HINGE_JOINT_LIMIT_SPRING_DAMPING,
+		HINGE_JOINT_MOTOR_MAX_TORQUE,
 	};
 
-	enum ParsedGeometryType
+	enum HingeJointFlagJolt
 	{
-		PARSED_GEOMETRY_MESH_INSTANCES = 0,
-		PARSED_GEOMETRY_STATIC_COLLIDERS,
-		PARSED_GEOMETRY_BOTH,
-		PARSED_GEOMETRY_MAX
+		HINGE_JOINT_FLAG_USE_LIMIT_SPRING = 100,
 	};
 
-	enum SourceGeometryMode
+	enum SliderJointParamJolt
 	{
-		SOURCE_GEOMETRY_ROOT_NODE_CHILDREN = 0,
-		SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN,
-		SOURCE_GEOMETRY_GROUPS_EXPLICIT,
-		SOURCE_GEOMETRY_MAX
+		SLIDER_JOINT_LIMIT_SPRING_FREQUENCY = 100,
+		SLIDER_JOINT_LIMIT_SPRING_DAMPING,
+		SLIDER_JOINT_MOTOR_TARGET_VELOCITY,
+		SLIDER_JOINT_MOTOR_MAX_FORCE,
 	};
 
-	real_t agent_radius = 10.0f;
+	enum SliderJointFlagJolt
+	{
+		SLIDER_JOINT_FLAG_USE_LIMIT = 100,
+		SLIDER_JOINT_FLAG_USE_LIMIT_SPRING,
+		SLIDER_JOINT_FLAG_ENABLE_MOTOR,
+	};
 
-	SamplePartitionType partition_type = SAMPLE_PARTITION_CONVEX_PARTITION;
-	ParsedGeometryType parsed_geometry_type = PARSED_GEOMETRY_BOTH;
-	uint32_t parsed_collision_mask = 0xFFFFFFFF;
+	enum ConeTwistJointParamJolt
+	{
+		CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Y = 100,
+		CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Z,
+		CONE_TWIST_JOINT_TWIST_MOTOR_TARGET_VELOCITY,
+		CONE_TWIST_JOINT_SWING_MOTOR_MAX_TORQUE,
+		CONE_TWIST_JOINT_TWIST_MOTOR_MAX_TORQUE,
+	};
 
-	SourceGeometryMode source_geometry_mode = SOURCE_GEOMETRY_ROOT_NODE_CHILDREN;
-	String source_geometry_group_name = "navigation_polygon_source_geometry_group";
+	enum ConeTwistJointFlagJolt
+	{
+		CONE_TWIST_JOINT_FLAG_USE_SWING_LIMIT = 100,
+		CONE_TWIST_JOINT_FLAG_USE_TWIST_LIMIT,
+		CONE_TWIST_JOINT_FLAG_ENABLE_SWING_MOTOR,
+		CONE_TWIST_JOINT_FLAG_ENABLE_TWIST_MOTOR,
+	};
 
-	void set_vertices(const Vector<Vector2>& p_vertices);
-	const Vector<Vector2>& get_vertices() const _LIFETIME_BOUND_;
+	enum G6DOFJointAxisParamJolt
+	{
+		G6DOF_JOINT_LINEAR_SPRING_FREQUENCY = 100,
+		G6DOF_JOINT_LINEAR_LIMIT_SPRING_FREQUENCY,
+		G6DOF_JOINT_LINEAR_LIMIT_SPRING_DAMPING,
+		G6DOF_JOINT_ANGULAR_SPRING_FREQUENCY,
+	};
 
-	void add_polygon(const Vector<int>& p_polygon);
-	int get_polygon_count() const;
+	enum G6DOFJointAxisFlagJolt
+	{
+		G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT_SPRING = 100,
+		G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING_FREQUENCY,
+		G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING_FREQUENCY,
+	};
 
-	void add_outline(const Vector<Vector2>& p_outline);
-	void add_outline_at_index(const Vector<Vector2>& p_outline, int p_index);
-	void set_outline(int p_idx, const Vector<Vector2>& p_outline);
-	Vector<Vector2> get_outline(int p_idx) const;
-	void remove_outline(int p_idx);
-	int get_outline_count() const;
-	void set_outlines(const Vector<Vector<Vector2>>& p_outlines);
-	Vector<Vector<Vector2>> get_outlines() const;
+public:
+	explicit JoltPhysicsServer3D(bool p_on_separate_thread);
+	~JoltPhysicsServer3D();
 
-	void clear_outlines();
+	RID shape_create(PS3DE::ShapeType p_shape);
+
+	RID world_boundary_shape_create();
+	RID separation_ray_shape_create();
+	RID sphere_shape_create();
+	RID box_shape_create();
+	RID capsule_shape_create();
+	RID cylinder_shape_create();
+	RID convex_polygon_shape_create();
+	RID concave_polygon_shape_create();
+	RID heightmap_shape_create();
+	RID custom_shape_create();
+
+	void shape_set_custom_solver_bias(RID p_shape, real_t p_bias);
+
+	void shape_set_margin(RID p_shape, real_t p_margin);
+	real_t shape_get_margin(RID p_shape) const;
+
+	PS3DE::ShapeType shape_get_type(RID p_shape) const;
+
+	real_t shape_get_custom_solver_bias(RID p_shape) const;
+
+	RID space_create();
+
+	void space_set_active(RID p_space, bool p_active);
+	bool space_is_active(RID p_space) const;
+
+	void space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value);
+	real_t space_get_param(RID p_space, PS3DE::SpaceParameter p_param) const;
+
+	PhysicsDirectSpaceState3D* space_get_direct_state(RID p_space);
+
+	void space_set_debug_contacts(RID p_space, int p_max_contacts);
+	PackedVector3Array space_get_contacts(RID p_space) const;
+	int space_get_contact_count(RID p_space) const;
+
+	RID area_create();
+
+	void area_set_space(RID p_area, RID p_space);
+	RID area_get_space(RID p_area) const;
+
+	void area_add_shape(RID p_area, RID p_shape,
+		const Transform3D& p_transform = Transform3D(), bool p_disabled = false);
+
+	void area_set_shape(RID p_area, int p_shape_idx, RID p_shape);
+	RID area_get_shape(RID p_area, int p_shape_idx) const;
+
+	void area_set_shape_transform(RID p_area, int p_shape_idx, const Transform3D& p_transform);
+	Transform3D area_get_shape_transform(RID p_area, int p_shape_idx) const;
+
+	void area_set_shape_disabled(RID p_area, int p_shape_idx, bool p_disabled);
+
+	int area_get_shape_count(RID p_area) const;
+
+	void area_remove_shape(RID p_area, int p_shape_idx);
+	void area_clear_shapes(RID p_area);
+
+	void area_set_transform(RID p_area, const Transform3D& p_transform);
+	Transform3D area_get_transform(RID p_area) const;
+
+	void area_set_collision_layer(RID p_area, uint32_t p_layer);
+	uint32_t area_get_collision_layer(RID p_area) const;
+
+	void area_set_collision_mask(RID p_area, uint32_t p_mask);
+	uint32_t area_get_collision_mask(RID p_area) const;
+
+	void area_set_monitorable(RID p_area, bool p_monitorable);
+
+	void area_set_ray_pickable(RID p_area, bool p_enable);
+
+	RID body_create();
+
+	void body_set_space(RID p_body, RID p_space);
+	RID body_get_space(RID p_body) const;
+
+	void body_set_mode(RID p_body, PS3DE::BodyMode p_mode);
+	PS3DE::BodyMode body_get_mode(RID p_body) const;
+
+	void body_add_shape(RID p_body, RID p_shape,
+		const Transform3D& p_transform = Transform3D(), bool p_disabled = false);
+
+	void body_set_shape(RID p_body, int p_shape_idx, RID p_shape);
+	RID body_get_shape(RID p_body, int p_shape_idx) const;
+
+	void body_set_shape_transform(RID p_body, int p_shape_idx, const Transform3D& p_transform);
+	Transform3D body_get_shape_transform(RID p_body, int p_shape_idx) const;
+
+	void body_set_shape_disabled(RID p_body, int p_shape_idx, bool p_disabled);
+
+	int body_get_shape_count(RID p_body) const;
+
+	void body_remove_shape(RID p_body, int p_shape_idx);
+	void body_clear_shapes(RID p_body);
+
+	void body_set_enable_continuous_collision_detection(RID p_body, bool p_enable);
+	bool body_is_continuous_collision_detection_enabled(RID p_body) const;
+
+	void body_set_collision_layer(RID p_body, uint32_t p_layer);
+	uint32_t body_get_collision_layer(RID p_body) const;
+
+	void body_set_collision_mask(RID p_body, uint32_t p_mask);
+	uint32_t body_get_collision_mask(RID p_body) const;
+
+	void body_set_collision_priority(RID p_body, real_t p_priority);
+	real_t body_get_collision_priority(RID p_body) const;
+
+	void body_set_user_flags(RID p_body, uint32_t p_flags);
+	uint32_t body_get_user_flags(RID p_body) const;
+
+	void body_reset_mass_properties(RID p_body);
+
+	void body_apply_central_impulse(RID p_body, const Vector3& p_impulse);
+	void body_apply_impulse(
+		RID p_body, const Vector3& p_impulse, const Vector3& p_position = Vector3());
+	void body_apply_torque_impulse(RID p_body, const Vector3& p_impulse);
+
+	void body_apply_central_force(RID p_body, const Vector3& p_force);
+	void body_apply_force(
+		RID p_body, const Vector3& p_force, const Vector3& p_position = Vector3());
+	void body_apply_torque(RID p_body, const Vector3& p_torque);
+
+	void body_add_constant_central_force(RID p_body, const Vector3& p_force);
+	void body_add_constant_force(
+		RID p_body, const Vector3& p_force, const Vector3& p_position = Vector3());
+	void body_add_constant_torque(RID p_body, const Vector3& p_torque);
+
+	void body_set_constant_force(RID p_body, const Vector3& p_force);
+	Vector3 body_get_constant_force(RID p_body) const;
+
+	void body_set_constant_torque(RID p_body, const Vector3& p_torque);
+	Vector3 body_get_constant_torque(RID p_body) const;
+
+	void body_set_axis_velocity(RID p_body, const Vector3& p_axis_velocity);
+
+	void body_set_axis_lock(RID p_body, PS3DE::BodyAxis p_axis, bool p_lock);
+	bool body_is_axis_locked(RID p_body, PS3DE::BodyAxis p_axis) const;
+
+	void body_add_collision_exception(RID p_body, RID p_excepted_body);
+	void body_remove_collision_exception(RID p_body, RID p_excepted_body);
+	void body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions);
+
+	void body_set_max_contacts_reported(RID p_body, int p_amount);
+	int body_get_max_contacts_reported(RID p_body) const;
+
+	void body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold);
+	real_t body_get_contacts_reported_depth_threshold(RID p_body) const;
+
+	void body_set_omit_force_integration(RID p_body, bool p_enable);
+	bool body_is_omitting_force_integration(RID p_body) const;
+
+	void body_set_ray_pickable(RID p_body, bool p_enable);
+
+	bool body_test_motion(RID p_body, const PS3DT::MotionParameters& p_parameters,
+		PS3DT::MotionResult* r_result = nullptr);
+
+	PhysicsDirectBodyState3D* body_get_direct_state(RID p_body);
+
+	RID soft_body_create();
+
+	void soft_body_update_rendering_server(
+		RID p_body, PhysicsServer3DRenderingServerHandler* rp_rendering_server_handler);
+
+	void soft_body_set_space(RID p_body, RID p_space);
+	RID soft_body_get_space(RID p_body) const;
+
+	void soft_body_set_ray_pickable(RID p_body, bool p_enable);
+
+	void soft_body_set_collision_layer(RID p_body, uint32_t p_layer);
+	uint32_t soft_body_get_collision_layer(RID p_body) const;
+
+	void soft_body_set_collision_mask(RID p_body, uint32_t p_mask);
+	uint32_t soft_body_get_collision_mask(RID p_body) const;
+
+	void soft_body_add_collision_exception(RID p_body, RID p_excepted_body);
+	void soft_body_remove_collision_exception(RID p_body, RID p_excepted_body);
+	void soft_body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions);
+
+	void soft_body_set_transform(RID p_body, const Transform3D& p_transform);
+
+	void soft_body_apply_point_impulse(
+		RID p_body, int p_point_index, const Vector3& p_impulse);
+	void soft_body_apply_point_force(
+		RID p_body, int p_point_index, const Vector3& p_force);
+	void soft_body_apply_central_impulse(RID p_body, const Vector3& p_impulse);
+	void soft_body_apply_central_force(RID p_body, const Vector3& p_force);
+
+	void soft_body_set_simulation_precision(RID p_body, int p_precision);
+	int soft_body_get_simulation_precision(RID p_body) const;
+
+	void soft_body_set_total_mass(RID p_body, real_t p_total_mass);
+	real_t soft_body_get_total_mass(RID p_body) const;
+
+	void soft_body_set_linear_stiffness(RID p_body, real_t p_coefficient);
+	real_t soft_body_get_linear_stiffness(RID p_body) const;
+
+	void soft_body_set_shrinking_factor(RID p_body, real_t p_shrinking_factor);
+	real_t soft_body_get_shrinking_factor(RID p_body) const;
+
+	void soft_body_set_pressure_coefficient(RID p_body, real_t p_coefficient);
+	real_t soft_body_get_pressure_coefficient(RID p_body) const;
+
+	void soft_body_set_damping_coefficient(RID p_body, real_t p_coefficient);
+	real_t soft_body_get_damping_coefficient(RID p_body) const;
+
+	void soft_body_set_drag_coefficient(RID p_body, real_t p_coefficient);
+	real_t soft_body_get_drag_coefficient(RID p_body) const;
+
+	void soft_body_set_mesh(RID p_body, RID p_mesh);
+
+	AABB soft_body_get_bounds(RID p_body) const;
+
+	void soft_body_move_point(
+		RID p_body, int p_point_index, const Vector3& p_global_position);
+
+	Vector3 soft_body_get_point_global_position(
+		RID p_body, int p_point_index) const;
+
+	void soft_body_remove_all_pinned_points(RID p_body);
+
+	void soft_body_pin_point(RID p_body, int p_point_index, bool p_pin);
+	bool soft_body_is_point_pinned(RID p_body, int p_point_index) const;
+
+	RID joint_create();
+	void joint_clear(RID p_joint);
+
+	void joint_make_pin(RID p_joint, RID p_body_a, const Vector3& p_local_a, RID p_body_b,
+		const Vector3& p_local_b);
+
+	void pin_joint_set_param(RID p_joint, PS3DE::PinJointParam p_param, real_t p_value);
+	real_t pin_joint_get_param(RID p_joint, PS3DE::PinJointParam p_param) const;
+
+	void pin_joint_set_local_a(RID p_joint, const Vector3& p_local_a);
+	Vector3 pin_joint_get_local_a(RID p_joint) const;
+
+	void pin_joint_set_local_b(RID p_joint, const Vector3& p_local_b);
+	Vector3 pin_joint_get_local_b(RID p_joint) const;
+
+	void joint_make_hinge(RID p_joint, RID p_body_a, const Transform3D& p_hinge_a,
+		RID p_body_b, const Transform3D& p_hinge_b);
+
+	void joint_make_hinge_simple(RID p_joint, RID p_body_a, const Vector3& p_pivot_a,
+		const Vector3& p_axis_a, RID p_body_b, const Vector3& p_pivot_b,
+		const Vector3& p_axis_b);
+
+	void hinge_joint_set_param(
+		RID p_joint, PS3DE::HingeJointParam p_param, real_t p_value);
+	real_t hinge_joint_get_param(
+		RID p_joint, PS3DE::HingeJointParam p_param) const;
+
+	void hinge_joint_set_flag(
+		RID p_joint, PS3DE::HingeJointFlag p_flag, bool p_enabled);
+	bool hinge_joint_get_flag(RID p_joint, PS3DE::HingeJointFlag p_flag) const;
+
+	void joint_make_slider(RID p_joint, RID p_body_a, const Transform3D& p_local_ref_a,
+		RID p_body_b, const Transform3D& p_local_ref_b);
+
+	void slider_joint_set_param(
+		RID p_joint, PS3DE::SliderJointParam p_param, real_t p_value);
+	real_t slider_joint_get_param(
+		RID p_joint, PS3DE::SliderJointParam p_param) const;
+
+	void joint_make_cone_twist(RID p_joint, RID p_body_a, const Transform3D& p_local_ref_a,
+		RID p_body_b, const Transform3D& p_local_ref_b);
+
+	void cone_twist_joint_set_param(
+		RID p_joint, PS3DE::ConeTwistJointParam p_param, real_t p_value);
+	real_t cone_twist_joint_get_param(
+		RID p_joint, PS3DE::ConeTwistJointParam p_param) const;
+
+	void joint_make_generic_6dof(RID p_joint, RID p_body_a,
+		const Transform3D& p_local_ref_a, RID p_body_b, const Transform3D& p_local_ref_b);
+
+	void generic_6dof_joint_set_param(RID p_joint, Vector3::Axis p_axis,
+		PS3DE::G6DOFJointAxisParam p_param, real_t p_value);
+	real_t generic_6dof_joint_get_param(
+		RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param) const;
+
+	void generic_6dof_joint_set_flag(RID p_joint, Vector3::Axis p_axis,
+		PS3DE::G6DOFJointAxisFlag p_flag, bool p_enable);
+	bool generic_6dof_joint_get_flag(
+		RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag) const;
+
+	void generic_6dof_joint_set_angular_target_rotation(
+		RID p_joint, const Quaternion& p_target_rotation);
+	Quaternion generic_6dof_joint_get_angular_target_rotation(RID p_joint) const;
+
+	PS3DE::JointType joint_get_type(RID p_joint) const;
+
+	void joint_set_solver_priority(RID p_joint, int p_priority);
+	int joint_get_solver_priority(RID p_joint) const;
+
+	void joint_disable_collisions_between_bodies(RID p_joint, bool p_disable);
+	bool joint_is_disabled_collisions_between_bodies(RID p_joint) const;
+
+	void free_rid(RID p_rid);
 #ifndef DISABLE_DEPRECATED
-	void make_polygons_from_outlines();
+	[[deprecated("Use `free_rid()` instead.")]] void free(RID p_rid) { free_rid(p_rid); }
 #endif // DISABLE_DEPRECATED
 
-	void set_polygons(const Vector<Vector<int>>& p_polygons);
-	Vector<Vector<int>> get_polygons() const;
-	Vector<int> get_polygon(int p_idx);
-	void clear_polygons();
-
-	void set_sample_partition_type(SamplePartitionType p_value);
-	SamplePartitionType get_sample_partition_type() const;
-
-	void set_parsed_geometry_type(ParsedGeometryType p_geometry_type);
-	ParsedGeometryType get_parsed_geometry_type() const;
-
-	void set_parsed_collision_mask(uint32_t p_mask);
-	uint32_t get_parsed_collision_mask() const;
-
-	void set_parsed_collision_mask_value(int p_layer_number, bool p_value);
-	bool get_parsed_collision_mask_value(int p_layer_number) const;
-
-	void set_source_geometry_mode(SourceGeometryMode p_geometry_mode);
-	SourceGeometryMode get_source_geometry_mode() const;
-
-	void set_source_geometry_group_name(const String& p_group_name);
-	String get_source_geometry_group_name() const;
-
-	void set_agent_radius(real_t p_value);
-	real_t get_agent_radius() const;
-
-	Ref<NavigationMesh> get_navigation_mesh();
-
-	void set_cell_size(real_t p_cell_size);
-	real_t get_cell_size() const;
-
-	void set_border_size(real_t p_value);
-	real_t get_border_size() const;
-
-	void set_baking_rect(const Rect2& p_rect);
-	Rect2 get_baking_rect() const;
-
-	void set_baking_rect_offset(const Vector2& p_rect_offset);
-	Vector2 get_baking_rect_offset() const;
-
-	void clear();
-
-	void set_data(const Vector<Vector2>& p_vertices, const Vector<Vector<int>>& p_polygons);
-	void set_data(const Vector<Vector2>& p_vertices, const Vector<Vector<int>>& p_polygons,
-		const Vector<Vector<Vector2>>& p_outlines);
-	void get_data(Vector<Vector2>& r_vertices, Vector<Vector<int>>& r_polygons);
-	void get_data(Vector<Vector2>& r_vertices, Vector<Vector<int>>& r_polygons,
-		Vector<Vector<Vector2>>& r_outlines);
-};
-
-namespace NavigationEnums2D {
-
-enum PathfindingAlgorithm {
-	PATHFINDING_ALGORITHM_ASTAR = 0,
-};
-
-enum PathPostProcessing {
-	PATH_POSTPROCESSING_CORRIDORFUNNEL = 0,
-	PATH_POSTPROCESSING_EDGECENTERED,
-	PATH_POSTPROCESSING_NONE,
-};
-
-enum PathSegmentType {
-	PATH_SEGMENT_TYPE_REGION = 0,
-	PATH_SEGMENT_TYPE_LINK
-};
-
-enum PathMetadataFlags {
-	PATH_INCLUDE_NONE = 0,
-	PATH_INCLUDE_TYPES = 1,
-	PATH_INCLUDE_RIDS = 2,
-	PATH_INCLUDE_OWNERS = 4,
-	PATH_INCLUDE_ALL = PATH_INCLUDE_TYPES | PATH_INCLUDE_RIDS | PATH_INCLUDE_OWNERS
-};
-
-} // namespace NavigationEnums2D
-
-namespace NavigationDefaults2D {
-
-// Rasterization.
-
-// Same as in 3D but larger since 1px is treated as 1m.
-constexpr float NAV_MESH_CELL_SIZE = 1.0f; // Must match ProjectSettings default 2D cell_size.
-constexpr float NAV_MESH_CELL_SIZE_MIN = 0.01f;
-constexpr const char *const NAV_MESH_CELL_SIZE_HINT = "0.001,100,0.001,or_greater";
-
-// Map.
-
-constexpr float EDGE_CONNECTION_MARGIN = 1.0f;
-constexpr float LINK_CONNECTION_RADIUS = 4.0f;
-constexpr int path_search_max_polygons = 4096;
-
-// Agent.
-
-constexpr float AVOIDANCE_AGENT_RADIUS = 10.0;
-constexpr float AVOIDANCE_AGENT_MAX_SPEED = 100.0;
-constexpr float AVOIDANCE_AGENT_TIME_HORIZON_AGENTS = 1.0;
-constexpr float AVOIDANCE_AGENT_TIME_HORIZON_OBSTACLES = 0.0;
-constexpr int AVOIDANCE_AGENT_MAX_NEIGHBORS = 10;
-constexpr float AVOIDANCE_AGENT_NEIGHBOR_DISTANCE = 500.0;
-
-} // namespace NavigationDefaults2D
-
-class NavigationPathQueryParameters2D final
-{
-	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryParameters2D)
-public:
-	enum PathfindingAlgorithm
-	{
-		PATHFINDING_ALGORITHM_ASTAR = NavigationEnums2D::PATHFINDING_ALGORITHM_ASTAR,
-	};
-
-	enum PathPostProcessing
-	{
-		PATH_POSTPROCESSING_CORRIDORFUNNEL = NavigationEnums2D::PATH_POSTPROCESSING_CORRIDORFUNNEL,
-		PATH_POSTPROCESSING_EDGECENTERED = NavigationEnums2D::PATH_POSTPROCESSING_EDGECENTERED,
-		PATH_POSTPROCESSING_NONE = NavigationEnums2D::PATH_POSTPROCESSING_NONE,
-	};
-
-	enum PathMetadataFlags
-	{
-		PATH_METADATA_INCLUDE_NONE = NavigationEnums2D::PathMetadataFlags::PATH_INCLUDE_NONE,
-		PATH_METADATA_INCLUDE_TYPES = NavigationEnums2D::PathMetadataFlags::PATH_INCLUDE_TYPES,
-		PATH_METADATA_INCLUDE_RIDS = NavigationEnums2D::PathMetadataFlags::PATH_INCLUDE_RIDS,
-		PATH_METADATA_INCLUDE_OWNERS = NavigationEnums2D::PathMetadataFlags::PATH_INCLUDE_OWNERS,
-		PATH_METADATA_INCLUDE_ALL = NavigationEnums2D::PathMetadataFlags::PATH_INCLUDE_ALL
-	};
-
-private:
-	PathfindingAlgorithm pathfinding_algorithm = PATHFINDING_ALGORITHM_ASTAR;
-	PathPostProcessing path_postprocessing = PATH_POSTPROCESSING_CORRIDORFUNNEL;
-	RID map;
-	Vector2 start_position;
-	Vector2 target_position;
-	uint32_t navigation_layers = 1;
-	uint32_t metadata_flags = PATH_METADATA_INCLUDE_ALL;
-	bool simplify_path = false;
-	real_t simplify_epsilon = 0.0;
-
-	LocalVector<RID> _excluded_regions;
-	LocalVector<RID> _included_regions;
-
-	float path_return_max_length = 0.0;
-	float path_return_max_radius = 0.0;
-	int path_search_max_polygons = NavigationDefaults2D::path_search_max_polygons;
-	float path_search_max_distance = 0.0;
-
-public:
-	void set_pathfinding_algorithm(const PathfindingAlgorithm p_pathfinding_algorithm);
-	PathfindingAlgorithm get_pathfinding_algorithm() const;
-
-	void set_path_postprocessing(const PathPostProcessing p_path_postprocessing);
-	PathPostProcessing get_path_postprocessing() const;
-
-	void set_map(RID p_map);
-	RID get_map() const;
-
-	void set_start_position(const Vector2 p_start_position);
-	Vector2 get_start_position() const;
-
-	void set_target_position(const Vector2 p_target_position);
-	Vector2 get_target_position() const;
-
-	void set_navigation_layers(uint32_t p_navigation_layers);
-	uint32_t get_navigation_layers() const;
-
-	void set_metadata_flags(uint32_t p_flags);
-	uint32_t get_metadata_flags() const;
-
-	void set_simplify_path(bool p_enabled);
-	bool get_simplify_path() const;
-
-	void set_simplify_epsilon(real_t p_epsilon);
-	real_t get_simplify_epsilon() const;
-
-	void set_path_return_max_length(float p_length);
-	float get_path_return_max_length() const;
-
-	void set_path_return_max_radius(float p_radius);
-	float get_path_return_max_radius() const;
-
-	void set_path_search_max_polygons(int p_max_polygons);
-	int get_path_search_max_polygons() const;
-
-	void set_path_search_max_distance(float p_distance);
-	float get_path_search_max_distance() const;
-};
-
-class NavigationPathQueryResult2D final
-{
-	VOLTAIRE_REFCOUNT_BODY(NavigationPathQueryResult2D)
-private:
-	Vector<Vector2> path;
-	Vector<int32_t> path_types;
-	Vector<int64_t> path_owner_ids;
-	float path_length = 0.0;
-
-public:
-	enum PathSegmentType
-	{
-		PATH_SEGMENT_TYPE_REGION = NavigationEnums2D::PathSegmentType::PATH_SEGMENT_TYPE_REGION,
-		PATH_SEGMENT_TYPE_LINK = NavigationEnums2D::PathSegmentType::PATH_SEGMENT_TYPE_LINK,
-	};
-
-	void set_path(const Vector<Vector2>& p_path);
-	const Vector<Vector2>& get_path() const;
-
-	void set_path_types(const Vector<int32_t>& p_path_types);
-	const Vector<int32_t>& get_path_types() const;
-
-	void set_path_owner_ids(const Vector<int64_t>& p_path_owner_ids);
-	const Vector<int64_t>& get_path_owner_ids() const;
-
-	void set_path_length(float p_length);
-	float get_path_length() const;
-
-	void reset();
-
-	void set_data(const LocalVector<Vector2>& p_path, const LocalVector<int32_t>& p_path_types,
-		const LocalVector<RID>& p_path_rids, const LocalVector<int64_t>& p_path_owner_ids);
-};
-
-namespace NavigationServer2D
-{
-	inline BinaryMutex _thread_safe_mutex;
-	enum ProcessInfo
-	{
-		INFO_ACTIVE_MAPS,
-		INFO_REGION_COUNT,
-		INFO_AGENT_COUNT,
-		INFO_LINK_COUNT,
-		INFO_POLYGON_COUNT,
-		INFO_EDGE_COUNT,
-		INFO_EDGE_MERGE_COUNT,
-		INFO_EDGE_CONNECTION_COUNT,
-		INFO_EDGE_FREE_COUNT,
-		INFO_OBSTACLE_COUNT,
-	};
-	inline bool _initialized = false;
-	inline bool active = true;
-	inline bool debug_enabled = false;
-
-#ifdef DEBUG_ENABLED
-	inline bool debug_navigation_enable_agent_radius = false;
-	inline bool debug_navigation_enable_obstacles = false;
-	inline bool debug_dirty = true;
-	inline bool debug_navigation_enabled = false;
-	inline bool navigation_debug_dirty = true;
-	inline bool debug_avoidance_enabled = false;
-	inline bool avoidance_debug_dirty = true;
-
-	inline Color debug_navigation_edge_connection_color = Color(1.0, 0.0, 1.0, 1.0);
-	inline Color debug_navigation_geometry_edge_color = Color(0.5, 1.0, 1.0, 1.0);
-	inline Color debug_navigation_geometry_face_color = Color(0.5, 1.0, 1.0, 0.4);
-	inline Color debug_navigation_geometry_edge_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-	inline Color debug_navigation_geometry_face_disabled_color = Color(0.5, 0.5, 0.5, 0.4);
-	inline Color debug_navigation_link_connection_color = Color(1.0, 0.5, 1.0, 1.0);
-	inline Color debug_navigation_link_connection_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-	inline Color debug_navigation_agent_path_color = Color(1.0, 0.0, 0.0, 1.0);
-
-	inline real_t debug_navigation_agent_path_point_size = 4.0;
-
-	inline Color debug_navigation_avoidance_agents_radius_color = Color(1.0, 1.0, 0.0, 0.25);
-	inline Color debug_navigation_avoidance_obstacles_radius_color = Color(1.0, 0.5, 0.0, 0.25);
-
-	inline Color debug_navigation_avoidance_static_obstacle_pushin_face_color =
-		Color(1.0, 0.0, 0.0, 0.0);
-	inline Color debug_navigation_avoidance_static_obstacle_pushout_face_color =
-		Color(1.0, 1.0, 0.0, 0.5);
-	inline Color debug_navigation_avoidance_static_obstacle_pushin_edge_color =
-		Color(1.0, 0.0, 0.0, 1.0);
-	inline Color debug_navigation_avoidance_static_obstacle_pushout_edge_color =
-		Color(1.0, 1.0, 0.0, 1.0);
-
-	inline bool debug_navigation_enable_edge_connections = true;
-	inline bool debug_navigation_enable_edge_lines = true;
-	inline bool debug_navigation_enable_geometry_face_random_color = true;
-	inline bool debug_navigation_enable_link_connections = true;
-	inline bool debug_navigation_enable_agent_paths = true;
-
-	inline bool debug_navigation_avoidance_enable_agents_radius = true;
-	inline bool debug_navigation_avoidance_enable_obstacles_radius = true;
-	inline bool debug_navigation_avoidance_enable_obstacles_static = true;
-#endif // DEBUG_ENABLED
-
-	/* SERVER LIFECYCLE */
-
-	void initialize();
-	void finalize();
-
-	inline bool is_initialized() { return _initialized; }
-
 	void set_active(bool p_active);
-	void sync();
-	void process(double p_delta_time);
-	void physics_process(double p_delta_time);
-	void free_rid(RID p_rid);
 
-	int get_process_info(ProcessInfo p_info);
-
-	/* MAP API */
-
-	RID map_create();
-	void map_set_active(RID p_map, bool p_active);
-	bool map_is_active(RID p_map);
-
-	void map_set_cell_size(RID p_map, real_t p_cell_size);
-	real_t map_get_cell_size(RID p_map);
-
-	void map_set_merge_rasterizer_cell_scale(RID p_map, float p_value);
-	float map_get_merge_rasterizer_cell_scale(RID p_map);
-
-	void map_set_use_edge_connections(RID p_map, bool p_enabled);
-	bool map_get_use_edge_connections(RID p_map);
-
-	void map_set_edge_connection_margin(RID p_map, real_t p_connection_margin);
-	real_t map_get_edge_connection_margin(RID p_map);
-
-	void map_set_link_connection_radius(RID p_map, real_t p_connection_radius);
-	real_t map_get_link_connection_radius(RID p_map);
-
-	Vector<Vector2> map_get_path(RID p_map, Vector2 p_origin, Vector2 p_destination,
-		bool p_optimize, uint32_t p_navigation_layers = 1);
-	Vector2 map_get_closest_point(RID p_map, const Vector2& p_point);
-	RID map_get_closest_point_owner(RID p_map, const Vector2& p_point);
-
-	void map_force_update(RID p_map);
-	uint32_t map_get_iteration_id(RID p_map);
-
-	void map_set_use_async_iterations(RID p_map, bool p_enabled);
-	bool map_get_use_async_iterations(RID p_map);
-
-	Vector2 map_get_random_point(RID p_map, uint32_t p_navigation_layers, bool p_uniformly);
-
-	/* REGION API */
-
-	RID region_create();
-	uint32_t region_get_iteration_id(RID p_region);
-
-	void region_set_use_async_iterations(RID p_region, bool p_enabled);
-	bool region_get_use_async_iterations(RID p_region);
-
-	void region_set_enabled(RID p_region, bool p_enabled);
-	bool region_get_enabled(RID p_region);
-
-	void region_set_use_edge_connections(RID p_region, bool p_enabled);
-	bool region_get_use_edge_connections(RID p_region);
-
-	void region_set_enter_cost(RID p_region, real_t p_enter_cost);
-	real_t region_get_enter_cost(RID p_region);
-
-	void region_set_travel_cost(RID p_region, real_t p_travel_cost);
-	real_t region_get_travel_cost(RID p_region);
-
-	bool region_owns_point(RID p_region, const Vector2& p_point);
-
-	void region_set_map(RID p_region, RID p_map);
-	RID region_get_map(RID p_region);
-
-	void region_set_navigation_layers(RID p_region, uint32_t p_navigation_layers);
-	uint32_t region_get_navigation_layers(RID p_region);
-
-	void region_set_transform(RID p_region, Transform2D p_transform);
-	Transform2D region_get_transform(RID p_region);
-
-	void region_set_navigation_polygon(
-		RID p_region, Ref<NavigationPolygon> p_navigation_polygon);
-
-	int region_get_connections_count(RID p_region);
-	Vector2 region_get_connection_pathway_start(RID p_region, int p_connection_id);
-	Vector2 region_get_connection_pathway_end(RID p_region, int p_connection_id);
-
-	Vector2 region_get_closest_point(RID p_region, const Vector2& p_point);
-	Vector2 region_get_random_point(
-		RID p_region, uint32_t p_navigation_layers, bool p_uniformly);
-	Rect2 region_get_bounds(RID p_region);
-
-	/* LINK API */
-
-	RID link_create();
-	uint32_t link_get_iteration_id(RID p_link);
-
-	void link_set_map(RID p_link, RID p_map);
-	RID link_get_map(RID p_link);
-
-	void link_set_enabled(RID p_link, bool p_enabled);
-	bool link_get_enabled(RID p_link);
-
-	void link_set_bidirectional(RID p_link, bool p_bidirectional);
-	bool link_is_bidirectional(RID p_link);
-
-	void link_set_navigation_layers(RID p_link, uint32_t p_navigation_layers);
-	uint32_t link_get_navigation_layers(RID p_link);
-
-	void link_set_start_position(RID p_link, Vector2 p_position);
-	Vector2 link_get_start_position(RID p_link);
-
-	void link_set_end_position(RID p_link, Vector2 p_position);
-	Vector2 link_get_end_position(RID p_link);
-
-	void link_set_enter_cost(RID p_link, real_t p_enter_cost);
-	real_t link_get_enter_cost(RID p_link);
-
-	void link_set_travel_cost(RID p_link, real_t p_travel_cost);
-	real_t link_get_travel_cost(RID p_link);
-
-	/* AGENT API */
-
-	RID agent_create();
-
-	void agent_set_map(RID p_agent, RID p_map);
-	RID agent_get_map(RID p_agent);
-
-	void agent_set_paused(RID p_agent, bool p_paused);
-	bool agent_get_paused(RID p_agent);
-
-	void agent_set_avoidance_enabled(RID p_agent, bool p_enabled);
-	bool agent_get_avoidance_enabled(RID p_agent);
-
-	void agent_set_neighbor_distance(RID p_agent, real_t p_distance);
-	real_t agent_get_neighbor_distance(RID p_agent);
-
-	void agent_set_max_neighbors(RID p_agent, int p_count);
-	int agent_get_max_neighbors(RID p_agent);
-
-	void agent_set_time_horizon_agents(RID p_agent, real_t p_time_horizon);
-	real_t agent_get_time_horizon_agents(RID p_agent);
-
-	void agent_set_time_horizon_obstacles(RID p_agent, real_t p_time_horizon);
-	real_t agent_get_time_horizon_obstacles(RID p_agent);
-
-	void agent_set_radius(RID p_agent, real_t p_radius);
-	real_t agent_get_radius(RID p_agent);
-
-	void agent_set_max_speed(RID p_agent, real_t p_max_speed);
-	real_t agent_get_max_speed(RID p_agent);
-
-	void agent_set_velocity_forced(RID p_agent, Vector2 p_velocity);
-	void agent_set_velocity(RID p_agent, Vector2 p_velocity);
-	Vector2 agent_get_velocity(RID p_agent);
-
-	void agent_set_position(RID p_agent, Vector2 p_position);
-	Vector2 agent_get_position(RID p_agent);
-
-	bool agent_is_map_changed(RID p_agent);
-	bool agent_has_avoidance_callback(RID p_agent);
-
-	void agent_set_avoidance_layers(RID p_agent, uint32_t p_layers);
-	uint32_t agent_get_avoidance_layers(RID p_agent);
-
-	void agent_set_avoidance_mask(RID p_agent, uint32_t p_mask);
-	uint32_t agent_get_avoidance_mask(RID p_agent);
-
-	void agent_set_avoidance_priority(RID p_agent, real_t p_priority);
-	real_t agent_get_avoidance_priority(RID p_agent);
-
-	/* OBSTACLE API */
-
-	RID obstacle_create();
-
-	void obstacle_set_avoidance_enabled(RID p_obstacle, bool p_enabled);
-	bool obstacle_get_avoidance_enabled(RID p_obstacle);
-
-	void obstacle_set_map(RID p_obstacle, RID p_map);
-	RID obstacle_get_map(RID p_obstacle);
-
-	void obstacle_set_paused(RID p_obstacle, bool p_paused);
-	bool obstacle_get_paused(RID p_obstacle);
-
-	void obstacle_set_radius(RID p_obstacle, real_t p_radius);
-	real_t obstacle_get_radius(RID p_obstacle);
-
-	void obstacle_set_velocity(RID p_obstacle, Vector2 p_velocity);
-	Vector2 obstacle_get_velocity(RID p_obstacle);
-
-	void obstacle_set_position(RID p_obstacle, Vector2 p_position);
-	Vector2 obstacle_get_position(RID p_obstacle);
-
-	void obstacle_set_vertices(RID p_obstacle, const Vector<Vector2>& p_vertices);
-	Vector<Vector2> obstacle_get_vertices(RID p_obstacle);
-
-	void obstacle_set_avoidance_layers(RID p_obstacle, uint32_t p_layers);
-	uint32_t obstacle_get_avoidance_layers(RID p_obstacle);
-
-	/* PATH QUERY & UTILITIES */
-
-	void query_path(const Ref<NavigationPathQueryParameters2D>& p_query_parameters,
-		Ref<NavigationPathQueryResult2D> p_query_result);
-	Vector<Vector2> simplify_path(const Vector<Vector2>& p_path, real_t p_epsilon);
-
-	/* DEBUG API */
-
-	void set_debug_enabled(bool p_enabled);
-	bool get_debug_enabled();
-
-#ifdef DEBUG_ENABLED
-	void set_debug_navigation_enabled(bool p_enabled);
-	bool get_debug_navigation_enabled();
-
-	void set_debug_avoidance_enabled(bool p_enabled);
-	bool get_debug_avoidance_enabled();
-
-	void set_debug_navigation_edge_connection_color(const Color& p_color);
-	Color get_debug_navigation_edge_connection_color();
-
-	void set_debug_navigation_geometry_face_color(const Color& p_color);
-	Color get_debug_navigation_geometry_face_color();
-
-	void set_debug_navigation_geometry_face_disabled_color(const Color& p_color);
-	Color get_debug_navigation_geometry_face_disabled_color();
-
-	void set_debug_navigation_geometry_edge_color(const Color& p_color);
-	Color get_debug_navigation_geometry_edge_color();
-
-	void set_debug_navigation_enable_obstacles(bool p_enable);
-	bool get_debug_navigation_enable_obstacles();
-
-	void set_debug_navigation_geometry_edge_disabled_color(const Color& p_color);
-	Color get_debug_navigation_geometry_edge_disabled_color();
-
-	void set_debug_navigation_link_connection_color(const Color& p_color);
-	Color get_debug_navigation_link_connection_color();
-
-	void set_debug_navigation_link_connection_disabled_color(const Color& p_color);
-	Color get_debug_navigation_link_connection_disabled_color();
-
-	void set_debug_navigation_enable_edge_connections(bool p_value);
-	bool get_debug_navigation_enable_edge_connections();
-
-	void set_debug_navigation_enable_geometry_face_random_color(bool p_value);
-	bool get_debug_navigation_enable_geometry_face_random_color();
-
-	void set_debug_navigation_enable_link_connections(bool p_enable);
-	bool get_debug_navigation_enable_link_connections();
-
-	void set_debug_navigation_enable_edge_lines(bool p_value);
-	bool get_debug_navigation_enable_edge_lines();
-
-	void set_debug_navigation_agent_path_color(const Color& p_color);
-	Color get_debug_navigation_agent_path_color();
-
-	void set_debug_navigation_enable_agent_radius(bool p_enable);
-	bool get_debug_navigation_enable_agent_radius();
-
-	void set_debug_navigation_enable_agent_paths(bool p_value);
-	bool get_debug_navigation_enable_agent_paths();
-
-	void set_debug_navigation_agent_path_point_size(real_t p_point_size);
-	real_t get_debug_navigation_agent_path_point_size();
-
-	void set_debug_navigation_avoidance_enable_agents_radius(bool p_value);
-	bool get_debug_navigation_avoidance_enable_agents_radius();
-
-	void set_debug_navigation_avoidance_enable_obstacles_radius(bool p_value);
-	bool get_debug_navigation_avoidance_enable_obstacles_radius();
-
-	void set_debug_navigation_avoidance_agents_radius_color(const Color& p_color);
-	Color get_debug_navigation_avoidance_agents_radius_color();
-
-	void set_debug_navigation_avoidance_obstacles_radius_color(const Color& p_color);
-	Color get_debug_navigation_avoidance_obstacles_radius_color();
-
-	void set_debug_navigation_avoidance_static_obstacle_pushin_face_color(
-		const Color& p_color);
-	Color get_debug_navigation_avoidance_static_obstacle_pushin_face_color();
-
-	void set_debug_navigation_avoidance_static_obstacle_pushout_face_color(
-		const Color& p_color);
-	Color get_debug_navigation_avoidance_static_obstacle_pushout_face_color();
-
-	void set_debug_navigation_avoidance_static_obstacle_pushin_edge_color(
-		const Color& p_color);
-	Color get_debug_navigation_avoidance_static_obstacle_pushin_edge_color();
-
-	void set_debug_navigation_avoidance_static_obstacle_pushout_edge_color(
-		const Color& p_color);
-	Color get_debug_navigation_avoidance_static_obstacle_pushout_edge_color();
-
-	void set_debug_navigation_avoidance_enable_obstacles_static(bool p_value);
-	bool get_debug_navigation_avoidance_enable_obstacles_static();
-#endif // DEBUG_ENABLED
-
-	/* LIFECYCLE DISALLOWANCE */
-} // namespace NavigationServer2D
-
-#include "core/string/ustring.hh"
-
-// This file contains Heap which is used by both 2D and 3D navigation.
-
-
-#ifdef CLIPPER2_ENABLED
-
-class Node;
-
-namespace NavMeshGenerator2D
-{
-	inline bool _initialized = false;
-
-	extern Mutex baking_navmesh_mutex;
-	extern Mutex generator_task_mutex;
-
-	extern bool use_threads;
-	extern bool baking_use_multiple_threads;
-	extern bool baking_use_high_priority_threads;
-
-	enum TaskStatus
-	{
-		BAKING_STARTED,
-		BAKING_FINISHED,
-		BAKING_FAILED,
-		CALLBACK_DISPATCHED,
-		CALLBACK_FAILED,
-	};
-	using NavMeshGeneratorTask2D = Pair<Pair<Ref<NavigationPolygon>, Ref<NavigationMeshSourceGeometryData2D>>, TaskStatus>;
-
-	void generator_thread_bake(void* p_arg);
-
-	extern HashSet<Ref<NavigationPolygon>> baking_navmeshes;
-
-	void generator_parse_geometry_node(Ref<NavigationPolygon> p_navigation_mesh,
-		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node* p_node,
-		bool p_recurse_children);
-	void generator_parse_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
-		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node* p_root_node);
-	void generator_bake_from_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
-		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data);
-
-	void initialize();
-	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return _initialized; }
-
-	void sync();
-	void cleanup();
+	void init();
 	void finish();
 
-	bool is_baking(Ref<NavigationPolygon> p_navigation_polygon);
-} // namespace NavMeshGenerator2D
+	void step(real_t p_step);
 
-#endif // CLIPPER2_ENABLED
+	void sync();
+	void end_sync();
 
-// Composed 2D collision state shared by PhysicsBody2D and Area2D.
-// Supports both inline ShapeSlots directly on the body/area and child CollisionShape2D/CollisionPolygon2D owners.
-template <typename XformT, typename ShapeT>
-using CollisionShapeSlotT = Pair<Pair<XformT, Ref<ShapeT>>, Pair<bool, uint32_t>>;
+	void flush_queries();
+	bool is_flushing_queries() const;
 
-struct CollisionState2D {
-	enum DisableMode {
-		DISABLE_MODE_REMOVE,
-		DISABLE_MODE_MAKE_STATIC,
-		DISABLE_MODE_KEEP_ACTIVE,
-	};
+	int get_process_info(PS3DE::ProcessInfo p_process_info);
 
-	using ShapeSlot = CollisionShapeSlotT<Transform2D, Shape2D>;
+	bool is_on_separate_thread() const { return on_separate_thread; }
 
-	using ShapeEntry = Pair<Ref<Shape2D>, int>;
-	using ShapeData = FlatTuple<Transform2D, Node*, Vector<ShapeEntry>, bool, bool, real_t, Vector2>;
-	static inline ShapeData make_shape_data(Node *p_owner = nullptr) {
-		return ShapeData(Transform2D(), p_owner, Vector<ShapeEntry>(), false, false, 0.0f, Vector2(0.0f, 1.0f));
-	}
+	bool is_active() const { return active; }
 
-	RID rid;
-	bool area = false;
-	uint32_t collision_layer = 1;
-	uint32_t collision_mask = 1;
-	real_t collision_priority = 1.0f;
-	uint32_t callback_lock = 0;
-	bool pickable = false;
-	DisableMode disable_mode = DISABLE_MODE_REMOVE;
-	PS2DE::BodyMode body_mode = PS2DE::BODY_MODE_STATIC;
-	bool only_update_transform_changes = false;
+	void free_space(JoltSpace3D* p_space);
+	void free_area(JoltArea3D* p_area);
+	void free_body(JoltBody3D* p_body);
+	void free_soft_body(JoltSoftBody3D* p_body);
+	void free_shape(JoltShape3D* p_shape);
+	void free_joint(JoltJoint3D* p_joint);
 
-	int total_subshapes = 0;
-	uint32_t next_owner_id = 1;
-	RBMap<uint32_t, ShapeData> shapes;
-	LocalVector<ShapeSlot> inline_shapes;
+	JoltSpace3D* get_space(RID p_rid) const { return space_owner.get_or_null(p_rid); }
 
-	void init(bool p_area, PS2DE::BodyMode p_mode = PS2DE::BODY_MODE_STATIC);
-	void free_rid();
+	JoltArea3D* get_area(RID p_rid) const { return area_owner.get_or_null(p_rid); }
 
-	_FORCE_INLINE_ void lock_callback() { callback_lock++; }
-	_FORCE_INLINE_ void unlock_callback() {
-		ERR_FAIL_COND(callback_lock == 0);
-		callback_lock--;
-	}
+	JoltBody3D* get_body(RID p_rid) const { return body_owner.get_or_null(p_rid); }
 
-	void handle_notification(Node2D *p_owner, int p_what);
-	void apply_disabled(Node2D *p_owner);
-	void apply_enabled(Node2D *p_owner);
-	void update_pickable(const Node2D *p_owner);
-	void set_body_mode(const Node2D *p_owner, PS2DE::BodyMode p_mode);
+	JoltShape3D* get_shape(RID p_rid) const { return shape_owner.get_or_null(p_rid); }
 
-	void set_collision_layer(uint32_t p_layer);
-	void set_collision_mask(uint32_t p_mask);
-	void set_collision_layer_value(int p_layer_number, bool p_value);
-	bool get_collision_layer_value(int p_layer_number) const;
-	void set_collision_mask_value(int p_layer_number, bool p_value);
-	bool get_collision_mask_value(int p_layer_number) const;
-	void set_collision_priority(real_t p_priority);
-	void set_disable_mode(Node2D *p_owner, DisableMode p_mode);
-	void set_pickable(const Node2D *p_owner, bool p_enabled);
+	JoltJoint3D* get_joint(RID p_rid) const { return joint_owner.get_or_null(p_rid); }
 
-	// Inline shape slots (no child CollisionShape2D node required).
-	int add_inline_shape(const Ref<Shape2D> &p_shape, const Transform2D &p_xform = Transform2D(), bool p_disabled = false);
-	void set_inline_shape(int p_index, const Ref<Shape2D> &p_shape);
-	Ref<Shape2D> get_inline_shape(int p_index) const;
-	void set_inline_shape_transform(int p_index, const Transform2D &p_xform);
-	Transform2D get_inline_shape_transform(int p_index) const;
-	void set_inline_shape_disabled(int p_index, bool p_disabled);
-	bool is_inline_shape_disabled(int p_index) const;
-	void remove_inline_shape(int p_index);
-	void clear_inline_shapes();
-	int get_inline_shape_count() const { return (int)inline_shapes.size(); }
+#ifdef DEBUG_ENABLED
+	void dump_debug_snapshots(const String& p_dir);
 
-	// Shape owner API (for inline slots & child CollisionShape2D / CollisionPolygon2D).
-	uint32_t create_shape_owner(Node *p_owner = nullptr);
-	void remove_shape_owner(uint32_t p_owner);
-	void get_shape_owners(List<uint32_t> *r_owners) const;
-	PackedInt32Array get_shape_owners_array() const;
+	void space_dump_debug_snapshot(RID p_space, const String& p_dir);
+#endif
 
-	void shape_owner_set_transform(uint32_t p_owner, const Transform2D &p_transform);
-	Transform2D shape_owner_get_transform(uint32_t p_owner) const;
-	void shape_owner_set_disabled(uint32_t p_owner, bool p_disabled);
-	bool is_shape_owner_disabled(uint32_t p_owner) const;
-	void shape_owner_set_one_way_collision(uint32_t p_owner, bool p_enable);
-	bool is_shape_owner_one_way_collision_enabled(uint32_t p_owner) const;
-	void shape_owner_set_one_way_collision_margin(uint32_t p_owner, real_t p_margin);
-	real_t get_shape_owner_one_way_collision_margin(uint32_t p_owner) const;
-	void shape_owner_set_one_way_collision_direction(uint32_t p_owner, const Vector2 &p_direction);
-	Vector2 get_shape_owner_one_way_collision_direction(uint32_t p_owner) const;
+	bool joint_get_enabled(RID p_joint) const;
+	void joint_set_enabled(RID p_joint, bool p_enabled);
 
-	void shape_owner_add_shape(uint32_t p_owner, Shape2D *rp_shape);
-	int shape_owner_get_shape_count(uint32_t p_owner) const;
-	Ref<Shape2D> shape_owner_get_shape(uint32_t p_owner, int p_shape) const;
-	int shape_owner_get_shape_index(uint32_t p_owner, int p_shape) const;
-	void shape_owner_remove_shape(uint32_t p_owner, int p_shape);
-	void shape_owner_clear_shapes(uint32_t p_owner);
-	uint32_t shape_find_owner(int p_shape_index) const;
+	int joint_get_solver_velocity_iterations(RID p_joint);
+	void joint_set_solver_velocity_iterations(RID p_joint, int p_value);
 
-	bool has_any_shapes() const { return !shapes.is_empty(); }
+	int joint_get_solver_position_iterations(RID p_joint);
+	void joint_set_solver_position_iterations(RID p_joint, int p_value);
+
+	float pin_joint_get_applied_force(RID p_joint);
+
+	double hinge_joint_get_jolt_param(RID p_joint, HingeJointParamJolt p_param) const;
+	void hinge_joint_set_jolt_param(RID p_joint, HingeJointParamJolt p_param, double p_value);
+
+	bool hinge_joint_get_jolt_flag(RID p_joint, HingeJointFlagJolt p_flag) const;
+	void hinge_joint_set_jolt_flag(RID p_joint, HingeJointFlagJolt p_flag, bool p_enabled);
+
+	float hinge_joint_get_applied_force(RID p_joint);
+	float hinge_joint_get_applied_torque(RID p_joint);
+
+	double slider_joint_get_jolt_param(RID p_joint, SliderJointParamJolt p_param) const;
+	void slider_joint_set_jolt_param(RID p_joint, SliderJointParamJolt p_param, double p_value);
+
+	bool slider_joint_get_jolt_flag(RID p_joint, SliderJointFlagJolt p_flag) const;
+	void slider_joint_set_jolt_flag(RID p_joint, SliderJointFlagJolt p_flag, bool p_enabled);
+
+	float slider_joint_get_applied_force(RID p_joint);
+	float slider_joint_get_applied_torque(RID p_joint);
+
+	double cone_twist_joint_get_jolt_param(RID p_joint, ConeTwistJointParamJolt p_param) const;
+	void cone_twist_joint_set_jolt_param(
+		RID p_joint, ConeTwistJointParamJolt p_param, double p_value);
+
+	bool cone_twist_joint_get_jolt_flag(RID p_joint, ConeTwistJointFlagJolt p_flag) const;
+	void cone_twist_joint_set_jolt_flag(RID p_joint, ConeTwistJointFlagJolt p_flag, bool p_enabled);
+
+	float cone_twist_joint_get_applied_force(RID p_joint);
+	float cone_twist_joint_get_applied_torque(RID p_joint);
+
+	double generic_6dof_joint_get_jolt_param(
+		RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisParamJolt p_param) const;
+	void generic_6dof_joint_set_jolt_param(
+		RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisParamJolt p_param, double p_value);
+
+	bool generic_6dof_joint_get_jolt_flag(
+		RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisFlagJolt p_flag) const;
+	void generic_6dof_joint_set_jolt_flag(
+		RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisFlagJolt p_flag, bool p_enabled);
+
+	float generic_6dof_joint_get_applied_force(RID p_joint);
+	float generic_6dof_joint_get_applied_torque(RID p_joint);
 };
 
-#include "scene/main/scene_2d_3d_types.hh"
+void jolt_initialize();
+void jolt_deinitialize();
+bool jolt_is_initialized();
 
-#endif // SCENE_NODES_2D_3D_H
+#ifdef GODOT_MODULE
+
+
+#ifdef DEBUG_ENABLED
+#endif
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/Color.h>
+#ifdef DEBUG_ENABLED
+#include <Jolt/Core/StreamIn.h>
+#include <Jolt/Core/StreamOut.h>
+#endif
+#include <Jolt/Geometry/AABox.h>
+#include <Jolt/Geometry/Plane.h>
+#include <Jolt/Math/Mat44.h>
+#include <Jolt/Math/Quat.h>
+#include <Jolt/Math/Vec3.h>
+
+namespace JoltMath
+{
+	// Note that `p_basis` is mutated to be right-handed orthonormal.
+	void decompose(Basis &p_basis, Vector3 &r_scale);
+
+	// Note that `p_transform` is mutated to be right-handed orthonormal.
+	_FORCE_INLINE_ void decompose(Transform3D &p_transform, Vector3 &r_scale) {
+		decompose(p_transform.basis, r_scale);
+	}
+
+	_FORCE_INLINE_ void decomposed(const Basis &p_basis, Basis &r_new_basis, Vector3 &r_scale) {
+		Basis new_basis = p_basis;
+		decompose(new_basis, r_scale);
+		r_new_basis = new_basis;
+	}
+
+	_FORCE_INLINE_ void decomposed(const Transform3D &p_transform, Transform3D &r_new_transform, Vector3 &r_scale) {
+		Transform3D new_transform;
+		decompose(new_transform, r_scale);
+		r_new_transform = new_transform;
+	}
+} // namespace JoltMath
+
+_FORCE_INLINE_ Vector3 to_godot(const JPH::Vec3 &p_vec) {
+	return Vector3((real_t)p_vec.GetX(), (real_t)p_vec.GetY(), (real_t)p_vec.GetZ());
+}
+
+_FORCE_INLINE_ Vector3 to_godot(const JPH::DVec3 &p_vec) {
+	return Vector3((real_t)p_vec.GetX(), (real_t)p_vec.GetY(), (real_t)p_vec.GetZ());
+}
+
+_FORCE_INLINE_ Basis to_godot(const JPH::Quat &p_quat) {
+	return Basis(Quaternion(p_quat.GetX(), p_quat.GetY(), p_quat.GetZ(), p_quat.GetW()));
+}
+
+_FORCE_INLINE_ Transform3D to_godot(const JPH::Mat44 &p_mat) {
+	return Transform3D(Vector3(p_mat(0, 0), p_mat(1, 0), p_mat(2, 0)),
+			Vector3(p_mat(0, 1), p_mat(1, 1), p_mat(2, 1)),
+			Vector3(p_mat(0, 2), p_mat(1, 2), p_mat(2, 2)),
+			Vector3(p_mat(0, 3), p_mat(1, 3), p_mat(2, 3)));
+}
+
+_FORCE_INLINE_ Color to_godot(const JPH::Color &p_color) {
+	const float r = (float)p_color.r;
+	const float g = (float)p_color.g;
+	const float b = (float)p_color.b;
+	const float a = (float)p_color.a;
+
+	return Color(r == 0.0f ? 0.0f : 255.0f / r, g == 0.0f ? 0.0f : 255.0f / g,
+			b == 0.0f ? 0.0f : 255.0f / b, a == 0.0f ? 0.0f : 255.0f / a);
+}
+
+_FORCE_INLINE_ String to_godot(const JPH::String &p_str) {
+	return String::utf8(p_str.c_str(), (int)p_str.length());
+}
+
+_FORCE_INLINE_ AABB to_godot(const JPH::AABox &p_aabb) {
+	return AABB(to_godot(p_aabb.mMin), to_godot(p_aabb.mMax - p_aabb.mMin));
+}
+
+_FORCE_INLINE_ Plane to_godot(const JPH::Plane &p_plane) {
+	return Plane(to_godot(p_plane.GetNormal()), (real_t)p_plane.GetConstant());
+}
+
+_FORCE_INLINE_ JPH::Vec3 to_jolt(const Vector3 &p_vec) {
+	return JPH::Vec3((float)p_vec.x, (float)p_vec.y, (float)p_vec.z);
+}
+
+_FORCE_INLINE_ JPH::Quat to_jolt(const Quaternion &p_quat) {
+	return JPH::Quat((float)p_quat.x, (float)p_quat.y, (float)p_quat.z, (float)p_quat.w);
+}
+
+_FORCE_INLINE_ JPH::Quat to_jolt(const Basis &p_basis) {
+	return to_jolt(p_basis.get_quaternion().normalized());
+}
+
+_FORCE_INLINE_ JPH::Mat44 to_jolt(const Transform3D &p_transform) {
+	const Basis &b = p_transform.basis;
+	const Vector3 &o = p_transform.origin;
+
+	return JPH::Mat44(JPH::Vec4(b[0][0], b[1][0], b[2][0], 0.0f),
+			JPH::Vec4(b[0][1], b[1][1], b[2][1], 0.0f), JPH::Vec4(b[0][2], b[1][2], b[2][2], 0.0f),
+			JPH::Vec3(o.x, o.y, o.z));
+}
+
+_FORCE_INLINE_ JPH::Color to_jolt(const Color &p_color) {
+	return JPH::Color((JPH::uint32)p_color.to_abgr32());
+}
+
+_FORCE_INLINE_ JPH::String to_jolt(const String &p_str) {
+	const CharString str_utf8 = p_str.utf8();
+	return JPH::String(str_utf8.get_data(), (size_t)str_utf8.length());
+}
+
+_FORCE_INLINE_ JPH::AABox to_jolt(const AABB &p_aabb) {
+	return JPH::AABox(to_jolt(p_aabb.position), to_jolt(p_aabb.position + p_aabb.size));
+}
+
+_FORCE_INLINE_ JPH::Plane to_jolt(const Plane &p_plane) {
+	return JPH::Plane(to_jolt(p_plane.normal), (float)-p_plane.d);
+}
+
+_FORCE_INLINE_ JPH::RVec3 to_jolt_r(const Vector3 &p_vec) {
+	return JPH::RVec3(p_vec.x, p_vec.y, p_vec.z);
+}
+
+_FORCE_INLINE_ JPH::RMat44 to_jolt_r(const Transform3D &p_transform) {
+	const Basis &b = p_transform.basis;
+	const Vector3 &o = p_transform.origin;
+
+	return JPH::RMat44(JPH::Vec4(b[0][0], b[1][0], b[2][0], 0.0f),
+			JPH::Vec4(b[0][1], b[1][1], b[2][1], 0.0f), JPH::Vec4(b[0][2], b[1][2], b[2][2], 0.0f),
+			JPH::RVec3(o.x, o.y, o.z));
+}
+
+#ifdef DEBUG_ENABLED
+
+#endif // DEBUG_ENABLED
+
+#endif // GODOT_MODULE
+#endif // !VOLTAIRE_GAME_MODULE
+
+#endif // SERVERS_PHYSICS_BACKENDS_2D_3D_HH

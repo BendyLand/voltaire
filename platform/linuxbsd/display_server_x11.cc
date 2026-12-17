@@ -37,6 +37,8 @@
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
+#include "platform/linuxbsd/linuxbsd_os_drivers.hh"
+#include "main/main_runtime.hh"
 
 #ifdef SDL_ENABLED
 #endif

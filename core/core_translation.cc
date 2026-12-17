@@ -43,17 +43,20 @@
 #include "core/os/memory.hh"
 #include "core/os/mutex.hh"
 #include "core/os/condition_variable.hh"
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/math/vector2.hh"
+#include "core/math/math_3d.hh"
+#include "core/math/geometry.hh"
+#include "core/templates/list.hh"
 #include "core/templates/rb_set.hh"
+#include "core/templates/hash_map.hh"
+#include "core/io/resource.hh"
+#include "core/io/ip.hh"
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
 #include "core/io/packet_peer_udp.hh"
-#include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
+#include "core/io/packet_peer_dtls.hh"
+#include "core/os/os.hh"
 
 // ---------------------------------------------------------------------------
 // Editor & Runtime Translation Helpers (TTR / RTR)
@@ -7428,501 +7431,719 @@ void TranslationServer::finalize()
 
 void TranslationServer::setup() {}
 
+
 // ---------------------------------------------------------------------------
-// NodePath
+// Translation Loader (PO & MO)
 // ---------------------------------------------------------------------------
 
-void NodePath::_update_hash_cache() const
-{
-	String path = get_concatenated_names();
-	String subpath = get_concatenated_subnames();
-	uint32_t hash =
-		HashMapHasherDefault::hash(Pair<const String&, const String&>(path, subpath));
-	data->hash_cache = is_absolute() ? hash : ~hash;
-	data->hash_cache_valid = true;
-}
-
-void NodePath::prepend_period()
-{
-	if (data->path.size() && data->path[0] != ".") {
-		_copy_on_write();
-		data->path.insert(0, ".");
-		data->concatenated_path = String();
-		data->hash_cache_valid = false;
-	}
-}
-
-bool NodePath::is_absolute() const
-{
-	if (!data) {
-		return false;
+Ref<Resource> ResourceLoader::load_translation(Ref<FileAccess> r_file, Error *r_error) {
+	if (r_error) {
+		*r_error = ERR_FILE_CORRUPT;
 	}
 
-	return data->absolute;
-}
+	const String path = r_file->get_path();
+	Ref<Translation> translation;
+	translation.instantiate();
+	String config;
 
-int NodePath::get_name_count() const
-{
-	if (!data) {
-		return 0;
+	uint32_t magic = r_file->get_32();
+	if (magic == 0x950412de) {
+		// Load binary MO file.
+
+		uint16_t version_maj = r_file->get_16();
+		uint16_t version_min = r_file->get_16();
+		ERR_FAIL_COND_V_MSG(version_maj > 1, Ref<Resource>(), vformat("Unsupported MO file %s, version %d.%d.", path, version_maj, version_min));
+
+		uint32_t num_strings = r_file->get_32();
+		uint32_t id_table_offset = r_file->get_32();
+		uint32_t trans_table_offset = r_file->get_32();
+
+		// Read string tables.
+		for (uint32_t i = 0; i < num_strings; i++) {
+			String msg_id;
+			String msg_id_plural;
+			String msg_context;
+
+			// Read id strings and context.
+			{
+				Vector<uint8_t> data;
+				r_file->seek(id_table_offset + i * 8);
+				uint32_t str_start = 0;
+				uint32_t str_len = r_file->get_32();
+				uint32_t str_offset = r_file->get_32();
+
+				data.resize(str_len + 1);
+				r_file->seek(str_offset);
+				r_file->get_buffer(data.ptrw(), str_len);
+				data.write[str_len] = 0;
+
+				bool is_plural = false;
+				for (uint32_t j = 0; j < str_len + 1; j++) {
+					if (data[j] == 0x04) {
+						msg_context.clear();
+						msg_context.append_utf8((const char *)data.ptr(), j);
+						str_start = j + 1;
+					}
+					if (data[j] == 0x00) {
+						if (is_plural) {
+							msg_id_plural.clear();
+							msg_id_plural.append_utf8((const char *)(data.ptr() + str_start), j - str_start);
+						} else {
+							msg_id.clear();
+							msg_id.append_utf8((const char *)(data.ptr() + str_start), j - str_start);
+							is_plural = true;
+						}
+						str_start = j + 1;
+					}
+				}
+			}
+
+			// Read translated strings.
+			{
+				Vector<uint8_t> data;
+				r_file->seek(trans_table_offset + i * 8);
+				uint32_t str_len = r_file->get_32();
+				uint32_t str_offset = r_file->get_32();
+
+				data.resize(str_len + 1);
+				r_file->seek(str_offset);
+				r_file->get_buffer(data.ptrw(), str_len);
+				data.write[str_len] = 0;
+
+				if (msg_id.is_empty()) {
+					config = String::utf8((const char *)data.ptr(), str_len);
+					// Record plural rule.
+					int p_start = config.find("Plural-Forms");
+					if (p_start != -1) {
+						int p_end = config.find_char('\n', p_start);
+						translation->set_plural_rules_override(config.substr(p_start, p_end - p_start));
+					}
+				} else {
+					uint32_t str_start = 0;
+					Vector<String> plural_msg;
+					for (uint32_t j = 0; j < str_len + 1; j++) {
+						if (data[j] == 0x00) {
+							if (msg_id_plural.is_empty()) {
+								translation->add_message(msg_id, String::utf8((const char *)(data.ptr() + str_start), j - str_start), msg_context);
+							} else {
+								plural_msg.push_back(String::utf8((const char *)(data.ptr() + str_start), j - str_start));
+							}
+							str_start = j + 1;
+						}
+					}
+					if (!plural_msg.is_empty()) {
+						translation->add_plural_message(msg_id, plural_msg, msg_context);
+					}
+				}
+			}
+		}
+
+	} else {
+		// Try to load as text PO file.
+		r_file->seek(0);
+
+		enum Status {
+			STATUS_NONE,
+			STATUS_READING_ID,
+			STATUS_READING_STRING,
+			STATUS_READING_CONTEXT,
+			STATUS_READING_PLURAL,
+		};
+
+		Status status = STATUS_NONE;
+
+		String msg_id;
+		String msg_str;
+		String msg_context;
+		Vector<String> msgs_plural;
+
+		if (r_error) {
+			*r_error = ERR_FILE_CORRUPT;
+		}
+
+		int line = 1;
+		int plural_forms = 0;
+		int plural_index = -1;
+		bool entered_context = false;
+		bool skip_this = false;
+		bool skip_next = false;
+		bool is_eof = false;
+
+		while (!is_eof) {
+			String l = r_file->get_line().strip_edges();
+			is_eof = r_file->eof_reached();
+
+			// If we reached last line and it's not a content line, break, otherwise let processing that last loop
+			if (is_eof && l.is_empty()) {
+				if (status == STATUS_READING_ID || status == STATUS_READING_CONTEXT || (status == STATUS_READING_PLURAL && plural_index != plural_forms - 1)) {
+					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("Unexpected EOF while reading PO file at: %s:%d.", path, line));
+				} else {
+					break;
+				}
+			}
+
+			if (l.begins_with("msgctxt")) {
+				ERR_FAIL_COND_V_MSG(status != STATUS_READING_STRING && status != STATUS_READING_PLURAL, Ref<Resource>(), vformat("Unexpected 'msgctxt', was expecting 'msgid_plural' or 'msgstr' before 'msgctxt' while parsing: %s:%d.", path, line));
+
+				// In PO file, "msgctxt" appears before "msgid". If we encounter a "msgctxt", we add what we have read
+				// and set "entered_context" to true to prevent adding twice.
+				if (!skip_this && !msg_id.is_empty()) {
+					if (status == STATUS_READING_STRING) {
+						translation->add_message(msg_id, msg_str, msg_context);
+					} else if (status == STATUS_READING_PLURAL) {
+						ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
+						translation->add_plural_message(msg_id, msgs_plural, msg_context);
+					}
+				}
+				msg_context = "";
+				l = l.substr(7).strip_edges();
+				status = STATUS_READING_CONTEXT;
+				entered_context = true;
+			}
+
+			if (l.begins_with("msgid_plural")) {
+				if (plural_forms == 0) {
+					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("PO file uses 'msgid_plural' but 'Plural-Forms' is invalid or missing in header: %s:%d.", path, line));
+				} else if (status != STATUS_READING_ID) {
+					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("Unexpected 'msgid_plural', was expecting 'msgid' before 'msgid_plural' while parsing: %s:%d.", path, line));
+				}
+				// We don't record the message in "msgid_plural" itself as tr_n(), TTRN(), RTRN() interfaces provide the plural string already.
+				// We just have to reset variables related to plurals for "msgstr[]" later on.
+				l = l.substr(12).strip_edges();
+				plural_index = -1;
+				msgs_plural.clear();
+				msgs_plural.resize(plural_forms);
+				status = STATUS_READING_PLURAL;
+			} else if (l.begins_with("msgid")) {
+				ERR_FAIL_COND_V_MSG(status == STATUS_READING_ID, Ref<Resource>(), vformat("Unexpected 'msgid', was expecting 'msgstr' while parsing: %s:%d.", path, line));
+
+				if (!msg_id.is_empty()) {
+					if (!skip_this && !entered_context) {
+						if (status == STATUS_READING_STRING) {
+							translation->add_message(msg_id, msg_str, msg_context);
+						} else if (status == STATUS_READING_PLURAL) {
+							ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
+							translation->add_plural_message(msg_id, msgs_plural, msg_context);
+						}
+					}
+				} else if (config.is_empty()) {
+					config = msg_str;
+					// Record plural rule.
+					int p_start = config.find("Plural-Forms");
+					if (p_start != -1) {
+						int p_end = config.find_char('\n', p_start);
+						translation->set_plural_rules_override(config.substr(p_start, p_end - p_start));
+						plural_forms = translation->get_nplurals();
+					}
+				}
+
+				l = l.substr(5).strip_edges();
+				status = STATUS_READING_ID;
+				// If we did not encounter msgctxt, we reset context to empty to reset it.
+				if (!entered_context) {
+					msg_context = "";
+				}
+				msg_id = "";
+				msg_str = "";
+				skip_this = skip_next;
+				skip_next = false;
+				entered_context = false;
+			}
+
+			if (l.begins_with("msgstr[")) {
+				ERR_FAIL_COND_V_MSG(status != STATUS_READING_PLURAL, Ref<Resource>(), vformat("Unexpected 'msgstr[]', was expecting 'msgid_plural' before 'msgstr[]' while parsing: %s:%d.", path, line));
+				plural_index++; // Increment to add to the next slot in vector msgs_plural.
+				l = l.substr(9).strip_edges();
+			} else if (l.begins_with("msgstr")) {
+				ERR_FAIL_COND_V_MSG(status != STATUS_READING_ID, Ref<Resource>(), vformat("Unexpected 'msgstr', was expecting 'msgid' before 'msgstr' while parsing: %s:%d.", path, line));
+				l = l.substr(6).strip_edges();
+				status = STATUS_READING_STRING;
+			}
+
+			if (l.is_empty() || l.begins_with("#")) {
+				if (l.contains("fuzzy")) {
+					skip_next = true;
+				}
+				line++;
+				continue; // Nothing to read or comment.
+			}
+
+			ERR_FAIL_COND_V_MSG(!l.begins_with("\"") || status == STATUS_NONE, Ref<Resource>(), vformat("Invalid line '%s' while parsing: %s:%d.", l, path, line));
+
+			l = l.substr(1);
+			// Find final quote, ignoring escaped ones (\").
+			// The escape_next logic is necessary to properly parse things like \\"
+			// where the backslash is the one being escaped, not the quote.
+			int end_pos = -1;
+			bool escape_next = false;
+			for (int i = 0; i < l.length(); i++) {
+				if (l[i] == '\\' && !escape_next) {
+					escape_next = true;
+					continue;
+				}
+
+				if (l[i] == '"' && !escape_next) {
+					end_pos = i;
+					break;
+				}
+
+				escape_next = false;
+			}
+
+			ERR_FAIL_COND_V_MSG(end_pos == -1, Ref<Resource>(), vformat("Expected '\"' at end of message while parsing: %s:%d.", path, line));
+
+			l = l.substr(0, end_pos);
+			l = l.c_unescape();
+
+			if (status == STATUS_READING_ID) {
+				msg_id += l;
+			} else if (status == STATUS_READING_STRING) {
+				msg_str += l;
+			} else if (status == STATUS_READING_CONTEXT) {
+				msg_context += l;
+			} else if (status == STATUS_READING_PLURAL && plural_index >= 0) {
+				ERR_FAIL_COND_V_MSG(plural_index >= plural_forms, Ref<Resource>(), vformat("Unexpected plural form while parsing: %s:%d.", path, line));
+				msgs_plural.write[plural_index] = msgs_plural[plural_index] + l;
+			}
+
+			line++;
+		}
+
+		// Add the last set of data from last iteration.
+		if (status == STATUS_READING_STRING) {
+			if (!msg_id.is_empty()) {
+				if (!skip_this) {
+					translation->add_message(msg_id, msg_str, msg_context);
+				}
+			} else if (config.is_empty()) {
+				config = msg_str;
+			}
+		} else if (status == STATUS_READING_PLURAL) {
+			if (!skip_this && !msg_id.is_empty()) {
+				ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
+				translation->add_plural_message(msg_id, msgs_plural, msg_context);
+			}
+		}
 	}
 
-	return data->path.size();
-}
+	ERR_FAIL_COND_V_MSG(config.is_empty(), Ref<Resource>(), vformat("No config found in file: '%s'.", path));
 
-String NodePath::get_name(int p_idx) const
-{
-	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, data->path.size(), String());
-	return data->path[p_idx];
-}
+	Vector<String> configs = config.split("\n");
+	for (int i = 0; i < configs.size(); i++) {
+		String c = configs[i].strip_edges();
+		int p = c.find_char(':');
+		if (p == -1) {
+			continue;
+		}
+		String prop = c.substr(0, p).strip_edges();
+		String value = c.substr(p + 1).strip_edges();
 
-int NodePath::get_subname_count() const
-{
-	if (!data) {
-		return 0;
+		if (prop == "X-Language" || prop == "Language") {
+			translation->set_locale(value);
+		}
 	}
 
-	return data->subpath.size();
-}
-
-String NodePath::get_subname(int p_idx) const
-{
-	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, data->subpath.size(), String());
-	return data->subpath[p_idx];
-}
-
-int NodePath::get_total_name_count() const
-{
-	if (!data) {
-		return 0;
+	if (r_error) {
+		*r_error = OK;
 	}
 
-	return data->path.size() + data->subpath.size();
+	return translation;
 }
 
-void NodePath::unref()
-{
-	if (data && data->refcount.unref()) {
-		memdelete(data);
+Ref<Resource> _po_res_load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceFormatLoader::CacheMode p_cache_mode) {
+	if (r_error) {
+		*r_error = ERR_CANT_OPEN;
 	}
-	data = nullptr;
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	ERR_FAIL_COND_V_MSG(f.is_null(), Ref<Resource>(), vformat("Cannot open file '%s'.", p_path));
+	return ResourceLoader::load_translation(f, r_error);
 }
 
-bool NodePath::operator==(const NodePath& p_path) const
+bool _po_res_handles_type(const String &p_type) {
+	return p_type == "Translation";
+}
+
+String _po_res_get_type(const String &p_path) {
+	if (p_path.has_extension("po") || p_path.has_extension("mo")) {
+		return "Translation";
+	}
+	return "";
+}
+
+
+// ---------------------------------------------------------------------------
+// FuzzySearch
+// ---------------------------------------------------------------------------
+
+static const String boundary_chars = "/\\-_. ";
+
+static bool _is_valid_interval(const Vector2i& p_interval)
 {
-	if (data == p_path.data) {
+	// Empty intervals are represented as (-1, -1).
+	return p_interval.x >= 0 && p_interval.y >= p_interval.x;
+}
+
+static Vector2i _extend_interval(const Vector2i& p_a, const Vector2i& p_b)
+{
+	if (!_is_valid_interval(p_a)) {
+		return p_b;
+	}
+	if (!_is_valid_interval(p_b)) {
+		return p_a;
+	}
+	return Vector2i(MIN(p_a.x, p_b.x), MAX(p_a.y, p_b.y));
+}
+
+static bool _is_word_boundary(const String& p_str, int p_index)
+{
+	if (p_index == -1 || p_index == p_str.size()) {
 		return true;
 	}
+	return boundary_chars.find_char(p_str[p_index]) != -1;
+}
 
-	if (!data || !p_path.data) {
+static inline int _ftm_get_miss_count(const FuzzyTokenMatch& p_match)
+{
+	return p_match.token_length - p_match.matched_length;
+}
+
+static void _ftm_add_substring(FuzzyTokenMatch& r_match, int p_substring_start, int p_substring_length)
+{
+	r_match.substrings.append(Vector2i(p_substring_start, p_substring_length));
+	r_match.matched_length += p_substring_length;
+	Vector2i substring_interval = {p_substring_start, p_substring_start + p_substring_length - 1};
+	r_match.interval = _extend_interval(r_match.interval, substring_interval);
+}
+
+static bool _ftm_intersects(const FuzzyTokenMatch& p_match, const Vector2i& p_other_interval)
+{
+	if (!_is_valid_interval(p_match.interval) || !_is_valid_interval(p_other_interval)) {
 		return false;
 	}
+	return p_match.interval.y >= p_other_interval.x && p_match.interval.x <= p_other_interval.y;
+}
 
-	if (data->hash_cache_valid && p_path.data->hash_cache_valid) {
-		if (data->hash_cache != p_path.data->hash_cache) {
-			return false;
+static bool _ftm_is_case_insensitive(const FuzzyTokenMatch& p_match, const String& p_original, const String& p_adjusted)
+{
+	for (const Vector2i& substr : p_match.substrings) {
+		const int end = substr.x + substr.y;
+		for (int i = substr.x; i < end; i++) {
+			if (p_original[i] != p_adjusted[i]) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool _ftm_try_exact_match(
+	const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset)
+{
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
+	int match_idx = p_target.find(p_tok.second, p_offset);
+	if (match_idx == -1) {
+		return false;
+	}
+	_ftm_add_substring(p_match, match_idx, p_tok.second.length());
+	return true;
+}
+
+static bool _ftm_try_fuzzy_match(const FuzzySearchToken& p_tok,
+	FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget)
+{
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
+	int run_start = -1;
+	int run_len = 0;
+
+	for (int i = 0; i < p_tok.second.length(); i++) {
+		int new_offset = p_target.find_char(p_tok.second[i], p_offset);
+		if (new_offset < 0) {
+			p_miss_budget--;
+			if (p_miss_budget < 0) {
+				return false;
+			}
+		}
+		else {
+			if (run_start == -1 || p_offset != new_offset) {
+				if (run_start != -1) {
+					_ftm_add_substring(p_match, run_start, run_len);
+				}
+				run_start = new_offset;
+				run_len = 1;
+			}
+			else {
+				run_len += 1;
+			}
+			p_offset = new_offset + 1;
 		}
 	}
 
-	if (data->absolute != p_path.data->absolute) {
+	if (run_start != -1) {
+		_ftm_add_substring(p_match, run_start, run_len);
+	}
+
+	return true;
+}
+
+bool FuzzySearchMatch::_can_add_token_match(const FuzzyTokenMatch& p_match) const
+{
+	if (_ftm_get_miss_count(p_match) > miss_budget) {
 		return false;
 	}
 
-	int path_size = data->path.size();
-
-	if (path_size != p_path.data->path.size()) {
-		return false;
-	}
-
-	int subpath_size = data->subpath.size();
-
-	if (subpath_size != p_path.data->subpath.size()) {
-		return false;
-	}
-
-	const String* l_path_ptr = data->path.ptr();
-	const String* r_path_ptr = p_path.data->path.ptr();
-
-	for (int i = 0; i < path_size; i++) {
-		if (l_path_ptr[i] != r_path_ptr[i]) {
+	if (_ftm_intersects(p_match, match_interval)) {
+		if (token_matches.size() == 1) {
 			return false;
 		}
-	}
-
-	const String* l_subpath_ptr = data->subpath.ptr();
-	const String* r_subpath_ptr = p_path.data->subpath.ptr();
-
-	for (int i = 0; i < subpath_size; i++) {
-		if (l_subpath_ptr[i] != r_subpath_ptr[i]) {
-			return false;
+		for (const FuzzyTokenMatch& existing_match : token_matches) {
+			if (_ftm_intersects(existing_match, p_match.interval)) {
+				return false;
+			}
 		}
 	}
 
 	return true;
 }
 
-bool NodePath::operator!=(const NodePath& p_path) const { return (!(*this == p_path)); }
 
-void NodePath::operator=(const NodePath& p_path)
+
+void FuzzySearchMatch::_score_token_match(FuzzyTokenMatch& p_match, bool p_case_insensitive) const
 {
-	if (this == &p_path) {
+	// This can always be tweaked more. The intuition is that exact matches should almost always
+	// be prioritized over broken up matches, and other criteria more or less act as tie breakers.
+
+	p_match.score = -20 * _ftm_get_miss_count(p_match) - (p_case_insensitive ? 3 : 0);
+
+	for (const Vector2i& substring : p_match.substrings) {
+		// Score longer substrings higher than short substrings.
+		int substring_score = substring.y * substring.y;
+		// Score matches deeper in path higher than shallower matches
+		if (substring.x > dir_index) {
+			substring_score *= 2;
+		}
+		// Score matches on a word boundary higher than matches within a word
+		if (_is_word_boundary(target, substring.x - 1) ||
+			_is_word_boundary(target, substring.x + substring.y)) {
+			substring_score += 4;
+		}
+		// Score exact query matches higher than non-compact subsequence matches
+		if (substring.y == p_match.token_length) {
+			substring_score += 100;
+		}
+		p_match.score += substring_score;
+	}
+}
+
+void FuzzySearchMatch::_maybe_apply_token_order_score_bonus()
+{
+	// This adds a small bonus to results which match tokens in the same order they appear in the
+	// query.
+	if (token_matches.is_empty()) {
 		return;
 	}
 
-	unref();
+	int* token_range_starts = (int*)alloca(sizeof(int) * token_matches.size());
 
-	if (p_path.data && p_path.data->refcount.ref()) {
-		data = p_path.data;
-	}
-}
-
-void NodePath::_copy_on_write()
-{
-	if (!data) {
-		return; // No data; nothing to do.
+	for (const FuzzyTokenMatch& match : token_matches) {
+		token_range_starts[match.token_idx] = match.interval.x;
 	}
 
-	if (data->refcount.get() == 1) {
-		return; // Already the only owner of data.
-	}
-
-	// Make a copy.
-	Data* new_data = memnew(Data);
-	new_data->refcount.init();
-	new_data->path = data->path;
-	new_data->subpath = data->subpath;
-	new_data->concatenated_path = data->concatenated_path;
-	new_data->concatenated_subpath = data->concatenated_subpath;
-	new_data->absolute = data->absolute;
-	new_data->hash_cache_valid = data->hash_cache_valid;
-	new_data->hash_cache = data->hash_cache;
-	unref();
-	data = new_data;
-}
-
-NodePath::operator String() const
-{
-	if (!data) {
-		return String();
-	}
-
-	String ret;
-	if (data->absolute) {
-		ret = "/";
-	}
-
-	ret += get_concatenated_names();
-
-	String subpath = get_concatenated_subnames();
-	if (!subpath.is_empty()) {
-		ret += ":" + subpath;
-	}
-
-	return ret;
-}
-
-Vector<String> NodePath::get_names() const
-{
-	if (data) {
-		return data->path;
-	}
-	return Vector<String>();
-}
-
-Vector<String> NodePath::get_subnames() const
-{
-	if (data) {
-		return data->subpath;
-	}
-	return Vector<String>();
-}
-
-String NodePath::get_concatenated_names() const
-{
-	ERR_FAIL_NULL_V(data, String());
-
-	if (data->concatenated_path.is_empty()) {
-		int pc = data->path.size();
-		String concatenated;
-		const String* sn = data->path.ptr();
-		for (int i = 0; i < pc; i++) {
-			if (i > 0) {
-				concatenated += "/";
-			}
-			concatenated += sn[i];
+	for (int i = 1; i < token_matches.size(); i++) {
+		// Individual tokens can match without a range if the missed-character budget allows for it.
+		// If the i'th token matches in this manner, skip ahead so we check neither (i-1, i) nor (i,
+		// i+1). It's safe that this skips i=0 since any valid start will be > -1.
+		if (token_range_starts[i] == -1) {
+			i++;
+			continue;
 		}
-		data->concatenated_path = concatenated;
-	}
-	return data->concatenated_path;
-}
-
-String NodePath::get_concatenated_subnames() const
-{
-	ERR_FAIL_NULL_V(data, String());
-
-	if (data->concatenated_subpath.is_empty()) {
-		int spc = data->subpath.size();
-		String concatenated;
-		const String* ssn = data->subpath.ptr();
-		for (int i = 0; i < spc; i++) {
-			if (i > 0) {
-				concatenated += ":";
-			}
-			concatenated += ssn[i];
+		if (token_range_starts[i - 1] > token_range_starts[i]) {
+			return;
 		}
-		data->concatenated_subpath = concatenated;
 	}
-	return data->concatenated_subpath;
+
+	score += 1;
 }
 
-NodePath NodePath::slice(int p_begin, int p_end) const
+void FuzzySearchMatch::_add_token_match(const FuzzyTokenMatch& p_match)
 {
-	const int name_count = get_name_count();
-	const int total_count = get_total_name_count();
-
-	int begin = CLAMP(p_begin, -total_count, total_count);
-	if (begin < 0) {
-		begin += total_count;
-	}
-	int end = CLAMP(p_end, -total_count, total_count);
-	if (end < 0) {
-		end += total_count;
-	}
-	const int sub_begin = MAX(begin - name_count, 0);
-	const int sub_end = MAX(end - name_count, 0);
-
-	const Vector<String> names = get_names().slice(begin, end);
-	const Vector<String> sub_names = get_subnames().slice(sub_begin, sub_end);
-	const bool absolute = is_absolute() && (begin == 0);
-	return NodePath(names, sub_names, absolute);
+	score += p_match.score;
+	match_interval = _extend_interval(match_interval, p_match.interval);
+	miss_budget -= _ftm_get_miss_count(p_match);
+	token_matches.append(p_match);
 }
 
-NodePath NodePath::rel_path_to(const NodePath& p_np) const
+static void remove_low_scores(Vector<Ref<FuzzySearchMatch>>& p_results, float p_cull_score)
 {
-	ERR_FAIL_COND_V(!is_absolute(), NodePath());
-	ERR_FAIL_COND_V(!p_np.is_absolute(), NodePath());
-
-	Vector<String> src_dirs = get_names();
-	Vector<String> dst_dirs = p_np.get_names();
-
-	// find common parent
-	int common_parent = 0;
+	// Removes all results with score < p_cull_score in-place.
+	int i = 0;
+	int j = p_results.size() - 1;
+	Ref<FuzzySearchMatch>* results = p_results.ptrw();
 
 	while (true) {
-		if (src_dirs.size() == common_parent) {
+		// Advances i to an element to remove and j to an element to keep.
+		while (j >= i && results[j]->get_score() < p_cull_score) {
+			j--;
+		}
+		while (i < j && results[i]->get_score() >= p_cull_score) {
+			i++;
+		}
+		if (i >= j) {
 			break;
 		}
-		if (dst_dirs.size() == common_parent) {
-			break;
-		}
-		if (src_dirs[common_parent] != dst_dirs[common_parent]) {
-			break;
-		}
-		common_parent++;
+		results[i++] = results[j--];
 	}
 
-	common_parent--;
-
-	Vector<String> relpath;
-	relpath.resize(src_dirs.size() + dst_dirs.size() + 1);
-
-	String* relpath_ptr = relpath.ptrw();
-
-	int path_size = 0;
-	String back_str("..");
-	for (int i = common_parent + 1; i < src_dirs.size(); i++) {
-		relpath_ptr[path_size++] = back_str;
-	}
-
-	for (int i = common_parent + 1; i < dst_dirs.size(); i++) {
-		relpath_ptr[path_size++] = dst_dirs[i];
-	}
-
-	if (path_size == 0) {
-		relpath_ptr[path_size++] = ".";
-	}
-
-	relpath.resize(path_size);
-
-	return NodePath(relpath, p_np.get_subnames(), false);
+	p_results.resize(j + 1);
 }
 
-NodePath NodePath::get_as_property_path() const
+Vector<FuzzySearchToken> FuzzySearch::_get_tokens(const String& p_query) const
 {
-	if (!data || !data->path.size()) {
-		return *this;
+	Vector<FuzzySearchToken> tokens;
+
+	for (const String& string : p_query.split(" ", false)) {
+		tokens.append({
+			static_cast<int>(tokens.size()),
+			case_sensitive ? string : string.to_lower(),
+		});
 	}
-	else {
-		Vector<String> new_path = data->subpath;
 
-		String initial_subname = data->path[0];
-
-		for (int i = 1; i < data->path.size(); i++) {
-			initial_subname += "/" + data->path[i];
-		}
-		new_path.insert(0, initial_subname);
-
-		return NodePath(Vector<String>(), new_path, false);
-	}
+	auto tok_cmp = [](const FuzzySearchToken& p_left, const FuzzySearchToken& p_right) {
+		return p_left.second.length() == p_right.second.length() ? (p_left.first < p_right.first) : (p_left.second.length() > p_right.second.length());
+	};
+	tokens.sort_custom<decltype(tok_cmp)>(tok_cmp);
+	return tokens;
 }
 
-bool NodePath::is_empty() const { return !data; }
-
-void NodePath::simplify()
+void FuzzySearch::_sort_and_filter(Vector<Ref<FuzzySearchMatch>>& p_results) const
 {
-	if (!data) {
+	if (p_results.is_empty()) {
 		return;
 	}
-	_copy_on_write();
-	for (int i = 0; i < data->path.size(); i++) {
-		if (data->path.size() == 1) {
-			break;
+
+	if (filter_low_scores) {
+		float avg_score = 0;
+		float max_score = 0;
+
+		for (const Ref<FuzzySearchMatch>& result : p_results) {
+			avg_score += result->get_score();
+			max_score = MAX(max_score, result->get_score());
 		}
-		if (data->path[i] == ".") {
-			data->path.remove_at(i);
-			i--;
+
+		avg_score /= p_results.size();
+		float cull_score = MIN(filter_cutoff, Math::lerp(avg_score, max_score, filter_factor));
+		remove_low_scores(p_results, cull_score);
+	}
+
+	auto res_cmp = [](const Ref<FuzzySearchMatch>& p_lhs, const Ref<FuzzySearchMatch>& p_rhs) {
+		if (p_lhs->score == p_rhs->score) {
+			return p_lhs->target.length() == p_rhs->target.length() ? (p_lhs->target < p_rhs->target) : (p_lhs->target.length() < p_rhs->target.length());
 		}
-		else if (i > 0 && data->path[i] == ".." && data->path[i - 1] != "." &&
-				   data->path[i - 1] != "..") {
-			// remove both
-			data->path.remove_at(i - 1);
-			data->path.remove_at(i - 1);
-			i -= 2;
-			if (data->path.is_empty()) {
-				data->path.push_back(".");
+		return p_lhs->score > p_rhs->score;
+	};
+	SortArray<Ref<FuzzySearchMatch>, decltype(res_cmp)> sorter{ res_cmp };
+
+	if (p_results.size() > max_results) {
+		sorter.partial_sort(0, p_results.size(), max_results, p_results.ptrw());
+		p_results.resize(max_results);
+	}
+	else {
+		sorter.sort(p_results.ptrw(), p_results.size());
+	}
+}
+
+void FuzzySearch::set_case_sensitive(bool p_case_sensitive) { case_sensitive = p_case_sensitive; }
+
+bool FuzzySearch::_search_tokens(const Vector<FuzzySearchToken>& p_tokens, const String& p_target,
+	Ref<FuzzySearchMatch>& r_result) const
+{
+	r_result->target = p_target;
+	r_result->dir_index = p_target.rfind_char('/');
+	r_result->miss_budget = max_misses;
+	r_result->token_matches.reserve(p_tokens.size());
+
+	String adjusted_target = case_sensitive ? p_target : p_target.to_lower();
+
+	// For each token, eagerly generate subsequences starting from index 0 and keep the best scoring
+	// one which does not conflict with prior token matches. This is not ensured to find the highest
+	// scoring combination of matches, or necessarily the highest scoring single subsequence, as it
+	// only considers eager subsequences for a given index, and likewise eagerly finds matches for
+	// each token in sequence.
+	for (const FuzzySearchToken& token : p_tokens) {
+		FuzzyTokenMatch best_match = make_fuzzy_token_match();
+		int offset = start_offset;
+
+		while (true) {
+			FuzzyTokenMatch match = make_fuzzy_token_match();
+			if (exact_token_matches) {
+				if (!_ftm_try_exact_match(token, match, adjusted_target, offset)) {
+					break;
+				}
+			}
+			else {
+				if (!_ftm_try_fuzzy_match(token, match, adjusted_target, offset, r_result->miss_budget)) {
+					break;
+				}
+			}
+			if (r_result->_can_add_token_match(match)) {
+				r_result->_score_token_match(
+					match, _ftm_is_case_insensitive(match, p_target, adjusted_target));
+				if (best_match.token_idx == -1 || best_match.score < match.score) {
+					best_match = match;
+				}
+			}
+			if (_is_valid_interval(match.interval)) {
+				offset = match.interval.x + 1;
+			}
+			else {
 				break;
 			}
 		}
-	}
-	data->concatenated_path = String();
-	data->hash_cache_valid = false;
-}
 
-NodePath NodePath::simplified() const
-{
-	NodePath np = *this;
-	np.simplify();
-	return np;
-}
-
-NodePath::NodePath(const Vector<String>& p_path, bool p_absolute)
-{
-	if (p_path.is_empty() && !p_absolute) {
-		return;
-	}
-
-	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = p_absolute;
-	data->path = p_path;
-	data->hash_cache_valid = false;
-}
-
-NodePath::NodePath(
-	const Vector<String>& p_path, const Vector<String>& p_subpath, bool p_absolute)
-{
-	if (p_path.is_empty() && p_subpath.is_empty() && !p_absolute) {
-		return;
-	}
-
-	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = p_absolute;
-	data->path = p_path;
-	data->subpath = p_subpath;
-	data->hash_cache_valid = false;
-}
-
-NodePath::NodePath(const NodePath& p_path)
-{
-	if (p_path.data && p_path.data->refcount.ref()) {
-		data = p_path.data;
-	}
-}
-
-NodePath::NodePath(const String& p_path)
-{
-	if (p_path.length() == 0) {
-		return;
-	}
-
-	String path = p_path;
-	Vector<String> subpath;
-
-	bool absolute = (path[0] == '/');
-	bool last_is_slash = true;
-	int slices = 0;
-	int subpath_pos = path.find_char(':');
-
-	if (subpath_pos != -1) {
-		int from = subpath_pos + 1;
-
-		for (int i = from; i <= path.length(); i++) {
-			if (path[i] == ':' || path[i] == 0) {
-				String str = path.substr(from, i - from);
-				if (str.is_empty()) {
-					if (path[i] == 0) {
-						continue; // Allow end-of-path :
-					}
-
-					ERR_FAIL_MSG(vformat("Invalid NodePath '%s'.", p_path));
-				}
-				subpath.push_back(str);
-
-				from = i + 1;
-			}
+		if (best_match.token_idx == -1) {
+			return false;
 		}
 
-		path = path.substr(0, subpath_pos);
+		r_result->_add_token_match(best_match);
 	}
 
-	for (int i = (int)absolute; i < path.length(); i++) {
-		if (path[i] == '/') {
-			last_is_slash = true;
-		}
-		else {
-			if (last_is_slash) {
-				slices++;
-			}
+	if (r_result->match_interval.x == -1) {
+		// Reject matches which rely entirely on misses.
+		return false;
+	}
 
-			last_is_slash = false;
+	r_result->_maybe_apply_token_order_score_bonus();
+	return true;
+}
+
+Ref<FuzzySearchMatch> FuzzySearch::search(const String& p_query, const String& p_target) const
+{
+	Ref<FuzzySearchMatch> result;
+	result.instantiate();
+	if (_search_tokens(_get_tokens(p_query), p_target, result)) {
+		return result;
+	}
+	return nullptr;
+}
+
+Vector<Ref<FuzzySearchMatch>> FuzzySearch::search_all(
+	const String& p_query, const PackedStringArray& p_targets) const
+{
+	Vector<Ref<FuzzySearchMatch>> results;
+	const Vector<FuzzySearchToken> tokens = _get_tokens(p_query);
+
+	for (int i = 0; i < p_targets.size(); i++) {
+		Ref<FuzzySearchMatch> result;
+		result.instantiate();
+		result->original_index = i;
+		if (_search_tokens(tokens, p_targets[i], result)) {
+			results.append(result);
 		}
 	}
 
-	if (slices == 0 && !absolute && !subpath.size()) {
-		return;
-	}
-
-	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = absolute;
-	data->subpath = subpath;
-	data->hash_cache_valid = false;
-
-	if (slices == 0) {
-		return;
-	}
-	data->path.resize(slices);
-	last_is_slash = true;
-	int from = (int)absolute;
-	int slice = 0;
-
-	for (int i = (int)absolute; i < path.length() + 1; i++) {
-		if (path[i] == '/' || path[i] == 0) {
-			if (!last_is_slash) {
-				String name = path.substr(from, i - from);
-				ERR_FAIL_INDEX(slice, data->path.size());
-				data->path.write[slice++] = name;
-			}
-			from = i + 1;
-			last_is_slash = true;
-		}
-		else {
-			last_is_slash = false;
-		}
-	}
+	_sort_and_filter(results);
+	return results;
 }
+#undef vert
 
-NodePath::~NodePath() { unref(); }
