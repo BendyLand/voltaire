@@ -4057,21 +4057,7 @@ int Main::start()
 #ifdef MACOS_ENABLED
 	// TODO: Used to fix full-screen splash drawing on macOS, processing events before main loop is
 	// fully initialized cause issues on Wayland, and has no effect on other platforms.
-	if (minimum_time_msec) {
-		int64_t minimum_time = 1000 * minimum_time_msec;
-		uint64_t prev_time = OS::get_ticks_usec();
-		while (minimum_time > 0) {
-			DisplayServer::process_events();
-			OS::delay_usec(100);
-
-			uint64_t next_time = OS::get_ticks_usec();
-			minimum_time -= (next_time - prev_time);
-			prev_time = next_time;
-		}
-	}
-	else {
-		DisplayServer::process_events();
-	}
+	DisplayServer::process_events();
 #endif
 
 	OS::benchmark_end_measure("Startup", "Main::Start");
@@ -6998,6 +6984,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 	if (use_msvc_cl) {
 		sdk_flags.push_back("/DVOLTAIRE_GAME_MODULE");
 		sdk_flags.push_back("/I" + engine_root);
+		sdk_flags.push_back("/I" + engine_root.path_join("thirdparty/zlib"));
 		sdk_flags.push_back("/I" + engine_root.path_join("platform/windows"));
 	} else {
 		sdk_flags.push_back("-g0");
@@ -7017,6 +7004,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 #endif
 		sdk_flags.push_back("-DVOLTAIRE_GAME_MODULE");
 		sdk_flags.push_back("-I" + engine_root);
+		sdk_flags.push_back("-I" + engine_root.path_join("thirdparty/zlib"));
 #if defined(LINUXBSD_ENABLED)
 		sdk_flags.push_back("-I" + engine_root.path_join("platform/linuxbsd"));
 #elif defined(MACOS_ENABLED)

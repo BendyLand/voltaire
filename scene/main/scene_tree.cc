@@ -5943,27 +5943,6 @@ Rect2 StatusIndicator::get_rect() const
 	return DisplayServer::status_indicator_get_rect(iid);
 }
 
-#include <execinfo.h>
-#include <unistd.h>
-#include "servers/display/display_server.hh"
-#include "core/math/vector2.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-#include "servers/display/display_server.hh"
-
-#ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // _3D_DISABLED
-
-#ifndef PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
-#endif // PHYSICS_2D_DISABLED
-
-#ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
-#endif // XR_DISABLED
-
 // ---------------------------------------------------------------------------
 // ViewportTexture (flattened into Texture2D)
 // ---------------------------------------------------------------------------

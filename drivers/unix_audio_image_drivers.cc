@@ -935,13 +935,13 @@ String OS_Unix::get_executable_path()
 	}
 	if (b.is_empty()) {
 		WARN_PRINT("Couldn't get executable path from /proc/self/exe, using argv[0]");
-		return OS::get_executable_path();
+		return OS::_execpath;
 	}
 	return b;
 #elif defined(__OpenBSD__)
 	char resolved_path[MAXPATHLEN];
 
-	realpath(OS::get_executable_path().utf8().get_data(), resolved_path);
+	realpath(OS::_execpath.utf8().get_data(), resolved_path);
 
 	return String(resolved_path);
 #elif defined(__NetBSD__)
@@ -950,7 +950,7 @@ String OS_Unix::get_executable_path()
 	size_t len = sizeof(buf);
 	if (sysctl(mib, 4, buf, &len, nullptr, 0) != 0) {
 		WARN_PRINT("Couldn't get executable path from sysctl");
-		return OS::get_executable_path();
+		return OS::_execpath;
 	}
 
 	// NetBSD does not always return a normalized path. For example if argv[0] is "./a.out" then
@@ -966,7 +966,7 @@ String OS_Unix::get_executable_path()
 	size_t len = sizeof(buf);
 	if (sysctl(mib, 4, buf, &len, nullptr, 0) != 0) {
 		WARN_PRINT("Couldn't get executable path from sysctl");
-		return OS::get_executable_path();
+		return OS::_execpath;
 	}
 
 	return String::utf8(buf);
@@ -986,10 +986,8 @@ String OS_Unix::get_executable_path()
 
 	return path;
 #else
-	ERR_PRINT("Warning, don't know how to obtain executable path on this OS! Please override t
-		his "
-			  "function properly.");
-	return OS::get_executable_path();
+	ERR_PRINT("Warning, don't know how to obtain executable path on this OS! Please override this function properly.");
+	return OS::_execpath;
 #endif
 }
 

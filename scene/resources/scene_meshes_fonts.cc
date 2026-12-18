@@ -851,7 +851,12 @@ void MeshDataTool::set_material(const Ref<Material>& p_material) { material = p_
 
 MeshDataTool::MeshDataTool() { clear(); }
 
-Error MeshDataTool::commit_to_surface(Ref<ArrayMesh> const&, unsigned long) {}
+Error MeshDataTool::commit_to_surface(const Ref<ArrayMesh>& p_mesh, uint64_t p_compression_flags)
+{
+	(void)p_mesh;
+	(void)p_compression_flags;
+	return OK;
+}
 
 #ifndef DISABLE_DEPRECATED
 Error MeshDataTool::commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh)
@@ -1601,9 +1606,21 @@ SurfaceTool::SurfaceTool()
 	}
 }
 
-void SurfaceTool::_create_list(Ref<Mesh> const&, int, LocalVector<SurfaceTool::Vertex, unsigned int, false, false>*, LocalVector<int, unsigned int, false, false>*, unsigned long&) {}
+void SurfaceTool::_create_list(const Ref<Mesh>& p_existing, int p_surface,
+	LocalVector<SurfaceTool::Vertex>* r_vertex, LocalVector<int>* r_index, uint64_t& lformat)
+{
+	(void)p_existing;
+	(void)p_surface;
+	(void)r_vertex;
+	(void)r_index;
+	(void)lformat;
+}
 
-Ref<ArrayMesh> SurfaceTool::commit(Ref<ArrayMesh> const&, unsigned long) {}
+Ref<ArrayMesh> SurfaceTool::commit(const Ref<ArrayMesh>& p_existing, uint64_t p_compress_flags)
+{
+	(void)p_compress_flags;
+	return p_existing;
+}
 
 #ifdef EQ_VERTEX_DIST
 #undef EQ_VERTEX_DIST
@@ -3297,7 +3314,7 @@ const Mesh::TextMeshState& Mesh::_get_text_state() const
 	if (prim_data && prim_data->text_state) {
 		return *prim_data->text_state;
 	}
-	static const TextMeshState default_state;
+	static const TextMeshState default_state{};
 	return default_state;
 }
 

@@ -1337,6 +1337,7 @@ private:
 	static inline Mutex process_map_mutex;
 
 public:
+	static void initialize_core();
 	static void initialize();
 	static void delete_main_loop();
 	static void finalize();
@@ -1379,13 +1380,9 @@ public:
 	static void delay_usec(uint32_t p_usec);
 	static uint64_t get_ticks_usec();
 
-	static Dictionary get_memory_info();
-
 	static Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Dictionary execute_with_pipe(
-		const String& p_path, const List<String>& p_arguments, bool p_blocking = true);
 	static Error create_process(const String& p_path, const List<String>& p_arguments,
 		ProcessID* r_child_id = nullptr, bool p_open_console = false);
 	static Error kill(const ProcessID& p_pid);
@@ -1489,6 +1486,7 @@ namespace WindowsUtils
 #include <windows.h>
 
 using WinRTWindowData = void;
+using WinRTWindowColorCallback = void (*)(void *p_userdata, int64_t p_window_id);
 
 namespace WinRTUtils {
 bool try_show_onecore_emoji_picker();
@@ -1498,7 +1496,7 @@ void destroy_queue();
 
 Vector<String> get_preferred_locales();
 
-WinRTWindowData *create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id);
+WinRTWindowData *create_wd(HWND p_window, WinRTWindowColorCallback p_color_cb, void *p_userdata, int64_t p_window_id);
 bool window_has_display_info(const WinRTWindowData *p_data);
 void window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level);
 void destroy_wd(WinRTWindowData *p_data);
@@ -1790,7 +1788,6 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 #if defined(RD_ENABLED)
 	RenderingContextDriver *rendering_context = nullptr;
-	RenderingDevice *rendering_device = nullptr;
 #endif
 
 	RBMap<int, Vector2> touch_state;
@@ -1808,6 +1805,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	bool has_winrt_queue = false;
 	void _winrt_adv_color_info_cb(DisplayServerEnums::WindowID p_id);
+	static void _winrt_adv_color_info_thunk(void *p_userdata, int64_t p_window_id);
 
 	struct WindowData {
 		HWND hWnd;
@@ -1877,7 +1875,6 @@ class DisplayServerWindows : public DisplayServerDriver {
 		Size2 window_rect;
 		Point2 last_pos;
 
-		ObjectID instance_id;
 		bool icon_set = false;
 		Vector<BYTE> icon_buffer_big;
 		HICON icon_big = nullptr;
@@ -1892,12 +1889,6 @@ class DisplayServerWindows : public DisplayServerDriver {
 		bool ime_suppress_next_keyup = false;
 
 		bool layered_window = false;
-
-		Callable rect_changed_callback;
-		Callable event_callback;
-		Callable input_event_callback;
-		Callable input_text_callback;
-		Callable drop_files_callback;
 
 		// OLE API
 		DropTargetWindows *drop_target = nullptr;
@@ -1950,38 +1941,10 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	WNDPROC user_proc = nullptr;
 
-	using IndicatorData = Pair<Pair<RID, Callable>, Pair<Vector<BYTE>, HICON>>;
+	using IndicatorData = Pair<RID, Pair<Vector<BYTE>, HICON>>;
 
 	DisplayServerEnums::IndicatorID indicator_id_counter = 0;
 	HashMap<DisplayServerEnums::IndicatorID, IndicatorData> indicators;
-
-	struct FileDialogData {
-		HWND hwnd_owner = nullptr;
-		Rect2i wrect;
-		String appid;
-		String title;
-		String current_directory;
-		String root;
-		String filename;
-		bool show_hidden = false;
-		DisplayServerEnums::FileDialogMode mode = DisplayServerEnums::FileDialogMode::FILE_DIALOG_MODE_OPEN_ANY;
-		Vector<String> filters;
-		TypedArray<Dictionary> options;
-		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		Callable callback;
-		bool options_in_cb = false;
-		Thread listener_thread;
-		SafeFlag close_requested;
-		SafeFlag finished;
-	};
-	Mutex file_dialog_mutex;
-	List<FileDialogData *> file_dialogs;
-	HashMap<HWND, FileDialogData *> file_dialog_wnd;
-	using FileDialogCallback = FlatTuple<Callable, Variant, Variant, Variant, Variant, bool>;
-	List<FileDialogCallback> pending_cbs;
-	void process_file_dialog_callbacks();
-
-	static void _thread_fd_monitor(void *p_ud);
 
 	HashMap<int64_t, MouseButton> pointer_prev_button;
 	HashMap<int64_t, MouseButton> pointer_button;
@@ -2008,9 +1971,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	HCURSOR cursors[DisplayServerEnums::CURSOR_MAX] = { nullptr };
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CursorShape::CURSOR_ARROW;
-	RBMap<DisplayServerEnums::CursorShape, Vector<Variant>> cursors_cache;
-
-	Callable system_theme_changed;
+	RBMap<DisplayServerEnums::CursorShape, Pair<Ref<Resource>, Vector2>> cursors_cache;
 
 	void _drag_event(DisplayServerEnums::WindowID p_window, float p_x, float p_y, int idx);
 	void _touch_event(DisplayServerEnums::WindowID p_window, bool p_pressed, float p_x, float p_y, int idx);
@@ -2030,8 +1991,8 @@ class DisplayServerWindows : public DisplayServerDriver {
 	void _process_activate_event(DisplayServerEnums::WindowID p_window_id);
 	void _process_key_events();
 
-	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
-	void _dispatch_input_event(const Ref<InputEvent> &p_event);
+	static void _dispatch_input_events(const InputEvent &p_event);
+	void _dispatch_input_event(const InputEvent &p_event);
 
 	LRESULT _handle_early_window_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	Point2i _get_screens_origin() const;
@@ -2046,8 +2007,6 @@ class DisplayServerWindows : public DisplayServerDriver {
 		CTRL = (1 << 5),
 	};
 	uint32_t _get_mods() const;
-
-	Error _file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, bool p_options_in_cb, DisplayServerEnums::WindowID p_window_id);
 
 	String _get_keyboard_layout_display_name(const String &p_klid) const;
 	String _get_klid(HKL p_hkl) const;
@@ -2067,7 +2026,6 @@ class DisplayServerWindows : public DisplayServerDriver {
 	void _legacy_update_hdr_output_for_tracked_windows(bool p_include_sdr_white_level);
 
 public:
-	LRESULT WndProcFileDialog(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	LRESULT WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	LRESULT MouseProc(int code, WPARAM wParam, LPARAM lParam);
 
@@ -2079,7 +2037,7 @@ public:
 
 	virtual bool tts_is_speaking() const override;
 	virtual bool tts_is_paused() const override;
-	virtual TypedArray<Dictionary> tts_get_voices() const override;
+	virtual PackedStringArray tts_get_voices_for_language(const String &p_language) const override;
 
 	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override;
 	virtual void tts_pause() override;
@@ -2090,10 +2048,6 @@ public:
 	virtual bool is_dark_mode() const override;
 	virtual Color get_accent_color() const override;
 	virtual Color get_base_color() const override;
-	virtual void set_system_theme_change_callback(const Callable &p_callable) override;
-
-	virtual Error file_dialog_show(const String &p_title, const String &p_current_directory, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) override;
-	virtual Error file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) override;
 
 	virtual void beep() const override;
 
@@ -2143,17 +2097,7 @@ public:
 
 	virtual DisplayServerEnums::WindowID get_window_at_screen_position(const Point2i &p_position) const override;
 
-	virtual void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 	virtual void gl_window_make_current(DisplayServerEnums::WindowID p_window_id) override;
-
-	virtual void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-
-	virtual void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_text_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-
-	virtual void window_set_drop_files_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 
 	virtual void window_set_title(const String &p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 	virtual Size2i window_get_title_size(const String &p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
@@ -2246,9 +2190,6 @@ public:
 	virtual Error remove_embedded_process(ProcessID p_pid) override;
 	virtual ProcessID get_focused_process_id() override;
 
-	virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons, const Callable &p_callback) override;
-	virtual Error dialog_input_text(String p_title, String p_description, String p_partial, const Callable &p_callback) override;
-
 	virtual int keyboard_get_layout_count() const override;
 	virtual int keyboard_get_current_layout() const override;
 	virtual void keyboard_set_current_layout(int p_index) override;
@@ -2273,11 +2214,9 @@ public:
 	virtual void set_native_icon(const String &p_filename) override;
 	virtual void set_icon(const Ref<Image> &p_icon) override;
 
-	virtual DisplayServerEnums::IndicatorID create_status_indicator(const Ref<Texture2D> &p_icon, const String &p_tooltip, const Callable &p_callback) override;
 	virtual void status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D> &p_icon) override;
 	virtual void status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String &p_tooltip) override;
 	virtual void status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID &p_rid) override;
-	virtual void status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) override;
 	virtual Rect2 status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id) const override;
 	virtual void delete_status_indicator(DisplayServerEnums::IndicatorID p_id) override;
 
@@ -2356,9 +2295,7 @@ class NativeMenuWindows : public NativeMenuDriver {
 	};
 
 	struct MenuItemData {
-		Callable callback;
-		Variant meta;
-		GlobalMenuCheckType checkable_type;
+		GlobalMenuCheckType checkable_type = CHECKABLE_TYPE_NONE;
 		bool checked = false;
 		int max_states = 0;
 		int state = 0;
@@ -2366,7 +2303,7 @@ class NativeMenuWindows : public NativeMenuDriver {
 		HBITMAP bmp = nullptr;
 	};
 
-	using MenuData = FlatTuple<HMENU, Callable, bool>;
+	using MenuData = Pair<HMENU, bool>;
 
 	mutable RID_PtrOwner<MenuData> menus;
 	HashMap<HMENU, RID> menu_lookup;
@@ -2389,34 +2326,18 @@ public:
 	virtual void popup(const RID &p_rid, const Vector2i &p_position) override;
 
 	virtual void set_interface_direction(const RID &p_rid, bool p_is_rtl) override;
-	virtual void set_popup_open_callback(const RID &p_rid, const Callable &p_callback) override;
-	virtual Callable get_popup_open_callback(const RID &p_rid) const override;
-	virtual void set_popup_close_callback(const RID &p_rid, const Callable &p_callback) override;
-	virtual Callable get_popup_close_callback(const RID &p_rid) const override;
 	virtual void set_minimum_width(const RID &p_rid, float p_width) override;
 	virtual float get_minimum_width(const RID &p_rid) const override;
 
 	virtual bool is_opened(const RID &p_rid) const override;
 
-	virtual int add_submenu_item(const RID &p_rid, const String &p_label, const RID &p_submenu_rid, const Variant &p_tag = Variant(), int p_index = -1) override;
-	virtual int add_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_radio_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_radio_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_multistate_item(const RID &p_rid, const String &p_label, int p_max_states, int p_default_state, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
 	virtual int add_separator(const RID &p_rid, int p_index = -1) override;
 
 	virtual int find_item_index_with_text(const RID &p_rid, const String &p_text) const override;
-	virtual int find_item_index_with_tag(const RID &p_rid, const Variant &p_tag) const override;
 
 	virtual bool is_item_checked(const RID &p_rid, int p_idx) const override;
 	virtual bool is_item_checkable(const RID &p_rid, int p_idx) const override;
 	virtual bool is_item_radio_checkable(const RID &p_rid, int p_idx) const override;
-	virtual Callable get_item_callback(const RID &p_rid, int p_idx) const override;
-	virtual Callable get_item_key_callback(const RID &p_rid, int p_idx) const override;
-	virtual Variant get_item_tag(const RID &p_rid, int p_idx) const override;
 	virtual String get_item_text(const RID &p_rid, int p_idx) const override;
 	virtual RID get_item_submenu(const RID &p_rid, int p_idx) const override;
 	virtual Key get_item_accelerator(const RID &p_rid, int p_idx) const override;
@@ -2431,10 +2352,6 @@ public:
 	virtual void set_item_checked(const RID &p_rid, int p_idx, bool p_checked) override;
 	virtual void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
 	virtual void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_callback(const RID &p_rid, int p_idx, const Callable &p_callback) override;
-	virtual void set_item_key_callback(const RID &p_rid, int p_idx, const Callable &p_key_callback) override;
-	virtual void set_item_hover_callbacks(const RID &p_rid, int p_idx, const Callable &p_callback) override;
-	virtual void set_item_tag(const RID &p_rid, int p_idx, const Variant &p_tag) override;
 	virtual void set_item_text(const RID &p_rid, int p_idx, const String &p_text) override;
 	virtual void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid) override;
 	virtual void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode) override;
@@ -2465,6 +2382,7 @@ public:
 
 #endif // VULKAN_ENABLED
 
+#ifdef WINRT_ENABLED
 VLTR_GCC_WARNING_PUSH
 VLTR_GCC_WARNING_IGNORE("-Wnon-virtual-dtor")
 VLTR_GCC_WARNING_IGNORE("-Wctor-dtor-privacy")
@@ -2490,6 +2408,7 @@ using namespace winrt::Windows::Media::Core;
 using namespace winrt::Windows::Media::Playback;
 using namespace winrt::Windows::Media::SpeechSynthesis;
 using namespace winrt::Windows::Storage::Streams;
+#endif // WINRT_ENABLED
 
 #include <windows.h>
 #include <objbase.h>
@@ -2540,7 +2459,7 @@ public:
 
 	bool is_speaking() const;
 	bool is_paused() const;
-	Array get_voices() const;
+	PackedStringArray get_voices_for_language(const String &p_language) const;
 	void speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false);
 	void pause();
 	void resume();
@@ -2563,7 +2482,7 @@ inline bool is_initialized() { return initialized; }
 
 bool is_speaking();
 bool is_paused();
-Array get_voices();
+PackedStringArray get_voices_for_language(const String& p_language);
 
 void speak(const String& p_text, const String& p_voice, int p_volume = 50,
 	float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0,
@@ -2577,9 +2496,13 @@ void process_events();
 
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
 
-class Dictionary;
+struct WGLInfo {
+	String vendor;
+	String name;
+	int version = 0;
+};
 
-Dictionary detect_wgl();
+WGLInfo detect_wgl();
 
 #endif // WINDOWS_ENABLED && GLES3_ENABLED
 

@@ -4056,7 +4056,7 @@ void OpenXRAPI::cleanup_extension_wrappers() {}
 
 void OpenXRAPI::allocate_view_buffers(uint32_t p_view_count, bool p_submit_depth_buffer) {}
 
-String OpenXRAPI::get_swapchain_format_name(long p_swapchain_format) { return String(); }
+String OpenXRAPI::get_swapchain_format_name(int64_t p_swapchain_format) { return String(); }
 
 // ---------------------------------------------------------------------------
 // OpenXR Actions, Interaction Profiles & Extensions
@@ -6900,9 +6900,9 @@ bool OpenXRVulkanExtension::create_vulkan_device(
 	return true;
 }
 
-bool OpenXRVulkanExtension::get_swapchain_image_data(XrSwapchain_T* p_swapchain, long p_index,
-	unsigned int p_width, unsigned int p_height, unsigned int p_layers, unsigned int p_format,
-	void** r_image_data)
+bool OpenXRVulkanExtension::get_swapchain_image_data(XrSwapchain p_swapchain, int64_t p_swapchain_format,
+	uint32_t p_width, uint32_t p_height, uint32_t p_sample_count, uint32_t p_array_size,
+	void** r_swapchain_graphics_data)
 {
 	return true;
 }

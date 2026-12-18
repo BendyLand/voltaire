@@ -193,7 +193,7 @@ public:
 };
 
 #ifndef VOLTAIRE_GAME_MODULE
-class RenderingDeviceCommons final
+class RenderingDeviceCommons
 {
 public:
     static const bool command_pool_reset_enabled = true;
@@ -1289,9 +1289,9 @@ public:
         uint32_t push_constant_stages = 0;
     };
 
-    RenderingDeviceCommons() = delete;
+    RenderingDeviceCommons() = default;
     RenderingDeviceCommons(const RenderingDeviceCommons&) = delete;
-    ~RenderingDeviceCommons() = delete;
+    ~RenderingDeviceCommons() = default;
 };
 
 using RDC = RenderingDeviceCommons;
@@ -1505,7 +1505,7 @@ template <typename... RESOURCE_TYPES> struct VersatileResourceTemplate
 	}
 };
 
-class RenderingDeviceDriver
+class RenderingDeviceDriver : public RenderingDeviceCommons
 {
 public:
 	struct ID

@@ -49,9 +49,9 @@ bool TTS_Windows::is_paused()
 	return driver ? driver->is_paused() : false;
 }
 
-Array TTS_Windows::get_voices()
+PackedStringArray TTS_Windows::get_voices_for_language(const String& p_language)
 {
-	return driver ? driver->get_voices() : Array();
+	return driver ? driver->get_voices_for_language(p_language) : PackedStringArray();
 }
 
 void TTS_Windows::speak(const String& p_text, const String& p_voice, int p_volume, float p_pitch,
@@ -221,9 +221,9 @@ using namespace winrt::Windows::UI::ViewManagement::Core;
 
 DispatcherQueueController controller{ nullptr };
 
-using WinRTWindowDataImpl = FlatTuple<int64_t, bool, DisplayInformation, Callable, winrt::event_token>;
+using WinRTWindowDataImpl = FlatTuple<int64_t, bool, DisplayInformation, WinRTWindowColorCallback, void *, winrt::event_token>;
 static inline WinRTWindowDataImpl make_winrt_window_data() {
-	return WinRTWindowDataImpl(0, false, DisplayInformation{ nullptr }, Callable(), winrt::event_token{});
+	return WinRTWindowDataImpl(0, false, DisplayInformation{ nullptr }, nullptr, nullptr, winrt::event_token{});
 }
 
 bool WinRTUtils::create_queue() {
@@ -291,18 +291,21 @@ void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, b
 	}
 }
 
-WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id) {
+WinRTWindowData *WinRTUtils::create_wd(HWND p_window, WinRTWindowColorCallback p_color_cb, void *p_userdata, int64_t p_window_id) {
 	WinRTWindowDataImpl *wd = memnew(WinRTWindowDataImpl(make_winrt_window_data()));
 
 	tuple_get<0>(*wd) = p_window_id;
 	tuple_get<3>(*wd) = p_color_cb;
+	tuple_get<4>(*wd) = p_userdata;
 	if (ApiInformation::IsApiContractPresent(L"Windows.Foundation.UniversalApiContract", 6)) {
 		try {
 			HRESULT res = winrt::get_activation_factory<DisplayInformation, IDisplayInformationStaticsInterop>()->GetForWindow(p_window, winrt::guid_of<DisplayInformation>(), winrt::put_abi(tuple_get<2>(*wd)));
 			if (res == S_OK && tuple_get<2>(*wd)) {
 				tuple_get<1>(*wd) = true;
-				tuple_get<4>(*wd) = tuple_get<2>(*wd).AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
-					tuple_get<3>(*wd).call_deferred(tuple_get<0>(*wd));
+				tuple_get<5>(*wd) = tuple_get<2>(*wd).AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
+					if (tuple_get<3>(*wd)) {
+						tuple_get<3>(*wd)(tuple_get<4>(*wd), tuple_get<0>(*wd));
+					}
 				});
 			}
 		} catch (...) {
@@ -317,8 +320,8 @@ WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb
 void WinRTUtils::destroy_wd(WinRTWindowData *p_data) {
 	WinRTWindowDataImpl *wd = static_cast<WinRTWindowDataImpl *>(p_data);
 	if (wd) {
-		if (tuple_get<4>(*wd)) {
-			tuple_get<2>(*wd).AdvancedColorInfoChanged(tuple_get<4>(*wd));
+		if (tuple_get<5>(*wd)) {
+			tuple_get<2>(*wd).AdvancedColorInfoChanged(tuple_get<5>(*wd));
 		}
 		tuple_get<2>(*wd) = nullptr;
 
@@ -348,7 +351,7 @@ bool WinRTUtils::window_has_display_info(const WinRTWindowData *p_data) {
 
 void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level) {}
 
-WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id) {
+WinRTWindowData *WinRTUtils::create_wd(HWND p_window, WinRTWindowColorCallback p_color_cb, void *p_userdata, int64_t p_window_id) {
 	return nullptr;
 }
 
@@ -415,9 +418,9 @@ void TTSDriver::_dispose_current(bool p_silent, bool p_canceled) {
 
 		if (!p_silent) {
 			if (p_canceled) {
-				callable_mp(this, &TTSDriver::_speech_cancel).call_deferred(id);
+				_speech_cancel(id);
 			} else {
-				callable_mp(this, &TTSDriver::_speech_end).call_deferred(id);
+				_speech_end(id);
 			}
 		}
 		id = -1;
@@ -487,7 +490,7 @@ void TTSDriver::process_events() {
 								}
 								pos++;
 							}
-							callable_mp(this, &TTSDriver::_speech_index_mark).call_deferred(id, pos);
+							_speech_index_mark(id, pos);
 						});
 						tracks.push_back({ track, token });
 						list.SetPresentationMode(i, TimedMetadataTrackPresentationMode::ApplicationPresented);
@@ -505,7 +508,7 @@ void TTSDriver::process_events() {
 						}
 						pos++;
 					}
-					callable_mp(this, &TTSDriver::_speech_index_mark).call_deferred(id, pos);
+					_speech_index_mark(id, pos);
 				});
 			}
 			media->AutoPlay(true);
@@ -593,22 +596,21 @@ bool TTSDriver::is_paused() const {
 	return paused;
 }
 
-Array TTSDriver::get_voices() const {
-	Array list;
+PackedStringArray TTSDriver::get_voices_for_language(const String &p_language) const {
+	PackedStringArray list;
+	String filter = p_language.replace_char('-', '_');
 #ifdef WINRT_ENABLED
 	if (mode == MODE_ONECORE) {
 		IVectorView<VoiceInformation> voices = SpeechSynthesizer::AllVoices();
 		for (uint32_t i = 0; i < voices.Size(); i++) {
 			VoiceInformation voice = voices.GetAt(i);
-			winrt::hstring vname = voice.DisplayName();
 			winrt::hstring vid = voice.Id();
 			winrt::hstring vlang = voice.Language();
 
-			Dictionary voice_d;
-			voice_d["id"] = String::utf16((const char16_t *)vid.c_str(), vid.size());
-			voice_d["name"] = String::utf16((const char16_t *)vname.c_str(), vname.size());
-			voice_d["language"] = String::utf16((const char16_t *)vlang.c_str(), vlang.size()).replace_char('-', '_');
-			list.push_back(voice_d);
+			String lang = String::utf16((const char16_t *)vlang.c_str(), vlang.size()).replace_char('-', '_');
+			if (filter.is_empty() || lang == filter || lang.begins_with(filter + "_")) {
+				list.push_back(String::utf16((const char16_t *)vid.c_str(), vid.size()));
+			}
 		}
 		return list;
 	}
@@ -631,10 +633,8 @@ Array TTSDriver::get_voices() const {
 					if (SUCCEEDED(hr_attr)) {
 						wchar_t *w_id = nullptr;
 						wchar_t *w_lang = nullptr;
-						wchar_t *w_name = nullptr;
 						cpVoiceToken->GetId(&w_id);
 						cpDataKeyAttribs->GetStringValue(L"Language", &w_lang);
-						cpDataKeyAttribs->GetStringValue(nullptr, &w_name);
 						LCID locale = wcstol(w_lang, nullptr, 16);
 
 						int locale_chars = GetLocaleInfoW(locale, LOCALE_SISO639LANGNAME, nullptr, 0);
@@ -644,15 +644,10 @@ Array TTSDriver::get_voices() const {
 						GetLocaleInfoW(locale, LOCALE_SISO639LANGNAME, w_lang_code, locale_chars);
 						GetLocaleInfoW(locale, LOCALE_SISO3166CTRYNAME, w_reg_code, region_chars);
 
-						Dictionary voice_d;
-						voice_d["id"] = String::utf16((const char16_t *)w_id);
-						if (w_name) {
-							voice_d["name"] = String::utf16((const char16_t *)w_name);
-						} else {
-							voice_d["name"] = voice_d["id"].operator String().replace("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\", "");
+						String lang = String::utf16((const char16_t *)w_lang_code) + "_" + String::utf16((const char16_t *)w_reg_code);
+						if (filter.is_empty() || lang == filter || lang.begins_with(filter + "_")) {
+							list.push_back(String::utf16((const char16_t *)w_id));
 						}
-						voice_d["language"] = String::utf16((const char16_t *)w_lang_code) + "_" + String::utf16((const char16_t *)w_reg_code);
-						list.push_back(voice_d);
 
 						delete[] w_lang_code;
 						delete[] w_reg_code;

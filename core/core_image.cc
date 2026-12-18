@@ -4820,6 +4820,20 @@ void Image::copy_internals_from(const Ref<Image>& p_image)
 	data = p_image->data;
 }
 
+Ref<Image> Image::duplicate(bool p_subresources) const
+{
+	(void)p_subresources;
+	Ref<Image> copy;
+	copy.instantiate();
+	copy->_copy_internals_from(*this);
+	return copy;
+}
+
+Ref<Resource> Image::_duplicate(bool p_subresources) const
+{
+	return duplicate(p_subresources);
+}
+
 
 // ---------------------------------------------------------------------------
 // CVTT BPTC Texture Compression

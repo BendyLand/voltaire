@@ -30,26 +30,13 @@
 /**************************************************************************/
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
-#import "servers/display/display_server.hh"
-
-
-#ifdef TOOLS_ENABLED
-#import "servers/display/display_server.hh"
-#endif
-
+#include "servers/display/display_server.hh"
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
-#include "core/os/os.hh"
 #include "core/io/file_access.hh"
-#include "core/os/os.hh"
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.hh"
 #include "platform/macos_apple_drivers.hh"
 #include "main/main_runtime.hh"
-
-#ifdef SDL_ENABLED
-#include "core/os/os.hh"
-#endif
 
 #include <dlfcn.h>
 #include <libproc.h>
@@ -66,7 +53,7 @@ void OS_MacOS::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 		}
 	}
 	if (wake_for_events) {
-		uint64_t delay = get_frame_delay(p_can_draw);
+		uint64_t delay = OS::get_frame_delay(p_can_draw);
 		if (delay == 0) {
 			return;
 		}
@@ -83,13 +70,11 @@ void OS_MacOS::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 		CFRunLoopAddTimer(CFRunLoopGetCurrent(), wait_timer, kCFRunLoopCommonModes);
 		return;
 	}
-	OS_Unix::add_frame_delay(p_can_draw, wake_for_events);
+	OS::add_frame_delay(p_can_draw, wake_for_events);
 }
 
 void OS_MacOS::initialize() {
 	crash_handler.initialize();
-
-	initialize_core();
 
 #ifdef COREMIDI_ENABLED
 	MIDIDriver::bind(&MIDIDriverCoreMidi::initialize, &MIDIDriverCoreMidi::finalize, &MIDIDriverCoreMidi::open, &MIDIDriverCoreMidi::close);
@@ -103,7 +88,7 @@ String OS_MacOS::get_model_name() const {
 	if (sysctlbyname("hw.model", &buffer, &buffer_len, nullptr, 0) == 0 && buffer_len != 0) {
 		return String::utf8(buffer, buffer_len);
 	}
-	return OS_Unix::get_model_name();
+	return OS::get_model_name();
 }
 
 String OS_MacOS::get_processor_name() const {
@@ -116,7 +101,7 @@ String OS_MacOS::get_processor_name() const {
 }
 
 bool OS_MacOS::is_sandboxed() const {
-	return has_environment("APP_SANDBOX_CONTAINER_ID");
+	return OS_Unix::has_environment("APP_SANDBOX_CONTAINER_ID");
 }
 
 bool OS_MacOS::request_permission(const String &p_name) {
@@ -208,17 +193,13 @@ void OS_MacOS::wait_for_debugger(uint32_t p_msec) {
 	pid_t pid = getpid();
 	alert(vformat("Attach debugger to pid: %d", pid));
 
-	print("continue...");
+	OS::print("continue...\n");
 }
 
 #endif
 
 void OS_MacOS::initialize_core() {
 	OS_Unix::initialize_core();
-
-	DirAccess::make_default<DirAccessUnix>(DirAccess::ACCESS_RESOURCES);
-	DirAccess::make_default<DirAccessUnix>(DirAccess::ACCESS_USERDATA);
-	DirAccess::make_default<DirAccessUnix>(DirAccess::ACCESS_FILESYSTEM);
 }
 
 void OS_MacOS::finalize() {
@@ -380,7 +361,7 @@ _FORCE_INLINE_ String OS_MacOS::get_framework_executable(const String &p_path) {
 	return p_path;
 }
 
-Error OS_MacOS::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
+Error OS_MacOS::open_dynamic_library(const String &p_path, void *&p_library_handle, OS::GDExtensionData *p_data) {
 	String path = get_framework_executable(p_path);
 
 	if (!FileAccess::exists(path)) {
@@ -409,8 +390,8 @@ Error OS_MacOS::open_dynamic_library(const String &p_path, void *&p_library_hand
 }
 
 String OS_MacOS::get_config_path() const {
-	if (has_environment("HOME")) {
-		return get_environment("HOME").path_join("Library/Application Support");
+	if (OS_Unix::has_environment("HOME")) {
+		return OS_Unix::get_environment("HOME").path_join("Library/Application Support");
 	}
 	return ".";
 }
@@ -420,8 +401,8 @@ String OS_MacOS::get_data_path() const {
 }
 
 String OS_MacOS::get_cache_path() const {
-	if (has_environment("HOME")) {
-		return get_environment("HOME").path_join("Library/Caches");
+	if (OS_Unix::has_environment("HOME")) {
+		return OS_Unix::get_environment("HOME").path_join("Library/Caches");
 	}
 	return get_config_path();
 }
@@ -481,27 +462,27 @@ String OS_MacOS::get_godot_dir_name() const {
 	return String(VLTR_VERSION_SHORT_NAME).capitalize();
 }
 
-String OS_MacOS::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
+String OS_MacOS::get_system_dir(OS::SystemDir p_dir, bool p_shared_storage) const {
 	NSSearchPathDirectory id;
 	bool found = true;
 
 	switch (p_dir) {
-		case SYSTEM_DIR_DESKTOP: {
+		case OS::SYSTEM_DIR_DESKTOP: {
 			id = NSDesktopDirectory;
 		} break;
-		case SYSTEM_DIR_DOCUMENTS: {
+		case OS::SYSTEM_DIR_DOCUMENTS: {
 			id = NSDocumentDirectory;
 		} break;
-		case SYSTEM_DIR_DOWNLOADS: {
+		case OS::SYSTEM_DIR_DOWNLOADS: {
 			id = NSDownloadsDirectory;
 		} break;
-		case SYSTEM_DIR_MOVIES: {
+		case OS::SYSTEM_DIR_MOVIES: {
 			id = NSMoviesDirectory;
 		} break;
-		case SYSTEM_DIR_MUSIC: {
+		case OS::SYSTEM_DIR_MUSIC: {
 			id = NSMusicDirectory;
 		} break;
-		case SYSTEM_DIR_PICTURES: {
+		case OS::SYSTEM_DIR_PICTURES: {
 			id = NSPicturesDirectory;
 		} break;
 		default: {
@@ -524,7 +505,7 @@ Error OS_MacOS::shell_show_in_file_manager(String p_path, bool p_open_folder) {
 	bool open_folder = false;
 	if (p_open_folder) {
 		Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-		if (dir->dir_exists(p_path) && !dir->is_bundle(p_path)) {
+		if (dir->dir_exists(p_path) && ![[NSWorkspace sharedWorkspace] isFilePackageAtPath:[NSString stringWithUTF8String:p_path.utf8().get_data()]]) {
 			open_folder = true;
 		}
 	}
@@ -785,7 +766,7 @@ String OS_MacOS::get_executable_path() const {
 	int pid = getpid();
 	pid_t ret = proc_pidpath(pid, pathbuf, sizeof(pathbuf));
 	if (ret <= 0) {
-		return OS::get_executable_path();
+		return OS::_execpath;
 	} else {
 		return String::utf8(pathbuf);
 	}
@@ -1011,7 +992,7 @@ String OS_MacOS::get_system_ca_certificates() {
 OS::PreferredTextureFormat OS_MacOS::get_preferred_texture_format() const {
 	// macOS supports both formats on ARM. Prefer S3TC/BPTC
 	// for better compatibility with x86 platforms.
-	return PREFERRED_TEXTURE_FORMAT_S3TC_BPTC;
+	return OS::PREFERRED_TEXTURE_FORMAT_S3TC_BPTC;
 }
 
 static bool sig_received = false;
@@ -1023,9 +1004,12 @@ static void handle_interrupt(int sig) {
 
 OS_MacOS::OS_MacOS(RunMode p_run_mode, const char *p_execpath, int p_argc, char **p_argv) :
 		run_mode(p_run_mode) {
+	singleton = this;
 	execpath = p_execpath;
 	argc = p_argc;
 	argv = p_argv;
+
+	OS::initialize_core();
 
 	if (is_sandboxed()) {
 		// Load security-scoped bookmarks, request access, remove stale or invalid bookmarks.
@@ -1046,7 +1030,7 @@ OS_MacOS::OS_MacOS(RunMode p_run_mode, const char *p_execpath, int p_argc, char 
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger(NSBundle.mainBundle.bundleIdentifier.UTF8String)));
 	loggers.push_back(memnew(Logger));
-	_set_logger(memnew(Logger(loggers)));
+	OS::_set_logger(memnew(Logger(loggers)));
 
 #ifdef COREAUDIO_ENABLED
 	AudioDriverManager::add_driver(&audio_driver);
@@ -1072,6 +1056,12 @@ OS_MacOS::OS_MacOS(RunMode p_run_mode, const char *p_execpath, int p_argc, char 
 		DisplayServerMacOSEmbedded::register_embedded_driver();
 	}
 #endif
+}
+
+OS_MacOS::~OS_MacOS() {
+	if (singleton == this) {
+		singleton = nullptr;
+	}
 }
 
 // MARK: - OS_MacOS_NSApp
@@ -1113,9 +1103,6 @@ void OS_MacOS::start_main() {
 				pre_wait_observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef observer, CFRunLoopActivity activity) {
 					@autoreleasepool {
 						@try {
-							GodotProfileFrameMark;
-							GodotProfileZone("macOS main loop");
-
 							if (ds_mac) {
 								ds_mac->_process_events(false);
 							} else if (DisplayServer::is_initialized()) {
@@ -1127,7 +1114,8 @@ void OS_MacOS::start_main() {
 							}
 #endif
 
-							if (Main::iteration() || sig_received) {
+							extern bool s_quit_requested;
+							if (s_quit_requested || Main::iteration() || sig_received) {
 								terminate();
 							}
 						} @catch (NSException *exception) {
@@ -1142,12 +1130,12 @@ void OS_MacOS::start_main() {
 				return;
 			}
 		} else {
-			set_exit_code(EXIT_FAILURE);
+			OS::set_exit_code(EXIT_FAILURE);
 		}
 	} else if (err == ERR_HELP) { // Returned by --help and --version, so success.
-		set_exit_code(EXIT_SUCCESS);
+		OS::set_exit_code(EXIT_SUCCESS);
 	} else {
-		set_exit_code(EXIT_FAILURE);
+		OS::set_exit_code(EXIT_FAILURE);
 	}
 
 	terminate();
@@ -1174,7 +1162,8 @@ void OS_MacOS::cleanup() {
 			Main::cleanup();
 		}
 	}
-	godot_cleanup_profiler();
+	OS::finalize();
+	OS::finalize_core();
 }
 
 
@@ -1187,9 +1176,11 @@ void OS_MacOS::_run_headless() {
 		Error err = Main::setup(execpath, argc, argv);
 		if (err != OK) {
 			if (err == ERR_HELP) {
-				return set_exit_code(EXIT_SUCCESS);
+				OS::set_exit_code(EXIT_SUCCESS);
+				return;
 			}
-			return set_exit_code(EXIT_FAILURE);
+			OS::set_exit_code(EXIT_FAILURE);
+			return;
 		}
 	}
 
@@ -1203,14 +1194,15 @@ void OS_MacOS::_run_headless() {
 			MainLoop::initialize();
 		}
 
-		while (true) {
+		extern bool s_quit_requested;
+		while (!s_quit_requested) {
 			@autoreleasepool {
 				@try {
 					if (Input::is_initialized()) {
 						Input::flush_buffered_events();
 					}
 
-					if (Main::iteration()) {
+					if (s_quit_requested || Main::iteration()) {
 						break;
 					}
 
@@ -1225,6 +1217,8 @@ void OS_MacOS::_run_headless() {
 	}
 
 	Main::cleanup();
+	OS::finalize();
+	OS::finalize_core();
 }
 
 
@@ -1239,9 +1233,11 @@ void OS_MacOS::_run_embedded() {
 		Error err = Main::setup(execpath, argc, argv);
 		if (err != OK) {
 			if (err == ERR_HELP) {
-				return set_exit_code(EXIT_SUCCESS);
+				OS::set_exit_code(EXIT_SUCCESS);
+				return;
 			}
-			return set_exit_code(EXIT_FAILURE);
+			OS::set_exit_code(EXIT_FAILURE);
+			return;
 		}
 	}
 
@@ -1260,12 +1256,10 @@ void OS_MacOS::_run_embedded() {
 			MainLoop::initialize();
 		}
 
-		while (true) {
+		extern bool s_quit_requested;
+		while (!s_quit_requested) {
 			@autoreleasepool {
 				@try {
-					GodotProfileFrameMark;
-					GodotProfileZone("macOS embedded main loop");
-
 					ds->process_events();
 
 #ifdef SDL_ENABLED
@@ -1273,7 +1267,7 @@ void OS_MacOS::_run_embedded() {
 						joypad_sdl->process_events();
 					}
 #endif
-					if (Main::iteration()) {
+					if (s_quit_requested || Main::iteration()) {
 						break;
 					}
 
@@ -1288,6 +1282,8 @@ void OS_MacOS::_run_embedded() {
 	}
 
 	Main::cleanup();
+	OS::finalize();
+	OS::finalize_core();
 }
 
 
@@ -1303,7 +1299,12 @@ void OS_MacOS::_run_embedded() {
 
 #include "core/string/ustring.hh"
 
+#define FontVariation AppleQuickDrawFontVariation
+#define BitMap AppleQuickDrawBitMap
 #import <CoreServices/CoreServices.h>
+#import <CoreMIDI/CoreMIDI.h>
+#undef BitMap
+#undef FontVariation
 
 void MIDIDriverCoreMidi::read(const MIDIPacketList *packet_list, void *read_proc_ref_con, void *src_conn_ref_con) {
 	(void)read_proc_ref_con;
@@ -1504,9 +1505,6 @@ static void handle_crash(int sig) {
 	String exec_path = OS::get_executable_path();
 
 	String msg;
-	if (ProjectSettings::is_initialized()) {
-		msg = GLOBAL_GET("debug/settings/crash_handler/message");
-	}
 
 	// Tell MainLoop about the crash. This can be handled by users too in Node.
 	if (MainLoop::is_active()) {
@@ -1618,14 +1616,6 @@ static void handle_crash(int sig) {
 	print_error("-- END OF C++ BACKTRACE --");
 	print_error("================================================================");
 
-	for (const Ref<ScriptBacktrace> &backtrace : ScriptServer::capture_script_backtraces(false)) {
-		if (!backtrace->is_empty()) {
-			print_error(backtrace->format());
-			print_error(vformat("-- END OF %s BACKTRACE --", backtrace->get_language_name().to_upper()));
-			print_error("================================================================");
-		}
-	}
-
 	// Abort to pass the error to the OS
 	abort();
 }
@@ -1719,31 +1709,6 @@ String DirAccessUnix::get_drive(int p_drive) {
 	return volname;
 }
 
-bool DirAccessUnix::is_hidden(const String &p_name) {
-	String f = get_current_dir().path_join(p_name);
-	NSURL *url = [NSURL fileURLWithPath:@(f.utf8().get_data())];
-	NSNumber *hidden = nil;
-	if (![url getResourceValue:&hidden forKey:NSURLIsHiddenKey error:nil]) {
-		return p_name != "." && p_name != ".." && p_name.begins_with(".");
-	}
-	return [hidden boolValue];
-}
-
-bool DirAccessUnix::is_case_sensitive(const String &p_path) const {
-	String f = p_path;
-	if (!f.is_absolute_path()) {
-		f = get_current_dir().path_join(f);
-	}
-	f = fix_path(f);
-
-	NSURL *url = [NSURL fileURLWithPath:@(f.utf8().get_data())];
-	NSNumber *cs = nil;
-	if (![url getResourceValue:&cs forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:nil]) {
-		return false;
-	}
-	return [cs boolValue];
-}
-
 bool DirAccessUnix::is_bundle(const String &p_file) const {
 	String f = p_file;
 	if (!f.is_absolute_path()) {
@@ -1752,6 +1717,86 @@ bool DirAccessUnix::is_bundle(const String &p_file) const {
 	f = fix_path(f);
 
 	return [[NSWorkspace sharedWorkspace] isFilePackageAtPath:[NSString stringWithUTF8String:f.utf8().get_data()]];
+}
+
+bool DirAccessUnix::is_hidden(const String &p_name) {
+	if (p_name != "." && p_name != ".." && p_name.begins_with(".")) {
+		return true;
+	}
+	String f = p_name;
+	if (!f.is_absolute_path()) {
+		f = get_current_dir().path_join(f);
+	}
+	f = fix_path(f);
+	NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:f.utf8().get_data()]];
+	if (url) {
+		NSNumber *is_hidden_val = nil;
+		if ([url getResourceValue:&is_hidden_val forKey:NSURLIsHiddenKey error:nil] && is_hidden_val != nil) {
+			return [is_hidden_val boolValue];
+		}
+	}
+	return false;
+}
+
+bool DirAccessUnix::is_case_sensitive(const String &p_path) const {
+	String f = p_path;
+	if (!f.is_absolute_path()) {
+		f = get_current_dir().path_join(f);
+	}
+	f = fix_path(f);
+	NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:f.utf8().get_data()]];
+	if (url) {
+		NSNumber *is_cs_val = nil;
+		if ([url getResourceValue:&is_cs_val forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:nil] && is_cs_val != nil) {
+			return [is_cs_val boolValue];
+		}
+	}
+	return false;
+}
+
+// Darwin compiler-rt @available(...) / __builtin_available(...) runtime helper
+// (provides fallback when cross-linking Mach-O off-macOS without libclang_rt.osx.a).
+extern "C" __attribute__((weak, visibility("hidden"))) int32_t __isPlatformVersionAtLeast(
+	uint32_t p_platform, uint32_t p_major, uint32_t p_minor, uint32_t p_subminor) {
+	(void)p_platform;
+	static uint32_t s_os_major = 0;
+	static uint32_t s_os_minor = 0;
+	static uint32_t s_os_subminor = 0;
+	static dispatch_once_t s_once;
+	dispatch_once(&s_once, ^{
+		char ver_str[64] = {};
+		size_t ver_len = sizeof(ver_str) - 1;
+		if (sysctlbyname("kern.osproductversion", ver_str, &ver_len, nullptr, 0) == 0 && ver_str[0] != '\0') {
+			unsigned int maj = 0, min = 0, sub = 0;
+			int parsed = sscanf(ver_str, "%u.%u.%u", &maj, &min, &sub);
+			if (parsed >= 1) {
+				s_os_major = maj;
+				s_os_minor = (parsed >= 2) ? min : 0;
+				s_os_subminor = (parsed >= 3) ? sub : 0;
+				return;
+			}
+		}
+#if defined(__aarch64__)
+		s_os_major = 13;
+#else
+		s_os_major = 11;
+#endif
+		s_os_minor = 0;
+		s_os_subminor = 0;
+	});
+
+	if (s_os_major != p_major) {
+		return s_os_major > p_major ? 1 : 0;
+	}
+	if (s_os_minor != p_minor) {
+		return s_os_minor > p_minor ? 1 : 0;
+	}
+	return s_os_subminor >= p_subminor ? 1 : 0;
+}
+
+extern "C" __attribute__((weak, visibility("hidden"))) int32_t __isOSVersionAtLeast(
+	int32_t p_major, int32_t p_minor, int32_t p_subminor) {
+	return __isPlatformVersionAtLeast(1, (uint32_t)p_major, (uint32_t)p_minor, (uint32_t)p_subminor);
 }
 
 #endif // UNIX_ENABLED
@@ -1934,7 +1979,11 @@ GodotApplication *GodotApp = nil;
 #import "core/os/os.hh"
 #import "servers/display/display_server.hh"
 
+#define FontVariation AppleQuickDrawFontVariation
+#define BitMap AppleQuickDrawBitMap
 #import <Carbon/Carbon.h>
+#undef BitMap
+#undef FontVariation
 
 @interface GodotApplicationDelegate ()
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context;
@@ -1978,51 +2027,13 @@ GodotApplication *GodotApp = nil;
 }
 
 - (void)searchForItemsWithSearchString:(NSString *)searchString resultLimit:(NSInteger)resultLimit matchedItemHandler:(void (^)(NSArray *items))handleMatchedItems {
-	NSMutableArray *found_items = [[NSMutableArray alloc] init];
-
-	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-	if (ds && ds->_help_get_search_callback().is_valid()) {
-		Callable cb = ds->_help_get_search_callback();
-
-		Variant ret;
-		Variant search_string = String::utf8([searchString UTF8String]);
-		Variant result_limit = (uint64_t)resultLimit;
-		Callable::CallError ce;
-		const Variant *args[2] = { &search_string, &result_limit };
-
-		cb.callp(args, 2, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat(RTR("Failed to execute help search callback: %s."), Variant::get_callable_error_text(cb, args, 2, ce)));
-		}
-		Dictionary results = ret;
-		for (const Variant *E = results.next(); E; E = results.next(E)) {
-			const String &key = *E;
-			const String &value = results[*E];
-			if (key.length() > 0 && value.length() > 0) {
-				NSArray *item = @[ [NSString stringWithUTF8String:key.utf8().get_data()], [NSString stringWithUTF8String:value.utf8().get_data()] ];
-				[found_items addObject:item];
-			}
-		}
-	}
-
-	handleMatchedItems(found_items);
+	(void)searchString;
+	(void)resultLimit;
+	handleMatchedItems(@[]);
 }
 
 - (void)performActionForItem:(id)item {
-	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-	if (ds && ds->_help_get_action_callback().is_valid()) {
-		Callable cb = ds->_help_get_action_callback();
-
-		Variant ret;
-		Variant item_string = String::utf8([item[0] UTF8String]);
-		Callable::CallError ce;
-		const Variant *args[1] = { &item_string };
-
-		cb.callp(args, 1, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat(RTR("Failed to execute help action callback: %s."), Variant::get_callable_error_text(cb, args, 1, ce)));
-		}
-	}
+	(void)item;
 }
 
 - (void)system_theme_changed:(NSNotification *)notification {
@@ -2162,18 +2173,16 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 		if (likely(!is_down)) {
 			continue;
 		}
-		Ref<InputEventKey> ke;
-		ke.instantiate();
-
-		ke->set_window_id(window_id);
-		ke->set_echo(false);
-		ke->set_pressed(true);
+		InputEvent ke = InputEvent::make_key();
+		ke.window_id = window_id;
+		ke.key.echo = false;
+		ke.pressed = true;
 		ds->get_key_modifier_state(flags, ke);
-		ke->set_keycode(KeyMappingMacOS::remap_key(key, mod, false));
-		ke->set_physical_keycode(KeyMappingMacOS::translate_key(key));
-		ke->set_key_label(KeyMappingMacOS::remap_key(key, mod, true));
-		ke->set_location(KeyMappingMacOS::translate_location(key));
-		Input::parse_input_event(ke.ptr());
+		ke.key.keycode = KeyMappingMacOS::remap_key(key, mod, false);
+		ke.key.physical_keycode = KeyMappingMacOS::translate_key(key);
+		ke.key.key_label = KeyMappingMacOS::remap_key(key, mod, true);
+		ke.key.location = KeyMappingMacOS::translate_location(key);
+		Input::parse_input_event(ke);
 	}
 }
 
@@ -2205,7 +2214,7 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
 	os_mac->cleanup();
-	exit(os_mac->get_exit_code());
+	exit(OS::get_exit_code());
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
@@ -2358,17 +2367,15 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 	}
 }
 
-- (Array)getVoices {
-	Array list;
+- (PackedStringArray)getVoicesForLanguage:(const String &)p_language {
+	PackedStringArray list;
 	for (AVSpeechSynthesisVoice *voice in [AVSpeechSynthesisVoice speechVoices]) {
 		NSString *voiceIdentifierString = [voice identifier];
 		NSString *voiceLocaleIdentifier = [voice language];
-		NSString *voiceName = [voice name];
-		Dictionary voice_d;
-		voice_d["name"] = String::utf8([voiceName UTF8String]);
-		voice_d["id"] = String::utf8([voiceIdentifierString UTF8String]);
-		voice_d["language"] = String::utf8([voiceLocaleIdentifier UTF8String]);
-		list.push_back(voice_d);
+		String lang = String::utf8([voiceLocaleIdentifier UTF8String]);
+		if (p_language.is_empty() || p_language == lang || lang.begins_with(p_language + "-") || lang.begins_with(p_language + "_")) {
+			list.push_back(String::utf8([voiceIdentifierString UTF8String]));
+		}
 	}
 	return list;
 }
@@ -2420,6 +2427,8 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 #import "servers/display/display_server.hh"
 #endif
 
+#define FontVariation AppleQuickDrawFontVariation
+#define BitMap AppleQuickDrawBitMap
 #include <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -2427,17 +2436,14 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hid/IOHIDKeys.h>
 #import <IOKit/hid/IOHIDLib.h>
+#undef BitMap
+#undef FontVariation
 // ---------------------------------------------------------------------------
 // KeyMappingMacOS
 // ---------------------------------------------------------------------------
 
-#import "servers/display/display_server.hh"
-
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
-
-#import <Carbon/Carbon.h>
-#import <Cocoa/Cocoa.h>
 
 HashSet<unsigned int> numpad_keys;
 HashMap<unsigned int, Key> keysym_map;
@@ -2879,20 +2885,8 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 }
 
 - (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item {
-	if (item) {
-		GodotMenuItem *value = [item representedObject];
-		if (value && value->hover_callback.is_valid()) {
-			// If custom callback is set, use it.
-			Variant ret;
-			Callable::CallError ce;
-			const Variant *args[1] = { &value->meta };
-
-			value->hover_callback.callp(args, 1, ret, ce);
-			if (ce.error != Callable::CallError::CALL_OK) {
-				ERR_PRINT(vformat("Failed to execute menu hover callback: %s.", Variant::get_callable_error_text(value->hover_callback, args, 1, ce)));
-			}
-		}
-	}
+	(void)menu;
+	(void)item;
 }
 
 - (BOOL)menuHasKeyEquivalent:(NSMenu *)menu forEvent:(NSEvent *)event target:(id *)target action:(SEL *)action {
@@ -2906,24 +2900,12 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 			if (ev_modifiers == item_modifiers) {
 				GodotMenuItem *value = [menu_item representedObject];
 				if (value) {
-					if (value->key_callback.is_valid()) {
-						// If custom callback is set, use it.
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[1] = { &value->meta };
-
-						value->key_callback.callp(args, 1, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute menu key callback: %s.", Variant::get_callable_error_text(value->key_callback, args, 1, ce)));
-						}
-					} else {
-						// Otherwise redirect event to the engine.
-						if (DisplayServer::is_initialized()) {
-							if ([[NSApplication sharedApplication] keyWindow].sheet) {
-								[[[[NSApplication sharedApplication] keyWindow] sheetParent] sendEvent:event];
-							} else {
-								[[[NSApplication sharedApplication] keyWindow] sendEvent:event];
-							}
+					// Redirect event to the engine.
+					if (DisplayServer::is_initialized()) {
+						if ([[NSApplication sharedApplication] keyWindow].sheet) {
+							[[[[NSApplication sharedApplication] keyWindow] sheetParent] sendEvent:event];
+						} else {
+							[[[NSApplication sharedApplication] keyWindow] sendEvent:event];
 						}
 					}
 
@@ -2945,8 +2927,6 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 - (id)init {
 	self = [super init];
 
-	self->callback = Callable();
-	self->key_callback = Callable();
 	self->checkable_type = GlobalMenuCheckType::CHECKABLE_TYPE_NONE;
 	self->enabled = true;
 	self->checked = false;
@@ -2957,319 +2937,6 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 	self->accel = Key::NONE;
 
 	return self;
-}
-
-@end
-
-// ---------------------------------------------------------------------------
-// GodotOpenSaveDelegate
-// ---------------------------------------------------------------------------
-
-@implementation GodotOpenSaveDelegate
-
-- (instancetype)init {
-	self = [super init];
-	if ((self = [super init])) {
-		dialog = nullptr;
-		cur_index = 0;
-		ctr_id = 1;
-		allowed_types = nullptr;
-		root = String();
-	}
-	return self;
-}
-
-- (void)makeAccessoryView:(NSSavePanel *)p_panel filters:(const Vector<String> &)p_filters options:(const TypedArray<Dictionary> &)p_options {
-	dialog = p_panel;
-
-	NSMutableArray *constraints = [NSMutableArray array];
-
-	NSView *base_view = [[NSView alloc] initWithFrame:NSZeroRect];
-	base_view.translatesAutoresizingMaskIntoConstraints = NO;
-
-	NSGridView *view = [NSGridView gridViewWithNumberOfColumns:2 rows:0];
-	view.translatesAutoresizingMaskIntoConstraints = NO;
-	view.columnSpacing = 10;
-	view.rowSpacing = 10;
-	view.rowAlignment = NSGridRowAlignmentLastBaseline;
-
-	int option_count = 0;
-
-	for (int i = 0; i < p_options.size(); i++) {
-		const Dictionary &item = p_options[i];
-		if (!item.has("name") || !item.has("values") || !item.has("default")) {
-			continue;
-		}
-		const String &name = item["name"];
-		const Vector<String> &values = item["values"];
-		int default_idx = item["default"];
-
-		NSTextField *label = [NSTextField labelWithString:[NSString stringWithUTF8String:name.utf8().get_data()]];
-		label.textColor = NSColor.secondaryLabelColor;
-		if (@available(macOS 11.10, *)) {
-			label.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
-		}
-
-		NSView *popup = nullptr;
-		if (values.is_empty()) {
-			NSButton *popup_check = [NSButton checkboxWithTitle:@"" target:self action:@selector(popupCheckAction:)];
-			int tag = [self setDefaultBool:name value:(bool)default_idx];
-			popup_check.state = (default_idx) ? NSControlStateValueOn : NSControlStateValueOff;
-			popup_check.tag = tag;
-			popup = popup_check;
-		} else {
-			NSPopUpButton *popup_list = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-			for (int i = 0; i < values.size(); i++) {
-				[popup_list addItemWithTitle:[NSString stringWithUTF8String:values[i].utf8().get_data()]];
-			}
-			int tag = [self setDefaultInt:name value:default_idx];
-			[popup_list selectItemAtIndex:default_idx];
-			popup_list.tag = tag;
-			popup_list.target = self;
-			popup_list.action = @selector(popupOptionAction:);
-			popup = popup_list;
-		}
-
-		[view addRowWithViews:[NSArray arrayWithObjects:label, popup, nil]];
-
-		option_count++;
-	}
-
-	NSMutableArray *new_allowed_types = [[NSMutableArray alloc] init];
-	Vector<Vector<String>> pref_types;
-	bool has_type_popup = false;
-	{
-		NSTextField *label = [NSTextField labelWithString:[NSString stringWithUTF8String:RTR("Format").utf8().get_data()]];
-		label.textColor = NSColor.secondaryLabelColor;
-		if (@available(macOS 11.10, *)) {
-			label.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
-		}
-
-		if (p_filters.size() > 1) {
-			NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-			for (int i = 0; i < p_filters.size(); i++) {
-				Vector<String> tokens = p_filters[i].split(";");
-				Vector<String> pref_type;
-				if (tokens.size() >= 1) {
-					String flt = tokens[0].strip_edges();
-					String mime = (tokens.size() >= 3) ? tokens[2].strip_edges() : String();
-					int filter_slice_count = flt.get_slice_count(",");
-
-					NSMutableArray *type_filters = [[NSMutableArray alloc] init];
-					for (int j = 0; j < filter_slice_count; j++) {
-						String str = (flt.get_slicec(',', j).strip_edges());
-						if (!str.is_empty()) {
-							UTType *ut = nullptr;
-							if (str == "*.*") {
-								ut = UTTypeData;
-							} else {
-								ut = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:str.replace("*.", "").strip_edges().utf8().get_data()]];
-							}
-							if (ut) {
-								[type_filters addObject:ut];
-								pref_type.push_back(str.replace("*.", "").strip_edges());
-							}
-						}
-					}
-
-					filter_slice_count = mime.get_slice_count(",");
-					for (int j = 0; j < filter_slice_count; j++) {
-						String str = mime.get_slicec(',', j).strip_edges();
-						if (!str.is_empty()) {
-							UTType *ut = [UTType typeWithMIMEType:[NSString stringWithUTF8String:str.strip_edges().utf8().get_data()]];
-							if (ut) {
-								[type_filters addObject:ut];
-							}
-						}
-					}
-
-					if ([type_filters count] > 0) {
-						NSString *name_str = [NSString stringWithUTF8String:((tokens.size() == 1) ? tokens[0] : tokens[1].strip_edges()).utf8().get_data()];
-						[new_allowed_types addObject:type_filters];
-						pref_types.push_back(pref_type);
-						[popup addItemWithTitle:name_str];
-					}
-				}
-			}
-			if (popup.numberOfItems > 1) {
-				has_type_popup = true;
-				popup.target = self;
-				popup.action = @selector(popupFileAction:);
-
-				[view addRowWithViews:[NSArray arrayWithObjects:label, popup, nil]];
-			}
-		} else if (p_filters.size() == 1) {
-			Vector<String> tokens = p_filters[0].split(";");
-			Vector<String> pref_type;
-			if (tokens.size() >= 1) {
-				String flt = tokens[0].strip_edges();
-				String mime = (tokens.size() >= 3) ? tokens[2] : String();
-				int filter_slice_count = flt.get_slice_count(",");
-
-				NSMutableArray *type_filters = [[NSMutableArray alloc] init];
-				for (int j = 0; j < filter_slice_count; j++) {
-					String str = (flt.get_slicec(',', j).strip_edges());
-					if (!str.is_empty()) {
-						UTType *ut = nullptr;
-						if (str == "*.*") {
-							ut = UTTypeData;
-						} else {
-							ut = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:str.replace("*.", "").strip_edges().utf8().get_data()]];
-						}
-						if (ut) {
-							[type_filters addObject:ut];
-							pref_type.push_back(str.replace("*.", "").strip_edges());
-						}
-					}
-				}
-				filter_slice_count = mime.get_slice_count(",");
-				for (int j = 0; j < filter_slice_count; j++) {
-					String str = mime.get_slicec(',', j).strip_edges();
-					if (!str.is_empty()) {
-						UTType *ut = [UTType typeWithMIMEType:[NSString stringWithUTF8String:str.strip_edges().utf8().get_data()]];
-						if (ut) {
-							[type_filters addObject:ut];
-						}
-					}
-				}
-
-				if ([type_filters count] > 0) {
-					[new_allowed_types addObject:type_filters];
-					pref_types.push_back(pref_type);
-				}
-			}
-		}
-		[self setFileTypes:new_allowed_types pref:pref_types];
-	}
-
-	[base_view addSubview:view];
-	[constraints addObject:[view.topAnchor constraintEqualToAnchor:base_view.topAnchor constant:10]];
-	[constraints addObject:[base_view.bottomAnchor constraintEqualToAnchor:view.bottomAnchor constant:10]];
-	[constraints addObject:[base_view.centerXAnchor constraintEqualToAnchor:view.centerXAnchor constant:10]];
-	[NSLayoutConstraint activateConstraints:constraints];
-
-	if (option_count > 0 || has_type_popup) {
-		[p_panel setAccessoryView:base_view];
-	}
-	if ([new_allowed_types count] > 0) {
-		NSMutableArray *type_filters = [new_allowed_types objectAtIndex:0];
-		if (type_filters && [type_filters count] == 1 && [type_filters objectAtIndex:0] == UTTypeData) {
-			[p_panel setAllowedContentTypes:@[ UTTypeData ]];
-			[p_panel setAllowsOtherFileTypes:true];
-		} else {
-			[p_panel setAllowsOtherFileTypes:false];
-			[p_panel setAllowedContentTypes:type_filters];
-		}
-	} else {
-		[p_panel setAllowedContentTypes:@[ UTTypeData ]];
-		[p_panel setAllowsOtherFileTypes:true];
-	}
-}
-
-- (int)getIndex {
-	return cur_index;
-}
-
-- (Dictionary)getSelection {
-	return options;
-}
-
-- (int)setDefaultInt:(const String &)p_name value:(int)p_value {
-	int cid = ctr_id++;
-	options[p_name] = p_value;
-	ctr_ids[cid] = p_name;
-
-	return cid;
-}
-
-- (int)setDefaultBool:(const String &)p_name value:(bool)p_value {
-	int cid = ctr_id++;
-	options[p_name] = p_value;
-	ctr_ids[cid] = p_name;
-
-	return cid;
-}
-
-- (void)setFileTypes:(NSMutableArray *)p_allowed_types pref:(const Vector<Vector<String>> &)p_preftypes {
-	allowed_types = p_allowed_types;
-	preferred_types = p_preftypes;
-}
-
-- (instancetype)initWithDialog:(NSSavePanel *)p_dialog {
-	if ((self = [super init])) {
-		dialog = p_dialog;
-		cur_index = 0;
-		ctr_id = 1;
-		allowed_types = nullptr;
-	}
-	return self;
-}
-
-- (void)popupCheckAction:(id)p_sender {
-	NSButton *btn = p_sender;
-	if (btn && ctr_ids.has(btn.tag)) {
-		options[ctr_ids[btn.tag]] = ([btn state] == NSControlStateValueOn);
-	}
-}
-
-- (void)popupOptionAction:(id)p_sender {
-	NSPopUpButton *btn = p_sender;
-	if (btn && ctr_ids.has(btn.tag)) {
-		options[ctr_ids[btn.tag]] = (int)[btn indexOfSelectedItem];
-	}
-}
-
-- (void)popupFileAction:(id)p_sender {
-	NSPopUpButton *btn = p_sender;
-	if (btn) {
-		NSUInteger index = [btn indexOfSelectedItem];
-		if (allowed_types && index < [allowed_types count]) {
-			NSMutableArray *type_filters = [allowed_types objectAtIndex:index];
-			if (type_filters && [type_filters count] == 1 && [type_filters objectAtIndex:0] == UTTypeData) {
-				[dialog setAllowedContentTypes:@[ UTTypeData ]];
-				[dialog setAllowsOtherFileTypes:true];
-			} else {
-				[dialog setAllowsOtherFileTypes:false];
-				[dialog setAllowedContentTypes:type_filters];
-			}
-			cur_index = index;
-		} else {
-			[dialog setAllowedContentTypes:@[ UTTypeData ]];
-			[dialog setAllowsOtherFileTypes:true];
-			cur_index = -1;
-		}
-	}
-}
-
-- (void)setRootPath:(const String &)p_root_path {
-	root = p_root_path;
-}
-
-- (String)validateFilename:(const String &)p_path {
-	if (allowed_types) {
-		NSMutableArray *type_filters = [allowed_types objectAtIndex:cur_index];
-		UTType *ut = [type_filters objectAtIndex:0];
-		String ext = String::utf8([[ut preferredFilenameExtension] UTF8String]);
-		Vector<String> pref_ext = preferred_types[cur_index];
-		if (!pref_ext.is_empty() && !pref_ext.has(ext) && p_path.has_extension(ext) && pref_ext[0] != "*") {
-			return p_path.get_basename() + "." + pref_ext[0];
-		}
-	}
-	return p_path;
-}
-
-- (BOOL)panel:(id)sender validateURL:(NSURL *)url error:(NSError *_Nullable *)outError {
-	if (root.is_empty()) {
-		return YES;
-	}
-
-	NSString *ns_path = url.URLByStandardizingPath.URLByResolvingSymlinksInPath.path;
-	String path = String::utf8([ns_path UTF8String]).simplify_path();
-	if (!path.begins_with(root.simplify_path())) {
-		return NO;
-	}
-
-	return YES;
 }
 
 @end
@@ -3342,22 +3009,7 @@ void NativeMenuMacOS::_menu_open(NSMenu *p_menu) {
 }
 
 void NativeMenuMacOS::_menu_need_update(NSMenu *p_menu) {
-	if (menu_lookup.has(p_menu)) {
-		MenuData *md = menus.get_or_null(menu_lookup[p_menu]);
-		if (md) {
-			// Note: "is_open" flag is set by "_menu_open", this method is always called before menu is shown, but might be called for the other reasons as well.
-			if (md->open_cb.is_valid()) {
-				Variant ret;
-				Callable::CallError ce;
-
-				// Callback is called directly, since it's expected to modify menu items before it's shown.
-				md->open_cb.callp(nullptr, 0, ret, ce);
-				if (ce.error != Callable::CallError::CALL_OK) {
-					ERR_PRINT(vformat("Failed to execute menu open callback: %s.", Variant::get_callable_error_text(md->open_cb, nullptr, 0, ce)));
-				}
-			}
-		}
-	}
+	(void)p_menu;
 }
 
 void NativeMenuMacOS::_menu_close(NSMenu *p_menu) {
@@ -3365,22 +3017,6 @@ void NativeMenuMacOS::_menu_close(NSMenu *p_menu) {
 		MenuData *md = menus.get_or_null(menu_lookup[p_menu]);
 		if (md) {
 			md->is_open = false;
-
-			// Callback called deferred, since it should not modify menu items during "_menu_close" call.
-			callable_mp(this, &NativeMenuMacOS::_menu_close_cb).call_deferred(menu_lookup[p_menu]);
-		}
-	}
-}
-
-void NativeMenuMacOS::_menu_close_cb(const RID &p_rid) {
-	MenuData *md = menus.get_or_null(p_rid);
-	if (md->close_cb.is_valid()) {
-		Variant ret;
-		Callable::CallError ce;
-
-		md->close_cb.callp(nullptr, 0, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute menu close callback: %s.", Variant::get_callable_error_text(md->close_cb, nullptr, 0, ce)));
 		}
 	}
 }
@@ -3624,34 +3260,6 @@ void NativeMenuMacOS::set_interface_direction(const RID &p_rid, bool p_is_rtl) {
 	md->menu.userInterfaceLayoutDirection = p_is_rtl ? NSUserInterfaceLayoutDirectionRightToLeft : NSUserInterfaceLayoutDirectionLeftToRight;
 }
 
-void NativeMenuMacOS::set_popup_open_callback(const RID &p_rid, const Callable &p_callback) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-
-	md->open_cb = p_callback;
-}
-
-Callable NativeMenuMacOS::get_popup_open_callback(const RID &p_rid) const {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-
-	return md->open_cb;
-}
-
-void NativeMenuMacOS::set_popup_close_callback(const RID &p_rid, const Callable &p_callback) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-
-	md->close_cb = p_callback;
-}
-
-Callable NativeMenuMacOS::get_popup_close_callback(const RID &p_rid) const {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-
-	return md->close_cb;
-}
-
 void NativeMenuMacOS::set_minimum_width(const RID &p_rid, float p_width) {
 	MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
@@ -3673,36 +3281,6 @@ bool NativeMenuMacOS::is_opened(const RID &p_rid) const {
 	return md->is_open;
 }
 
-int NativeMenuMacOS::add_submenu_item(const RID &p_rid, const String &p_label, const RID &p_submenu_rid, const Variant &p_tag, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	MenuData *md_sub = menus.get_or_null(p_submenu_rid);
-	ERR_FAIL_NULL_V(md, -1);
-	ERR_FAIL_NULL_V(md_sub, -1);
-	ERR_FAIL_COND_V_MSG(md->menu == md_sub->menu, -1, "Can't set submenu to self!");
-	ERR_FAIL_COND_V_MSG([md_sub->menu supermenu], -1, "Can't set submenu to menu that is already a submenu of some other menu!");
-
-	NSMenuItem *menu_item;
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	if (p_index < 0) {
-		p_index = item_start + item_count;
-	} else {
-		p_index += item_start;
-		p_index = CLAMP(p_index, item_start, item_start + item_count);
-	}
-	menu_item = [md->menu insertItemWithTitle:[NSString stringWithUTF8String:p_label.utf8().get_data()] action:nil keyEquivalent:@"" atIndex:p_index];
-
-	GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-	obj->meta = p_tag;
-	[menu_item setRepresentedObject:obj];
-
-	[md_sub->menu setTitle:[NSString stringWithUTF8String:p_label.utf8().get_data()]];
-	[md->menu setSubmenu:md_sub->menu forItem:menu_item];
-	_update_align(md);
-
-	return p_index - item_start;
-}
-
 NSMenuItem *NativeMenuMacOS::_menu_add_item(NSMenu *p_menu, const String &p_label, Key p_accel, int p_index, int *r_out) {
 	if (p_menu) {
 		String keycode = KeyMappingMacOS::keycode_get_native_string(p_accel & KeyModifierMask::CODE_MASK);
@@ -3720,178 +3298,6 @@ NSMenuItem *NativeMenuMacOS::_menu_add_item(NSMenu *p_menu, const String &p_labe
 		return menu_item;
 	}
 	return nullptr;
-}
-
-int NativeMenuMacOS::add_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->accel = p_accel;
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->checkable_type = CHECKABLE_TYPE_CHECK_BOX;
-		obj->accel = p_accel;
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->accel = p_accel;
-		DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-		if (ds && p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-			obj->img = p_icon->get_image();
-			obj->img = obj->img->duplicate();
-			if (obj->img->is_compressed()) {
-				obj->img->decompress();
-			}
-			NSImage *image = ds->_convert_to_nsimg(obj->img);
-			[image setSize:NSMakeSize(16, 16)];
-			[menu_item setImage:image];
-		}
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_icon_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->checkable_type = CHECKABLE_TYPE_CHECK_BOX;
-		obj->accel = p_accel;
-		DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-		if (ds && p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-			obj->img = p_icon->get_image();
-			obj->img = obj->img->duplicate();
-			if (obj->img->is_compressed()) {
-				obj->img->decompress();
-			}
-			NSImage *image = ds->_convert_to_nsimg(obj->img);
-			[image setSize:NSMakeSize(16, 16)];
-			[menu_item setImage:image];
-		}
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_radio_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->checkable_type = CHECKABLE_TYPE_RADIO_BUTTON;
-		obj->accel = p_accel;
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_icon_radio_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->checkable_type = CHECKABLE_TYPE_RADIO_BUTTON;
-		obj->accel = p_accel;
-		DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-		if (ds && p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-			obj->img = p_icon->get_image();
-			obj->img = obj->img->duplicate();
-			if (obj->img->is_compressed()) {
-				obj->img->decompress();
-			}
-			NSImage *image = ds->_convert_to_nsimg(obj->img);
-			[image setSize:NSMakeSize(16, 16)];
-			[menu_item setImage:image];
-		}
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
-}
-
-int NativeMenuMacOS::add_multistate_item(const RID &p_rid, const String &p_label, int p_max_states, int p_default_state, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	int out = -1;
-	NSMenuItem *menu_item = _menu_add_item(md->menu, p_label, p_accel, p_index, &out);
-	if (menu_item) {
-		GodotMenuItem *obj = [[GodotMenuItem alloc] init];
-		obj->callback = p_callback;
-		obj->key_callback = p_key_callback;
-		obj->meta = p_tag;
-		obj->max_states = p_max_states;
-		obj->state = p_default_state;
-		obj->accel = p_accel;
-		[menu_item setKeyEquivalentModifierMask:KeyMappingMacOS::keycode_get_native_mask(p_accel)];
-		[menu_item setRepresentedObject:obj];
-		_update_align(md);
-	}
-	return out;
 }
 
 int NativeMenuMacOS::add_separator(const RID &p_rid, int p_index) {
@@ -3925,20 +3331,16 @@ int NativeMenuMacOS::find_item_index_with_text(const RID &p_rid, const String &p
 	return -1;
 }
 
-int NativeMenuMacOS::find_item_index_with_tag(const RID &p_rid, const Variant &p_tag) const {
+int NativeMenuMacOS::find_item_index_with_submenu(const RID &p_rid, const RID &p_submenu_rid) const {
 	const MenuData *md = menus.get_or_null(p_rid);
+	const MenuData *md_sub = menus.get_or_null(p_submenu_rid);
 	ERR_FAIL_NULL_V(md, -1);
+	ERR_FAIL_NULL_V(md_sub, -1);
 
 	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	for (NSInteger i = item_start; i < item_start + item_count; i++) {
-		const NSMenuItem *menu_item = [md->menu itemAtIndex:i];
-		if (menu_item) {
-			const GodotMenuItem *obj = [menu_item representedObject];
-			if (obj && obj->meta == p_tag) {
-				return i - item_start;
-			}
-		}
+	int index = [md->menu indexOfItemWithSubmenu:md_sub->menu];
+	if (index >= 0) {
+		return index - item_start;
 	}
 	return -1;
 }
@@ -4021,66 +3423,6 @@ bool NativeMenuMacOS::is_item_radio_checkable(const RID &p_rid, int p_idx) const
 		}
 	}
 	return false;
-}
-
-Callable NativeMenuMacOS::get_item_callback(const RID &p_rid, int p_idx) const {
-	ERR_FAIL_COND_V(p_idx < 0, Callable());
-
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND_V(p_idx >= item_start + item_count, Callable());
-	const NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		if (obj) {
-			return obj->callback;
-		}
-	}
-	return Callable();
-}
-
-Callable NativeMenuMacOS::get_item_key_callback(const RID &p_rid, int p_idx) const {
-	ERR_FAIL_COND_V(p_idx < 0, Callable());
-
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND_V(p_idx >= item_start + item_count, Callable());
-	const NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		if (obj) {
-			return obj->key_callback;
-		}
-	}
-	return Callable();
-}
-
-Variant NativeMenuMacOS::get_item_tag(const RID &p_rid, int p_idx) const {
-	ERR_FAIL_COND_V(p_idx < 0, Variant());
-
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Variant());
-
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND_V(p_idx >= item_start + item_count, Variant());
-	const NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		if (obj) {
-			return obj->meta;
-		}
-	}
-	return Variant();
 }
 
 String NativeMenuMacOS::get_item_text(const RID &p_rid, int p_idx) const {
@@ -4367,74 +3709,6 @@ void NativeMenuMacOS::set_item_radio_checkable(const RID &p_rid, int p_idx, bool
 	}
 }
 
-void NativeMenuMacOS::set_item_callback(const RID &p_rid, int p_idx, const Callable &p_callback) {
-	ERR_FAIL_COND(p_idx < 0);
-
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND(p_idx >= item_start + item_count);
-	NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		ERR_FAIL_NULL(obj);
-		obj->callback = p_callback;
-	}
-}
-
-void NativeMenuMacOS::set_item_key_callback(const RID &p_rid, int p_idx, const Callable &p_key_callback) {
-	ERR_FAIL_COND(p_idx < 0);
-
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND(p_idx >= item_start + item_count);
-	NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		ERR_FAIL_NULL(obj);
-		obj->key_callback = p_key_callback;
-	}
-}
-
-void NativeMenuMacOS::set_item_hover_callbacks(const RID &p_rid, int p_idx, const Callable &p_callback) {
-	ERR_FAIL_COND(p_idx < 0);
-
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND(p_idx >= item_start + item_count);
-	NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		ERR_FAIL_NULL(obj);
-		obj->hover_callback = p_callback;
-	}
-}
-
-void NativeMenuMacOS::set_item_tag(const RID &p_rid, int p_idx, const Variant &p_tag) {
-	ERR_FAIL_COND(p_idx < 0);
-
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int item_start = _get_system_menu_start(md->menu);
-	int item_count = _get_system_menu_count(md->menu);
-	p_idx += item_start;
-	ERR_FAIL_COND(p_idx >= item_start + item_count);
-	NSMenuItem *menu_item = [md->menu itemAtIndex:p_idx];
-	if (menu_item) {
-		GodotMenuItem *obj = [menu_item representedObject];
-		ERR_FAIL_NULL(obj);
-		obj->meta = p_tag;
-	}
-}
-
 void NativeMenuMacOS::set_item_text(const RID &p_rid, int p_idx, const String &p_text) {
 	ERR_FAIL_COND(p_idx < 0);
 
@@ -4619,7 +3893,7 @@ void NativeMenuMacOS::set_item_icon(const RID &p_rid, int p_idx, const Ref<Textu
 		DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
 		if (ds && p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
 			obj->img = p_icon->get_image();
-			obj->img = obj->img->duplicate();
+			obj->img = obj->img->duplicate(false);
 			if (obj->img->is_compressed()) {
 				obj->img->decompress();
 			}
@@ -4826,7 +4100,7 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 	VkMetalSurfaceCreateInfoEXT create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
-	create_info.pLayer = (CAMetalLayer *)*(void *const *)(*wpd)[3];
+	create_info.pLayer = (__bridge CAMetalLayer *)*(void *const *)(*wpd)[3];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = vkCreateMetalSurfaceEXT(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
@@ -5138,7 +4412,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 #if defined(RD_ENABLED)
 #if defined(VULKAN_ENABLED)
 #if defined(__x86_64__)
-	bool fallback_to_vulkan = GLOBAL_GET("rendering/rendering_device/fallback_to_vulkan");
+	bool fallback_to_vulkan = true;
 	if (!fallback_to_vulkan) {
 		WARN_PRINT("Metal is not supported on Intel Macs, switching to Vulkan.");
 	}
@@ -5163,7 +4437,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 			memdelete(rendering_context);
 			rendering_context = nullptr;
 #if defined(GLES3_ENABLED)
-			bool fallback_to_opengl3 = GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
+			bool fallback_to_opengl3 = true;
 			if (fallback_to_opengl3 && rendering_driver != "opengl3") {
 				WARN_PRINT("Your device does not seem to support MoltenVK or Metal, switching to OpenGL 3.");
 				rendering_driver = "opengl3";
@@ -5222,8 +4496,10 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 #endif
 		} wpd;
 #ifdef VULKAN_ENABLED
+		const void *layer_ptr = (__bridge const void *)layer;
 		if (rendering_driver == "vulkan") {
-			wpd.vulkan = {}; wpd.vulkan[3] = (uintptr_t)(void *const *)&layer;
+			wpd.vulkan = {};
+			wpd.vulkan[3] = (uintptr_t)&layer_ptr;
 		}
 #endif
 #ifdef METAL_ENABLED
@@ -5250,9 +4526,14 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 #endif
 #if defined(RD_ENABLED)
 	if (rendering_context) {
-		rendering_device = memnew(RenderingDevice);
-		rendering_device->initialize(rendering_context, DisplayServerEnums::MAIN_WINDOW_ID);
-		rendering_device->screen_create(DisplayServerEnums::MAIN_WINDOW_ID);
+		if (!RenderingDevice::is_initialized()) {
+			RenderingContextDriver::Device device = rendering_context->device_get(0);
+			if (RenderingDevice::initialize(rendering_context, device) != OK) {
+				r_error = ERR_CANT_CREATE;
+				ERR_FAIL_MSG("Could not initialize RenderingDevice.");
+			}
+		}
+		RenderingDevice::screen_create(DisplayServerEnums::MAIN_WINDOW_ID);
 
 		RendererCompositorRD::make_current();
 	}
@@ -5290,9 +4571,8 @@ DisplayServerMacOSEmbedded::~DisplayServerMacOSEmbedded() {
 #endif
 
 #if defined(RD_ENABLED)
-	if (rendering_device) {
-		memdelete(rendering_device);
-		rendering_device = nullptr;
+	if (RenderingDevice::is_initialized()) {
+		RenderingDevice::finalize();
 	}
 
 	if (rendering_context) {
@@ -5334,8 +4614,6 @@ void DisplayServerMacOSEmbedded::_mouse_apply_mode(DisplayServerEnums::MouseMode
 void DisplayServerMacOSEmbedded::warp_mouse(const Point2i &p_position) {
 	_THREAD_SAFE_METHOD_
 	Input::set_mouse_position(p_position);
-	// Convert from game pixels to points for the editor.
-	float inv_scale = 1.0f / screen_get_max_scale();
 }
 
 Point2i DisplayServerMacOSEmbedded::mouse_get_position() const {
@@ -5358,94 +4636,55 @@ Point2i DisplayServerMacOSEmbedded::mouse_get_position() const {
 	return Vector2i();
 }
 
-BitField<MouseButtonMask> DisplayServerMacOSEmbedded::mouse_get_button_state() const {
-	BitField<MouseButtonMask> last_button_state = MouseButtonMask::NONE;
+uint32_t DisplayServerMacOSEmbedded::mouse_get_button_state() const {
+	uint32_t last_button_state = 0;
 
 	NSUInteger buttons = [NSEvent pressedMouseButtons];
 	if (buttons & (1 << 0)) {
-		last_button_state.set_flag(MouseButtonMask::LEFT);
+		last_button_state |= (uint32_t)MouseButtonMask::LEFT;
 	}
 	if (buttons & (1 << 1)) {
-		last_button_state.set_flag(MouseButtonMask::RIGHT);
+		last_button_state |= (uint32_t)MouseButtonMask::RIGHT;
 	}
 	if (buttons & (1 << 2)) {
-		last_button_state.set_flag(MouseButtonMask::MIDDLE);
+		last_button_state |= (uint32_t)MouseButtonMask::MIDDLE;
 	}
 	if (buttons & (1 << 3)) {
-		last_button_state.set_flag(MouseButtonMask::MB_XBUTTON1);
+		last_button_state |= (uint32_t)MouseButtonMask::MB_XBUTTON1;
 	}
 	if (buttons & (1 << 4)) {
-		last_button_state.set_flag(MouseButtonMask::MB_XBUTTON2);
+		last_button_state |= (uint32_t)MouseButtonMask::MB_XBUTTON2;
 	}
 	return last_button_state;
 }
 
 // MARK: Events
 
-void DisplayServerMacOSEmbedded::window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	window_resize_callbacks[p_window] = p_callable;
-}
-
-void DisplayServerMacOSEmbedded::window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	window_event_callbacks[p_window] = p_callable;
-}
-void DisplayServerMacOSEmbedded::window_set_input_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	input_event_callbacks[p_window] = p_callable;
-}
-
-void DisplayServerMacOSEmbedded::window_set_input_text_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	input_text_callbacks[p_window] = p_callable;
-}
-
-void DisplayServerMacOSEmbedded::window_set_drop_files_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	// Not supported
-}
-
 void DisplayServerMacOSEmbedded::process_events() {
 	Input::flush_buffered_events();
 }
 
-void DisplayServerMacOSEmbedded::_dispatch_input_events(const Ref<InputEvent> &p_event) {
-	Ref<InputEventFromWindow> event_from_window = p_event;
-	DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
-	if (event_from_window.is_valid()) {
-		window_id = event_from_window->get_window_id();
-	}
+void DisplayServerMacOSEmbedded::_dispatch_input_events(const InputEvent &p_event) {
 	if (DisplayServerMacOSEmbedded *ds = DisplayServer::driver_as<DisplayServerMacOSEmbedded>()) {
-		ds->send_input_event(p_event, window_id);
+		ds->send_input_event(p_event, p_event.window_id);
 	}
 }
 
-void DisplayServerMacOSEmbedded::send_input_event(const Ref<InputEvent> &p_event, DisplayServerEnums::WindowID p_id) const {
-	if (p_id != DisplayServerEnums::INVALID_WINDOW_ID) {
-		const Callable *cb = input_event_callbacks.getptr(p_id);
-		if (cb) {
-			_window_callback(*cb, p_event);
-		}
-	} else {
-		for (const KeyValue<DisplayServerEnums::WindowID, Callable> &E : input_event_callbacks) {
-			_window_callback(E.value, p_event);
-		}
-	}
+void DisplayServerMacOSEmbedded::send_input_event(const InputEvent &p_event, DisplayServerEnums::WindowID p_id) const {
+	(void)p_event;
+	(void)p_id;
 }
 
 void DisplayServerMacOSEmbedded::send_input_text(const String &p_text, DisplayServerEnums::WindowID p_id) const {
-	const Callable *cb = input_text_callbacks.getptr(p_id);
-	if (cb) {
-		_window_callback(*cb, p_text);
-	}
+	(void)p_text;
+	(void)p_id;
 }
 
 void DisplayServerMacOSEmbedded::send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id) const {
-	const Callable *cb = window_event_callbacks.getptr(p_id);
-	if (cb) {
-		_window_callback(*cb, int(p_event));
-	}
-}
-
-void DisplayServerMacOSEmbedded::_window_callback(const Callable &p_callable, const Variant &p_arg) const {
-	if (p_callable.is_valid()) {
-		p_callable.call(p_arg);
+	(void)p_id;
+	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST) {
+		extern bool s_quit_requested;
+		s_quit_requested = true;
 	}
 }
 
@@ -5558,14 +4797,6 @@ DisplayServerEnums::WindowID DisplayServerMacOSEmbedded::get_window_at_screen_po
 	return DisplayServerEnums::MAIN_WINDOW_ID;
 }
 
-void DisplayServerMacOSEmbedded::window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window) {
-	window_attached_instance_id[p_window] = p_instance;
-}
-
-ObjectID DisplayServerMacOSEmbedded::window_get_attached_instance_id(DisplayServerEnums::WindowID p_window) const {
-	return window_attached_instance_id[p_window];
-}
-
 void DisplayServerMacOSEmbedded::window_set_title(const String &p_title, DisplayServerEnums::WindowID p_window) {
 	// Not supported
 }
@@ -5614,7 +4845,7 @@ Size2i DisplayServerMacOSEmbedded::window_get_min_size(DisplayServerEnums::Windo
 }
 
 void DisplayServerMacOSEmbedded::window_set_size(const Size2i p_size, DisplayServerEnums::WindowID p_window) {
-	print_line("Embedded window can't be resized.");
+	__print_line("Embedded window can't be resized.");
 }
 
 void DisplayServerMacOSEmbedded::_window_set_size(const Size2i p_size, DisplayServerEnums::WindowID p_window) {
@@ -5640,12 +4871,6 @@ void DisplayServerMacOSEmbedded::_window_set_size(const Size2i p_size, DisplaySe
 	}
 #endif
 	[CATransaction commit];
-
-	Callable *cb = window_resize_callbacks.getptr(p_window);
-	if (cb) {
-		Variant resize_rect = Rect2i(Point2i(), render_size);
-		_window_callback(window_resize_callbacks[p_window], resize_rect);
-	}
 }
 
 Size2i DisplayServerMacOSEmbedded::window_get_size(DisplayServerEnums::WindowID p_window) const {
@@ -5896,177 +5121,12 @@ Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state,
 
 void EmbeddedDebugger::initialize(DisplayServerMacOSEmbedded* p_ds)
 {
-#ifdef DEBUG_ENABLED
-	if (EngineDebugger::is_active() && !data) {
-		data = memnew(Data);
-		data->first = p_ds;
-		_init_parse_message_handlers();
-		EngineDebugger::register_message_capture(
-			"embed", EngineDebugger::Capture(nullptr, EmbeddedDebugger::parse_message));
-	}
-#endif
+	(void)p_ds;
 }
 
 void EmbeddedDebugger::deinitialize()
 {
-#ifdef DEBUG_ENABLED
-	if (data) {
-		memdelete(data);
-		data = nullptr;
-	}
-#endif
 }
-
-#ifdef DEBUG_ENABLED
-void EmbeddedDebugger::_init_parse_message_handlers()
-{
-	data->second["window_size"] = &EmbeddedDebugger::_msg_window_size;
-	data->second["mouse_set_mode"] = &EmbeddedDebugger::_msg_mouse_set_mode;
-	data->second["event"] = &EmbeddedDebugger::_msg_event;
-	data->second["win_event"] = &EmbeddedDebugger::_msg_win_event;
-	data->second["notification"] = &EmbeddedDebugger::_msg_notification;
-	data->second["ime_update"] = &EmbeddedDebugger::_msg_ime_update;
-	data->second["ds_state"] = &EmbeddedDebugger::_msg_ds_state;
-}
-
-Error EmbeddedDebugger::_msg_window_size(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'window_size' message.");
-	Size2i size = p_args[0];
-	data->first->_window_set_size(size);
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_mouse_set_mode(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'mouse_set_mode' message.");
-	DisplayServerEnums::MouseMode mode = p_args[0];
-	data->first->mouse_set_mode(mode);
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_event(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'event' message.");
-	if (!Input::is_initialized()) {
-		// Ignore if we've received an event before the process has initialized.
-		return OK;
-	}
-
-	PackedByteArray buf = p_args[0];
-	Ref<InputEvent> event;
-	decode_input_event(buf, event);
-
-	// Events arrive in points (normalized by the editor). Scale to the
-	// game's pixel coordinate space.
-	float scale = data->first->screen_get_max_scale();
-
-	{
-		Ref<InputEventMouse> e = event;
-		if (e.is_valid()) {
-			e->set_position(e->get_position() * scale);
-			e->set_global_position(e->get_global_position() * scale);
-			Ref<InputEventMouseMotion> mm = e;
-			if (mm.is_valid()) {
-				mm->set_relative(mm->get_relative() * scale);
-			}
-			Input::set_mouse_position(e->get_position());
-		}
-	}
-
-	{
-		Ref<InputEventMagnifyGesture> e = event;
-		if (e.is_valid()) {
-			e->set_position(e->get_position() * scale);
-			Input::set_mouse_position(e->get_position());
-		}
-	}
-
-	{
-		Ref<InputEventPanGesture> e = event;
-		if (e.is_valid()) {
-			e->set_position(e->get_position() * scale);
-			Input::set_mouse_position(e->get_position());
-		}
-	}
-
-	if (event.is_valid()) {
-		Input::parse_input_event(event.ptr());
-	}
-
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_win_event(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'win_event' message.");
-	DisplayServerEnums::WindowEvent win_event = p_args[0];
-	data->first->send_window_event_by_id(win_event, DisplayServerEnums::MAIN_WINDOW_ID);
-	if (win_event == DisplayServerEnums::WindowEvent::WINDOW_EVENT_MOUSE_EXIT) {
-		Input::release_pressed_events();
-	}
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_ime_update(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 2, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'ime_update' message.");
-	String ime_text = p_args[0];
-	Vector2i ime_selection = p_args[1];
-	data->first->update_im_text(ime_selection, ime_text);
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_notification(const Array& p_args)
-{
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'notification' message.");
-	int notification = p_args[0];
-	if (MainLoop::is_active()) {
-		MainLoop::notification(notification);
-	}
-	return OK;
-}
-
-Error EmbeddedDebugger::_msg_ds_state(const Array& p_args)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
-		"Invalid number of arguments for 'ds_state' message.");
-	PackedByteArray buf = p_args[0];
-	DisplayServerMacOSEmbeddedState state = make_macos_embedded_state();
-	macos_embedded_state_deserialize(state, buf);
-	data->first->set_state(state);
-	return OK;
-}
-
-Error EmbeddedDebugger::parse_message(
-	void* p_user, const String& p_msg, const Array& p_args, bool& r_captured)
-{
-	r_captured = true;
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-
-	ParseMessageFunc* fn_ptr = data->second.getptr(p_msg);
-	if (fn_ptr) {
-		return (*fn_ptr)(p_args);
-	}
-	else {
-		// Any other messages with this prefix should be ignored.
-		WARN_PRINT("Unknown message: " + p_msg);
-		return ERR_SKIP;
-	}
-}
-#endif
 
 // ---------------------------------------------------------------------------
 // EmbeddedGLManager (macOS)
@@ -6396,12 +5456,390 @@ GODOT_CLANG_WARNING_POP
 #endif // ANGLE_ENABLED
 
 // ---------------------------------------------------------------------------
+// OS Static Platform Dispatch
+// ---------------------------------------------------------------------------
+
+void OS::initialize_core() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->initialize_core();
+	} else {
+		OS_Unix::initialize_core();
+	}
+	_initialized = true;
+}
+
+void OS::initialize() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->initialize();
+	}
+	_initialized = true;
+}
+
+void OS::finalize() {
+	_initialized = false;
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->finalize();
+	}
+	if (_logger) {
+		memdelete(_logger);
+		_logger = nullptr;
+	}
+}
+
+void OS::finalize_core() {
+	OS_Unix::finalize_core();
+}
+
+void OS::initialize_joypads() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->initialize_joypads();
+	}
+}
+
+uint64_t OS::get_ticks_usec() {
+	return OS_Unix::get_ticks_usec();
+}
+
+void OS::delay_usec(uint32_t p_usec) {
+	OS_Unix::delay_usec(p_usec);
+}
+
+String OS::get_environment(const String &p_var) {
+	return OS_Unix::get_environment(p_var);
+}
+
+bool OS::has_environment(const String &p_var) {
+	return OS_Unix::has_environment(p_var);
+}
+
+void OS::set_environment(const String &p_var, const String &p_value) {
+	OS_Unix::set_environment(p_var, p_value);
+}
+
+void OS::unset_environment(const String &p_var) {
+	OS_Unix::unset_environment(p_var);
+}
+
+void OS::load_shell_environment() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->load_shell_environment();
+	}
+}
+
+OS::DateTime OS::get_datetime(bool p_utc) {
+	return OS_Unix::get_datetime(p_utc);
+}
+
+OS::TimeZoneInfo OS::get_time_zone_info() {
+	return OS_Unix::get_time_zone_info();
+}
+
+Error OS::execute(const String &p_path, const List<String> &p_arguments, String *r_pipe, int *r_exitcode, bool p_read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {
+	return OS_Unix::execute(p_path, p_arguments, r_pipe, r_exitcode, p_read_stderr, p_pipe_mutex, p_open_console);
+}
+
+Error OS::create_process(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id, bool p_open_console) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->create_process(p_path, p_arguments, r_child_id, p_open_console);
+	}
+	return OS_Unix::create_process(p_path, p_arguments, r_child_id, p_open_console);
+}
+
+Error OS::kill(const ProcessID &p_pid) {
+	return OS_Unix::kill(p_pid);
+}
+
+bool OS::is_process_running(const ProcessID &p_pid) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->is_process_running(p_pid);
+	}
+	return OS_Unix::is_process_running(p_pid);
+}
+
+int OS::get_process_exit_code(const ProcessID &p_pid) {
+	return OS_Unix::get_process_exit_code(p_pid);
+}
+
+Error OS::get_entropy(uint8_t *r_buffer, int p_bytes) {
+	return OS_Unix::get_entropy(r_buffer, p_bytes);
+}
+
+String OS::get_system_ca_certificates() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_system_ca_certificates();
+	}
+	return String();
+}
+
+String OS::get_name() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_name();
+	}
+	return "macOS";
+}
+
+String OS::get_distribution_name() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_distribution_name();
+	}
+	return "macOS";
+}
+
+String OS::get_version() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_version();
+	}
+	return String();
+}
+
+List<String> OS::get_cmdline_platform_args() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_cmdline_platform_args();
+	}
+	return List<String>();
+}
+
+bool OS::_check_internal_feature_support(const String &p_feature) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->_check_internal_feature_support(p_feature);
+	}
+	return p_feature == "system_fonts" || p_feature == "pc";
+}
+
+void OS::disable_crash_handler() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->disable_crash_handler();
+	}
+}
+
+bool OS::is_disable_crash_handler() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->is_disable_crash_handler();
+	}
+	return false;
+}
+
+void OS::initialize_debugging() {
+	OS_Unix::initialize_debugging();
+}
+
+void OS::vibrate_handheld(int p_duration_ms, float p_amplitude) {
+	(void)p_duration_ms;
+	(void)p_amplitude;
+}
+
+Error OS::move_to_trash(const String &p_path) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->move_to_trash(p_path);
+	}
+	return ERR_UNAVAILABLE;
+}
+
+Error OS::shell_open(const String &p_uri) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->shell_open(p_uri);
+	}
+	return ERR_UNAVAILABLE;
+}
+
+Error OS::set_cwd(const String &p_cwd) {
+	return OS_Unix::set_cwd(p_cwd);
+}
+
+String OS::get_cwd() {
+	return OS_Unix::get_cwd();
+}
+
+String OS::get_executable_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_executable_path();
+	}
+	return OS_Unix::get_executable_path();
+}
+
+int OS::get_process_id() {
+	return OS_Unix::get_process_id();
+}
+
+String OS::get_godot_dir_name() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_godot_dir_name();
+	}
+	return String(VLTR_VERSION_SHORT_NAME).capitalize();
+}
+
+String OS::get_data_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_data_path();
+	}
+	return ".";
+}
+
+String OS::get_config_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_config_path();
+	}
+	return ".";
+}
+
+String OS::get_cache_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_cache_path();
+	}
+	return ".";
+}
+
+String OS::get_temp_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_temp_path();
+	}
+	return "/tmp";
+}
+
+String OS::get_bundle_resource_dir() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_bundle_resource_dir();
+	}
+	return String();
+}
+
+String OS::get_bundle_icon_path() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_bundle_icon_path();
+	}
+	return String();
+}
+
+String OS::get_bundle_icon_name() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_bundle_icon_name();
+	}
+	return String();
+}
+
+String OS::get_user_data_dir(const String &p_user_dir) {
+	return OS_Unix::get_user_data_dir(p_user_dir);
+}
+
+String OS::get_system_dir(SystemDir p_dir, bool p_shared_storage) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_system_dir(p_dir, p_shared_storage);
+	}
+	return ".";
+}
+
+String OS::expand_path(const String &p_path) {
+	return OS_Unix::expand_path(p_path);
+}
+
+Error OS::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->open_dynamic_library(p_path, p_library_handle, p_data);
+	}
+	return OS_Unix::open_dynamic_library(p_path, p_library_handle, p_data);
+}
+
+Error OS::close_dynamic_library(void *p_library_handle) {
+	return OS_Unix::close_dynamic_library(p_library_handle);
+}
+
+Error OS::get_dynamic_library_symbol_handle(void *p_library_handle, const String &p_name, void *&p_symbol_handle, bool p_optional) {
+	return OS_Unix::get_dynamic_library_symbol_handle(p_library_handle, p_name, p_symbol_handle, p_optional);
+}
+
+Vector<String> OS::get_video_adapter_driver_info() {
+	return OS_Unix::get_video_adapter_driver_info();
+}
+
+bool OS::get_user_prefers_integrated_gpu() {
+	return false;
+}
+
+String OS::get_stdin_string(int64_t p_buffer_size) {
+	return OS_Unix::get_stdin_string(p_buffer_size);
+}
+
+Vector<uint8_t> OS::get_stdin_buffer(int64_t p_buffer_size) {
+	return OS_Unix::get_stdin_buffer(p_buffer_size);
+}
+
+OS::StdHandleType OS::get_stdin_type() {
+	return OS_Unix::get_stdin_type();
+}
+
+OS::StdHandleType OS::get_stdout_type() {
+	return OS_Unix::get_stdout_type();
+}
+
+OS::StdHandleType OS::get_stderr_type() {
+	return OS_Unix::get_stderr_type();
+}
+
+Vector<String> OS::get_system_fonts() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_system_fonts();
+	}
+	return Vector<String>();
+}
+
+String OS::get_system_font_path(const String &p_font_name, int p_weight, int p_stretch, bool p_italic) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_system_font_path(p_font_name, p_weight, p_stretch, p_italic);
+	}
+	return String();
+}
+
+Vector<String> OS::get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale, const String &p_script, int p_weight, int p_stretch, bool p_italic) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_system_font_path_for_text(p_font_name, p_text, p_locale, p_script, p_weight, p_stretch, p_italic);
+	}
+	return Vector<String>();
+}
+
+bool OS::request_permission(const String &p_name) {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->request_permission(p_name);
+	}
+	return true;
+}
+
+bool OS::request_permissions() {
+	return true;
+}
+
+Vector<String> OS::get_granted_permissions() {
+	if (OS_MacOS::get_singleton()) {
+		return OS_MacOS::get_singleton()->get_granted_permissions();
+	}
+	return Vector<String>();
+}
+
+void OS::revoke_granted_permissions() {
+	if (OS_MacOS::get_singleton()) {
+		OS_MacOS::get_singleton()->revoke_granted_permissions();
+	}
+}
+
+void OS::load_platform_gdextensions() {
+}
+
+#ifdef TOOLS_ENABLED
+bool OS::_test_create_rendering_device(const String &p_display_driver) {
+	(void)p_display_driver;
+	return false;
+}
+
+bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
+	(void)p_display_driver;
+	return false;
+}
+#endif
+
+// ---------------------------------------------------------------------------
 // macOS Main & LibGodot Entry Points
 // ---------------------------------------------------------------------------
 
 #if !defined(LIBGODOT_ENABLED)
-#import "servers/display/display_server.hh"
-
 #include "servers/display/display_server.hh"
 
 #if defined(ASAN_ENABLED)
@@ -6409,8 +5847,6 @@ GODOT_CLANG_WARNING_POP
 #endif
 
 __attribute__((visibility("default"))) int main(int argc, char **argv) {
-	godot_init_profiler();
-
 #if defined(VULKAN_ENABLED)
 	setenv("MVK_CONFIG_FULL_IMAGE_VIEW_SWIZZLE", "1", 1); // MoltenVK - enable full component swizzling support.
 	setenv("MVK_CONFIG_SWAPCHAIN_MIN_MAG_FILTER_USE_NEAREST", "0", 1); // MoltenVK - use linear surface scaling. TODO: remove when full DPI scaling is implemented.
@@ -6496,18 +5932,14 @@ __attribute__((visibility("default"))) int main(int argc, char **argv) {
 		(void)TransformProcessType(&psn, kProcessTransformToBackgroundApplication);
 	}
 
-	// We must override main when testing is enabled.
-	TEST_MAIN_OVERRIDE
-
 	os->run();
 
 	// Note: `os->run()` will never return if `OS_MacOS_NSApp` is used. Use `OS_MacOS_NSApp::cleanup()` for cleanup.
 
-	int exit_code = os->get_exit_code();
+	int exit_code = OS::get_exit_code();
 
 	memdelete(os);
 
-	godot_cleanup_profiler();
 	return exit_code;
 }
 #else

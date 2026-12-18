@@ -54,6 +54,9 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
+#ifdef METAL_ENABLED
+#include <MetalFX/MetalFX.hpp>
+#endif
 
 
 // ---------------------------------------------------------------------------
@@ -274,13 +277,12 @@ void RenderSceneBuffersRD::ensure_mfx(RendererRD::SpatialUpscaler* p_effect)
 		return;
 	}
 
-	ERR_FAIL_COND(!RendererRD::TextureStorage::is_initialized());
 	ERR_FAIL_NULL(RD::data);
 
 	// Determine the output format of the render target.
 	RID dest = RendererRD::TextureStorage::render_target_get_rd_texture(render_target);
-	RD::TextureFormat tf = RD::texture_get_format(dest);
-	RD::DataFormat output_format = tf.format;
+	RDC::TextureFormat tf = RD::texture_get_format(dest);
+	RDC::DataFormat output_format = tf.format;
 
 	RendererRD::SpatialUpscaler::CreateParams params(
 		{internal_size, target_size}, {get_base_data_format(), output_format});
@@ -4479,7 +4481,7 @@ void RenderForwardClustered::_render_scene(
 			RID exposure;
 			if (RendererCameraAttributes::camera_attributes_uses_auto_exposure(
 					p_render_data->camera_attributes)) {
-				exposure = luminance->get_current_luminance_buffer(rb);
+				exposure = RendererSceneRenderRD::data->luminance->get_current_luminance_buffer(rb);
 			}
 
 			RD::draw_command_begin_label("MetalFX Temporal");

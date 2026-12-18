@@ -2441,6 +2441,62 @@ String OS::get_cwd()
 	return OS_Unix::get_cwd();
 }
 
+String OS::get_executable_path()
+{
+	return OS_Unix::get_executable_path();
+}
+
+int OS::get_process_id()
+{
+	return OS_Unix::get_process_id();
+}
+
+uint64_t OS::get_embedded_pck_offset()
+{
+	return OS_LinuxBSD::get_embedded_pck_offset();
+}
+
+String OS::get_data_path()
+{
+	return OS_LinuxBSD::get_data_path();
+}
+
+String OS::get_config_path()
+{
+	return OS_LinuxBSD::get_config_path();
+}
+
+String OS::get_cache_path()
+{
+	return OS_LinuxBSD::get_cache_path();
+}
+
+String OS::get_temp_path()
+{
+	if (OS_Unix::has_environment("TMPDIR")) {
+		String t = OS_Unix::get_environment("TMPDIR");
+		if (!t.is_empty()) {
+			return t;
+		}
+	}
+	return "/tmp";
+}
+
+String OS::get_user_data_dir(const String& p_user_dir)
+{
+	return OS_Unix::get_user_data_dir(p_user_dir);
+}
+
+String OS::get_system_dir(SystemDir p_dir, bool p_shared_storage)
+{
+	return OS_LinuxBSD::get_system_dir(p_dir, p_shared_storage);
+}
+
+String OS::expand_path(const String& p_path)
+{
+	return OS_Unix::expand_path(p_path);
+}
+
 #ifdef TOOLS_ENABLED
 bool OS::_test_create_rendering_device(const String& p_display_driver)
 {

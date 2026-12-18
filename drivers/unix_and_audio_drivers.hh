@@ -408,7 +408,7 @@ public:
 
 #ifdef __OBJC__
 #import <Foundation/NSString.h>
-#else
+#elif defined(METAL_ENABLED)
 #include <Foundation/NSString.hpp>
 #endif
 
@@ -440,7 +440,7 @@ NSString *to_nsstring(const CharString &p_str);
  * Converts an NSString to a Godot String without allocating intermediate buffers.
  * */
 String to_string(NSString *p_str);
-#else
+#elif defined(METAL_ENABLED)
 /**
  * Converts a Godot String to an NSString without allocating an intermediate UTF-8 buffer.
  * */
@@ -2743,6 +2743,10 @@ void _ip_windows_make_default();
 #ifdef WINDOWS_ENABLED
 
 void init_thread_win();
+
+#ifdef DOUBLE_CLICK
+#undef DOUBLE_CLICK
+#endif
 
 #endif // WINDOWS_ENABLED
 

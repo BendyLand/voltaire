@@ -187,6 +187,19 @@ newoption {
 }
 
 -- Toolchain & sanitizer options
+newoption {
+    trigger = "build-dir",
+    value = "DIR",
+    default = "build",
+    description = "Output directory for generated Make/Ninja files and intermediate objects"
+}
+newoption {
+    trigger = "toolchain-prefix",
+    value = "PREFIX",
+    description = "Explicit cross-compiler binary prefix (e.g. aarch64-linux-gnu- or path/to/shim-)"
+}
+bool_option("mingw-llvm", "no", "Link llvm-mingw AccessKit libraries while using gcc-style cross prefix wrappers")
+bool_option("no-atomic-lib", "no", "Omit -latomic when compiler runtime provides built-in atomics (e.g. zig cc)")
 bool_option("use-llvm", "no", "Use Clang / clang-cl instead of GCC / MSVC")
 bool_option("use-static-cpp", "yes", "Link libgcc/libstdc++ or MSVC CRT statically")
 
@@ -403,10 +416,20 @@ end
 
 local is_production = opt_bool("production")
 local is_dev_build = opt_bool("dev-build")
+local use_mingw_llvm = opt_bool("mingw-llvm")
 local use_llvm = opt_bool("use-llvm")
 if target_platform == "macos" or target_platform == "ios" or target_platform == "visionos" or target_platform == "android" or target_platform == "web" then
     use_llvm = true
 end
+local is_llvm_family = use_llvm or use_mingw_llvm
+local build_location = (_OPTIONS["build-dir"] and _OPTIONS["build-dir"] ~= "") and _OPTIONS["build-dir"]:gsub("\\", "/") or "build"
+local toolchain_prefix_opt = (_OPTIONS["toolchain-prefix"] and _OPTIONS["toolchain-prefix"] ~= "") and _OPTIONS["toolchain-prefix"]:gsub("\\", "/") or ""
+local host_default_arch = detect_default_arch((host_os == "windows") and "windows" or ((host_os == "macosx") and "macos" or "linuxbsd"))
+local is_native_host_target = (
+    (target_platform == "linuxbsd" and (host_os == "linux" or host_os == "bsd")) or
+    (target_platform == "windows" and host_os == "windows") or
+    (target_platform == "macos" and host_os == "macosx")
+) and (primary_arch == host_default_arch) and (toolchain_prefix_opt == "")
 
 local use_static_cpp = opt_bool("use-static-cpp")
 local lto_mode = _OPTIONS["lto"] or "none"
@@ -415,7 +438,7 @@ if is_production and lto_mode == "none" then
 end
 if lto_mode == "auto" then
     if target_platform == "linuxbsd" or (target_platform == "windows" and not is_msvc) then
-        lto_mode = use_llvm and "thin" or "full"
+        lto_mode = is_llvm_family and "thin" or "full"
     elseif target_platform == "web" then
         lto_mode = "thin"
     else
@@ -467,7 +490,9 @@ if target_platform == "visionos" or target_platform == "web" then
     use_vulkan = false
 end
 
-local default_volk = (target_platform == "linuxbsd" or target_platform == "windows" or target_platform == "android")
+local vk_sdk_env = _OPTIONS["vulkan-sdk-path"] or os.getenv("VULKAN_SDK") or ""
+local macos_cross_no_mvk = (target_platform == "macos" and host_os ~= "macosx" and vk_sdk_env == "")
+local default_volk = (target_platform == "linuxbsd" or target_platform == "windows" or target_platform == "android" or macos_cross_no_mvk)
 local use_volk = use_vulkan and opt_tri("use-volk", default_volk)
 
 local default_opengl3 = (target_platform ~= "visionos")
@@ -479,7 +504,7 @@ end
 local function has_mesa_sdk()
     if os.isdir(mesa_libs_base) then return true end
     for _, a in ipairs(active_arches) do
-        local suf = is_msvc and "-msvc" or (use_llvm and "-llvm" or "-gcc")
+        local suf = is_msvc and "-msvc" or (is_llvm_family and "-llvm" or "-gcc")
         if os.isdir(mesa_libs_base .. "-" .. a .. suf) then return true end
     end
     return false
@@ -500,7 +525,7 @@ local use_rd = use_vulkan or use_d3d12 or use_metal
 
 local function resolve_angle_dir(arch)
     if target_platform == "windows" then
-        local suf = is_msvc and "-msvc" or (use_llvm and "-llvm" or "-gcc")
+        local suf = is_msvc and "-msvc" or (is_llvm_family and "-llvm" or "-gcc")
         local p = angle_libs_base .. "-" .. arch .. suf
         if os.isdir(p) then return p end
     elseif target_platform == "macos" then
@@ -623,7 +648,15 @@ end
 
 -- Ensure required generated headers/sources (including wayland_protocols.gen.c and
 -- *.gen.cpp translation units) exist before Make/Ninja validates source inputs.
-if _ACTION and _ACTION ~= "clean" and os.isfile("scripts/generate_headers.py") then
+local function has_required_generated_headers()
+    return os.isfile("core/version_generated.gen.h")
+        and os.isfile("main/splash.gen.h")
+        and os.isfile("editor/translations/editor_translations.gen.cpp")
+        and os.isfile("editor/translations/property_translations.gen.cpp")
+        and os.isfile("platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c")
+end
+
+if _ACTION and _ACTION ~= "clean" and not has_required_generated_headers() and os.isfile("scripts/generate_headers.py") then
     local py = (host_os == "windows") and "python" or "python3"
     local ok = os.execute(py .. " scripts/generate_headers.py --if-needed")
     if not ok then
@@ -636,7 +669,7 @@ end
 -- =============================================================================
 
 workspace "voltaire"
-    location "build"
+    location(build_location)
     configurations(target_configs)
     platforms(active_arches)
     defaultplatform(primary_arch)
@@ -657,38 +690,46 @@ workspace "voltaire"
         system "linux"
     end
 
-    -- Toolset selection
+    -- Toolset selection (when toolchain-prefix is supplied for macos cross-shims, use gcc toolset so Premake honors gccprefix!)
     if is_msvc then
         if use_llvm then
             toolset "clang"
         else
             toolset "msc"
         end
-    elseif use_llvm then
+    elseif use_llvm and toolchain_prefix_opt == "" then
         toolset "clang"
     else
         toolset "gcc"
     end
 
-    -- Architecture mapping (only set x86_64/x86/ARM64/ARM where Premake supports them cleanly;
-    -- omit on wasm/rv64/ppc64/loongarch64 so Premake never injects -m64/-m32)
-    filter "platforms:x86_64"
-        architecture "x86_64"
-    filter "platforms:x86_32"
-        architecture "x86"
-    filter "platforms:arm64"
-        architecture "ARM64"
-    filter "platforms:arm32"
-        architecture "ARM"
-    filter {}
+    -- Architecture mapping: only emit Premake's x86_64/x86 architecture token on native host builds or MSVC
+    -- so Premake never injects host '-L/usr/lib64' or '-m64' into cross-compilers (llvm-mingw, zig, macos-clang).
+    if is_msvc or is_native_host_target then
+        filter "platforms:x86_64"
+            architecture "x86_64"
+        filter "platforms:x86_32"
+            architecture "x86"
+        filter "platforms:arm64"
+            architecture "ARM64"
+        filter "platforms:arm32"
+            architecture "ARM"
+        filter {}
+    end
 
     -- Cross-compiler prefixes
-    if target_platform == "windows" and not is_msvc then
+    if toolchain_prefix_opt ~= "" then
+        gccprefix(toolchain_prefix_opt)
+    elseif target_platform == "windows" and not is_msvc then
         local mingw_root = _OPTIONS["mingw-prefix"]
         if not mingw_root or mingw_root == "" then
             mingw_root = os.getenv("MINGW_PREFIX") or ""
         end
         local bin_dir = (mingw_root ~= "") and (mingw_root:gsub("\\", "/") .. "/bin/") or ""
+        if bin_dir ~= "" and os.isfile(bin_dir .. "clang-target-wrapper.sh") then
+            use_mingw_llvm = true
+            is_llvm_family = true
+        end
         if host_os ~= "windows" or mingw_root ~= "" then
             filter "platforms:x86_64"
                 gccprefix(bin_dir .. "x86_64-w64-mingw32-")
@@ -750,9 +791,9 @@ local function apply_common_settings(opts)
         and "bin/%{cfg.platform}/%{cfg.buildcfg}"
         or ("bin/" .. target_platform .. "/%{cfg.platform}/%{cfg.buildcfg}")
     targetdir(out_subdir)
-    objdir("build/obj/" .. target_platform .. "/%{cfg.platform}/%{cfg.buildcfg}/%{prj.name}")
+    objdir(build_location .. "/obj/" .. target_platform .. "/%{cfg.platform}/%{cfg.buildcfg}/%{prj.name}")
 
-    includedirs { "." }
+    includedirs { ".", "thirdparty/zlib" }
 
     -- Universal engine defines
     defines {
@@ -976,7 +1017,7 @@ local function apply_common_settings(opts)
         else
             defines { "MINGW_ENABLED", "MINGW_HAS_SECURE_API=1" }
             buildoptions { "-Wa,-mbig-obj" }
-            if not use_llvm then
+            if not is_llvm_family then
                 buildoptions { "-mwindows" }
             end
         end
@@ -1003,7 +1044,7 @@ local function apply_common_settings(opts)
         filter "platforms:arm64"
             buildoptions { "-arch", "arm64", "-mmacosx-version-min=13.0" }
             if use_metal then
-                includedirs { "thirdparty/spirv-cross", "thirdparty/metal-cpp" }
+                includedirs { "drivers/metal/apple_cpp_shim", "thirdparty/spirv-cross", "thirdparty/metal-cpp" }
                 defines { "METAL_ENABLED", "RD_ENABLED" }
             end
         filter "platforms:x86_64"
@@ -1045,7 +1086,7 @@ local function apply_common_settings(opts)
 
     elseif target_platform == "ios" or target_platform == "visionos" then
         local plat_dir = (target_platform == "ios") and "platform/ios" or "platform/visionos"
-        includedirs { plat_dir, "thirdparty/metal-cpp" }
+        includedirs { plat_dir, "drivers/metal/apple_cpp_shim", "thirdparty/metal-cpp" }
         defines {
             (target_platform == "ios") and "IOS_ENABLED" or "VISIONOS_ENABLED",
             "APPLE_EMBEDDED_ENABLED",
@@ -1177,7 +1218,7 @@ local function apply_common_settings(opts)
             buildoptions { "/GL" }
         else
             buildoptions { "-flto" }
-            if target_platform == "windows" and not use_llvm then
+            if target_platform == "windows" and not is_llvm_family then
                 buildoptions { "-fno-use-linker-plugin" }
             end
         end
@@ -1233,7 +1274,7 @@ local function apply_common_settings(opts)
             if not is_msvc then
                 if target_platform == "web" then
                     buildoptions { "-gdwarf-4", "-g3" }
-                elseif target_platform == "windows" and not use_llvm then
+                elseif target_platform == "windows" and not is_llvm_family then
                     buildoptions { "-gdwarf-5", is_dev_build and "-g3" or "-g2" }
                 else
                     buildoptions { "-gdwarf-4", is_dev_build and "-g3" or "-g2" }
@@ -1279,7 +1320,7 @@ end
 
 -- Helper for Mesa D3D12 include/define setup on Windows
 local function apply_d3d12_mesa_settings()
-    local suf = is_msvc and "-msvc" or (use_llvm and "-llvm" or "-gcc")
+    local suf = is_msvc and "-msvc" or (is_llvm_family and "-llvm" or "-gcc")
     local mesa_root = mesa_libs_base
     if os.isdir(mesa_libs_base .. "-" .. primary_arch .. suf) then
         mesa_root = mesa_libs_base .. "-" .. primary_arch .. suf
@@ -2840,6 +2881,7 @@ if use_metal then
         apply_common_settings({ exceptions = true })
         warnings "Off"
         includedirs {
+            "drivers/metal/apple_cpp_shim",
             "thirdparty/spirv-cross",
             "thirdparty/spirv-cross/include",
             "thirdparty/spirv-headers/include/spirv/unified1",
@@ -2855,7 +2897,7 @@ if use_metal then
                 "thirdparty/spirv-cross/spirv_msl.cpp",
                 "thirdparty/spirv-cross/spirv_parser.cpp",
                 "thirdparty/spirv-cross/spirv_reflect.cpp",
-                "thirdparty/metal-cpp/metal_cpp.cpp",
+                "drivers/metal/metal_cpp_impl.cc",
             }
         filter {}
     register_tp("tp_spirv_cross")
@@ -2865,6 +2907,7 @@ if use_metal then
         apply_common_settings({ cpp20 = true, exceptions = true })
         apply_engine_warnings()
         includedirs {
+            "drivers/metal/apple_cpp_shim",
             "thirdparty/spirv-cross",
             "thirdparty/spirv-cross/include",
             "thirdparty/spirv-headers/include",
@@ -2873,8 +2916,22 @@ if use_metal then
             "thirdparty/amd-fsr2",
             "thirdparty/zlib",
             "thirdparty/zstd",
+            "thirdparty/openxr/include",
+            "thirdparty/freetype/include",
+            "thirdparty/harfbuzz/src",
+            "thirdparty/icu4c/common",
+            "thirdparty/icu4c/i18n",
+            "thirdparty/sdl/include",
+            "thirdparty/mbedtls/include",
+            "thirdparty/mbedtls/godot",
+            "thirdparty/vulkan",
+            "thirdparty/vulkan/include",
+            "thirdparty/volk",
+            "thirdparty/glad",
         }
-        buildoptions { "-fmodules", "-fcxx-modules" }
+        if host_os == "macosx" then
+            buildoptions { "-fmodules", "-fcxx-modules" }
+        end
         filter "platforms:arm64"
             files {
                 "drivers/metal/rendering_device_driver_metal.cc",
@@ -3641,7 +3698,11 @@ if target_platform == "windows" then
         register_tp("tp_libbacktrace")
     end
 
-    if library_type == "executable" then
+    local has_win_x86_64 = false
+    for _, a in ipairs(active_arches) do
+        if a == "x86_64" then has_win_x86_64 = true end
+    end
+    if library_type == "executable" and has_win_x86_64 then
         project "tp_win_cpucheck"
             kind "StaticLib"
             apply_common_settings({ no_sse42 = true })
@@ -3649,7 +3710,9 @@ if target_platform == "windows" then
             filter "platforms:x86_64"
                 files { "platform/windows/cpu_feature_validation.c" }
             filter {}
-        register_tp("tp_win_cpucheck")
+        if #active_arches == 1 then
+            register_tp("tp_win_cpucheck")
+        end
     end
 
     project "tp_winrt"
@@ -3657,9 +3720,27 @@ if target_platform == "windows" then
         apply_common_settings({ cpp20 = use_winrt, exceptions = use_winrt })
         apply_engine_warnings()
         includedirs {
+            "thirdparty/openxr",
+            "thirdparty/openxr/include",
+            "thirdparty/openxr/src/common",
+            "thirdparty/volk",
+            "thirdparty/vulkan",
+            "thirdparty/vulkan/include",
             "thirdparty/zlib",
             "thirdparty/zstd",
         }
+        defines {
+            "XR_OS_WINDOWS",
+            "XR_USE_PLATFORM_WIN32",
+        }
+        if use_vulkan then
+            apply_vulkan_platform_defines()
+            if use_volk then defines { "USE_VOLK" } end
+        end
+        if use_opengl3 then
+            includedirs { "thirdparty/glad" }
+            defines { "GLAD_ENABLED" }
+        end
         files {
             "platform/windows/tts_windows.cc",
         }
@@ -3870,11 +3951,10 @@ project "voltaire"
     apply_common_settings()
     apply_engine_warnings()
 
-    -- SCons-free codegen prebuild check (uses scripts/generate_headers.py if generated headers are absent;
-    -- subshell + zero single quotes guarantees 100% Premake Ninja & Make compatibility!)
-    if host_os ~= "windows" then
+    -- SCons-free codegen prebuild check (only runs when generated headers are absent on disk!)
+    if host_os ~= "windows" and not has_required_generated_headers() then
         prebuildcommands {
-            [[(if [ -f ../premake5.lua ]; then cd ..; fi; python3 scripts/generate_headers.py --if-needed)]],
+            [[(while [ ! -f premake5.lua ] && [ "$PWD" != "/" ]; do cd ..; done; if [ ! -f main/splash.gen.h ] || [ ! -f core/version_generated.gen.h ]; then python3 scripts/generate_headers.py --if-needed; fi)]],
         }
     end
 
@@ -4192,7 +4272,7 @@ project "voltaire"
         linkoptions { "-rdynamic" }
         filter "configurations:editor"
             postbuildcommands {
-                "(if [ -f ../premake5.lua ]; then cd ..; fi; mkdir -p bin/%{cfg.platform}/debug && ln -sf ../editor/voltaire bin/%{cfg.platform}/debug/voltaire)"
+                [[(while [ ! -f premake5.lua ] && [ "$PWD" != "/" ]; do cd ..; done; if [ -f bin/%{cfg.platform}/editor/voltaire ]; then mkdir -p bin/%{cfg.platform}/debug && ln -sf ../editor/voltaire bin/%{cfg.platform}/debug/voltaire; elif [ -f bin/linuxbsd/%{cfg.platform}/editor/voltaire ]; then mkdir -p bin/linuxbsd/%{cfg.platform}/debug && ln -sf ../editor/voltaire bin/linuxbsd/%{cfg.platform}/debug/voltaire; fi)]]
             }
         filter {}
         if use_static_cpp then
@@ -4211,7 +4291,7 @@ project "voltaire"
         if opt_bool("tsan") then linkoptions { "-fsanitize=thread" } end
         if opt_bool("lsan") then linkoptions { "-fsanitize=leak" } end
 
-        if host_os ~= "bsd" then
+        if host_os ~= "bsd" and not opt_bool("no-atomic-lib") then
             links { "atomic" }
         end
         if opt_bool("wayland") then
@@ -4322,7 +4402,7 @@ project "voltaire"
                 linkoptions { "-flto=thin" }
             elseif lto_mode == "full" then
                 linkoptions { "-flto" }
-                if not use_llvm then linkoptions { "-fno-use-linker-plugin", "-fwhole-program" } end
+                if not is_llvm_family then linkoptions { "-fno-use-linker-plugin", "-fwhole-program" } end
             end
             if opt_bool("asan") then linkoptions { "-fsanitize=address" } end
             if opt_bool("ubsan") then linkoptions { "-fsanitize=undefined", "-fno-sanitize=vptr" } end
@@ -4340,10 +4420,19 @@ project "voltaire"
         filter "configurations:editor or template_debug"
             links { "psapi", "dbghelp" }
         filter {}
+        if library_type == "executable" and #active_arches > 1 then
+            for _, a in ipairs(active_arches) do
+                if a == "x86_64" then
+                    filter "platforms:x86_64"
+                        links { "tp_win_cpucheck" }
+                    filter {}
+                end
+            end
+        end
         if use_accesskit then
             for _, a in ipairs(active_arches) do
                 local ak_arch = (a == "x86_32") and "x86" or a
-                local ak_tc = is_msvc and "msvc" or (use_llvm and "mingw-llvm" or "mingw")
+                local ak_tc = is_msvc and "msvc" or (is_llvm_family and "mingw-llvm" or "mingw")
                 filter("platforms:" .. a)
                     libdirs { accesskit_sdk_path .. "/lib/windows/" .. ak_arch .. "/" .. ak_tc .. "/static", "platform/windows" }
                 filter {}
@@ -4352,7 +4441,7 @@ project "voltaire"
         end
         if use_d3d12 then
             for _, a in ipairs(active_arches) do
-                local suf = is_msvc and "-msvc" or (use_llvm and "-llvm" or "-gcc")
+                local suf = is_msvc and "-msvc" or (is_llvm_family and "-llvm" or "-gcc")
                 local mdir = os.isdir(mesa_libs_base .. "-" .. a .. suf) and (mesa_libs_base .. "-" .. a .. suf .. "/bin") or (mesa_libs_base .. "/bin")
                 filter("platforms:" .. a)
                     libdirs { mdir }
@@ -4647,7 +4736,7 @@ if target_platform == "windows" and _OPTIONS["windows-subsystem"] == "gui" and l
         filter "configurations:template_debug or template_release"
             files { "platform/windows/godot_res_wrap_template.rc" }
         filter {}
-        links { "version" }
+        links { "version", "shlwapi" }
         if not is_msvc and use_static_cpp then
             linkoptions { "-static" }
         end

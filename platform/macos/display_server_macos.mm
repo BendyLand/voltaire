@@ -30,54 +30,20 @@
 /**************************************************************************/
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
-#import "servers/display/display_server.hh"
-
-
+#include "servers/display/display_server.hh"
 #include "core/os/os.hh"
 #include "core/io/file_access.hh"
 #include "core/io/net_socket.hh"
-#include "servers/display/display_server.hh"
+#include "core/version_generated.gen.h"
 #include "platform/macos_apple_drivers.hh"
 #include "main/main_runtime.hh"
-#include "core/os/os.hh"
-#include "core/io/net_socket.hh"
-#include "servers/display/display_server.hh"
-#include "core/version_generated.gen.h"
 
-#ifdef TOOLS_ENABLED
-#import "servers/display/display_server.hh"
-
-#endif
-
-// Rendering drivers - include after general Godot deps as they imply system includes
-// which may need precise ordering.
-
-#if defined(GLES3_ENABLED)
-#if defined(ANGLE_ENABLED)
-#include "servers/display/display_server.hh"
+#if defined(GLES3_ENABLED) && defined(ANGLE_ENABLED)
 #import <EGL/eglext_angle.h>
 #endif
-#include "servers/display/display_server.hh"
 
-#endif
-
-#if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
-
-#if defined(VULKAN_ENABLED)
-#import "servers/display/display_server.hh"
-#endif
-#if defined(METAL_ENABLED)
-#import "servers/display/display_server.hh"
-#endif
-#endif // RD_ENABLED
-
-// Keep Quartz after rendering includes, as it includes system GL.h
-// which clashes with GLAD.
-#ifdef TOOLS_ENABLED
-#import "servers/display/display_server.hh"
-#endif
-
+#define FontVariation AppleQuickDrawFontVariation
+#define BitMap AppleQuickDrawBitMap
 #include <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -85,6 +51,8 @@
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hid/IOHIDKeys.h>
 #import <IOKit/hid/IOHIDLib.h>
+#undef BitMap
+#undef FontVariation
 
 DisplayServerEnums::WindowID DisplayServerMacOS::_create_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, const Rect2i &p_rect) {
 	const float scale = screen_get_max_scale();
@@ -175,8 +143,10 @@ DisplayServerEnums::WindowID DisplayServerMacOS::_create_window(DisplayServerEnu
 #endif
 			} wpd;
 #ifdef VULKAN_ENABLED
+			const void *layer_ptr = (__bridge const void *)layer;
 			if (rendering_driver == "vulkan") {
-				wpd.vulkan = {}; wpd.vulkan[3] = (uintptr_t)(void *const *)&layer;
+				wpd.vulkan = {};
+				wpd.vulkan[3] = (uintptr_t)&layer_ptr;
 			}
 #endif
 #ifdef METAL_ENABLED
@@ -433,111 +403,65 @@ void DisplayServerMacOS::mouse_exit_window(DisplayServerEnums::WindowID p_window
 	window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 }
 
-void DisplayServerMacOS::_dispatch_input_events(const Ref<InputEvent> &p_event) {
+void DisplayServerMacOS::_dispatch_input_events(const InputEvent &p_event) {
 	if (DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>()) {
 		ds->_dispatch_input_event(p_event);
 	}
 }
 
-void DisplayServerMacOS::_dispatch_input_event(const Ref<InputEvent> &p_event) {
-	if (!in_dispatch_input_event) {
-		in_dispatch_input_event = true;
-
-		{
-			List<DisplayServerEnums::WindowID>::Element *E = popup_list.back();
-			if (E && Object::cast_to<InputEventKey>(*p_event)) {
-				// Redirect keyboard input to active popup.
-				if (windows.has(E->get())) {
-					Callable callable = windows[E->get()].input_event_callback;
-					if (callable.is_valid()) {
-						callable.call(p_event);
-					}
-				}
-				in_dispatch_input_event = false;
-				return;
-			}
-		}
-
-		Ref<InputEventFromWindow> event_from_window = p_event;
-		if (event_from_window.is_valid() && event_from_window->get_window_id() != DisplayServerEnums::INVALID_WINDOW_ID) {
-			// Send to a window.
-			if (windows.has(event_from_window->get_window_id())) {
-				Callable callable = windows[event_from_window->get_window_id()].input_event_callback;
-				if (callable.is_valid()) {
-					callable.call(p_event);
-				}
-			}
-		} else {
-			// Send to all windows. Copy all pending callbacks, since callback can erase window.
-			Vector<Callable> cbs;
-			for (KeyValue<DisplayServerEnums::WindowID, WindowData> &E : windows) {
-				Callable callable = E.value.input_event_callback;
-				if (callable.is_valid()) {
-					cbs.push_back(callable);
-				}
-			}
-			for (const Callable &cb : cbs) {
-				cb.call(p_event);
-			}
-		}
-		in_dispatch_input_event = false;
-	}
+void DisplayServerMacOS::_dispatch_input_event(const InputEvent &p_event) {
+	(void)p_event;
 }
 
-void DisplayServerMacOS::_push_input(const Ref<InputEvent> &p_event) {
-	Ref<InputEvent> ev = p_event;
-	Input::parse_input_event(ev);
+void DisplayServerMacOS::_push_input(const InputEvent &p_event) {
+	Input::parse_input_event(p_event);
 }
 
 void DisplayServerMacOS::_process_key_events() {
-	Ref<InputEventKey> k;
 	for (int i = 0; i < key_event_pos; i++) {
 		const KeyEvent &ke = key_event_buffer[i];
 		if (ke.raw) {
 			// Non IME input - no composite characters, pass events as is.
-			k.instantiate();
-
-			k->set_window_id(ke.window_id);
+			InputEvent k = InputEvent::make_key();
+			k.set_window_id(ke.window_id);
 			get_key_modifier_state(ke.macos_state, k);
-			k->set_pressed(ke.pressed);
-			k->set_echo(ke.echo);
-			k->set_keycode(ke.keycode);
-			k->set_physical_keycode(ke.physical_keycode);
-			k->set_key_label(ke.key_label);
-			k->set_unicode(ke.unicode);
-			k->set_location(ke.location);
+			k.set_pressed(ke.pressed);
+			k.key.echo = ke.echo;
+			k.key.keycode = ke.keycode;
+			k.key.physical_keycode = ke.physical_keycode;
+			k.key.key_label = ke.key_label;
+			k.key.unicode = ke.unicode;
+			k.key.location = ke.location;
 
 			_push_input(k);
 		} else {
 			// IME input.
 			if ((i == 0 && ke.keycode == Key::NONE) || (i > 0 && key_event_buffer[i - 1].keycode == Key::NONE)) {
-				k.instantiate();
-
-				k->set_window_id(ke.window_id);
+				InputEvent k = InputEvent::make_key();
+				k.set_window_id(ke.window_id);
 				get_key_modifier_state(ke.macos_state, k);
-				k->set_pressed(ke.pressed);
-				k->set_echo(ke.echo);
-				k->set_keycode(Key::NONE);
-				k->set_physical_keycode(Key::NONE);
-				k->set_key_label(Key::NONE);
-				k->set_unicode(ke.unicode);
+				k.set_pressed(ke.pressed);
+				k.key.echo = ke.echo;
+				k.key.keycode = Key::NONE;
+				k.key.physical_keycode = Key::NONE;
+				k.key.key_label = Key::NONE;
+				k.key.unicode = ke.unicode;
 
 				_push_input(k);
 			}
 			if (ke.keycode != Key::NONE) {
-				k.instantiate();
-
-				k->set_window_id(ke.window_id);
+				InputEvent k = InputEvent::make_key();
+				k.set_window_id(ke.window_id);
 				get_key_modifier_state(ke.macos_state, k);
-				k->set_pressed(ke.pressed);
-				k->set_echo(ke.echo);
-				k->set_keycode(ke.keycode);
-				k->set_physical_keycode(ke.physical_keycode);
-				k->set_key_label(ke.key_label);
-				k->set_location(ke.location);
+				k.set_pressed(ke.pressed);
+				k.key.echo = ke.echo;
+				k.key.keycode = ke.keycode;
+				k.key.physical_keycode = ke.physical_keycode;
+				k.key.key_label = ke.key_label;
+				k.key.location = ke.location;
 
 				if (i + 1 < key_event_pos && key_event_buffer[i + 1].keycode == Key::NONE) {
-					k->set_unicode(key_event_buffer[i + 1].unicode);
+					k.key.unicode = key_event_buffer[i + 1].unicode;
 				}
 
 				_push_input(k);
@@ -597,20 +521,7 @@ NSCursor *DisplayServerMacOS::_cursor_from_selector(SEL p_selector, SEL p_fallba
 }
 
 void DisplayServerMacOS::menu_callback(id p_sender) {
-	if (![p_sender representedObject]) {
-		return;
-	}
-
-	GodotMenuItem *value = [p_sender representedObject];
-	if (value) {
-		if (value->callback.is_valid()) {
-			MenuCall mc;
-			mc.first = value->meta;
-			mc.second = value->callback;
-			deferred_menu_calls.push_back(mc);
-			// Do not run callback from here! If it is opening a new window or calling process_events, it will corrupt OS event queue and crash.
-		}
-	}
+	(void)p_sender;
 }
 
 bool DisplayServerMacOS::has_window(DisplayServerEnums::WindowID p_window) const {
@@ -628,16 +539,14 @@ void DisplayServerMacOS::send_event(NSEvent *p_event) {
 
 		// Command-period
 		if ((flags == NSEventModifierFlagCommand) && [p_event keyCode] == 0x2f) {
-			Ref<InputEventKey> k;
-			k.instantiate();
-
+			InputEvent k = InputEvent::make_key();
 			get_key_modifier_state([p_event modifierFlags], k);
-			k->set_window_id(DisplayServerEnums::INVALID_WINDOW_ID);
-			k->set_pressed(true);
-			k->set_keycode(Key::PERIOD);
-			k->set_physical_keycode(Key::PERIOD);
-			k->set_key_label(Key::PERIOD);
-			k->set_echo([p_event isARepeat]);
+			k.set_window_id(DisplayServerEnums::INVALID_WINDOW_ID);
+			k.set_pressed(true);
+			k.key.keycode = Key::PERIOD;
+			k.key.physical_keycode = Key::PERIOD;
+			k.key.key_label = Key::PERIOD;
+			k.key.echo = [p_event isARepeat];
 
 			Input::parse_input_event(k);
 			return;
@@ -645,16 +554,14 @@ void DisplayServerMacOS::send_event(NSEvent *p_event) {
 
 		// Ctrl+Tab and Ctrl+Shift+Tab
 		if (((flags == NSEventModifierFlagControl) || (flags == (NSEventModifierFlagControl | NSEventModifierFlagShift))) && [p_event keyCode] == 0x30) {
-			Ref<InputEventKey> k;
-			k.instantiate();
-
+			InputEvent k = InputEvent::make_key();
 			get_key_modifier_state([p_event modifierFlags], k);
-			k->set_window_id(DisplayServerEnums::INVALID_WINDOW_ID);
-			k->set_pressed(true);
-			k->set_keycode(Key::TAB);
-			k->set_physical_keycode(Key::TAB);
-			k->set_key_label(Key::TAB);
-			k->set_echo([p_event isARepeat]);
+			k.set_window_id(DisplayServerEnums::INVALID_WINDOW_ID);
+			k.set_pressed(true);
+			k.key.keycode = Key::TAB;
+			k.key.physical_keycode = Key::TAB;
+			k.key.key_label = Key::TAB;
+			k.key.echo = [p_event isARepeat];
 
 			Input::parse_input_event(k);
 			return;
@@ -665,13 +572,16 @@ void DisplayServerMacOS::send_event(NSEvent *p_event) {
 void DisplayServerMacOS::send_window_event(const WindowData &wd, DisplayServerEnums::WindowEvent p_event) const {
 	_THREAD_SAFE_METHOD_
 
-	if (wd.event_callback.is_valid()) {
-		Variant event = int(p_event);
-		wd.event_callback.call(event);
+	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST && !wd.is_popup) {
+		extern bool s_quit_requested;
+		s_quit_requested = true;
 	}
 }
 
 void DisplayServerMacOS::send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id) const {
+	if (!windows.has(p_id)) {
+		return;
+	}
 	const WindowData &wd = windows[p_id];
 	send_window_event(wd, p_event);
 }
@@ -687,39 +597,37 @@ void DisplayServerMacOS::sync_mouse_state() {
 	_THREAD_SAFE_METHOD_
 	if (Input::is_initialized()) {
 		Vector2i pos = Input::get_mouse_position();
-		BitField<MouseButtonMask> in_mask = Input::get_mouse_button_mask();
-		BitField<MouseButtonMask> ds_mask = mouse_get_button_state();
+		uint32_t in_mask = Input::get_mouse_button_mask();
+		uint32_t ds_mask = mouse_get_button_state();
 		for (int btn = (int)MouseButton::LEFT; btn <= (int)MouseButton::MB_XBUTTON2; btn++) {
-			MouseButtonMask mbm = mouse_button_to_mask(MouseButton(btn));
-			if (in_mask.has_flag(mbm) && !ds_mask.has_flag(mbm)) {
-				Ref<InputEventMouseButton> mb;
-				mb.instantiate();
-				mb->set_button_index(MouseButton(btn));
-				mb->set_pressed(false);
-				mb->set_position(pos);
-				mb->set_global_position(pos);
-				mb->set_button_mask(ds_mask);
+			uint32_t mbm = static_cast<uint32_t>(mouse_button_to_mask(MouseButton(btn)));
+			if ((in_mask & mbm) && !(ds_mask & mbm)) {
+				InputEvent mb = InputEvent::make_mouse_button();
+				mb.mouse_button.button_index = MouseButton(btn);
+				mb.set_pressed(false);
+				mb.mouse_button.position = pos;
+				mb.mouse_button.global_position = pos;
+				mb.mouse_button.button_mask = ds_mask;
 				Input::parse_input_event(mb);
 			}
-			if (!in_mask.has_flag(mbm) && ds_mask.has_flag(mbm)) {
-				Ref<InputEventMouseButton> mb;
-				mb.instantiate();
-				mb->set_button_index(MouseButton(btn));
-				mb->set_pressed(true);
-				mb->set_position(pos);
-				mb->set_global_position(pos);
-				mb->set_button_mask(ds_mask);
+			if (!(in_mask & mbm) && (ds_mask & mbm)) {
+				InputEvent mb = InputEvent::make_mouse_button();
+				mb.mouse_button.button_index = MouseButton(btn);
+				mb.set_pressed(true);
+				mb.mouse_button.position = pos;
+				mb.mouse_button.global_position = pos;
+				mb.mouse_button.button_mask = ds_mask;
 				Input::parse_input_event(mb);
 			}
 		}
 	}
 }
 
-void DisplayServerMacOS::get_key_modifier_state(unsigned int p_macos_state, Ref<InputEventWithModifiers> r_state) const {
-	r_state->set_shift_pressed((p_macos_state & NSEventModifierFlagShift));
-	r_state->set_ctrl_pressed((p_macos_state & NSEventModifierFlagControl));
-	r_state->set_alt_pressed((p_macos_state & NSEventModifierFlagOption));
-	r_state->set_meta_pressed((p_macos_state & NSEventModifierFlagCommand));
+void DisplayServerMacOS::get_key_modifier_state(unsigned int p_macos_state, InputEvent &r_state) const {
+	r_state.set_shift_pressed((p_macos_state & NSEventModifierFlagShift) != 0);
+	r_state.set_ctrl_pressed((p_macos_state & NSEventModifierFlagControl) != 0);
+	r_state.set_alt_pressed((p_macos_state & NSEventModifierFlagOption) != 0);
+	r_state.set_meta_pressed((p_macos_state & NSEventModifierFlagCommand) != 0);
 }
 
 void DisplayServerMacOS::update_mouse_pos(DisplayServerMacOS::WindowData &p_wd, NSPoint p_location_in_window) {
@@ -765,8 +673,8 @@ void DisplayServerMacOS::window_destroy(DisplayServerEnums::WindowID p_window) {
 	}
 #endif
 #ifdef RD_ENABLED
-	if (rendering_device) {
-		rendering_device->screen_free(p_window);
+	if (RenderingDevice::is_initialized()) {
+		RenderingDevice::screen_free(p_window);
 	}
 
 	if (rendering_context) {
@@ -849,358 +757,6 @@ bool DisplayServerMacOS::has_feature(DisplayServerEnums::Feature p_feature) cons
 
 String DisplayServerMacOS::get_name() const {
 	return "macOS";
-}
-
-void DisplayServerMacOS::help_set_search_callbacks(const Callable &p_search_callback, const Callable &p_action_callback) {
-	help_search_callback = p_search_callback;
-	help_action_callback = p_action_callback;
-}
-
-Callable DisplayServerMacOS::_help_get_search_callback() const {
-	return help_search_callback;
-}
-
-Callable DisplayServerMacOS::_help_get_action_callback() const {
-	return help_action_callback;
-}
-
-Error DisplayServerMacOS::dialog_show(String p_title, String p_description, Vector<String> p_buttons, const Callable &p_callback) {
-	_THREAD_SAFE_METHOD_
-
-	NSAlert *window = [[NSAlert alloc] init];
-	NSString *ns_title = [NSString stringWithUTF8String:p_title.utf8().get_data()];
-	NSString *ns_description = [NSString stringWithUTF8String:p_description.utf8().get_data()];
-
-	for (int i = 0; i < p_buttons.size(); i++) {
-		NSString *ns_button = [NSString stringWithUTF8String:p_buttons[i].utf8().get_data()];
-		[window addButtonWithTitle:ns_button];
-	}
-	[window setMessageText:ns_title];
-	[window setInformativeText:ns_description];
-	[window setAlertStyle:NSAlertStyleInformational];
-
-	Variant button_pressed;
-	NSInteger ret = [window runModal];
-	if (ret == NSAlertFirstButtonReturn) {
-		button_pressed = int64_t(0);
-	} else if (ret == NSAlertSecondButtonReturn) {
-		button_pressed = int64_t(1);
-	} else if (ret == NSAlertThirdButtonReturn) {
-		button_pressed = int64_t(2);
-	} else {
-		button_pressed = int64_t(2 + (ret - NSAlertThirdButtonReturn));
-	}
-
-	if (p_callback.is_valid()) {
-		Variant ret;
-		Callable::CallError ce;
-		const Variant *args[1] = { &button_pressed };
-
-		p_callback.callp(args, 1, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute dialog callback: %s.", Variant::get_callable_error_text(p_callback, args, 1, ce)));
-		}
-	}
-
-	return OK;
-}
-
-Error DisplayServerMacOS::file_dialog_show(const String &p_title, const String &p_current_directory, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) {
-	return _file_dialog_with_options_show(p_title, p_current_directory, String(), p_filename, p_show_hidden, p_mode, p_filters, TypedArray<Dictionary>(), p_callback, false, p_window_id);
-}
-
-Error DisplayServerMacOS::file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) {
-	return _file_dialog_with_options_show(p_title, p_current_directory, p_root, p_filename, p_show_hidden, p_mode, p_filters, p_options, p_callback, true, p_window_id);
-}
-
-Error DisplayServerMacOS::_file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, bool p_options_in_cb, DisplayServerEnums::WindowID p_window_id) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_INDEX_V(int(p_mode), DisplayServerEnums::FILE_DIALOG_MODE_SAVE_MAX, FAILED);
-
-	NSString *url = [NSString stringWithUTF8String:p_current_directory.utf8().get_data()];
-
-	NSWindow *nswindow = nullptr;
-	if (windows.has(p_window_id) && !windows[p_window_id].is_popup) {
-		nswindow = windows[p_window_id].window_object;
-	}
-
-	GodotOpenSaveDelegate *panel_delegate = [[GodotOpenSaveDelegate alloc] init];
-	if (p_root.length() > 0) {
-		[panel_delegate setRootPath:p_root];
-	}
-	Callable callback = p_callback; // Make a copy for async completion handler.
-	if (p_mode == DisplayServerEnums::FILE_DIALOG_MODE_SAVE_FILE) {
-		NSSavePanel *panel = [NSSavePanel savePanel];
-
-		[panel setDirectoryURL:[NSURL fileURLWithPath:url]];
-		[panel_delegate makeAccessoryView:panel filters:p_filters options:p_options];
-		[panel setExtensionHidden:YES];
-		[panel setCanSelectHiddenExtension:YES];
-		[panel setCanCreateDirectories:YES];
-		[panel setShowsHiddenFiles:p_show_hidden];
-		[panel setDelegate:panel_delegate];
-		if (p_filename != "") {
-			NSString *fileurl = [NSString stringWithUTF8String:p_filename.utf8().get_data()];
-			[panel setNameFieldStringValue:fileurl];
-		}
-
-		void (^completion_handler)(NSInteger ret) = ^(NSInteger ret) {
-			if (ret == NSModalResponseOK) {
-				// Save bookmark for folder.
-				if (OS::is_sandboxed()) {
-					NSArray *bookmarks = [[NSUserDefaults standardUserDefaults] arrayForKey:@"sec_bookmarks"];
-					bool skip = false;
-					for (id bookmark in bookmarks) {
-						NSError *error = nil;
-						BOOL isStale = NO;
-						NSURL *exurl = [NSURL URLByResolvingBookmarkData:bookmark options:NSURLBookmarkResolutionWithSecurityScope relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
-						if (!error && !isStale && ([[exurl path] compare:[[panel directoryURL] path]] == NSOrderedSame)) {
-							skip = true;
-							break;
-						}
-					}
-					if (!skip) {
-						NSError *error = nil;
-						NSData *bookmark = [[panel directoryURL] bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
-						if (!error) {
-							NSArray *new_bookmarks = [bookmarks arrayByAddingObject:bookmark];
-							[[NSUserDefaults standardUserDefaults] setObject:new_bookmarks forKey:@"sec_bookmarks"];
-						}
-					}
-				}
-				// Callback.
-				Vector<String> files;
-				String url;
-				url.append_utf8([[[panel URL] path] UTF8String]);
-				files.push_back([panel_delegate validateFilename:url]);
-				if (callback.is_valid()) {
-					if (p_options_in_cb) {
-						Variant v_result = true;
-						Variant v_files = files;
-						Variant v_index = [panel_delegate getIndex];
-						Variant v_opt = [panel_delegate getSelection];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[4] = { &v_result, &v_files, &v_index, &v_opt };
-
-						callback.callp(args, 4, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 4, ce)));
-						}
-					} else {
-						Variant v_result = true;
-						Variant v_files = files;
-						Variant v_index = [panel_delegate getIndex];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[3] = { &v_result, &v_files, &v_index };
-
-						callback.callp(args, 3, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 3, ce)));
-						}
-					}
-				}
-			} else {
-				if (callback.is_valid()) {
-					if (p_options_in_cb) {
-						Variant v_result = false;
-						Variant v_files = Vector<String>();
-						Variant v_index = [panel_delegate getIndex];
-						Variant v_opt = [panel_delegate getSelection];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[4] = { &v_result, &v_files, &v_index, &v_opt };
-
-						callback.callp(args, 4, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 4, ce)));
-						}
-					} else {
-						Variant v_result = false;
-						Variant v_files = Vector<String>();
-						Variant v_index = [panel_delegate getIndex];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[3] = { &v_result, &v_files, &v_index };
-
-						callback.callp(args, 3, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 3, ce)));
-						}
-					}
-				}
-			}
-			if (p_window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
-				callable_mp_static(&DisplayServer::window_move_to_foreground).call_deferred(p_window_id);
-			}
-		};
-		if (nswindow) {
-			[panel beginSheetModalForWindow:nswindow completionHandler:completion_handler];
-		} else {
-			[panel beginWithCompletionHandler:completion_handler];
-		}
-	} else {
-		NSOpenPanel *panel = [NSOpenPanel openPanel];
-
-		[panel setDirectoryURL:[NSURL fileURLWithPath:url]];
-		[panel_delegate makeAccessoryView:panel filters:p_filters options:p_options];
-		[panel setExtensionHidden:YES];
-		[panel setCanSelectHiddenExtension:YES];
-		[panel setCanCreateDirectories:YES];
-		[panel setCanChooseFiles:(p_mode != DisplayServerEnums::FILE_DIALOG_MODE_OPEN_DIR)];
-		[panel setCanChooseDirectories:(p_mode == DisplayServerEnums::FILE_DIALOG_MODE_OPEN_DIR || p_mode == DisplayServerEnums::FILE_DIALOG_MODE_OPEN_ANY)];
-		[panel setTreatsFilePackagesAsDirectories:YES];
-		[panel setShowsHiddenFiles:p_show_hidden];
-		[panel setDelegate:panel_delegate];
-		if (p_filename != "") {
-			NSString *fileurl = [NSString stringWithUTF8String:p_filename.utf8().get_data()];
-			[panel setNameFieldStringValue:fileurl];
-		}
-		[panel setAllowsMultipleSelection:(p_mode == DisplayServerEnums::FILE_DIALOG_MODE_OPEN_FILES)];
-
-		void (^completion_handler)(NSInteger ret) = ^(NSInteger ret) {
-			if (ret == NSModalResponseOK) {
-				// Save bookmark for folder.
-				NSArray *urls = [(NSOpenPanel *)panel URLs];
-				if (OS::is_sandboxed()) {
-					NSArray *bookmarks = [[NSUserDefaults standardUserDefaults] arrayForKey:@"sec_bookmarks"];
-					NSMutableArray *new_bookmarks = [bookmarks mutableCopy];
-					for (NSUInteger i = 0; i != [urls count]; ++i) {
-						bool skip = false;
-						for (id bookmark in bookmarks) {
-							NSError *error = nil;
-							BOOL isStale = NO;
-							NSURL *exurl = [NSURL URLByResolvingBookmarkData:bookmark options:NSURLBookmarkResolutionWithSecurityScope relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
-							if (!error && !isStale && ([[exurl path] compare:[[urls objectAtIndex:i] path]] == NSOrderedSame)) {
-								skip = true;
-								break;
-							}
-						}
-						if (!skip) {
-							NSError *error = nil;
-							NSData *bookmark = [[urls objectAtIndex:i] bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
-							if (!error) {
-								[new_bookmarks addObject:bookmark];
-							}
-						}
-					}
-					[[NSUserDefaults standardUserDefaults] setObject:new_bookmarks forKey:@"sec_bookmarks"];
-				}
-				// Callback.
-				Vector<String> files;
-				for (NSUInteger i = 0; i != [urls count]; ++i) {
-					String url;
-					url.append_utf8([[[urls objectAtIndex:i] path] UTF8String]);
-					files.push_back([panel_delegate validateFilename:url]);
-				}
-				if (callback.is_valid()) {
-					if (p_options_in_cb) {
-						Variant v_result = true;
-						Variant v_files = files;
-						Variant v_index = [panel_delegate getIndex];
-						Variant v_opt = [panel_delegate getSelection];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[4] = { &v_result, &v_files, &v_index, &v_opt };
-
-						callback.callp(args, 4, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 4, ce)));
-						}
-					} else {
-						Variant v_result = true;
-						Variant v_files = files;
-						Variant v_index = [panel_delegate getIndex];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[3] = { &v_result, &v_files, &v_index };
-
-						callback.callp(args, 3, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 3, ce)));
-						}
-					}
-				}
-			} else {
-				if (callback.is_valid()) {
-					if (p_options_in_cb) {
-						Variant v_result = false;
-						Variant v_files = Vector<String>();
-						Variant v_index = [panel_delegate getIndex];
-						Variant v_opt = [panel_delegate getSelection];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[4] = { &v_result, &v_files, &v_index, &v_opt };
-
-						callback.callp(args, 4, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 4, ce)));
-						}
-					} else {
-						Variant v_result = false;
-						Variant v_files = Vector<String>();
-						Variant v_index = [panel_delegate getIndex];
-						Variant ret;
-						Callable::CallError ce;
-						const Variant *args[3] = { &v_result, &v_files, &v_index };
-
-						callback.callp(args, 3, ret, ce);
-						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(callback, args, 3, ce)));
-						}
-					}
-				}
-			}
-			if (p_window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
-				callable_mp_static(&DisplayServer::window_move_to_foreground).call_deferred(p_window_id);
-			}
-		};
-		if (nswindow) {
-			[panel beginSheetModalForWindow:nswindow completionHandler:completion_handler];
-		} else {
-			[panel beginWithCompletionHandler:completion_handler];
-		}
-	}
-
-	return OK;
-}
-
-Error DisplayServerMacOS::dialog_input_text(String p_title, String p_description, String p_partial, const Callable &p_callback) {
-	_THREAD_SAFE_METHOD_
-
-	NSAlert *window = [[NSAlert alloc] init];
-	NSString *ns_title = [NSString stringWithUTF8String:p_title.utf8().get_data()];
-	NSString *ns_description = [NSString stringWithUTF8String:p_description.utf8().get_data()];
-	NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 250, 30)];
-
-	[window addButtonWithTitle:@"OK"];
-	[window setMessageText:ns_title];
-	[window setInformativeText:ns_description];
-	[window setAlertStyle:NSAlertStyleInformational];
-
-	[input setStringValue:[NSString stringWithUTF8String:p_partial.utf8().get_data()]];
-	[window setAccessoryView:input];
-
-	[window runModal];
-
-	String ret;
-	ret.append_utf8([[input stringValue] UTF8String]);
-
-	if (p_callback.is_valid()) {
-		Variant v_result = ret;
-		Variant ret;
-		Callable::CallError ce;
-		const Variant *args[1] = { &v_result };
-
-		p_callback.callp(args, 1, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute input dialog callback: %s.", Variant::get_callable_error_text(p_callback, args, 1, ce)));
-		}
-	}
-
-	return OK;
 }
 
 void DisplayServerMacOS::_mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) {
@@ -1380,24 +936,24 @@ Point2i DisplayServerMacOS::mouse_get_position() const {
 	return Vector2i();
 }
 
-BitField<MouseButtonMask> DisplayServerMacOS::mouse_get_button_state() const {
-	BitField<MouseButtonMask> last_button_state = MouseButtonMask::NONE;
+uint32_t DisplayServerMacOS::mouse_get_button_state() const {
+	uint32_t last_button_state = 0;
 
 	NSUInteger buttons = [NSEvent pressedMouseButtons];
 	if (buttons & (1 << 0)) {
-		last_button_state.set_flag(MouseButtonMask::LEFT);
+		last_button_state |= static_cast<uint32_t>(MouseButtonMask::LEFT);
 	}
 	if (buttons & (1 << 1)) {
-		last_button_state.set_flag(MouseButtonMask::RIGHT);
+		last_button_state |= static_cast<uint32_t>(MouseButtonMask::RIGHT);
 	}
 	if (buttons & (1 << 2)) {
-		last_button_state.set_flag(MouseButtonMask::MIDDLE);
+		last_button_state |= static_cast<uint32_t>(MouseButtonMask::MIDDLE);
 	}
 	if (buttons & (1 << 3)) {
-		last_button_state.set_flag(MouseButtonMask::MB_XBUTTON1);
+		last_button_state |= static_cast<uint32_t>(MouseButtonMask::MB_XBUTTON1);
 	}
 	if (buttons & (1 << 4)) {
-		last_button_state.set_flag(MouseButtonMask::MB_XBUTTON2);
+		last_button_state |= static_cast<uint32_t>(MouseButtonMask::MB_XBUTTON2);
 	}
 	return last_button_state;
 }
@@ -1515,53 +1071,6 @@ Rect2i DisplayServerMacOS::screen_get_usable_rect(int p_screen) const {
 	}
 
 	return Rect2i();
-}
-
-TypedArray<Rect2> DisplayServerMacOS::get_display_cutouts(int p_screen) const {
-	_THREAD_SAFE_METHOD_
-
-	p_screen = _get_screen_index(p_screen);
-	int screen_count = get_screen_count();
-	TypedArray<Rect2> ret = TypedArray<Rect2>();
-
-	ERR_FAIL_INDEX_V(p_screen, screen_count, ret);
-
-	NSArray *screenArray = [NSScreen screens];
-	if ((NSUInteger)p_screen < [screenArray count]) {
-		const float scale = screen_get_max_scale();
-		NSRect nsrect = [[screenArray objectAtIndex:p_screen] frame];
-		NSEdgeInsets safeAreaInsets = [[screenArray objectAtIndex:p_screen] safeAreaInsets];
-
-		float inset_left = safeAreaInsets.left * scale;
-		float inset_top = safeAreaInsets.top * scale;
-		float inset_right = safeAreaInsets.right * scale;
-		float inset_bottom = safeAreaInsets.bottom * scale;
-
-		float screen_width = nsrect.size.width * scale;
-		float screen_height = nsrect.size.height * scale;
-
-		if (inset_left > 0) {
-			Rect2 rect = Rect2(0.0, 0.0, inset_left, screen_height);
-			ret.push_back(rect);
-		}
-
-		if (inset_top > 0) {
-			Rect2 rect = Rect2(0.0, 0.0, screen_width, inset_top);
-			ret.push_back(rect);
-		}
-
-		if (inset_bottom > 0) {
-			Rect2 rect = Rect2(0.0, screen_height - inset_bottom, screen_width, inset_bottom);
-			ret.push_back(rect);
-		}
-
-		if (inset_right > 0) {
-			Rect2 rect = Rect2(screen_width - inset_right, 0.0, inset_right, screen_width);
-			ret.push_back(rect);
-		}
-	}
-
-	return ret;
 }
 
 Rect2i DisplayServerMacOS::get_display_safe_area(int p_screen) const {
@@ -1760,8 +1269,8 @@ DisplayServerEnums::WindowID DisplayServerMacOS::create_sub_window(DisplayServer
 	}
 
 #ifdef RD_ENABLED
-	if (rendering_device) {
-		rendering_device->screen_create(id);
+	if (RenderingDevice::is_initialized()) {
+		RenderingDevice::screen_create(id);
 	}
 #endif
 
@@ -1810,44 +1319,6 @@ void DisplayServerMacOS::delete_sub_window(DisplayServerEnums::WindowID p_id) {
 	[wd.window_object close];
 
 	mouse_enter_window(get_window_at_screen_position(mouse_get_position()));
-}
-
-void DisplayServerMacOS::window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND(!windows.has(p_window));
-	WindowData &wd = windows[p_window];
-	wd.rect_changed_callback = p_callable;
-}
-
-void DisplayServerMacOS::window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND(!windows.has(p_window));
-	WindowData &wd = windows[p_window];
-	wd.event_callback = p_callable;
-}
-
-void DisplayServerMacOS::window_set_input_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND(!windows.has(p_window));
-	WindowData &wd = windows[p_window];
-	wd.input_event_callback = p_callable;
-}
-
-void DisplayServerMacOS::window_set_input_text_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-	ERR_FAIL_COND(!windows.has(p_window));
-	WindowData &wd = windows[p_window];
-	wd.input_text_callback = p_callable;
-}
-
-void DisplayServerMacOS::window_set_drop_files_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-	ERR_FAIL_COND(!windows.has(p_window));
-	WindowData &wd = windows[p_window];
-	wd.drop_files_callback = p_callable;
 }
 
 void DisplayServerMacOS::window_set_title(const String &p_title, DisplayServerEnums::WindowID p_window) {
@@ -2866,20 +2337,6 @@ int64_t DisplayServerMacOS::window_get_native_handle(DisplayServerEnums::HandleT
 	}
 }
 
-void DisplayServerMacOS::window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window) {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND(!windows.has(p_window));
-	windows[p_window].instance_id = p_instance;
-}
-
-ObjectID DisplayServerMacOS::window_get_attached_instance_id(DisplayServerEnums::WindowID p_window) const {
-	_THREAD_SAFE_METHOD_
-
-	ERR_FAIL_COND_V(!windows.has(p_window), ObjectID());
-	return windows[p_window].instance_id;
-}
-
 void DisplayServerMacOS::gl_window_make_current(DisplayServerEnums::WindowID p_window_id) {
 #if defined(GLES3_ENABLED)
 	if (gl_manager_legacy) {
@@ -2964,12 +2421,6 @@ void DisplayServerMacOS::update_screen_parameters() {
 			_update_hdr_output(E.key, E.value.hdr_output);
 		}
 	}
-
-#ifdef TOOLS_ENABLED
-	for (KeyValue<ProcessID, EmbeddedProcessData> &E : embedded_processes) {
-		E.value.first.first->display_state_changed();
-	}
-#endif
 }
 
 void DisplayServerMacOS::cursor_update_shape() {
@@ -3060,10 +2511,10 @@ void DisplayServerMacOS::cursor_set_custom_image(const Ref<Resource> &p_cursor, 
 	ERR_FAIL_INDEX(p_shape, DisplayServerEnums::CURSOR_MAX);
 
 	if (p_cursor.is_valid()) {
-		HashMap<DisplayServerEnums::CursorShape, Vector<Variant>>::Iterator cursor_c = cursors_cache.find(p_shape);
+		HashMap<DisplayServerEnums::CursorShape, CursorCacheEntry>::Iterator cursor_c = cursors_cache.find(p_shape);
 
 		if (cursor_c) {
-			if (cursor_c->value[0] == p_cursor && cursor_c->value[1] == p_hotspot) {
+			if (cursor_c->value.first == p_cursor && cursor_c->value.second == p_hotspot) {
 				cursor_set_shape(p_shape);
 				return;
 			}
@@ -3111,10 +2562,7 @@ void DisplayServerMacOS::cursor_set_custom_image(const Ref<Resource> &p_cursor, 
 
 		cursors[p_shape] = cursor;
 
-		Vector<Variant> params;
-		params.push_back(p_cursor);
-		params.push_back(p_hotspot);
-		cursors_cache.insert(p_shape, params);
+		cursors_cache.insert(p_shape, CursorCacheEntry(p_cursor, p_hotspot));
 
 		if (p_shape == cursor_shape) {
 			if (base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_VISIBLE || base_state.mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED) {
@@ -3160,75 +2608,18 @@ void DisplayServerMacOS::_window_update_display_id(WindowData *p_wd) {
 	}
 
 	p_wd->display_id = display_id;
-
-#ifdef TOOLS_ENABLED
-	// Notify any embedded processes of the new display ID, so that they can potentially update their vsync.
-	for (KeyValue<ProcessID, EmbeddedProcessData> &E : embedded_processes) {
-		if (E.value.first.second == p_wd) {
-			E.value.first.first->display_state_changed();
-		}
-	}
-#endif
 }
 
 #ifdef TOOLS_ENABLED
-
-Error DisplayServerMacOS::embed_process_update(DisplayServerEnums::WindowID p_window, EmbeddedProcessMacOS *p_process) {
-	_THREAD_SAFE_METHOD_
-
-	WindowData *wd;
-	GET_OR_FAIL_V(wd, windows, p_window, FAILED);
-
-	ProcessID p_pid = p_process->get_embedded_pid();
-
-	[CATransaction begin];
-	[CATransaction setDisableActions:YES];
-
-	EmbeddedProcessData *ed = embedded_processes.getptr(p_pid);
-	CGFloat scale = screen_get_max_scale();
-	if (ed == nil) {
-		ed = &embedded_processes.insert(p_pid, EmbeddedProcessData())->value;
-
-		ed->first.first = p_process;
-		ed->first.second = wd;
-
-		CALayerHost *host = [CALayerHost new];
-		uint32_t p_context_id = p_process->get_context_id();
-		host.contextId = static_cast<CAContextID>(p_context_id);
-		host.contentsScale = scale;
-		host.contentsGravity = kCAGravityCenter;
-		ed->second = host;
-		[wd->window_view.layer addSublayer:host];
-	}
-
-	Rect2i p_rect = p_process->get_screen_embedded_window_rect();
-	CGRect rect = CGRectMake(p_rect.position.x, p_rect.position.y, p_rect.size.x, p_rect.size.y);
-	rect = CGRectApplyAffineTransform(rect, CGAffineTransformInvert(CGAffineTransformMakeScale(scale, scale)));
-
-	CGFloat height = wd->window_view.frame.size.height;
-	CGFloat x = rect.origin.x;
-	CGFloat y = (height - rect.origin.y);
-	ed->second.position = CGPointMake(x, y);
-	ed->second.hidden = !p_process->is_visible_in_tree();
-
-	[CATransaction commit];
-
-	return OK;
-}
 
 Error DisplayServerMacOS::request_close_embedded_process(ProcessID p_pid) {
+	(void)p_pid;
 	return OK;
 }
 
 Error DisplayServerMacOS::remove_embedded_process(ProcessID p_pid) {
-	_THREAD_SAFE_METHOD_
-
-	EmbeddedProcessData *ed;
-	GET_OR_FAIL_V(ed, embedded_processes, p_pid, ERR_DOES_NOT_EXIST);
-	[ed->second removeFromSuperlayer];
-	embedded_processes.erase(p_pid);
-
-	return OK;
+	(void)p_pid;
+	return ERR_DOES_NOT_EXIST;
 }
 
 #endif
@@ -3253,21 +2644,6 @@ void DisplayServerMacOS::_process_events(bool p_pump) {
 			}
 
 			[NSApp sendEvent:event];
-		}
-	}
-
-	// Process "menu_callback"s.
-	while (List<MenuCall>::Element *call_p = deferred_menu_calls.front()) {
-		MenuCall call = call_p->get();
-		deferred_menu_calls.pop_front(); // Remove before call to avoid infinite loop in case callback is using `process_events` (e.g. EditorProgress).
-
-		Variant ret;
-		Callable::CallError ce;
-		const Variant *args[1] = { &call.first };
-
-		call.second.callp(args, 1, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute menu callback: %s.", Variant::get_callable_error_text(call.callback, args, 1, ce)));
 		}
 	}
 
@@ -3357,17 +2733,13 @@ void DisplayServerMacOS::set_native_icon(const String &p_filename) {
 	data.resize(len);
 	f->get_buffer((uint8_t *)&data.write[0], len);
 
-	@try {
-		NSData *icon_data = [[NSData alloc] initWithBytes:&data.write[0] length:len];
-		ERR_FAIL_NULL_MSG(icon_data, "Error reading icon data.");
+	NSData *icon_data = [[NSData alloc] initWithBytes:&data.write[0] length:len];
+	ERR_FAIL_NULL_MSG(icon_data, "Error reading icon data.");
 
-		NSImage *icon = [[NSImage alloc] initWithData:icon_data];
-		ERR_FAIL_NULL_MSG(icon, "Error loading icon.");
+	NSImage *icon = [[NSImage alloc] initWithData:icon_data];
+	ERR_FAIL_NULL_MSG(icon, "Error loading icon.");
 
-		[NSApp setApplicationIconImage:icon];
-	} @catch (NSException *exception) {
-		ERR_FAIL_MSG("NSException: " + String::utf8([exception reason].UTF8String));
-	}
+	[NSApp setApplicationIconImage:icon];
 }
 
 void DisplayServerMacOS::set_icon(const Ref<Image> &p_icon) {
@@ -3376,7 +2748,7 @@ void DisplayServerMacOS::set_icon(const Ref<Image> &p_icon) {
 	if (p_icon.is_valid()) {
 		ERR_FAIL_COND(p_icon->get_width() <= 0 || p_icon->get_height() <= 0);
 
-		Ref<Image> img = p_icon->duplicate();
+		Ref<Image> img = p_icon->duplicate(false);
 		img->convert(Image::FORMAT_RGBA8);
 
 		NSBitmapImageRep *imgrep = [[NSBitmapImageRep alloc]
@@ -3415,45 +2787,13 @@ void DisplayServerMacOS::set_icon(const Ref<Image> &p_icon) {
 	}
 }
 
-DisplayServerEnums::IndicatorID DisplayServerMacOS::create_status_indicator(const Ref<Texture2D> &p_icon, const String &p_tooltip, const Callable &p_callback) {
-	NSImage *nsimg = nullptr;
-	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-		Ref<Image> img = p_icon->get_image();
-		img = img->duplicate();
-		if (img->is_compressed()) {
-			img->decompress();
-		}
-		nsimg = _convert_to_nsimg(img);
-	}
-
-	IndicatorData idat;
-
-	NSStatusItem *item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
-	idat.second = item;
-	idat.first = [[GodotStatusItemDelegate alloc] init];
-	[idat.first setCallback:p_callback];
-
-	item.button.image = nsimg;
-	item.button.imagePosition = NSImageOnly;
-	item.button.imageScaling = NSImageScaleProportionallyUpOrDown;
-	item.button.target = idat.first;
-	item.button.action = @selector(click:);
-	[item.button sendActionOn:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)];
-	item.button.toolTip = [NSString stringWithUTF8String:p_tooltip.utf8().get_data()];
-
-	DisplayServerEnums::IndicatorID iid = indicator_id_counter++;
-	indicators[iid] = idat;
-
-	return iid;
-}
-
 void DisplayServerMacOS::status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D> &p_icon) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
 	NSImage *nsimg = nullptr;
 	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
 		Ref<Image> img = p_icon->get_image();
-		img = img->duplicate();
+		img = img->duplicate(false);
 		if (img->is_compressed()) {
 			img->decompress();
 		}
@@ -3481,12 +2821,6 @@ void DisplayServerMacOS::status_indicator_set_menu(DisplayServerEnums::Indicator
 	} else {
 		item.menu = nullptr;
 	}
-}
-
-void DisplayServerMacOS::status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) {
-	ERR_FAIL_COND(!indicators.has(p_id));
-
-	[indicators[p_id].first setCallback:p_callback];
 }
 
 Rect2 DisplayServerMacOS::status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id) const {
@@ -3522,11 +2856,53 @@ void DisplayServerMacOS::delete_status_indicator(DisplayServerEnums::IndicatorID
 
 bool DisplayServerMacOS::is_window_transparency_available() const {
 #if defined(RD_ENABLED)
-	if (rendering_device && !rendering_device->is_composite_alpha_supported()) {
+	if (RenderingDevice::is_initialized() && !RenderingDevice::is_composite_alpha_supported()) {
 		return false;
 	}
 #endif
 	return OS::is_layered_allowed();
+}
+
+Error DisplayServer::init_rendering_device() {
+#if defined(RD_ENABLED)
+	if (RenderingDevice::is_initialized()) {
+		return OK;
+	}
+
+	RenderingContextDriver *rcd = nullptr;
+
+#if defined(METAL_ENABLED)
+	rcd = memnew(RenderingContextDriverMetal);
+#endif
+#if defined(VULKAN_ENABLED)
+	if (rcd == nullptr) {
+		rcd = memnew(RenderingContextDriverVulkan);
+	}
+#endif
+
+	if (rcd == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
+
+	Error err = rcd->initialize();
+	if (err != OK) {
+		memdelete(rcd);
+		return err;
+	}
+
+	RenderingContextDriver::Device device = rcd->device_get(0);
+
+	if (!RenderingDevice::is_initialized()) {
+		err = RenderingDevice::initialize(rcd, device);
+		if (err != OK) {
+			memdelete(rcd);
+			return err;
+		}
+	}
+	return OK;
+#else
+	return ERR_UNAVAILABLE;
+#endif
 }
 
 DisplayServerDriver *DisplayServerMacOS::create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
@@ -3846,10 +3222,6 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 #if defined(RD_ENABLED)
 #if defined(VULKAN_ENABLED)
 #if defined(__x86_64__)
-	bool fallback_to_vulkan = GLOBAL_GET("rendering/rendering_device/fallback_to_vulkan");
-	if (!fallback_to_vulkan) {
-		WARN_PRINT("Metal is not supported on Intel Macs, switching to Vulkan.");
-	}
 	// Metal rendering driver not available on Intel.
 	if (rendering_driver == "metal") {
 		rendering_driver = "vulkan";
@@ -3871,8 +3243,7 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 			memdelete(rendering_context);
 			rendering_context = nullptr;
 #if defined(GLES3_ENABLED)
-			bool fallback_to_opengl3 = GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
-			if (fallback_to_opengl3 && rendering_driver != "opengl3") {
+			if (rendering_driver != "opengl3") {
 				WARN_PRINT("Your device does not seem to support MoltenVK or Metal, switching to OpenGL 3.");
 				rendering_driver = "opengl3";
 				OS::set_current_rendering_method("gl_compatibility", OS::RENDERING_SOURCE_FALLBACK);
@@ -3902,15 +3273,9 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 				r_error = ERR_UNAVAILABLE;
 				ERR_FAIL_MSG("Could not initialize ANGLE OpenGL.");
 			}
-			bool fallback = GLOBAL_GET("rendering/gl_compatibility/fallback_to_native");
-			if (fallback) {
-				WARN_PRINT("Your video card drivers seem not to support GLES3 / ANGLE, switching to native OpenGL.");
-				rendering_driver = "opengl3";
-				OS::set_current_rendering_driver_name(rendering_driver, OS::RENDERING_SOURCE_FALLBACK);
-			} else {
-				r_error = ERR_UNAVAILABLE;
-				ERR_FAIL_MSG("Could not initialize ANGLE OpenGL.");
-			}
+			WARN_PRINT("Your video card drivers seem not to support GLES3 / ANGLE, switching to native OpenGL.");
+			rendering_driver = "opengl3";
+			OS::set_current_rendering_driver_name(rendering_driver, OS::RENDERING_SOURCE_FALLBACK);
 		}
 	}
 #else
@@ -3975,9 +3340,14 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 #endif
 #if defined(RD_ENABLED)
 	if (rendering_context) {
-		rendering_device = memnew(RenderingDevice);
-		rendering_device->initialize(rendering_context, DisplayServerEnums::MAIN_WINDOW_ID);
-		rendering_device->screen_create(DisplayServerEnums::MAIN_WINDOW_ID);
+		if (!RenderingDevice::is_initialized()) {
+			RenderingContextDriver::Device device = rendering_context->device_get(0);
+			if (RenderingDevice::initialize(rendering_context, device) != OK) {
+				r_error = ERR_CANT_CREATE;
+				ERR_FAIL_MSG("Could not initialize RenderingDevice.");
+			}
+		}
+		RenderingDevice::screen_create(DisplayServerEnums::MAIN_WINDOW_ID);
 
 		RendererCompositorRD::make_current();
 	}
@@ -4018,9 +3388,8 @@ DisplayServerMacOS::~DisplayServerMacOS() {
 #endif
 #endif
 #if defined(RD_ENABLED)
-	if (rendering_device) {
-		memdelete(rendering_device);
-		rendering_device = nullptr;
+	if (RenderingDevice::is_initialized()) {
+		RenderingDevice::finalize();
 	}
 
 	if (rendering_context) {
@@ -4039,18 +3408,6 @@ DisplayServerMacOS::~DisplayServerMacOS() {
 // ---------------------------------------------------------------------------
 // MacOSDisplayBaseState
 // ---------------------------------------------------------------------------
-
-#import "servers/display/display_server.hh"
-
-
-#include "core/os/os.hh"
-#include "core/io/net_socket.hh"
-
-#if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
-#endif
-
-#import <Carbon/Carbon.h>
 
 void MacOSDisplayBaseState::mouse_update_mode(void *p_owner, MouseApplyFn p_apply) {
 	DisplayServerEnums::MouseMode wanted_mouse_mode = mouse_mode_override_enabled
@@ -4204,12 +3561,12 @@ bool MacOSDisplayBaseState::tts_is_paused() const {
 	return [tts isPaused];
 }
 
-TypedArray<Dictionary> MacOSDisplayBaseState::tts_get_voices() const {
+PackedStringArray MacOSDisplayBaseState::tts_get_voices_for_language(const String &p_language) const {
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
-	ERR_FAIL_NULL_V(tts, TypedArray<Dictionary>());
-	return [tts getVoices];
+	ERR_FAIL_NULL_V(tts, PackedStringArray());
+	return [tts getVoicesForLanguage:p_language];
 }
 
 void MacOSDisplayBaseState::tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt) {
@@ -4430,10 +3787,6 @@ Color MacOSDisplayBaseState::get_base_color() const {
 	}
 }
 
-void MacOSDisplayBaseState::set_system_theme_change_callback(const Callable &p_callable) {
-	system_theme_changed = p_callable;
-}
-
 bool MacOSDisplayBaseState::screen_is_kept_on() const {
 	return (screen_keep_on_assertion);
 }
@@ -4445,9 +3798,8 @@ void MacOSDisplayBaseState::screen_set_keep_on(bool p_enable) {
 	}
 
 	if (p_enable) {
-		String app_name_string = GLOBAL_GET("application/config/name");
-		NSString *name = [NSString stringWithUTF8String:(app_name_string.is_empty() ? "Godot Engine" : app_name_string.utf8().get_data())];
-		NSString *reason = @"Godot Engine running with display/window/energy_saving/keep_screen_on = true";
+		NSString *name = @"Voltaire Engine";
+		NSString *reason = @"Voltaire Engine running with keep_screen_on = true";
 		IOPMAssertionCreateWithDescription(kIOPMAssertPreventUserIdleDisplaySleep, (__bridge CFStringRef)name, (__bridge CFStringRef)reason, (__bridge CFStringRef)reason, nullptr, 0, nullptr, &screen_keep_on_assertion);
 	}
 }
@@ -4510,14 +3862,6 @@ float MacOSDisplayBaseState::screen_get_refresh_rate(const DisplayServerDriver *
 }
 
 void MacOSDisplayBaseState::emit_system_theme_changed() {
-	if (system_theme_changed.is_valid()) {
-		Variant ret;
-		Callable::CallError ce;
-		system_theme_changed.callp(nullptr, 0, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute system theme changed callback: %s.", Variant::get_callable_error_text(system_theme_changed, nullptr, 0, ce)));
-		}
-	}
 }
 
 // MARK: - HDR / EDR
@@ -4559,14 +3903,14 @@ void MacOSDisplayBaseState::update_hdr_output(RenderingContextDriver *p_rc, Disp
 #endif
 }
 
-bool MacOSDisplayBaseState::window_is_hdr_output_supported(RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr) {
+bool MacOSDisplayBaseState::window_is_hdr_output_supported(bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr) {
 	ERR_FAIL_COND_V(!p_has_window, false);
 	bool renderer_supports_hdr_output = false;
 	bool surface_supports_hdr_output = false;
 #if defined(RD_ENABLED)
-	if (p_rd && p_rd->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
+	if (RenderingDevice::is_initialized() && RenderingDevice::has_feature(RDC::SUPPORTS_HDR_OUTPUT)) {
 		renderer_supports_hdr_output = true;
-		surface_supports_hdr_output = p_rd->screen_get_hdr_output_supported(p_window);
+		surface_supports_hdr_output = RenderingDevice::screen_get_hdr_output_supported(p_window);
 	}
 #endif
 	if (!renderer_supports_hdr_output) {
@@ -4582,15 +3926,15 @@ bool MacOSDisplayBaseState::window_is_hdr_output_supported(RenderingDevice *p_rd
 	return max_potential_edr > 1.0f;
 }
 
-void MacOSDisplayBaseState::window_request_hdr_output(RenderingContextDriver *p_rc, RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enabled, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event) {
+void MacOSDisplayBaseState::window_request_hdr_output(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enabled, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event) {
 	ERR_FAIL_COND(!p_has_window || !p_hdr);
 	if (p_enabled) {
 		bool renderer_supports_hdr_output = false;
 		bool surface_supports_hdr_output = false;
 #if defined(RD_ENABLED)
-		if (p_rd && p_rd->has_feature(RenderingDevice::Features::SUPPORTS_HDR_OUTPUT)) {
+		if (RenderingDevice::is_initialized() && RenderingDevice::has_feature(RDC::SUPPORTS_HDR_OUTPUT)) {
 			renderer_supports_hdr_output = true;
-			surface_supports_hdr_output = p_rd->screen_get_hdr_output_supported(p_window);
+			surface_supports_hdr_output = RenderingDevice::screen_get_hdr_output_supported(p_window);
 		}
 #endif
 		if (!renderer_supports_hdr_output) {
@@ -4680,14 +4024,6 @@ float MacOSDisplayBaseState::window_get_output_max_linear_value(RenderingContext
 
 MacOSDisplayBaseState::MacOSDisplayBaseState() {
 	KeyMappingMacOS::initialize();
-
-	// Init TTS
-	bool tts_enabled = GLOBAL_GET("audio/general/text_to_speech");
-	if (tts_enabled) {
-		initialize_tts();
-	}
-
-	screen_set_keep_on(GLOBAL_GET("display/window/energy_saving/keep_screen_on"));
 
 	// Register to be notified on keyboard layout changes.
 	CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(),
@@ -4849,9 +4185,6 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 - (void)displayLayer:(CALayer *)layer {
 	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
 	if (MainLoop::is_active() && ds->get_is_resizing() && need_redraw) {
-		GodotProfileFrameMark;
-		GodotProfileZone("[GodotContentLayerDelegate displayLayer]");
-
 		Main::force_redraw();
 		if (!Main::is_iterating()) { // Avoid cyclic loop.
 			Main::iteration();
@@ -4917,12 +4250,8 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 
 - (void)removeObserver:(NSObject *)targetObserver forKeyPath:(NSString *)keyPath {
 	if ([registered_observers containsObject:[[targetObserver description] stringByAppendingString:keyPath]]) {
-		@try {
-			[super removeObserver:targetObserver forKeyPath:keyPath];
-			[registered_observers removeObject:[[targetObserver description] stringByAppendingString:keyPath]];
-		} @catch (NSException *exception) {
-			ERR_PRINT("NSException: " + String::utf8([exception reason].UTF8String));
-		}
+		[super removeObserver:targetObserver forKeyPath:keyPath];
+		[registered_observers removeObject:[[targetObserver description] stringByAppendingString:keyPath]];
 	}
 }
 
@@ -5133,33 +4462,7 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-	if (!ds || !ds->has_window(window_id)) {
-		return NO;
-	}
-
-	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
-	if (wd.drop_files_callback.is_valid()) {
-		Vector<String> files;
-		NSPasteboard *pboard = [sender draggingPasteboard];
-
-		NSArray *items = pboard.pasteboardItems;
-		for (NSPasteboardItem *item in items) {
-			NSString *url = [item stringForType:NSPasteboardTypeFileURL];
-			NSString *file = [NSURL URLWithString:url].path;
-			files.push_back(String::utf8([file UTF8String]));
-		}
-		Variant v_files = files;
-		const Variant *v_args[1] = { &v_files };
-		Variant ret;
-		Callable::CallError ce;
-		wd.drop_files_callback.callp((const Variant **)&v_args, 1, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_FAIL_V_MSG(NO, vformat("Failed to execute drop files callback: %s.", Variant::get_callable_error_text(wd.drop_files_callback, v_args, 1, ce)));
-		}
-		return YES;
-	}
-
+	(void)sender;
 	return NO;
 }
 
@@ -5198,22 +4501,21 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 
 	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
 
-	Ref<InputEventMouseButton> mb;
-	mb.instantiate();
-	mb->set_window_id(window_id);
+	InputEvent mb = InputEvent::make_mouse_button();
+	mb.set_window_id(window_id);
 	if (outofstream) {
 		ds->update_mouse_pos(wd, [wd.window_object mouseLocationOutsideOfEventStream]);
 	} else {
 		ds->update_mouse_pos(wd, [event locationInWindow]);
 	}
 	ds->get_key_modifier_state([event modifierFlags], mb);
-	mb->set_button_index(index);
-	mb->set_pressed(pressed);
-	mb->set_position(wd.mouse_pos);
-	mb->set_global_position(wd.mouse_pos);
-	mb->set_button_mask(ds->mouse_get_button_state());
+	mb.mouse_button.button_index = index;
+	mb.set_pressed(pressed);
+	mb.mouse_button.position = wd.mouse_pos;
+	mb.mouse_button.global_position = wd.mouse_pos;
+	mb.mouse_button.button_mask = ds->mouse_get_button_state();
 	if (!outofstream && index == MouseButton::LEFT && pressed) {
-		mb->set_double_click([event clickCount] == 2);
+		mb.mouse_button.double_click = ([event clickCount] == 2);
 	}
 
 	Input::parse_input_event(mb);
@@ -5316,30 +4618,29 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 		return;
 	}
 
-	Ref<InputEventMouseMotion> mm;
-	mm.instantiate();
+	InputEvent mm = InputEvent::make_mouse_motion();
 
-	mm->set_window_id(window_id);
-	mm->set_button_mask(ds->mouse_get_button_state());
+	mm.set_window_id(window_id);
+	mm.mouse_motion.button_mask = ds->mouse_get_button_state();
 	ds->update_mouse_pos(wd, mpos);
-	mm->set_position(wd.mouse_pos);
-	mm->set_pressure([event pressure]);
+	mm.mouse_motion.position = wd.mouse_pos;
+	mm.mouse_motion.pressure = [event pressure];
 	NSEventSubtype subtype = [event subtype];
 	if (subtype == NSEventSubtypeTabletPoint) {
 		const NSPoint p = [event tilt];
-		mm->set_tilt(Vector2(p.x, -p.y));
-		mm->set_pen_inverted(last_pen_inverted);
+		mm.mouse_motion.tilt = Vector2(p.x, -p.y);
+		mm.mouse_motion.pen_inverted = last_pen_inverted;
 	} else if (subtype == NSEventSubtypeTabletProximity) {
 		// Check if using the eraser end of pen only on proximity event.
 		last_pen_inverted = [event pointingDeviceType] == NSPointingDeviceTypeEraser;
-		mm->set_pen_inverted(last_pen_inverted);
+		mm.mouse_motion.pen_inverted = last_pen_inverted;
 	}
-	mm->set_global_position(wd.mouse_pos);
-	mm->set_velocity(Input::get_last_mouse_velocity());
-	mm->set_screen_velocity(mm->get_velocity());
+	mm.mouse_motion.global_position = wd.mouse_pos;
+	mm.mouse_motion.velocity = Input::get_last_mouse_velocity();
+	mm.mouse_motion.screen_velocity = mm.mouse_motion.velocity;
 	const Vector2i relativeMotion = Vector2i(delta.x, delta.y) * ds->screen_get_max_scale();
-	mm->set_relative(relativeMotion);
-	mm->set_relative_screen_position(relativeMotion);
+	mm.mouse_motion.relative = relativeMotion;
+	mm.mouse_motion.screen_relative = relativeMotion;
 	ds->get_key_modifier_state([event modifierFlags], mm);
 
 	const NSRect contentRect = [wd.window_view frame];
@@ -5437,13 +4738,12 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 
 	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
 
-	Ref<InputEventMagnifyGesture> ev;
-	ev.instantiate();
-	ev->set_window_id(window_id);
+	InputEvent ev = InputEvent::make_magnify_gesture();
+	ev.set_window_id(window_id);
 	ds->get_key_modifier_state([event modifierFlags], ev);
 	ds->update_mouse_pos(wd, [event locationInWindow]);
-	ev->set_position(wd.mouse_pos);
-	ev->set_factor([event magnification] + 1.0);
+	ev.gesture.first.first = wd.mouse_pos;
+	ev.gesture.second = [event magnification] + 1.0;
 
 	Input::parse_input_event(ev);
 }
@@ -5625,33 +4925,31 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 	}
 
 	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
-	MouseButtonMask mask = mouse_button_to_mask(button);
+	uint32_t mask = static_cast<uint32_t>(mouse_button_to_mask(button));
 
-	Ref<InputEventMouseButton> sc;
-	sc.instantiate();
-
-	sc->set_window_id(window_id);
+	InputEvent sc = InputEvent::make_mouse_button();
+	sc.set_window_id(window_id);
 	ds->get_key_modifier_state([event modifierFlags], sc);
-	sc->set_button_index(button);
-	sc->set_factor(factor);
-	sc->set_pressed(true);
-	sc->set_position(wd.mouse_pos);
-	sc->set_global_position(wd.mouse_pos);
-	BitField<MouseButtonMask> scroll_mask = ds->mouse_get_button_state();
-	scroll_mask.set_flag(mask);
-	sc->set_button_mask(scroll_mask);
+	sc.mouse_button.button_index = button;
+	sc.mouse_button.factor = factor;
+	sc.set_pressed(true);
+	sc.mouse_button.position = wd.mouse_pos;
+	sc.mouse_button.global_position = wd.mouse_pos;
+	uint32_t scroll_mask = ds->mouse_get_button_state();
+	scroll_mask |= mask;
+	sc.mouse_button.button_mask = scroll_mask;
 
 	Input::parse_input_event(sc);
 
-	sc.instantiate();
-	sc->set_window_id(window_id);
-	sc->set_button_index(button);
-	sc->set_factor(factor);
-	sc->set_pressed(false);
-	sc->set_position(wd.mouse_pos);
-	sc->set_global_position(wd.mouse_pos);
-	scroll_mask.clear_flag(mask);
-	sc->set_button_mask(scroll_mask);
+	sc = InputEvent::make_mouse_button();
+	sc.set_window_id(window_id);
+	sc.mouse_button.button_index = button;
+	sc.mouse_button.factor = factor;
+	sc.set_pressed(false);
+	sc.mouse_button.position = wd.mouse_pos;
+	sc.mouse_button.global_position = wd.mouse_pos;
+	scroll_mask &= ~mask;
+	sc.mouse_button.button_mask = scroll_mask;
 
 	Input::parse_input_event(sc);
 }
@@ -5664,13 +4962,11 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 
 	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
 
-	Ref<InputEventPanGesture> pg;
-	pg.instantiate();
-
-	pg->set_window_id(window_id);
+	InputEvent pg = InputEvent::make_pan_gesture();
+	pg.set_window_id(window_id);
 	ds->get_key_modifier_state([event modifierFlags], pg);
-	pg->set_position(wd.mouse_pos);
-	pg->set_delta(Vector2(-dx, -dy));
+	pg.gesture.first.first = wd.mouse_pos;
+	pg.gesture.first.second = Vector2(-dx, -dy);
 
 	Input::parse_input_event(pg);
 }
@@ -5747,44 +5043,7 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 }
 
 - (IBAction)click:(id)sender {
-	NSEvent *current_event = [NSApp currentEvent];
-	MouseButton index = MouseButton::LEFT;
-	if (current_event) {
-		if (current_event.type == NSEventTypeLeftMouseDown) {
-			index = MouseButton::LEFT;
-		} else if (current_event.type == NSEventTypeRightMouseDown) {
-			index = MouseButton::RIGHT;
-		} else if (current_event.type == NSEventTypeOtherMouseDown) {
-			if ((int)[current_event buttonNumber] == 2) {
-				index = MouseButton::MIDDLE;
-			} else if ((int)[current_event buttonNumber] == 3) {
-				index = MouseButton::MB_XBUTTON1;
-			} else if ((int)[current_event buttonNumber] == 4) {
-				index = MouseButton::MB_XBUTTON2;
-			}
-		}
-	}
-
-	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
-	if (!ds) {
-		return;
-	}
-
-	if (cb.is_valid()) {
-		Variant v_button = index;
-		Variant v_pos = ds->mouse_get_position();
-		const Variant *v_args[2] = { &v_button, &v_pos };
-		Variant ret;
-		Callable::CallError ce;
-		cb.callp((const Variant **)&v_args, 2, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute status indicator callback: %s.", Variant::get_callable_error_text(cb, v_args, 2, ce)));
-		}
-	}
-}
-
-- (void)setCallback:(const Callable &)callback {
-	cb = callback;
+	(void)sender;
 }
 
 @end
@@ -6040,10 +5299,6 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 	}
 
 	ds->window_resize(window_id, wd.size.width, wd.size.height);
-
-	if (wd.rect_changed_callback.is_valid()) {
-		wd.rect_changed_callback.call(Rect2i(ds->window_get_position(window_id), ds->window_get_size(window_id)));
-	}
 }
 
 - (void)windowDidChangeScreen:(NSNotification *)notification {
@@ -6059,12 +5314,7 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 		return;
 	}
 
-	DisplayServerMacOS::WindowData &wd = ds->get_window(window_id);
 	ds->release_pressed_events();
-
-	if (wd.rect_changed_callback.is_valid()) {
-		wd.rect_changed_callback.call(Rect2i(ds->window_get_position(window_id), ds->window_get_size(window_id)));
-	}
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {

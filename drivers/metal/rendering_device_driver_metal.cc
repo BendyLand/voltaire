@@ -97,7 +97,7 @@ static_assert(ENUM_MEMBERS_EQUAL(RDD::COMPARE_OP_ALWAYS, MTL::CompareFunctionAlw
 
 RDD::BufferID RenderingDeviceDriverMetal::buffer_create(uint64_t p_size, uint32_t p_usage, MemoryAllocationType p_allocation_type, uint64_t p_frames_drawn) {
 	const uint64_t original_size = p_size;
-	if (p_usage.has_flag(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
+	if (((p_usage & uint32_t(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) != 0)) {
 		p_size = round_up_to_alignment(p_size, 16u) * _frame_count;
 	}
 
@@ -107,7 +107,7 @@ RDD::BufferID RenderingDeviceDriverMetal::buffer_create(uint64_t p_size, uint32_
 			options = base_hazard_tracking | MTL::ResourceStorageModeShared;
 			break;
 		case MEMORY_ALLOCATION_TYPE_GPU:
-			if (p_usage.has_flag(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
+			if (((p_usage & uint32_t(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) != 0)) {
 				options = MTL::ResourceHazardTrackingModeUntracked | MTL::ResourceStorageModeShared | MTL::ResourceCPUCacheModeWriteCombined;
 			} else {
 				options = base_hazard_tracking | MTL::ResourceStorageModePrivate;
@@ -119,7 +119,7 @@ RDD::BufferID RenderingDeviceDriverMetal::buffer_create(uint64_t p_size, uint32_
 	ERR_FAIL_NULL_V_MSG(obj, BufferID(), "Can't create buffer of size: " + itos(p_size));
 
 	BufferInfo *buf_info;
-	if (p_usage.has_flag(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
+	if (((p_usage & uint32_t(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) != 0)) {
 		RenderingDeviceDriverMetal::BufferInfo *dyn_buffer = memnew(RenderingDeviceDriverMetal::BufferInfo);
 		buf_info = dyn_buffer;
 #ifdef DEBUG_ENABLED
@@ -621,19 +621,19 @@ uint32_t RenderingDeviceDriverMetal::texture_get_usages_supported_by_format(Data
 
 	// Everything supported by default makes an all-or-nothing check easier for the caller.
 	uint32_t supported = INT64_MAX;
-	supported.clear_flag(TEXTURE_USAGE_VRS_ATTACHMENT_BIT); // No VRS support for Metal.
+	supported &= ~uint32_t(TEXTURE_USAGE_VRS_ATTACHMENT_BIT); // No VRS support for Metal.
 
 	if (!flags::any(caps, kMTLFmtCapsColorAtt)) {
-		supported.clear_flag(TEXTURE_USAGE_COLOR_ATTACHMENT_BIT);
+		supported &= ~uint32_t(TEXTURE_USAGE_COLOR_ATTACHMENT_BIT);
 	}
 	if (!flags::any(caps, kMTLFmtCapsDSAtt)) {
-		supported.clear_flag(TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+		supported &= ~uint32_t(TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
 	}
 	if (!flags::any(caps, kMTLFmtCapsRead)) {
-		supported.clear_flag(TEXTURE_USAGE_SAMPLING_BIT);
+		supported &= ~uint32_t(TEXTURE_USAGE_SAMPLING_BIT);
 	}
 	if (!flags::any(caps, kMTLFmtCapsAtomic)) {
-		supported.clear_flag(TEXTURE_USAGE_STORAGE_ATOMIC_BIT);
+		supported &= ~uint32_t(TEXTURE_USAGE_STORAGE_ATOMIC_BIT);
 	}
 
 	return supported;
@@ -845,11 +845,11 @@ void RenderingDeviceDriverMetal::command_pipeline_barrier(
 #pragma mark - Queues
 
 RDD::CommandQueueFamilyID RenderingDeviceDriverMetal::command_queue_family_get(uint32_t p_cmd_queue_family_bits, RenderingContextDriver::SurfaceID p_surface) {
-	if (p_cmd_queue_family_bits.has_flag(COMMAND_QUEUE_FAMILY_GRAPHICS_BIT) || (p_surface != 0)) {
+	if (((p_cmd_queue_family_bits & uint32_t(COMMAND_QUEUE_FAMILY_GRAPHICS_BIT)) != 0) || (p_surface != 0)) {
 		return CommandQueueFamilyID(COMMAND_QUEUE_FAMILY_GRAPHICS_BIT);
-	} else if (p_cmd_queue_family_bits.has_flag(COMMAND_QUEUE_FAMILY_COMPUTE_BIT)) {
+	} else if (((p_cmd_queue_family_bits & uint32_t(COMMAND_QUEUE_FAMILY_COMPUTE_BIT)) != 0)) {
 		return CommandQueueFamilyID(COMMAND_QUEUE_FAMILY_COMPUTE_BIT);
-	} else if (p_cmd_queue_family_bits.has_flag(COMMAND_QUEUE_FAMILY_TRANSFER_BIT)) {
+	} else if (((p_cmd_queue_family_bits & uint32_t(COMMAND_QUEUE_FAMILY_TRANSFER_BIT)) != 0)) {
 		return CommandQueueFamilyID(COMMAND_QUEUE_FAMILY_TRANSFER_BIT);
 	} else {
 		return CommandQueueFamilyID();
@@ -915,7 +915,7 @@ RDD::RenderPassID RenderingDeviceDriverMetal::_swap_chain_create_render_pass(RDD
 	RDD::Subpass subpass;
 	RDD::AttachmentReference color_ref;
 	color_ref.attachment = 0;
-	color_ref.aspect.set_flag(RDD::TEXTURE_ASPECT_COLOR_BIT);
+	color_ref.aspect |= uint32_t(RDD::TEXTURE_ASPECT_COLOR_BIT);
 	subpass.color_references.push_back(color_ref);
 
 	return render_pass_create(attachment, subpass, {}, 1, RDD::AttachmentReference());
@@ -1302,13 +1302,13 @@ RDD::UniformSetID RenderingDeviceDriverMetal::uniform_set_create(VectorView<Boun
 			if (sru == nullptr) {
 				sru = &bound_resources.insert(res, ResourceUnused)->value;
 			}
-			if (stage.has_flag(RDD::SHADER_STAGE_VERTEX_BIT)) {
+			if (((stage & uint32_t(RDD::SHADER_STAGE_VERTEX_BIT)) != 0)) {
 				*sru |= stage_resource_usage(RDD::SHADER_STAGE_VERTEX, usage);
 			}
-			if (stage.has_flag(RDD::SHADER_STAGE_FRAGMENT_BIT)) {
+			if (((stage & uint32_t(RDD::SHADER_STAGE_FRAGMENT_BIT)) != 0)) {
 				*sru |= stage_resource_usage(RDD::SHADER_STAGE_FRAGMENT, usage);
 			}
-			if (stage.has_flag(RDD::SHADER_STAGE_COMPUTE_BIT)) {
+			if (((stage & uint32_t(RDD::SHADER_STAGE_COMPUTE_BIT)) != 0)) {
 				*sru |= stage_resource_usage(RDD::SHADER_STAGE_COMPUTE, usage);
 			}
 		};
@@ -1794,7 +1794,7 @@ RenderingDeviceDriverMetal::Result<NS::SharedPtr<MTL::Function>> RenderingDevice
 	}
 
 	if (!is_sorted) {
-		std::sort(constants.ptrw(), constants.ptrw() + constants.size(), [](const MTL::FunctionConstant *p, const MTL::FunctionConstant *q) {
+		std::sort(constants.ptr(), constants.ptr() + constants.size(), [](const MTL::FunctionConstant *p, const MTL::FunctionConstant *q) {
 			return p->index() < q->index();
 		});
 	}
@@ -1928,7 +1928,7 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 	}
 
 	desc->setVertexDescriptor(vert_desc);
-	desc->setLabel(conv::to_nsstring(shader->name));
+	desc->setLabel(NS::String::string(shader->name.get_data(), NS::UTF8StringEncoding));
 
 	if (shader->uses_argument_buffers) {
 		// Set mutability of argument buffers.
@@ -1957,11 +1957,11 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 		case RENDER_PRIMITIVE_TRIANGLES:
 		case RENDER_PRIMITIVE_TRIANGLE_STRIPS:
 		case RENDER_PRIMITIVE_TRIANGLES_WITH_ADJACENCY:
-		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_AJACENCY:
+		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_ADJACENCY:
 		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_RESTART_INDEX:
 			desc->setInputPrimitiveTopology(MTL::PrimitiveTopologyClassTriangle);
 			break;
-		case RENDER_PRIMITIVE_TESSELATION_PATCH:
+		case RENDER_PRIMITIVE_TESSELLATION_PATCH:
 			desc->setMaxTessellationFactor(p_rasterization_state.patch_control_points);
 			desc->setTessellationPartitionMode(MTL::TessellationPartitionModeInteger);
 			ERR_FAIL_V_MSG(PipelineID(), "tessellation not implemented");
@@ -1989,7 +1989,7 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 			pipeline->raster_render_primitive = MTL::PrimitiveTypeTriangle;
 			break;
 		case RENDER_PRIMITIVE_TRIANGLE_STRIPS:
-		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_AJACENCY:
+		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_ADJACENCY:
 		case RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_RESTART_INDEX:
 			pipeline->raster_render_primitive = MTL::PrimitiveTypeTriangleStrip;
 			break;
@@ -2019,16 +2019,16 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 	}
 
 	// Multisample.
-	if (std::get<1>(p_multisample_state)) {
+	if (tuple_get<1>(p_multisample_state)) {
 		WARN_PRINT("unsupported: multi-sample shading");
 	}
 
-	if (std::get<0>(p_multisample_state) > TEXTURE_SAMPLES_1) {
-		pipeline->sample_count = (*device_properties).find_nearest_supported_sample_count(std::get<0>(p_multisample_state));
+	if (tuple_get<0>(p_multisample_state) > TEXTURE_SAMPLES_1) {
+		pipeline->sample_count = (*device_properties).find_nearest_supported_sample_count(tuple_get<0>(p_multisample_state));
 	}
 	desc->setRasterSampleCount(static_cast<NS::UInteger>(pipeline->sample_count));
-	desc->setAlphaToCoverageEnabled(std::get<4>(p_multisample_state));
-	desc->setAlphaToOneEnabled(std::get<5>(p_multisample_state));
+	desc->setAlphaToCoverageEnabled(tuple_get<4>(p_multisample_state));
+	desc->setAlphaToOneEnabled(tuple_get<5>(p_multisample_state));
 
 	// Depth buffer.
 	bool depth_enabled = p_depth_stencil_state.enable_depth_test && desc->depthAttachmentPixelFormat() != MTL::PixelFormatInvalid;
@@ -2046,29 +2046,29 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 
 		if (stencil_enabled) {
 			pipeline->raster_stencil_enabled = true;
-			pipeline->raster_stencil_front_reference = std::get<6>(p_depth_stencil_state.front_op);
-			pipeline->raster_stencil_back_reference = std::get<6>(p_depth_stencil_state.back_op);
+			pipeline->raster_stencil_front_reference = tuple_get<6>(p_depth_stencil_state.front_op);
+			pipeline->raster_stencil_back_reference = tuple_get<6>(p_depth_stencil_state.back_op);
 
 			{
 				// Front.
 				NS::SharedPtr<MTL::StencilDescriptor> sd = NS::TransferPtr(MTL::StencilDescriptor::alloc()->init());
-				sd->setStencilFailureOperation(STENCIL_OPERATIONS[std::get<0>(p_depth_stencil_state.front_op)]);
-				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[std::get<1>(p_depth_stencil_state.front_op)]);
-				sd->setDepthFailureOperation(STENCIL_OPERATIONS[std::get<2>(p_depth_stencil_state.front_op)]);
-				sd->setStencilCompareFunction(COMPARE_OPERATORS[std::get<3>(p_depth_stencil_state.front_op)]);
-				sd->setReadMask(std::get<4>(p_depth_stencil_state.front_op));
-				sd->setWriteMask(std::get<5>(p_depth_stencil_state.front_op));
+				sd->setStencilFailureOperation(STENCIL_OPERATIONS[tuple_get<0>(p_depth_stencil_state.front_op)]);
+				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[tuple_get<1>(p_depth_stencil_state.front_op)]);
+				sd->setDepthFailureOperation(STENCIL_OPERATIONS[tuple_get<2>(p_depth_stencil_state.front_op)]);
+				sd->setStencilCompareFunction(COMPARE_OPERATORS[tuple_get<3>(p_depth_stencil_state.front_op)]);
+				sd->setReadMask(tuple_get<4>(p_depth_stencil_state.front_op));
+				sd->setWriteMask(tuple_get<5>(p_depth_stencil_state.front_op));
 				ds_desc->setFrontFaceStencil(sd.get());
 			}
 			{
 				// Back.
 				NS::SharedPtr<MTL::StencilDescriptor> sd = NS::TransferPtr(MTL::StencilDescriptor::alloc()->init());
-				sd->setStencilFailureOperation(STENCIL_OPERATIONS[std::get<0>(p_depth_stencil_state.back_op)]);
-				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[std::get<1>(p_depth_stencil_state.back_op)]);
-				sd->setDepthFailureOperation(STENCIL_OPERATIONS[std::get<2>(p_depth_stencil_state.back_op)]);
-				sd->setStencilCompareFunction(COMPARE_OPERATORS[std::get<3>(p_depth_stencil_state.back_op)]);
-				sd->setReadMask(std::get<4>(p_depth_stencil_state.back_op));
-				sd->setWriteMask(std::get<5>(p_depth_stencil_state.back_op));
+				sd->setStencilFailureOperation(STENCIL_OPERATIONS[tuple_get<0>(p_depth_stencil_state.back_op)]);
+				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[tuple_get<1>(p_depth_stencil_state.back_op)]);
+				sd->setDepthFailureOperation(STENCIL_OPERATIONS[tuple_get<2>(p_depth_stencil_state.back_op)]);
+				sd->setStencilCompareFunction(COMPARE_OPERATORS[tuple_get<3>(p_depth_stencil_state.back_op)]);
+				sd->setReadMask(tuple_get<4>(p_depth_stencil_state.back_op));
+				sd->setWriteMask(tuple_get<5>(p_depth_stencil_state.back_op));
 				ds_desc->setBackFaceStencil(sd.get());
 			}
 		}
@@ -2124,27 +2124,27 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 
 	// Dynamic state.
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_DEPTH_BIAS)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_DEPTH_BIAS)) != 0)) {
 		pipeline->raster_depth_bias_enabled = true;
 	}
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_BLEND_CONSTANTS)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_BLEND_CONSTANTS)) != 0)) {
 		pipeline->raster_blend_enabled = true;
 	}
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_DEPTH_BOUNDS)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_DEPTH_BOUNDS)) != 0)) {
 		// TODO(sgc): ??
 	}
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_STENCIL_COMPARE_MASK)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_STENCIL_COMPARE_MASK)) != 0)) {
 		// TODO(sgc): ??
 	}
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_STENCIL_WRITE_MASK)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_STENCIL_WRITE_MASK)) != 0)) {
 		// TODO(sgc): ??
 	}
 
-	if (p_dynamic_state.has_flag(DYNAMIC_STATE_STENCIL_REFERENCE)) {
+	if (((p_dynamic_state & uint32_t(DYNAMIC_STATE_STENCIL_REFERENCE)) != 0)) {
 		pipeline->raster_stencil_enabled = true;
 	}
 
@@ -2231,7 +2231,7 @@ RDD::PipelineID RenderingDeviceDriverMetal::compute_pipeline_create(ShaderID p_s
 
 	NS::SharedPtr<MTL::ComputePipelineDescriptor> desc = NS::TransferPtr(MTL::ComputePipelineDescriptor::alloc()->init());
 	desc->setComputeFunction(function.get());
-	desc->setLabel(conv::to_nsstring(shader->name));
+	desc->setLabel(NS::String::string(shader->name.get_data(), NS::UTF8StringEncoding));
 
 	if (shader->uses_argument_buffers) {
 		// Set mutability of argument buffers.
@@ -2331,7 +2331,8 @@ void RenderingDeviceDriverMetal::end_segment() {
 #pragma mark - Misc
 
 void RenderingDeviceDriverMetal::set_object_name(ObjectType p_type, ID p_driver_id, const String &p_name) {
-	NS::String *label = conv::to_nsstring(p_name);
+	CharString name_utf8 = p_name.utf8();
+	NS::String *label = NS::String::string(name_utf8.get_data(), NS::UTF8StringEncoding);
 
 	switch (p_type) {
 		case OBJECT_TYPE_TEXTURE: {
@@ -3009,7 +3010,7 @@ void MetalDeviceProperties::init_features(MTL::Device *p_device) {
 				if (msl_version < MSL_VERSION_23 || msl_version > MSL_VERSION_40) {
 					WARN_PRINT(vformat("GODOT_MTL_TARGET_VERSION: invalid MSL version '%d.%d'", major, minor));
 				} else {
-					print_line(vformat("Override: Targeting Metal version %d.%d", major, minor));
+					__print_line(vformat("Override: Targeting Metal version %d.%d", major, minor));
 					features.msl_target_version = msl_version;
 				}
 			} else {
@@ -3179,26 +3180,26 @@ void MetalDeviceProperties::init_limits(MTL::Device *p_device) {
 		minSubgroupSize = maxSubgroupSize = 4;
 	}
 
-	subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_COMPUTE_BIT);
+	subgroupSupportedShaderStages |= uint32_t(RDD::ShaderStage::SHADER_STAGE_COMPUTE_BIT);
 	if (features.tessellationShader) {
-		subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_TESSELATION_CONTROL_BIT);
+		subgroupSupportedShaderStages |= uint32_t(RDD::ShaderStage::SHADER_STAGE_TESSELATION_CONTROL_BIT);
 	}
-	subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_FRAGMENT_BIT);
+	subgroupSupportedShaderStages |= uint32_t(RDD::ShaderStage::SHADER_STAGE_FRAGMENT_BIT);
 
-	subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BASIC_BIT);
+	subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_BASIC_BIT);
 	if (features.simdPermute || features.quadPermute) {
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_VOTE_BIT);
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BALLOT_BIT);
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_BIT);
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_RELATIVE_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_VOTE_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_BALLOT_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_RELATIVE_BIT);
 	}
 
 	if (features.simdReduction) {
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_ARITHMETIC_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_ARITHMETIC_BIT);
 	}
 
 	if (features.quadPermute) {
-		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_QUAD_BIT);
+		subgroupSupportedOperations |= uint32_t(RDD::SubgroupOperations::SUBGROUP_QUAD_BIT);
 	}
 
 	maxBufferLength = p_device->maxBufferLength();
@@ -3325,8 +3326,36 @@ const SampleCount MetalDeviceProperties::sample_count[RenderingDeviceCommons::Te
 
 #pragma mark - Resource Factory
 
+struct VoltaireAutoreleasePool {
+	void *pool = nullptr;
+	VoltaireAutoreleasePool();
+	~VoltaireAutoreleasePool();
+};
+
+#ifdef __OBJC__
+inline VoltaireAutoreleasePool::VoltaireAutoreleasePool() {
+	pool = objc_autoreleasePoolPush();
+}
+inline VoltaireAutoreleasePool::~VoltaireAutoreleasePool() {
+	if (pool) {
+		objc_autoreleasePoolPop(pool);
+	}
+}
+#else
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
+inline VoltaireAutoreleasePool::VoltaireAutoreleasePool() {
+	pool = objc_autoreleasePoolPush();
+}
+inline VoltaireAutoreleasePool::~VoltaireAutoreleasePool() {
+	if (pool) {
+		objc_autoreleasePoolPop(pool);
+	}
+}
+#endif
+
 NS::SharedPtr<MTL::Function> MDResourceFactory::new_func(NS::String *p_source, NS::String *p_name, NS::Error **p_error) {
-	NS::SharedPtr<NS::AutoreleasePool> pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+	VoltaireAutoreleasePool pool;
 	NS::SharedPtr<MTL::CompileOptions> options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
 	NS::Error *err = nullptr;
 	NS::SharedPtr<MTL::Library> mtlLib = NS::TransferPtr(device->newLibrary(p_source, options.get(), &err));
@@ -3339,7 +3368,7 @@ NS::SharedPtr<MTL::Function> MDResourceFactory::new_func(NS::String *p_source, N
 }
 
 NS::SharedPtr<MTL::Function> MDResourceFactory::new_clear_vert_func(ClearAttKey &p_key) {
-	NS::SharedPtr<NS::AutoreleasePool> pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+	VoltaireAutoreleasePool pool;
 	char msl[1024];
 	snprintf(msl, sizeof(msl), R"(
 #include <metal_stdlib>
@@ -3371,7 +3400,7 @@ vertex VaryingsPos vertClear(AttributesPos attributes [[stage_in]], constant Cle
 }
 
 NS::SharedPtr<MTL::Function> MDResourceFactory::new_clear_frag_func(ClearAttKey &p_key) {
-	NS::SharedPtr<NS::AutoreleasePool> pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+	VoltaireAutoreleasePool pool;
 	std::string msl;
 	msl.reserve(2048);
 
@@ -3522,7 +3551,7 @@ NS::SharedPtr<MTL::RenderPipelineState> MDResourceFactory::new_empty_draw_pipeli
 	DEV_ASSERT(!p_key.is_depth_enabled());
 	DEV_ASSERT(!p_key.is_stencil_enabled());
 
-	NS::SharedPtr<NS::AutoreleasePool> pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+	VoltaireAutoreleasePool pool;
 	static const char *msl = R"(#include <metal_stdlib>
 using namespace metal;
 
@@ -3735,7 +3764,7 @@ void MDCommandBufferBase::render_set_viewport(VectorView<Rect2i> p_viewports) {
 			.zfar = 1.0,
 		};
 	}
-	state.dirty.set_flag(RenderStateBase::DIRTY_VIEWPORT);
+	state.dirty |= uint32_t(RenderStateBase::DIRTY_VIEWPORT);
 }
 
 void MDCommandBufferBase::render_set_scissor(VectorView<Rect2i> p_scissors) {
@@ -3750,7 +3779,7 @@ void MDCommandBufferBase::render_set_scissor(VectorView<Rect2i> p_scissors) {
 			.height = static_cast<NS::UInteger>(vp.size.height),
 		};
 	}
-	state.dirty.set_flag(RenderStateBase::DIRTY_SCISSOR);
+	state.dirty |= uint32_t(RenderStateBase::DIRTY_SCISSOR);
 }
 
 void MDCommandBufferBase::render_set_blend_constants(const Color &p_constants) {
@@ -3758,7 +3787,7 @@ void MDCommandBufferBase::render_set_blend_constants(const Color &p_constants) {
 	RenderStateBase &state = get_render_state_base();
 	if (state.blend_constants != p_constants) {
 		state.blend_constants = p_constants;
-		state.dirty.set_flag(RenderStateBase::DIRTY_BLEND);
+		state.dirty |= uint32_t(RenderStateBase::DIRTY_BLEND);
 	}
 }
 
@@ -3877,10 +3906,10 @@ void MDCommandBufferBase::_render_clear_render_area() {
 		const MDAttachment &attachment = pass.attachments[ds_index];
 		uint32_t bits = {};
 		if (clear_depth && attachment.type & MDAttachmentType::Depth) {
-			bits.set_flag(RDD::TEXTURE_ASPECT_DEPTH_BIT);
+			bits |= uint32_t(RDD::TEXTURE_ASPECT_DEPTH_BIT);
 		}
 		if (clear_stencil && attachment.type & MDAttachmentType::Stencil) {
-			bits.set_flag(RDD::TEXTURE_ASPECT_STENCIL_BIT);
+			bits |= uint32_t(RDD::TEXTURE_ASPECT_STENCIL_BIT);
 		}
 
 		clears[clears_count++] = { .aspect = bits, .color_attachment = ds_index, .value = clear_values[ds_index] };

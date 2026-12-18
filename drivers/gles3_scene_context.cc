@@ -3822,10 +3822,6 @@ ShaderGLES3::~ShaderGLES3()
 #endif
 #endif // GLAD_ENABLED || EGL_ENABLED || ANDROID_ENABLED
 
-#ifdef WINDOWS_ENABLED
-bool RasterizerGLES3::screen_flipped_y = false;
-#endif
-
 void RasterizerGLES3::begin_frame(double frame_step)
 {
 	frame++;

@@ -1,0 +1,1 @@
+../../../../thirdparty/metal-cpp/Foundation/NSPrivate.hpp

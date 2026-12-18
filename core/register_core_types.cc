@@ -569,28 +569,24 @@ Error ProjectSettings::_setup(
 
 #if defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
 	// Attempt to load project file from macOS .app bundle resources.
-	resource_path = OS::get_bundle_resource_dir();
-	if (!resource_path.is_empty()) {
-		if (resource_path[resource_path.length() - 1] == '/') {
-			resource_path = resource_path.substr(0, resource_path.length() - 1); // Chop end.
+	data->resource_path = OS::get_bundle_resource_dir();
+	if (!data->resource_path.is_empty()) {
+		if (data->resource_path[data->resource_path.length() - 1] == '/') {
+			data->resource_path = data->resource_path.substr(0, data->resource_path.length() - 1); // Chop end.
 		}
 		Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 		ERR_FAIL_COND_V_MSG(d.is_null(), ERR_CANT_CREATE,
-			vformat("Cannot create DirAccess for path '%s'.", resource_path));
-		d->change_dir(resource_path);
+			vformat("Cannot create DirAccess for path '%s'.", data->resource_path));
+		d->change_dir(data->resource_path);
 
 		Error err;
 
 		err = _load_settings_text_or_binary(
-			resource_path.path_join("project.vltr"), resource_path.path_join("project.binary"));
+			data->resource_path.path_join("project.vltr"), data->resource_path.path_join("project.binary"));
 		if (err == OK && !p_ignore_override) {
 			// Optional, we don't mind if it fails.
 #ifdef OVERRIDE_ENABLED
-			bool disable_override =
-				GLOBAL_GET("application/config/disable_project_settings_override");
-			if (!disable_override) {
-				_load_settings_text(resource_path.path_join("override.cfg"));
-			}
+			_load_settings_text(data->resource_path.path_join("override.cfg"));
 #endif // OVERRIDE_ENABLED
 			return err;
 		}
@@ -6666,9 +6662,11 @@ void OS::set_delta_smoothing(bool p_enabled) { _delta_smoothing_enabled = p_enab
 
 bool OS::is_delta_smoothing_enabled() { return _delta_smoothing_enabled; }
 
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 String OS::get_executable_path() { return _execpath; }
 
 int OS::get_process_id() { return -1; }
+#endif
 
 bool OS::is_stdout_verbose() { return _verbose_stdout; }
 
@@ -6703,7 +6701,9 @@ String OS::get_locale() { return "en"; }
 String OS::get_locale_language() { return get_locale().left(3).remove_char('_'); }
 
 // Embedded PCK offset.
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED)
 uint64_t OS::get_embedded_pck_offset() { return 0; }
+#endif
 
 // Default boot screen rect scale mode is "Keep Aspect Centered"
 Rect2 OS::calculate_boot_screen_rect(const Size2& p_window_size, const Size2& p_imgrect_size)
@@ -6761,12 +6761,15 @@ String OS::get_safe_dir_name(const String& p_dir_name, bool p_allow_paths)
 // Path to data, config, cache, etc. OS-specific folders
 
 // Get properly capitalized engine name for system paths
+#if !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 String OS::get_godot_dir_name()
 {
 	// Default to lowercase, so only override when different case is needed
 	return String(VLTR_VERSION_SHORT_NAME).to_lower();
 }
+#endif
 
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 // OS equivalent of XDG_DATA_HOME
 String OS::get_data_path() { return "."; }
 
@@ -6777,7 +6780,9 @@ String OS::get_config_path() { return "."; }
 String OS::get_cache_path() { return "."; }
 
 String OS::get_temp_path() { return "."; }
+#endif
 
+#if !defined(MACOS_ENABLED)
 // Path to macOS .app bundle resources
 String OS::get_bundle_resource_dir() { return "."; }
 
@@ -6786,9 +6791,12 @@ String OS::get_bundle_icon_path() { return String(); }
 
 // Name of macOS .app bundle embedded icon (Liquid Glass asset name).
 String OS::get_bundle_icon_name() { return String(); }
+#endif
 
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 // OS specific path for user://
 String OS::get_user_data_dir(const String& p_user_dir) { return "."; }
+#endif
 
 // Absolute path to res://
 String OS::get_resource_dir()
@@ -6796,10 +6804,12 @@ String OS::get_resource_dir()
 	return ProjectSettings::get_resource_path();
 }
 
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 // Access system-specific dirs like Documents, Downloads, etc.
 String OS::get_system_dir(SystemDir p_dir, bool p_shared_storage) { return "."; }
 
 String OS::expand_path(const String& p_path) { return p_path; }
+#endif
 
 void OS::create_lock_file()
 {
@@ -6820,7 +6830,7 @@ void OS::remove_lock_file()
 	DirAccess::remove_absolute(lock_file_path);
 }
 
-#if !defined(LINUXBSD_ENABLED)
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 Error OS::shell_open(const String& p_uri) { return ERR_UNAVAILABLE; }
 #endif
 
@@ -6843,7 +6853,7 @@ uint64_t OS::get_static_memory_usage() { return Memory::get_mem_usage(); }
 
 uint64_t OS::get_static_memory_peak_usage() { return Memory::get_mem_max_usage(); }
 
-#if !defined(LINUXBSD_ENABLED)
+#if !defined(LINUXBSD_ENABLED) && !defined(WINDOWS_ENABLED) && !defined(MACOS_ENABLED)
 Error OS::set_cwd(const String& p_cwd) { return ERR_CANT_OPEN; }
 
 String OS::get_cwd() { return "."; }
@@ -7263,7 +7273,16 @@ bool OS::is_initialized()
 	return _initialized;
 }
 
-String OS::get_user_data_dir() { return String(); }
+String OS::get_user_data_dir()
+{
+	String appname = get_safe_dir_name(ProjectSettings::is_project_loaded()
+			? String::utf8(ProjectSettings::get_project().config.project_name)
+			: String());
+	if (!appname.is_empty()) {
+		return get_user_data_dir(get_godot_dir_name().path_join("app_userdata").path_join(appname));
+	}
+	return get_user_data_dir(get_godot_dir_name().path_join("app_userdata").path_join("[unnamed project]"));
+}
 
 #ifdef MINGW_STDTHREAD_REDUNDANCY_WARNING
 #undef MINGW_STDTHREAD_REDUNDANCY_WARNING
@@ -8809,6 +8828,12 @@ Logger::Logger(const Vector<Logger*>& p_loggers)
 #endif
 #if defined(ANDROID_ENABLED)
 #include <android/log.h>
+#endif
+#if defined(WINDOWS_ENABLED)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 #if defined(__APPLE__)
 #include <os/log.h>

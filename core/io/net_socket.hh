@@ -1118,6 +1118,7 @@ public:
 	static Ref<Image> (*basis_universal_unpacker_ptr)(const uint8_t* p_data, int p_size);
 
 protected:
+	virtual Ref<Resource> _duplicate(bool p_subresources = false) const override;
 
 #ifndef DISABLE_DEPRECATED
 	Error _compress_bind_compat_115003(
@@ -1361,6 +1362,7 @@ public:
 	void set_as_black();
 
 	void copy_internals_from(const Ref<Image>& p_image);
+	Ref<Image> duplicate(bool p_subresources = false) const;
 };
 
 class ImageFormatLoader final

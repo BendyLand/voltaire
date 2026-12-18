@@ -3242,16 +3242,16 @@ void Viewport::_dir_submitted(String p_dir)
 {
 	String new_dir = OS::expand_path(p_dir);
 #ifdef WINDOWS_ENABLED
-	if (_ensure_file_dialog_state()->root_prefix.is_empty() && _ensure_file_dialog_state()->drives->is_visible() && !new_dir.is_network_share_path() &&
-		new_dir.is_absolute_path() && new_dir.find(":/") == -1 && new_dir.find(":\\") == -1) {
+	if (_ensure_file_dialog_state()->root_prefix.is_empty() &&
+		_ensure_file_dialog_state()->drives && _ensure_file_dialog_state()->drives->is_visible() &&
+		!new_dir.is_network_share_path() && new_dir.is_absolute_path() &&
+		new_dir.find(":/") == -1 && new_dir.find(":\\") == -1) {
 		// Non network path without X:/ prefix on Windows, add drive letter.
-		new_dir = _ensure_file_dialog_state()->drives->get_popup()
-					  ->get_item_metadata(_ensure_file_dialog_state()->selected_drive)
-					  .
-					  operator Dictionary()["path"]
-					  .
-					  operator String()
-					  .path_join(new_dir);
+		Ref<DirAccess> da = _ensure_file_dialog_state()->dir_access;
+		int drv = _ensure_file_dialog_state()->selected_drive;
+		if (da.is_valid() && drv >= 0 && drv < da->get_drive_count()) {
+			new_dir = da->get_drive(drv).path_join(new_dir);
+		}
 	}
 #endif
 	if (!_ensure_file_dialog_state()->root_prefix.is_empty()) {

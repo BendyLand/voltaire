@@ -733,7 +733,9 @@ Ref<Shortcut> ED_SHORTCUT(
 	return ED_SHORTCUT_ARRAY(p_path, p_name, arr, p_physical);
 }
 
+#ifndef DISABLE_DEPRECATED
 void EditorSettings::_rename_setting(const String& p_old_name, const String& p_new_name) {}
+#endif
 
 void EditorSettings::erase(const String& p_setting) {}
 

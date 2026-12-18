@@ -338,7 +338,7 @@ void RedirectIOToConsole() {
 	}
 }
 
-bool OS_Windows::is_using_con_wrapper() const {
+bool OS_Windows::is_using_con_wrapper() {
 	static String exe_renames[] = {
 		".console.exe",
 		"_console.exe",
@@ -385,15 +385,12 @@ bool OS_Windows::is_using_con_wrapper() const {
 }
 
 BOOL WINAPI HandlerRoutine(_In_ DWORD dwCtrlType) {
-	if (!EngineDebugger::is_active()) {
-		return FALSE;
-	}
-
 	switch (dwCtrlType) {
-		case CTRL_C_EVENT:
-			EngineDebugger::get_script_debugger()->set_depth(-1);
-			EngineDebugger::get_script_debugger()->set_lines_left(1);
+		case CTRL_C_EVENT: {
+			extern bool s_quit_requested;
+			s_quit_requested = true;
 			return TRUE;
+		}
 		default:
 			return FALSE;
 	}
@@ -420,12 +417,64 @@ static void _error_handler(void *p_self, const char *p_func, const char *p_file,
 }
 #endif
 
-void OS_Windows::initialize() {
+#ifdef _MSC_VER
+#define IAT_HOOK_CALL __declspec(guard(nocf))
+#else
+#define IAT_HOOK_CALL
+#endif
+
+using GetProcAddressType = FARPROC(__stdcall *)(HMODULE, LPCSTR);
+extern GetProcAddressType Original_GetProcAddress;
+
+using HidD_GetProductStringType = BOOLEAN(__stdcall *)(HANDLE, void *, ULONG);
+extern HidD_GetProductStringType Original_HidD_GetProductString;
+
+IAT_HOOK_CALL BOOLEAN __stdcall Hook_HidD_GetProductString(HANDLE p_object, void *p_buffer, ULONG p_buffer_length);
+IAT_HOOK_CALL FARPROC __stdcall Hook_GetProcAddress(HMODULE p_module, LPCSTR p_name);
+LPVOID install_iat_hook(const String &p_target, const String &p_module, const String &p_symbol, LPVOID p_hook_func);
+
+void OS_Windows::initialize_core() {
+	Original_GetProcAddress = (GetProcAddressType)install_iat_hook("dinput8.dll", "kernel32.dll", "GetProcAddress", (LPVOID)Hook_GetProcAddress);
+	Original_HidD_GetProductString = (HidD_GetProductStringType)install_iat_hook("dinput8.dll", "hid.dll", "HidD_GetProductString", (LPVOID)Hook_HidD_GetProductString);
+
+	_init_encodings();
+
+	// Reset CWD to ensure long path is used.
+	Char16String current_dir_name;
+	size_t str_len = GetCurrentDirectoryW(0, nullptr);
+	current_dir_name.resize_uninitialized(str_len + 1);
+	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
+
+	Char16String new_current_dir_name;
+	str_len = GetLongPathNameW((LPCWSTR)current_dir_name.get_data(), nullptr, 0);
+	new_current_dir_name.resize_uninitialized(str_len + 1);
+	GetLongPathNameW((LPCWSTR)current_dir_name.get_data(), (LPWSTR)new_current_dir_name.ptrw(), new_current_dir_name.size());
+
+	SetCurrentDirectoryW((LPCWSTR)new_current_dir_name.get_data());
+
+#ifndef WINDOWS_SUBSYSTEM_CONSOLE
+	RedirectIOToConsole();
+#endif
+
+	SetConsoleOutputCP(CP_UTF8);
+	SetConsoleCP(CP_UTF8);
+
+	CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+	HANDLE stdoutHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+	DWORD outMode = 0;
+	GetConsoleMode(stdoutHandle, &outMode);
+	outMode |= ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+	if (!SetConsoleMode(stdoutHandle, outMode)) {
+		// Windows 10 prior to Anniversary Update.
+		print_verbose("Can't set the ENABLE_VIRTUAL_TERMINAL_PROCESSING Windows console mode. `print_rich()` will not work as expected.");
+	}
+
 	crash_handler.initialize();
 
 #ifdef WINDOWS_DEBUG_OUTPUT_ENABLED
 	error_handlers.errfunc = _error_handler;
-	error_handlers.userdata = this;
+	error_handlers.userdata = nullptr;
 	add_error_handler(&error_handlers);
 #endif
 
@@ -472,6 +521,19 @@ void OS_Windows::initialize() {
 
 	_ip_windows_make_default();
 
+	FileAccessWindows::initialize();
+}
+
+void OS_Windows::initialize() {
+#ifdef WASAPI_ENABLED
+	AudioDriverManager::add_driver(&driver_wasapi);
+#endif
+#ifdef XAUDIO2_ENABLED
+	AudioDriverManager::add_driver(&driver_xaudio2);
+#endif
+
+	DisplayServerWindows::register_windows_driver();
+
 	HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown **>(&dwrite_factory));
 	if (SUCCEEDED(hr)) {
 		hr = dwrite_factory->GetSystemFontCollection(&font_collection, false);
@@ -491,8 +553,6 @@ void OS_Windows::initialize() {
 	} else if (!dwrite2_init) {
 		print_verbose("Unable to load IDWriteFactory2, automatic system font fallback is disabled.");
 	}
-
-	FileAccessWindows::initialize();
 
 #ifdef WINMIDI_ENABLED
 	MIDIDriver::bind(&MIDIDriverWinMidi::initialize, &MIDIDriverWinMidi::finalize, &MIDIDriverWinMidi::open, &MIDIDriverWinMidi::close);
@@ -548,6 +608,8 @@ void OS_Windows::finalize_core() {
 #ifdef WINDOWS_DEBUG_OUTPUT_ENABLED
 	remove_error_handler(&error_handlers);
 #endif
+
+	CoUninitialize();
 }
 
 Error OS_Windows::get_entropy(uint8_t *r_buffer, int p_bytes) {
@@ -627,7 +689,7 @@ void debug_dynamic_library_check_dependencies(const String &p_path, HashSet<Stri
 // OS_Windows: Dynamic Libraries & Hardware Info
 // ---------------------------------------------------------------------------
 
-Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
+Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_handle, OS::GDExtensionData *p_data) {
 	String path = p_path;
 
 	if (!FileAccess::exists(path)) {
@@ -751,15 +813,15 @@ Error OS_Windows::get_dynamic_library_symbol_handle(void *p_library_handle, cons
 	return OK;
 }
 
-String OS_Windows::get_name() const {
+String OS_Windows::get_name() {
 	return "Windows";
 }
 
-String OS_Windows::get_distribution_name() const {
+String OS_Windows::get_distribution_name() {
 	return get_name();
 }
 
-String OS_Windows::get_version() const {
+String OS_Windows::get_version() {
 	RtlGetVersionPtr version_ptr = (RtlGetVersionPtr)(void *)GetProcAddress(GetModuleHandle("ntdll.dll"), "RtlGetVersion");
 	if (version_ptr != nullptr) {
 		RTL_OSVERSIONINFOEXW fow;
@@ -772,7 +834,7 @@ String OS_Windows::get_version() const {
 	return "";
 }
 
-String OS_Windows::get_version_alias() const {
+String OS_Windows::get_version_alias() {
 	RtlGetVersionPtr version_ptr = (RtlGetVersionPtr)(void *)GetProcAddress(GetModuleHandle("ntdll.dll"), "RtlGetVersion");
 	if (version_ptr != nullptr) {
 		RTL_OSVERSIONINFOEXW fow;
@@ -812,7 +874,7 @@ String OS_Windows::get_version_alias() const {
 	return "";
 }
 
-Vector<String> OS_Windows::_get_video_adapter_driver_info_reg(const String &p_name) const {
+Vector<String> OS_Windows::_get_video_adapter_driver_info_reg(const String &p_name) {
 	Vector<String> info;
 
 	String subkey = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -882,7 +944,7 @@ Vector<String> OS_Windows::_get_video_adapter_driver_info_reg(const String &p_na
 	return info;
 }
 
-Vector<String> OS_Windows::_get_video_adapter_driver_info_wmi(const String &p_name) const {
+Vector<String> OS_Windows::_get_video_adapter_driver_info_wmi(const String &p_name) {
 	Vector<String> info;
 
 	REFCLSID clsid = CLSID_WbemLocator; // Unmarshaler CLSID
@@ -973,8 +1035,8 @@ Vector<String> OS_Windows::_get_video_adapter_driver_info_wmi(const String &p_na
 	return info;
 }
 
-Vector<String> OS_Windows::get_video_adapter_driver_info() const {
-	if (!Renderer::is_initialized()) {
+Vector<String> OS_Windows::get_video_adapter_driver_info() {
+	if (Renderer::data == nullptr) {
 		return Vector<String>();
 	}
 
@@ -995,7 +1057,7 @@ Vector<String> OS_Windows::get_video_adapter_driver_info() const {
 	return info;
 }
 
-bool OS_Windows::get_user_prefers_integrated_gpu() const {
+bool OS_Windows::get_user_prefers_integrated_gpu() {
 	// On Windows 10, the preferred GPU configured in Windows Settings is
 	// stored in the registry under the key
 	// `HKEY_CURRENT_USER\SOFTWARE\Microsoft\DirectX\UserGpuPreferences`
@@ -1065,7 +1127,7 @@ bool OS_Windows::get_user_prefers_integrated_gpu() const {
 // OS_Windows: Date, Time, Encodings & Memory
 // ---------------------------------------------------------------------------
 
-OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
+OS::DateTime OS_Windows::get_datetime(bool p_utc) {
 	SYSTEMTIME systemtime;
 	if (p_utc) {
 		GetSystemTime(&systemtime);
@@ -1080,7 +1142,7 @@ OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
 		is_daylight = true;
 	}
 
-	DateTime ret;
+	OS::DateTime ret;
 	ret.year = systemtime.wYear;
 	ret.month = Month(systemtime.wMonth);
 	ret.day = (uint8_t)systemtime.wDay;
@@ -1092,7 +1154,7 @@ OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
 	return ret;
 }
 
-OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
+OS::TimeZoneInfo OS_Windows::get_time_zone_info() {
 	TIME_ZONE_INFORMATION info;
 	bool is_daylight = false;
 	if (GetTimeZoneInformation(&info) == TIME_ZONE_ID_DAYLIGHT) {
@@ -1100,7 +1162,7 @@ OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
 	}
 
 	// Daylight Bias needs to be added to the bias if DST is in effect, or else it will not properly update.
-	TimeZoneInfo ret;
+	OS::TimeZoneInfo ret;
 	if (is_daylight) {
 		ret.second = info.DaylightName;
 		ret.first = info.Bias + info.DaylightBias;
@@ -1115,7 +1177,7 @@ OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
 	return ret;
 }
 
-double OS_Windows::get_unix_time() const {
+double OS_Windows::get_unix_time() {
 	// 1 Windows tick is 100ns
 	const uint64_t WINDOWS_TICKS_PER_SECOND = 10000000;
 	const uint64_t TICKS_TO_UNIX_EPOCH = 116444736000000000LL;
@@ -1132,7 +1194,7 @@ double OS_Windows::get_unix_time() const {
 	return (double)(ticks_time - TICKS_TO_UNIX_EPOCH) / WINDOWS_TICKS_PER_SECOND;
 }
 
-void OS_Windows::delay_usec(uint32_t p_usec) const {
+void OS_Windows::delay_usec(uint32_t p_usec) {
 	if (p_usec < 1000) {
 		Sleep(1);
 	} else {
@@ -1140,7 +1202,7 @@ void OS_Windows::delay_usec(uint32_t p_usec) const {
 	}
 }
 
-uint64_t OS_Windows::get_ticks_usec() const {
+uint64_t OS_Windows::get_ticks_usec() {
 	uint64_t ticks;
 
 	// This is the number of clock ticks since start
@@ -1170,7 +1232,7 @@ uint64_t OS_Windows::get_ticks_usec() const {
 	return time;
 }
 
-String OS_Windows::_quote_command_line_argument(const String &p_text) const {
+String OS_Windows::_quote_command_line_argument(const String &p_text) {
 	for (int i = 0; i < p_text.size(); i++) {
 		char32_t c = p_text[i];
 		if (c == ' ' || c == '&' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == '^' || c == '=' || c == ';' || c == '!' || c == '\'' || c == '+' || c == ',' || c == '`' || c == '~') {
@@ -1363,7 +1425,7 @@ void OS_Windows::_init_encodings() {
 	encodings["UTF-8"] = 65001;
 }
 
-String OS_Windows::multibyte_to_string(const String &p_encoding, const PackedByteArray &p_array) const {
+String OS_Windows::multibyte_to_string(const String &p_encoding, const PackedByteArray &p_array) {
 	const int *encoding = encodings.getptr(p_encoding.to_upper());
 	ERR_FAIL_NULL_V_MSG(encoding, String(), "Conversion failed: Unknown encoding");
 
@@ -1382,7 +1444,7 @@ String OS_Windows::multibyte_to_string(const String &p_encoding, const PackedByt
 	return String::utf16((const char16_t *)wchars.ptr(), wchars.size());
 }
 
-PackedByteArray OS_Windows::string_to_multibyte(const String &p_encoding, const String &p_string) const {
+PackedByteArray OS_Windows::string_to_multibyte(const String &p_encoding, const String &p_string) {
 	const int *encoding = encodings.getptr(p_encoding.to_upper());
 	ERR_FAIL_NULL_V_MSG(encoding, PackedByteArray(), "Conversion failed: Unknown encoding");
 
@@ -1403,169 +1465,9 @@ PackedByteArray OS_Windows::string_to_multibyte(const String &p_encoding, const 
 	return ret;
 }
 
-Dictionary OS_Windows::get_memory_info() const {
-	Dictionary meminfo;
-
-	meminfo["physical"] = -1;
-	meminfo["free"] = -1;
-	meminfo["available"] = -1;
-	meminfo["stack"] = -1;
-
-	PERFORMANCE_INFORMATION pref_info;
-	pref_info.cb = sizeof(pref_info);
-	GetPerformanceInfo(&pref_info, sizeof(pref_info));
-
-	typedef void(WINAPI * PGetCurrentThreadStackLimits)(PULONG_PTR, PULONG_PTR);
-	PGetCurrentThreadStackLimits GetCurrentThreadStackLimits = (PGetCurrentThreadStackLimits)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetCurrentThreadStackLimits");
-
-	ULONG_PTR LowLimit = 0;
-	ULONG_PTR HighLimit = 0;
-	if (GetCurrentThreadStackLimits) {
-		GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
-	}
-
-	if (pref_info.PhysicalTotal * pref_info.PageSize != 0) {
-		meminfo["physical"] = static_cast<int64_t>(pref_info.PhysicalTotal * pref_info.PageSize);
-	}
-	if (pref_info.PhysicalAvailable * pref_info.PageSize != 0) {
-		meminfo["free"] = static_cast<int64_t>(pref_info.PhysicalAvailable * pref_info.PageSize);
-	}
-	if (pref_info.CommitLimit * pref_info.PageSize != 0) {
-		meminfo["available"] = static_cast<int64_t>(pref_info.CommitLimit * pref_info.PageSize);
-	}
-	if (HighLimit - LowLimit != 0) {
-		meminfo["stack"] = static_cast<int64_t>(HighLimit - LowLimit);
-	}
-
-	return meminfo;
-}
-
 // ---------------------------------------------------------------------------
 // OS_Windows: Process Execution & Lifecycle
 // ---------------------------------------------------------------------------
-
-Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String> &p_arguments, bool p_blocking) {
-#define CLEAN_PIPES \
-	if (pipe_in[0] != 0) { \
-		CloseHandle(pipe_in[0]); \
-	} \
-	if (pipe_in[1] != 0) { \
-		CloseHandle(pipe_in[1]); \
-	} \
-	if (pipe_out[0] != 0) { \
-		CloseHandle(pipe_out[0]); \
-	} \
-	if (pipe_out[1] != 0) { \
-		CloseHandle(pipe_out[1]); \
-	} \
-	if (pipe_err[0] != 0) { \
-		CloseHandle(pipe_err[0]); \
-	} \
-	if (pipe_err[1] != 0) { \
-		CloseHandle(pipe_err[1]); \
-	}
-
-	Dictionary ret;
-
-	String path = p_path.is_absolute_path() ? fix_path(p_path) : p_path;
-	String command = _quote_command_line_argument(path);
-	for (const String &E : p_arguments) {
-		command += " " + _quote_command_line_argument(E);
-	}
-
-	// Create pipes.
-	HANDLE pipe_in[2] = { nullptr, nullptr };
-	HANDLE pipe_out[2] = { nullptr, nullptr };
-	HANDLE pipe_err[2] = { nullptr, nullptr };
-
-	SECURITY_ATTRIBUTES sa;
-	sa.nLength = sizeof(SECURITY_ATTRIBUTES);
-	sa.bInheritHandle = true;
-	sa.lpSecurityDescriptor = nullptr;
-
-	ERR_FAIL_COND_V(!CreatePipe(&pipe_in[0], &pipe_in[1], &sa, 0), ret);
-	if (!CreatePipe(&pipe_out[0], &pipe_out[1], &sa, 0)) {
-		CLEAN_PIPES
-		ERR_FAIL_V(ret);
-	}
-	if (!CreatePipe(&pipe_err[0], &pipe_err[1], &sa, 0)) {
-		CLEAN_PIPES
-		ERR_FAIL_V(ret);
-	}
-	ERR_FAIL_COND_V(!SetHandleInformation(pipe_err[0], HANDLE_FLAG_INHERIT, 0), ret);
-
-	// Create process.
-	ProcessInfo pi = make_process_info();
-	ZeroMemory(&tuple_get<0>(pi), sizeof(tuple_get<0>(pi)));
-	tuple_get<0>(pi).StartupInfo.cb = sizeof(tuple_get<0>(pi));
-	ZeroMemory(&tuple_get<1>(pi), sizeof(tuple_get<1>(pi)));
-	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&tuple_get<0>(pi).StartupInfo;
-
-	tuple_get<0>(pi).StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-	tuple_get<0>(pi).StartupInfo.hStdInput = pipe_in[0];
-	tuple_get<0>(pi).StartupInfo.hStdOutput = pipe_out[1];
-	tuple_get<0>(pi).StartupInfo.hStdError = pipe_err[1];
-
-	SIZE_T attr_list_size = 0;
-	InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_list_size);
-	tuple_get<0>(pi).lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)alloca(attr_list_size);
-	if (!InitializeProcThreadAttributeList(tuple_get<0>(pi).lpAttributeList, 1, 0, &attr_list_size)) {
-		CLEAN_PIPES
-		ERR_FAIL_V(ret);
-	}
-	HANDLE handles_to_inherit[] = { pipe_in[0], pipe_out[1], pipe_err[1] };
-	if (!UpdateProcThreadAttribute(
-				tuple_get<0>(pi).lpAttributeList,
-				0,
-				PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-				handles_to_inherit,
-				sizeof(handles_to_inherit),
-				nullptr,
-				nullptr)) {
-		CLEAN_PIPES
-		DeleteProcThreadAttributeList(tuple_get<0>(pi).lpAttributeList);
-		ERR_FAIL_V(ret);
-	}
-
-	DWORD creation_flags = NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
-
-	Char16String current_dir_name;
-	size_t str_len = GetCurrentDirectoryW(0, nullptr);
-	current_dir_name.resize_uninitialized(str_len + 1);
-	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
-	if (current_dir_name.size() >= MAX_PATH) {
-		Char16String current_short_dir_name;
-		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), nullptr, 0);
-		current_short_dir_name.resize_uninitialized(str_len);
-		GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), (LPWSTR)current_short_dir_name.ptrw(), current_short_dir_name.size());
-		current_dir_name = current_short_dir_name;
-	}
-
-	if (!CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, true, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &tuple_get<1>(pi))) {
-		CLEAN_PIPES
-		DeleteProcThreadAttributeList(tuple_get<0>(pi).lpAttributeList);
-		ERR_FAIL_V_MSG(ret, "Could not create child process: " + command);
-	}
-	CloseHandle(pipe_in[0]);
-	CloseHandle(pipe_out[1]);
-	CloseHandle(pipe_err[1]);
-	DeleteProcThreadAttributeList(tuple_get<0>(pi).lpAttributeList);
-
-	ProcessID pid = tuple_get<1>(pi).dwProcessId;
-	process_map_mutex.lock();
-	process_map->insert(pid, pi);
-	process_map_mutex.unlock();
-
-	Ref<FileAccess> main_pipe = FileAccessPipe::create_existing(pipe_out[0], pipe_in[1], p_blocking);
-	Ref<FileAccess> err_pipe = FileAccessPipe::create_existing(pipe_err[0], nullptr, p_blocking);
-
-	ret["stdio"] = main_pipe;
-	ret["stderr"] = err_pipe;
-	ret["pid"] = pid;
-
-#undef CLEAN_PIPES
-	return ret;
-}
 
 Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {
 	String path = p_path.is_absolute_path() ? fix_path(p_path) : p_path;
@@ -1778,11 +1680,11 @@ Error OS_Windows::kill(const ProcessID &p_pid) {
 	return ret != 0 ? OK : FAILED;
 }
 
-int OS_Windows::get_process_id() const {
+int OS_Windows::get_process_id() {
 	return _getpid();
 }
 
-bool OS_Windows::is_process_running(const ProcessID &p_pid) const {
+bool OS_Windows::is_process_running(const ProcessID &p_pid) {
 	MutexLock lock(process_map_mutex);
 	if (!process_map->has(p_pid)) {
 		return false;
@@ -1808,7 +1710,7 @@ bool OS_Windows::is_process_running(const ProcessID &p_pid) const {
 	return true;
 }
 
-int OS_Windows::get_process_exit_code(const ProcessID &p_pid) const {
+int OS_Windows::get_process_exit_code(const ProcessID &p_pid) {
 	MutexLock lock(process_map_mutex);
 	if (!process_map->has(p_pid)) {
 		return -1;
@@ -1843,7 +1745,7 @@ Error OS_Windows::set_cwd(const String &p_cwd) {
 	return OK;
 }
 
-String OS_Windows::get_cwd() const {
+String OS_Windows::get_cwd() {
 	Char16String real_current_dir_name;
 	size_t str_len = GetCurrentDirectoryW(0, nullptr);
 	real_current_dir_name.resize_uninitialized(str_len + 1);
@@ -1855,7 +1757,7 @@ String OS_Windows::get_cwd() const {
 // OS_Windows: System Fonts, Environment & Paths
 // ---------------------------------------------------------------------------
 
-Vector<String> OS_Windows::get_system_fonts() const {
+Vector<String> OS_Windows::get_system_fonts() {
 	if (!dwrite_init) {
 		return Vector<String>();
 	}
@@ -1983,7 +1885,7 @@ public:
 
 VLTR_GCC_WARNING_POP
 
-String OS_Windows::_get_default_fontname(const String &p_font_name) const {
+String OS_Windows::_get_default_fontname(const String &p_font_name) {
 	String font_name = p_font_name;
 	if (font_name.to_lower() == "sans-serif") {
 		font_name = "Arial";
@@ -1999,7 +1901,7 @@ String OS_Windows::_get_default_fontname(const String &p_font_name) const {
 	return font_name;
 }
 
-DWRITE_FONT_WEIGHT OS_Windows::_weight_to_dw(int p_weight) const {
+DWRITE_FONT_WEIGHT OS_Windows::_weight_to_dw(int p_weight) {
 	if (p_weight < 150) {
 		return DWRITE_FONT_WEIGHT_THIN;
 	} else if (p_weight < 250) {
@@ -2025,7 +1927,7 @@ DWRITE_FONT_WEIGHT OS_Windows::_weight_to_dw(int p_weight) const {
 	}
 }
 
-DWRITE_FONT_STRETCH OS_Windows::_stretch_to_dw(int p_stretch) const {
+DWRITE_FONT_STRETCH OS_Windows::_stretch_to_dw(int p_stretch) {
 	if (p_stretch < 56) {
 		return DWRITE_FONT_STRETCH_ULTRA_CONDENSED;
 	} else if (p_stretch < 69) {
@@ -2047,7 +1949,7 @@ DWRITE_FONT_STRETCH OS_Windows::_stretch_to_dw(int p_stretch) const {
 	}
 }
 
-Vector<String> OS_Windows::get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale, const String &p_script, int p_weight, int p_stretch, bool p_italic) const {
+Vector<String> OS_Windows::get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale, const String &p_script, int p_weight, int p_stretch, bool p_italic) {
 	// This may be called before TextServerManager has been created, which would cause a crash downstream if we do not check here
 	if (!dwrite2_init || !TextServerManager::is_initialized()) {
 		return Vector<String>();
@@ -2138,7 +2040,7 @@ Vector<String> OS_Windows::get_system_font_path_for_text(const String &p_font_na
 	return ret;
 }
 
-String OS_Windows::get_system_font_path(const String &p_font_name, int p_weight, int p_stretch, bool p_italic) const {
+String OS_Windows::get_system_font_path(const String &p_font_name, int p_weight, int p_stretch, bool p_italic) {
 	if (!dwrite_init) {
 		return String();
 	}
@@ -2218,18 +2120,18 @@ String OS_Windows::get_system_font_path(const String &p_font_name, int p_weight,
 	return String();
 }
 
-String OS_Windows::get_executable_path() const {
+String OS_Windows::get_executable_path() {
 	WCHAR bufname[4096];
 	GetModuleFileNameW(nullptr, bufname, 4096);
 	String s = String::utf16((const char16_t *)bufname).replace_char('\\', '/');
 	return s;
 }
 
-bool OS_Windows::has_environment(const String &p_var) const {
+bool OS_Windows::has_environment(const String &p_var) {
 	return GetEnvironmentVariableW((LPCWSTR)(p_var.utf16().get_data()), nullptr, 0) > 0;
 }
 
-String OS_Windows::get_environment(const String &p_var) const {
+String OS_Windows::get_environment(const String &p_var) {
 	WCHAR wval[0x7fff]; // MSDN says 32767 char is the maximum
 	int wlen = GetEnvironmentVariableW((LPCWSTR)(p_var.utf16().get_data()), wval, 0x7fff);
 	if (wlen > 0) {
@@ -2238,7 +2140,7 @@ String OS_Windows::get_environment(const String &p_var) const {
 	return "";
 }
 
-void OS_Windows::set_environment(const String &p_var, const String &p_value) const {
+void OS_Windows::set_environment(const String &p_var, const String &p_value) {
 	ERR_FAIL_COND_MSG(p_var.is_empty() || p_var.contains_char('='), vformat("Invalid environment variable name '%s', cannot be empty or include '='.", p_var));
 	Char16String var = p_var.utf16();
 	Char16String value = p_value.utf16();
@@ -2246,13 +2148,13 @@ void OS_Windows::set_environment(const String &p_var, const String &p_value) con
 	SetEnvironmentVariableW((LPCWSTR)(var.get_data()), (LPCWSTR)(value.get_data()));
 }
 
-void OS_Windows::unset_environment(const String &p_var) const {
+void OS_Windows::unset_environment(const String &p_var) {
 	ERR_FAIL_COND_MSG(p_var.is_empty() || p_var.contains_char('='), vformat("Invalid environment variable name '%s', cannot be empty or include '='.", p_var));
 	SetEnvironmentVariableW((LPCWSTR)(p_var.utf16().get_data()), nullptr); // Null to delete.
 }
 
 String OS_Windows::get_stdin_string(int64_t p_buffer_size) {
-	if (get_stdin_type() == STD_HANDLE_INVALID) {
+	if (get_stdin_type() == OS::STD_HANDLE_INVALID) {
 		return String();
 	}
 
@@ -2277,85 +2179,85 @@ PackedByteArray OS_Windows::get_stdin_buffer(int64_t p_buffer_size) {
 	return PackedByteArray();
 }
 
-OS_Windows::StdHandleType OS_Windows::get_stdin_type() const {
+OS::StdHandleType OS_Windows::get_stdin_type() {
 	HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
 	if (h == nullptr || h == INVALID_HANDLE_VALUE) {
-		return STD_HANDLE_INVALID;
+		return OS::STD_HANDLE_INVALID;
 	}
 	DWORD ftype = GetFileType(h);
 	if (ftype == FILE_TYPE_UNKNOWN && GetLastError() != ERROR_SUCCESS) {
-		return STD_HANDLE_UNKNOWN;
+		return OS::STD_HANDLE_UNKNOWN;
 	}
 	ftype &= ~(FILE_TYPE_REMOTE);
 
 	if (ftype == FILE_TYPE_DISK) {
-		return STD_HANDLE_FILE;
+		return OS::STD_HANDLE_FILE;
 	} else if (ftype == FILE_TYPE_PIPE) {
-		return STD_HANDLE_PIPE;
+		return OS::STD_HANDLE_PIPE;
 	} else {
 		DWORD conmode = 0;
 		BOOL res = GetConsoleMode(h, &conmode);
 		if (!res && (GetLastError() == ERROR_INVALID_HANDLE)) {
-			return STD_HANDLE_UNKNOWN; // Unknown character device.
+			return OS::STD_HANDLE_UNKNOWN; // Unknown character device.
 		} else {
 #ifndef WINDOWS_SUBSYSTEM_CONSOLE
 			if (!is_using_con_wrapper()) {
-				return STD_HANDLE_INVALID; // Window app can't read stdin input without werapper.
+				return OS::STD_HANDLE_INVALID; // Window app can't read stdin input without werapper.
 			}
 #endif
-			return STD_HANDLE_CONSOLE;
+			return OS::STD_HANDLE_CONSOLE;
 		}
 	}
 }
 
-OS_Windows::StdHandleType OS_Windows::get_stdout_type() const {
+OS::StdHandleType OS_Windows::get_stdout_type() {
 	HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
 	if (h == nullptr || h == INVALID_HANDLE_VALUE) {
-		return STD_HANDLE_INVALID;
+		return OS::STD_HANDLE_INVALID;
 	}
 	DWORD ftype = GetFileType(h);
 	if (ftype == FILE_TYPE_UNKNOWN && GetLastError() != ERROR_SUCCESS) {
-		return STD_HANDLE_UNKNOWN;
+		return OS::STD_HANDLE_UNKNOWN;
 	}
 	ftype &= ~(FILE_TYPE_REMOTE);
 
 	if (ftype == FILE_TYPE_DISK) {
-		return STD_HANDLE_FILE;
+		return OS::STD_HANDLE_FILE;
 	} else if (ftype == FILE_TYPE_PIPE) {
-		return STD_HANDLE_PIPE;
+		return OS::STD_HANDLE_PIPE;
 	} else {
 		DWORD conmode = 0;
 		BOOL res = GetConsoleMode(h, &conmode);
 		if (!res && (GetLastError() == ERROR_INVALID_HANDLE)) {
-			return STD_HANDLE_UNKNOWN; // Unknown character device.
+			return OS::STD_HANDLE_UNKNOWN; // Unknown character device.
 		} else {
-			return STD_HANDLE_CONSOLE;
+			return OS::STD_HANDLE_CONSOLE;
 		}
 	}
 }
 
-OS_Windows::StdHandleType OS_Windows::get_stderr_type() const {
+OS::StdHandleType OS_Windows::get_stderr_type() {
 	HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
 	if (h == nullptr || h == INVALID_HANDLE_VALUE) {
-		return STD_HANDLE_INVALID;
+		return OS::STD_HANDLE_INVALID;
 	}
 	DWORD ftype = GetFileType(h);
 	if (ftype == FILE_TYPE_UNKNOWN && GetLastError() != ERROR_SUCCESS) {
-		return STD_HANDLE_UNKNOWN;
+		return OS::STD_HANDLE_UNKNOWN;
 	}
 	ftype &= ~(FILE_TYPE_REMOTE);
 
 	if (ftype == FILE_TYPE_DISK) {
-		return STD_HANDLE_FILE;
+		return OS::STD_HANDLE_FILE;
 	} else if (ftype == FILE_TYPE_PIPE) {
-		return STD_HANDLE_PIPE;
+		return OS::STD_HANDLE_PIPE;
 	} else {
 		DWORD conmode = 0;
 		BOOL res = GetConsoleMode(h, &conmode);
 		if (!res && (GetLastError() == ERROR_INVALID_HANDLE)) {
-			return STD_HANDLE_UNKNOWN; // Unknown character device.
+			return OS::STD_HANDLE_UNKNOWN; // Unknown character device.
 		} else {
-			return STD_HANDLE_CONSOLE;
+			return OS::STD_HANDLE_CONSOLE;
 		}
 	}
 }
@@ -2424,7 +2326,7 @@ Error OS_Windows::shell_show_in_file_manager(String p_path, bool p_open_folder) 
 	}
 }
 
-String OS_Windows::get_locale() const {
+String OS_Windows::get_locale() {
 	const _WinLocale *wl = &_win_locales[0];
 
 	LANGID langid = GetUserDefaultUILanguage();
@@ -2451,7 +2353,7 @@ String OS_Windows::get_locale() const {
 	return "en";
 }
 
-Vector<String> OS_Windows::get_preferred_locales() const {
+Vector<String> OS_Windows::get_preferred_locales() {
 	Vector<String> out = WinRTUtils::get_preferred_locales();
 	if (out.is_empty()) {
 		out.push_back(get_locale());
@@ -2459,7 +2361,7 @@ Vector<String> OS_Windows::get_preferred_locales() const {
 	return out;
 }
 
-String OS_Windows::get_model_name() const {
+String OS_Windows::get_model_name() {
 	HKEY hkey;
 	if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Hardware\\Description\\System\\BIOS", 0, KEY_QUERY_VALUE, &hkey) != ERROR_SUCCESS) {
 		return OS::get_model_name();
@@ -2487,7 +2389,7 @@ String OS_Windows::get_model_name() const {
 	return OS::get_model_name();
 }
 
-String OS_Windows::get_processor_name() const {
+String OS_Windows::get_processor_name() {
 	const String id = "Hardware\\Description\\System\\CentralProcessor\\0";
 
 	HKEY hkey;
@@ -2512,13 +2414,12 @@ void OS_Windows::run() {
 		return;
 	}
 
-	MainLoop::initialize();
-
-	while (true) {
-		GodotProfileFrameMark;
-		GodotProfileZone("OS_Windows::run");
-		DisplayServer::process_events(); // get rid of pending events
-		if (Main::iteration()) {
+	extern bool s_quit_requested;
+	while (!s_quit_requested) {
+		if (DisplayServer::is_initialized()) {
+			DisplayServer::process_events(); // get rid of pending events
+		}
+		if (s_quit_requested || Main::iteration()) {
 			break;
 		}
 	}
@@ -2526,7 +2427,7 @@ void OS_Windows::run() {
 	MainLoop::finalize();
 }
 
-uint64_t OS_Windows::get_embedded_pck_offset() const {
+uint64_t OS_Windows::get_embedded_pck_offset() {
 	Ref<FileAccess> f = FileAccess::open(get_executable_path(), FileAccess::READ);
 	if (f.is_null()) {
 		return 0;
@@ -2578,18 +2479,18 @@ uint64_t OS_Windows::get_embedded_pck_offset() const {
 	return off;
 }
 
-String OS_Windows::get_config_path() const {
+String OS_Windows::get_config_path() {
 	if (has_environment("APPDATA")) {
 		return get_environment("APPDATA").replace_char('\\', '/');
 	}
 	return ".";
 }
 
-String OS_Windows::get_data_path() const {
+String OS_Windows::get_data_path() {
 	return get_config_path();
 }
 
-String OS_Windows::get_cache_path() const {
+String OS_Windows::get_cache_path() {
 	static String cache_path_cache;
 	if (cache_path_cache.is_empty()) {
 		if (has_environment("LOCALAPPDATA")) {
@@ -2602,7 +2503,7 @@ String OS_Windows::get_cache_path() const {
 	return cache_path_cache;
 }
 
-String OS_Windows::get_temp_path() const {
+String OS_Windows::get_temp_path() {
 	static String temp_path_cache;
 	if (temp_path_cache.is_empty()) {
 		{
@@ -2627,36 +2528,36 @@ String OS_Windows::get_temp_path() const {
 }
 
 // Get properly capitalized engine name for system paths
-String OS_Windows::get_godot_dir_name() const {
+String OS_Windows::get_godot_dir_name() {
 	return String(VLTR_VERSION_SHORT_NAME).capitalize();
 }
 
-String OS_Windows::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
+String OS_Windows::get_system_dir(OS::SystemDir p_dir, bool p_shared_storage) {
 	KNOWNFOLDERID id;
 
 	switch (p_dir) {
-		case SYSTEM_DIR_DESKTOP: {
+		case OS::SYSTEM_DIR_DESKTOP: {
 			id = FOLDERID_Desktop;
 		} break;
-		case SYSTEM_DIR_DCIM: {
+		case OS::SYSTEM_DIR_DCIM: {
 			id = FOLDERID_Pictures;
 		} break;
-		case SYSTEM_DIR_DOCUMENTS: {
+		case OS::SYSTEM_DIR_DOCUMENTS: {
 			id = FOLDERID_Documents;
 		} break;
-		case SYSTEM_DIR_DOWNLOADS: {
+		case OS::SYSTEM_DIR_DOWNLOADS: {
 			id = FOLDERID_Downloads;
 		} break;
-		case SYSTEM_DIR_MOVIES: {
+		case OS::SYSTEM_DIR_MOVIES: {
 			id = FOLDERID_Videos;
 		} break;
-		case SYSTEM_DIR_MUSIC: {
+		case OS::SYSTEM_DIR_MUSIC: {
 			id = FOLDERID_Music;
 		} break;
-		case SYSTEM_DIR_PICTURES: {
+		case OS::SYSTEM_DIR_PICTURES: {
 			id = FOLDERID_Pictures;
 		} break;
-		case SYSTEM_DIR_RINGTONES: {
+		case OS::SYSTEM_DIR_RINGTONES: {
 			id = FOLDERID_Music;
 		} break;
 	}
@@ -2669,11 +2570,11 @@ String OS_Windows::get_system_dir(SystemDir p_dir, bool p_shared_storage) const 
 	return path;
 }
 
-String OS_Windows::get_user_data_dir(const String &p_user_dir) const {
+String OS_Windows::get_user_data_dir(const String &p_user_dir) {
 	return get_data_path().path_join(p_user_dir).replace_char('\\', '/');
 }
 
-String OS_Windows::expand_path(const String &p_path) const {
+String OS_Windows::expand_path(const String &p_path) {
 	String path = p_path;
 
 	if (path.begins_with("~/") || path.begins_with("~\\") || path == "~") {
@@ -2686,7 +2587,7 @@ String OS_Windows::expand_path(const String &p_path) const {
 	return path;
 }
 
-String OS_Windows::get_unique_id() const {
+String OS_Windows::get_unique_id() {
 	HW_PROFILE_INFOA HwProfInfo;
 	ERR_FAIL_COND_V(!GetCurrentHwProfileA(&HwProfInfo), "");
 
@@ -2709,7 +2610,7 @@ void OS_Windows::disable_crash_handler() {
 	crash_handler.disable();
 }
 
-bool OS_Windows::is_disable_crash_handler() const {
+bool OS_Windows::is_disable_crash_handler() {
 	return crash_handler.is_disabled();
 }
 
@@ -2774,7 +2675,7 @@ String OS_Windows::get_system_ca_certificates() {
 
 void OS_Windows::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 	if (p_wake_for_events) {
-		uint64_t delay = get_frame_delay(p_can_draw);
+		uint64_t delay = OS::get_frame_delay(p_can_draw);
 		if (delay == 0) {
 			return;
 		}
@@ -2798,8 +2699,8 @@ void OS_Windows::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 	// Add a dynamic frame delay to decrease CPU/GPU usage. This takes the
 	// previous frame time into account for a smoother result.
 	uint64_t dynamic_delay = 0;
-	if (is_in_low_processor_usage_mode() || !p_can_draw) {
-		dynamic_delay = get_low_processor_usage_mode_sleep_usec();
+	if (OS::is_in_low_processor_usage_mode() || !p_can_draw) {
+		dynamic_delay = OS::get_low_processor_usage_mode_sleep_usec();
 	}
 	const int max_fps = Engine::get_max_fps();
 	if (max_fps > 0 && !Engine::is_editor_hint()) {
@@ -2811,7 +2712,7 @@ void OS_Windows::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 		target_ticks += dynamic_delay;
 		uint64_t current_ticks = get_ticks_usec();
 
-		if (!is_in_low_processor_usage_mode()) {
+		if (!OS::is_in_low_processor_usage_mode()) {
 			if (target_ticks > current_ticks + delay_resolution) {
 				uint64_t delay_time = target_ticks - current_ticks - delay_resolution;
 				// Make sure we always sleep for a multiple of delay_resolution to avoid overshooting.
@@ -2839,42 +2740,11 @@ void OS_Windows::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 }
 
 #ifdef TOOLS_ENABLED
-bool OS_Windows::_test_create_rendering_device(const String &p_display_driver) const {
-	// Tests Rendering Device creation.
-
-	bool ok = false;
-#if defined(RD_ENABLED)
-	Error err;
-	RenderingContextDriver *rcd = nullptr;
-
-#if defined(VULKAN_ENABLED)
-	rcd = memnew(RenderingContextDriverVulkan);
-#endif
-#ifdef D3D12_ENABLED
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverD3D12);
-	}
-#endif
-	if (rcd != nullptr) {
-		err = rcd->initialize();
-		if (err == OK) {
-			RenderingDevice *rd = memnew(RenderingDevice);
-			err = rd->initialize(rcd);
-			memdelete(rd);
-			rd = nullptr;
-			if (err == OK) {
-				ok = true;
-			}
-		}
-		memdelete(rcd);
-		rcd = nullptr;
-	}
-#endif
-
-	return ok;
+bool OS_Windows::_test_create_rendering_device(const String &p_display_driver) {
+	return false;
 }
 
-bool OS_Windows::_test_create_rendering_device_and_gl(const String &p_display_driver) const {
+bool OS_Windows::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 	// Tests OpenGL context and Rendering Device simultaneous creation. This function is expected to crash on some NVIDIA drivers.
 
 	WNDCLASSEXW wc_probe;
@@ -2931,16 +2801,8 @@ bool OS_Windows::_test_create_rendering_device_and_gl(const String &p_display_dr
 }
 #endif
 
-#ifdef _MSC_VER
-#define IAT_HOOK_CALL __declspec(guard(nocf))
-#else
-#define IAT_HOOK_CALL
-#endif
-
-using GetProcAddressType = FARPROC(__stdcall *)(HMODULE, LPCSTR);
 GetProcAddressType Original_GetProcAddress = nullptr;
 
-using HidD_GetProductStringType = BOOLEAN(__stdcall *)(HANDLE, void *, ULONG);
 HidD_GetProductStringType Original_HidD_GetProductString = nullptr;
 
 #ifndef HID_USAGE_GENERIC_MULTI_AXIS_CONTROLLER
@@ -3033,67 +2895,259 @@ LPVOID install_iat_hook(const String &p_target, const String &p_module, const St
 	return nullptr;
 }
 
-OS_Windows::OS_Windows(HINSTANCE _hInstance) {
-	hInstance = _hInstance;
+// ---------------------------------------------------------------------------
+// OS Static Platform Dispatch
+// ---------------------------------------------------------------------------
 
-	Original_GetProcAddress = (GetProcAddressType)install_iat_hook("dinput8.dll", "kernel32.dll", "GetProcAddress", (LPVOID)Hook_GetProcAddress);
-	Original_HidD_GetProductString = (HidD_GetProductStringType)install_iat_hook("dinput8.dll", "hid.dll", "HidD_GetProductString", (LPVOID)Hook_HidD_GetProductString);
+void OS::initialize_core() {
+	OS_Windows::initialize_core();
+	_initialized = true;
+}
 
-	_init_encodings();
-
-	// Reset CWD to ensure long path is used.
-	Char16String current_dir_name;
-	size_t str_len = GetCurrentDirectoryW(0, nullptr);
-	current_dir_name.resize_uninitialized(str_len + 1);
-	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
-
-	Char16String new_current_dir_name;
-	str_len = GetLongPathNameW((LPCWSTR)current_dir_name.get_data(), nullptr, 0);
-	new_current_dir_name.resize_uninitialized(str_len + 1);
-	GetLongPathNameW((LPCWSTR)current_dir_name.get_data(), (LPWSTR)new_current_dir_name.ptrw(), new_current_dir_name.size());
-
-	SetCurrentDirectoryW((LPCWSTR)new_current_dir_name.get_data());
-
-#ifndef WINDOWS_SUBSYSTEM_CONSOLE
-	RedirectIOToConsole();
-#endif
-
-	SetConsoleOutputCP(CP_UTF8);
-	SetConsoleCP(CP_UTF8);
-
-	CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-
-#ifdef WASAPI_ENABLED
-	AudioDriverManager::add_driver(&driver_wasapi);
-#endif
-#ifdef XAUDIO2_ENABLED
-	AudioDriverManager::add_driver(&driver_xaudio2);
-#endif
-
-	DisplayServerWindows::register_windows_driver();
-
-	// Enable ANSI escape code support on Windows 10 v1607 (Anniversary Update) and later.
-	// This lets the engine and projects use ANSI escape codes to color text just like on macOS and Linux.
-	//
-	// NOTE: The engine does not use ANSI escape codes to color error/warning messages; it uses Windows API calls instead.
-	// Therefore, error/warning messages are still colored on Windows versions older than 10.
-	HANDLE stdoutHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-	DWORD outMode = 0;
-	GetConsoleMode(stdoutHandle, &outMode);
-	outMode |= ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-	if (!SetConsoleMode(stdoutHandle, outMode)) {
-		// Windows 10 prior to Anniversary Update.
-		print_verbose("Can't set the ENABLE_VIRTUAL_TERMINAL_PROCESSING Windows console mode. `print_rich()` will not work as expected.");
-	}
-
+void OS::initialize() {
+	OS_Windows::initialize();
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger(Logger::BACKEND_WINDOWS_TERMINAL)));
 	_set_logger(memnew(Logger(loggers)));
+	_initialized = true;
 }
 
-OS_Windows::~OS_Windows() {
-	CoUninitialize();
+void OS::finalize() {
+	_initialized = false;
+	OS_Windows::finalize();
+	if (_logger) {
+		memdelete(_logger);
+		_logger = nullptr;
+	}
 }
+
+void OS::finalize_core() {
+	OS_Windows::finalize_core();
+}
+
+void OS::initialize_joypads() {
+	OS_Windows::initialize_joypads();
+}
+
+uint64_t OS::get_ticks_usec() {
+	return OS_Windows::get_ticks_usec();
+}
+
+void OS::delay_usec(uint32_t p_usec) {
+	OS_Windows::delay_usec(p_usec);
+}
+
+String OS::get_environment(const String &p_var) {
+	return OS_Windows::get_environment(p_var);
+}
+
+bool OS::has_environment(const String &p_var) {
+	return OS_Windows::has_environment(p_var);
+}
+
+void OS::set_environment(const String &p_var, const String &p_value) {
+	OS_Windows::set_environment(p_var, p_value);
+}
+
+void OS::unset_environment(const String &p_var) {
+	OS_Windows::unset_environment(p_var);
+}
+
+void OS::load_shell_environment() {
+}
+
+OS::DateTime OS::get_datetime(bool p_utc) {
+	return OS_Windows::get_datetime(p_utc);
+}
+
+OS::TimeZoneInfo OS::get_time_zone_info() {
+	return OS_Windows::get_time_zone_info();
+}
+
+Error OS::execute(const String &p_path, const List<String> &p_arguments, String *r_pipe, int *r_exitcode, bool p_read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {
+	return OS_Windows::execute(p_path, p_arguments, r_pipe, r_exitcode, p_read_stderr, p_pipe_mutex, p_open_console);
+}
+
+Error OS::create_process(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id, bool p_open_console) {
+	return OS_Windows::create_process(p_path, p_arguments, r_child_id, p_open_console);
+}
+
+Error OS::kill(const ProcessID &p_pid) {
+	return OS_Windows::kill(p_pid);
+}
+
+bool OS::is_process_running(const ProcessID &p_pid) {
+	return OS_Windows::is_process_running(p_pid);
+}
+
+int OS::get_process_exit_code(const ProcessID &p_pid) {
+	return OS_Windows::get_process_exit_code(p_pid);
+}
+
+Error OS::get_entropy(uint8_t *r_buffer, int p_bytes) {
+	return OS_Windows::get_entropy(r_buffer, p_bytes);
+}
+
+String OS::get_system_ca_certificates() {
+	return OS_Windows::get_system_ca_certificates();
+}
+
+String OS::get_name() {
+	return OS_Windows::get_name();
+}
+
+String OS::get_distribution_name() {
+	return OS_Windows::get_distribution_name();
+}
+
+String OS::get_version() {
+	return OS_Windows::get_version();
+}
+
+List<String> OS::get_cmdline_platform_args() {
+	return List<String>();
+}
+
+bool OS::_check_internal_feature_support(const String &p_feature) {
+	return OS_Windows::_check_internal_feature_support(p_feature);
+}
+
+void OS::disable_crash_handler() {
+	OS_Windows::disable_crash_handler();
+}
+
+bool OS::is_disable_crash_handler() {
+	return OS_Windows::is_disable_crash_handler();
+}
+
+void OS::initialize_debugging() {
+	OS_Windows::initialize_debugging();
+}
+
+void OS::vibrate_handheld(int p_duration_ms, float p_amplitude) {
+}
+
+Error OS::move_to_trash(const String &p_path) {
+	return OS_Windows::move_to_trash(p_path);
+}
+
+Error OS::shell_open(const String &p_uri) {
+	return OS_Windows::shell_open(p_uri);
+}
+
+Error OS::set_cwd(const String &p_cwd) {
+	return OS_Windows::set_cwd(p_cwd);
+}
+
+String OS::get_cwd() {
+	return OS_Windows::get_cwd();
+}
+
+String OS::get_executable_path() {
+	return OS_Windows::get_executable_path();
+}
+
+int OS::get_process_id() {
+	return OS_Windows::get_process_id();
+}
+
+uint64_t OS::get_embedded_pck_offset() {
+	return OS_Windows::get_embedded_pck_offset();
+}
+
+String OS::get_godot_dir_name() {
+	return OS_Windows::get_godot_dir_name();
+}
+
+String OS::get_data_path() {
+	return OS_Windows::get_data_path();
+}
+
+String OS::get_config_path() {
+	return OS_Windows::get_config_path();
+}
+
+String OS::get_cache_path() {
+	return OS_Windows::get_cache_path();
+}
+
+String OS::get_temp_path() {
+	return OS_Windows::get_temp_path();
+}
+
+String OS::get_user_data_dir(const String &p_user_dir) {
+	return OS_Windows::get_user_data_dir(p_user_dir);
+}
+
+String OS::get_system_dir(SystemDir p_dir, bool p_shared_storage) {
+	return OS_Windows::get_system_dir(p_dir, p_shared_storage);
+}
+
+String OS::expand_path(const String &p_path) {
+	return OS_Windows::expand_path(p_path);
+}
+
+Error OS::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
+	return OS_Windows::open_dynamic_library(p_path, p_library_handle, p_data);
+}
+
+Error OS::close_dynamic_library(void *p_library_handle) {
+	return OS_Windows::close_dynamic_library(p_library_handle);
+}
+
+Error OS::get_dynamic_library_symbol_handle(void *p_library_handle, const String &p_name, void *&p_symbol_handle, bool p_optional) {
+	return OS_Windows::get_dynamic_library_symbol_handle(p_library_handle, p_name, p_symbol_handle, p_optional);
+}
+
+Vector<String> OS::get_video_adapter_driver_info() {
+	return OS_Windows::get_video_adapter_driver_info();
+}
+
+bool OS::get_user_prefers_integrated_gpu() {
+	return OS_Windows::get_user_prefers_integrated_gpu();
+}
+
+String OS::get_stdin_string(int64_t p_buffer_size) {
+	return OS_Windows::get_stdin_string(p_buffer_size);
+}
+
+Vector<uint8_t> OS::get_stdin_buffer(int64_t p_buffer_size) {
+	return OS_Windows::get_stdin_buffer(p_buffer_size);
+}
+
+OS::StdHandleType OS::get_stdin_type() {
+	return OS_Windows::get_stdin_type();
+}
+
+OS::StdHandleType OS::get_stdout_type() {
+	return OS_Windows::get_stdout_type();
+}
+
+OS::StdHandleType OS::get_stderr_type() {
+	return OS_Windows::get_stderr_type();
+}
+
+Vector<String> OS::get_system_fonts() {
+	return OS_Windows::get_system_fonts();
+}
+
+String OS::get_system_font_path(const String &p_font_name, int p_weight, int p_stretch, bool p_italic) {
+	return OS_Windows::get_system_font_path(p_font_name, p_weight, p_stretch, p_italic);
+}
+
+Vector<String> OS::get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale, const String &p_script, int p_weight, int p_stretch, bool p_italic) {
+	return OS_Windows::get_system_font_path_for_text(p_font_name, p_text, p_locale, p_script, p_weight, p_stretch, p_italic);
+}
+
+#ifdef TOOLS_ENABLED
+bool OS::_test_create_rendering_device(const String &p_display_driver) {
+	return OS_Windows::_test_create_rendering_device(p_display_driver);
+}
+
+bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
+	return OS_Windows::_test_create_rendering_device_and_gl(p_display_driver);
+}
+#endif
 
 
 // ---------------------------------------------------------------------------
@@ -3403,10 +3457,12 @@ char *wc_to_utf8(const wchar_t *wc) {
 	return ubuf;
 }
 
-int widechar_main(int argc, wchar_t **argv) {
-	godot_init_profiler();
+HINSTANCE godot_hinstance = nullptr;
 
-	OS_Windows os(nullptr);
+int widechar_main(int argc, wchar_t **argv) {
+	OS_Windows::set_hinstance(godot_hinstance ? godot_hinstance : GetModuleHandle(nullptr));
+	OS::initialize_core();
+	OS::initialize();
 
 	setlocale(LC_CTYPE, "");
 
@@ -3416,11 +3472,11 @@ int widechar_main(int argc, wchar_t **argv) {
 		argv_utf8[i] = wc_to_utf8(argv[i]);
 	}
 
-	TEST_MAIN_PARAM_OVERRIDE(argc, argv_utf8)
-
 	Error err = Main::setup(argv_utf8[0], argc - 1, &argv_utf8[1]);
 
 	if (err != OK) {
+		OS::finalize();
+		OS::finalize_core();
 		for (int i = 0; i < argc; ++i) {
 			delete[] argv_utf8[i];
 		}
@@ -3433,19 +3489,21 @@ int widechar_main(int argc, wchar_t **argv) {
 	}
 
 	if (Main::start() == EXIT_SUCCESS) {
-		os.run();
+		OS_Windows::run();
 	} else {
-		os.set_exit_code(EXIT_FAILURE);
+		OS::set_exit_code(EXIT_FAILURE);
 	}
 	Main::cleanup();
+
+	OS::finalize();
+	OS::finalize_core();
 
 	for (int i = 0; i < argc; ++i) {
 		delete[] argv_utf8[i];
 	}
 	delete[] argv_utf8;
 
-	godot_cleanup_profiler();
-	return os.get_exit_code();
+	return OS::get_exit_code();
 }
 
 int _main() {
@@ -3482,8 +3540,6 @@ int main(int argc, char **argv) {
 	return _main();
 #endif
 }
-
-HINSTANCE godot_hinstance = nullptr;
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 	godot_hinstance = hInstance;
@@ -3995,41 +4051,12 @@ HBITMAP NativeMenuWindows::_make_bitmap(const Ref<Image> &p_img) const {
 }
 
 void NativeMenuWindows::_menu_activate(HMENU p_menu, int p_index) const {
-	if (menu_lookup.has(p_menu)) {
-		MenuData *md = menus.get_or_null(menu_lookup[p_menu]);
-		if (md) {
-			int count = GetMenuItemCount(tuple_get<0>(*md));
-			if (p_index >= 0 && p_index < count) {
-				MENUITEMINFOW item;
-				ZeroMemory(&item, sizeof(item));
-				item.cbSize = sizeof(item);
-				item.fMask = MIIM_STATE | MIIM_DATA;
-				if (GetMenuItemInfoW(tuple_get<0>(*md), p_index, true, &item)) {
-					MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-					if (item_data) {
-						if (item_data->callback.is_valid()) {
-							Variant ret;
-							Callable::CallError ce;
-							const Variant *args[1] = { &item_data->meta };
-
-							item_data->callback.callp(args, 1, ret, ce);
-							if (ce.error != Callable::CallError::CALL_OK) {
-								ERR_PRINT(vformat("Failed to execute menu callback: %s.", Variant::get_callable_error_text(item_data->callback, args, 1, ce)));
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+	(void)p_menu;
+	(void)p_index;
 }
 
 bool NativeMenuWindows::has_feature(Feature p_feature) const {
 	switch (p_feature) {
-		// case FEATURE_GLOBAL_MENU:
-		// case FEATURE_OPEN_CLOSE_CALLBACK:
-		// case FEATURE_HOVER_CALLBACK:
-		// case FEATURE_KEY_CALLBACK:
 		case FEATURE_POPUP_MENU:
 			return true;
 		default:
@@ -4047,17 +4074,18 @@ RID NativeMenuWindows::get_system_menu(SystemMenus p_menu_id) const {
 
 RID NativeMenuWindows::create_menu() {
 	MenuData *md = memnew(MenuData);
-	tuple_get<0>(*md) = CreatePopupMenu();
+	md->first = CreatePopupMenu();
+	md->second = false;
 
 	MENUINFO menu_info;
 	ZeroMemory(&menu_info, sizeof(menu_info));
 	menu_info.cbSize = sizeof(menu_info);
 	menu_info.fMask = MIM_STYLE;
 	menu_info.dwStyle = MNS_NOTIFYBYPOS;
-	SetMenuInfo(tuple_get<0>(*md), &menu_info);
+	SetMenuInfo(md->first, &menu_info);
 
 	RID rid = menus.make_rid(md);
-	menu_lookup[tuple_get<0>(*md)] = rid;
+	menu_lookup[md->first] = rid;
 	return rid;
 }
 
@@ -4069,9 +4097,9 @@ void NativeMenuWindows::free_menu(const RID &p_rid) {
 	MenuData *md = menus.get_or_null(p_rid);
 	if (md) {
 		clear(p_rid);
-		DestroyMenu(tuple_get<0>(*md));
+		DestroyMenu(md->first);
 		menus.free(p_rid);
-		menu_lookup.erase(tuple_get<0>(*md));
+		menu_lookup.erase(md->first);
 		memdelete(md);
 	}
 }
@@ -4081,10 +4109,10 @@ Size2 NativeMenuWindows::get_size(const RID &p_rid) const {
 	ERR_FAIL_NULL_V(md, Size2());
 
 	Size2 size;
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	for (int i = 0; i < count; i++) {
 		RECT rect;
-		if (GetMenuItemRect(nullptr, tuple_get<0>(*md), i, &rect)) {
+		if (GetMenuItemRect(nullptr, md->first, i, &rect)) {
 			size.x = MAX(size.x, rect.right - rect.left);
 			size.y += rect.bottom - rect.top;
 		}
@@ -4098,20 +4126,11 @@ void NativeMenuWindows::popup(const RID &p_rid, const Vector2i &p_position) {
 
 	HWND hwnd = (HWND)DisplayServer::window_get_native_handle(DisplayServerEnums::WINDOW_HANDLE, DisplayServerEnums::MAIN_WINDOW_ID);
 	UINT flags = TPM_HORIZONTAL | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_LEFTBUTTON | TPM_VERPOSANIMATION;
-	if (tuple_get<2>(*md)) {
+	if (md->second) {
 		flags |= TPM_LAYOUTRTL;
 	}
 	SetForegroundWindow(hwnd);
-	TrackPopupMenuEx(tuple_get<0>(*md), flags, p_position.x, p_position.y, hwnd, nullptr);
-
-	if (tuple_get<1>(*md).is_valid()) {
-		Variant ret;
-		Callable::CallError ce;
-		tuple_get<1>(*md).callp(nullptr, 0, ret, ce);
-		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute popup close callback: %s.", Variant::get_callable_error_text(tuple_get<1>(*md), nullptr, 0, ce)));
-		}
-	}
+	TrackPopupMenuEx(md->first, flags, p_position.x, p_position.y, hwnd, nullptr);
 
 	PostMessage(hwnd, WM_NULL, 0, 0);
 }
@@ -4120,33 +4139,10 @@ void NativeMenuWindows::set_interface_direction(const RID &p_rid, bool p_is_rtl)
 	MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
 
-	if (tuple_get<2>(*md) == p_is_rtl) {
+	if (md->second == p_is_rtl) {
 		return;
 	}
-	tuple_get<2>(*md) = p_is_rtl;
-}
-
-void NativeMenuWindows::set_popup_open_callback(const RID &p_rid, const Callable &p_callback) {
-	// Not supported.
-}
-
-Callable NativeMenuWindows::get_popup_open_callback(const RID &p_rid) const {
-	// Not supported.
-	return Callable();
-}
-
-void NativeMenuWindows::set_popup_close_callback(const RID &p_rid, const Callable &p_callback) {
-	MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-
-	tuple_get<1>(*md) = p_callback;
-}
-
-Callable NativeMenuWindows::get_popup_close_callback(const RID &p_rid) const {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-
-	return tuple_get<1>(*md);
+	md->second = p_is_rtl;
 }
 
 void NativeMenuWindows::set_minimum_width(const RID &p_rid, float p_width) {
@@ -4163,308 +4159,14 @@ bool NativeMenuWindows::is_opened(const RID &p_rid) const {
 	return false;
 }
 
-int NativeMenuWindows::add_submenu_item(const RID &p_rid, const String &p_label, const RID &p_submenu_rid, const Variant &p_tag, int p_index) {
-	MenuData *md = menus.get_or_null(p_rid);
-	MenuData *md_sub = menus.get_or_null(p_submenu_rid);
-	ERR_FAIL_NULL_V(md, -1);
-	ERR_FAIL_NULL_V(md_sub, -1);
-	ERR_FAIL_COND_V_MSG(tuple_get<0>(*md) == tuple_get<0>(*md_sub), -1, "Can't set submenu to self!");
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_NONE;
-	item_data->max_states = 0;
-	item_data->state = 0;
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_SUBMENU;
-	item.fType = MFT_STRING;
-	item.hSubMenu = tuple_get<0>(*md_sub);
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_NONE;
-	item_data->max_states = 0;
-	item_data->state = 0;
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	item.fType = MFT_STRING;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_CHECK_BOX;
-	item_data->max_states = 0;
-	item_data->state = 0;
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	item.fType = MFT_STRING;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_NONE;
-	item_data->max_states = 0;
-	item_data->state = 0;
-	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-		item_data->img = p_icon->get_image();
-		item_data->img = item_data->img->duplicate();
-		if (item_data->img->is_compressed()) {
-			item_data->img->decompress();
-		}
-		item_data->bmp = _make_bitmap(item_data->img);
-	}
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_BITMAP;
-	item.fType = MFT_STRING;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-	item.hbmpItem = item_data->bmp;
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_icon_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_CHECK_BOX;
-	item_data->max_states = 0;
-	item_data->state = 0;
-	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-		item_data->img = p_icon->get_image();
-		item_data->img = item_data->img->duplicate();
-		if (item_data->img->is_compressed()) {
-			item_data->img->decompress();
-		}
-		item_data->bmp = _make_bitmap(item_data->img);
-	}
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_BITMAP;
-	item.fType = MFT_STRING;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-	item.hbmpItem = item_data->bmp;
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_radio_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_RADIO_BUTTON;
-	item_data->max_states = 0;
-	item_data->state = 0;
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	item.fType = MFT_STRING | MFT_RADIOCHECK;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_icon_radio_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_RADIO_BUTTON;
-	item_data->max_states = 0;
-	item_data->state = 0;
-	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
-		item_data->img = p_icon->get_image();
-		item_data->img = item_data->img->duplicate();
-		if (item_data->img->is_compressed()) {
-			item_data->img->decompress();
-		}
-		item_data->bmp = _make_bitmap(item_data->img);
-	}
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_BITMAP;
-	item.fType = MFT_STRING | MFT_RADIOCHECK;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-	item.hbmpItem = item_data->bmp;
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
-int NativeMenuWindows::add_multistate_item(const RID &p_rid, const String &p_label, int p_max_states, int p_default_state, const Callable &p_callback, const Callable &p_key_callback, const Variant &p_tag, Key p_accel, int p_index) {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
-	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
-	}
-
-	MenuItemData *item_data = memnew(MenuItemData);
-	item_data->callback = p_callback;
-	item_data->meta = p_tag;
-	item_data->checkable_type = CHECKABLE_TYPE_NONE;
-	item_data->max_states = p_max_states;
-	item_data->state = p_default_state;
-
-	Char16String label = p_label.utf16();
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	item.fType = MFT_STRING;
-	item.dwItemData = (ULONG_PTR)item_data;
-	item.dwTypeData = (LPWSTR)label.get_data();
-
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
-		memdelete(item_data);
-		return -1;
-	}
-	return p_index;
-}
-
 int NativeMenuWindows::add_separator(const RID &p_rid, int p_index) {
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(tuple_get<0>(*md));
+		p_index = GetMenuItemCount(md->first);
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(tuple_get<0>(*md)));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->first));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -4479,7 +4181,7 @@ int NativeMenuWindows::add_separator(const RID &p_rid, int p_index) {
 	item.fType = MFT_SEPARATOR;
 	item.dwItemData = (ULONG_PTR)item_data;
 
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_index, true, &item)) {
+	if (!InsertMenuItemW(md->first, p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -4491,41 +4193,19 @@ int NativeMenuWindows::find_item_index_with_text(const RID &p_rid, const String 
 	ERR_FAIL_NULL_V(md, -1);
 
 	MENUITEMINFOW item;
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	for (int i = 0; i < count; i++) {
 		ZeroMemory(&item, sizeof(item));
 		item.cbSize = sizeof(item);
 		item.fMask = MIIM_STRING;
 		item.dwTypeData = nullptr;
-		if (GetMenuItemInfoW(tuple_get<0>(*md), i, true, &item)) {
+		if (GetMenuItemInfoW(md->first, i, true, &item)) {
 			item.cch++;
 			Char16String str;
 			str.resize_uninitialized(item.cch);
 			item.dwTypeData = (LPWSTR)str.ptrw();
-			if (GetMenuItemInfoW(tuple_get<0>(*md), i, true, &item)) {
+			if (GetMenuItemInfoW(md->first, i, true, &item)) {
 				if (String::utf16((const char16_t *)str.get_data()) == p_text) {
-					return i;
-				}
-			}
-		}
-	}
-	return -1;
-}
-
-int NativeMenuWindows::find_item_index_with_tag(const RID &p_rid, const Variant &p_tag) const {
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, -1);
-
-	MENUITEMINFOW item;
-	int count = GetMenuItemCount(tuple_get<0>(*md));
-	for (int i = 0; i < count; i++) {
-		ZeroMemory(&item, sizeof(item));
-		item.cbSize = sizeof(item);
-		item.fMask = MIIM_DATA;
-		if (GetMenuItemInfoW(tuple_get<0>(*md), i, true, &item)) {
-			MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-			if (item_data) {
-				if (item_data->meta == p_tag) {
 					return i;
 				}
 			}
@@ -4538,14 +4218,14 @@ bool NativeMenuWindows::is_item_checked(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE | MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checked;
@@ -4558,14 +4238,14 @@ bool NativeMenuWindows::is_item_checkable(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checkable_type == CHECKABLE_TYPE_CHECK_BOX;
@@ -4578,14 +4258,14 @@ bool NativeMenuWindows::is_item_radio_checkable(const RID &p_rid, int p_idx) con
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checkable_type == CHECKABLE_TYPE_RADIO_BUTTON;
@@ -4594,56 +4274,11 @@ bool NativeMenuWindows::is_item_radio_checkable(const RID &p_rid, int p_idx) con
 	return false;
 }
 
-Callable NativeMenuWindows::get_item_callback(const RID &p_rid, int p_idx) const {
-	ERR_FAIL_COND_V(p_idx < 0, Callable());
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Callable());
-	int count = GetMenuItemCount(tuple_get<0>(*md));
-	ERR_FAIL_COND_V(p_idx >= count, Callable());
-
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
-		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-		if (item_data) {
-			return item_data->callback;
-		}
-	}
-	return Callable();
-}
-
-Callable NativeMenuWindows::get_item_key_callback(const RID &p_rid, int p_idx) const {
-	// Not supported.
-	return Callable();
-}
-
-Variant NativeMenuWindows::get_item_tag(const RID &p_rid, int p_idx) const {
-	ERR_FAIL_COND_V(p_idx < 0, Variant());
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL_V(md, Variant());
-	int count = GetMenuItemCount(tuple_get<0>(*md));
-	ERR_FAIL_COND_V(p_idx >= count, Variant());
-
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
-		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-		if (item_data) {
-			return item_data->meta;
-		}
-	}
-	return Variant();
-}
-
 String NativeMenuWindows::get_item_text(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, String());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, String());
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, String());
 
 	MENUITEMINFOW item;
@@ -4651,12 +4286,12 @@ String NativeMenuWindows::get_item_text(const RID &p_rid, int p_idx) const {
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STRING;
 	item.dwTypeData = nullptr;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		item.cch++;
 		Char16String str;
 		str.resize_uninitialized(item.cch);
 		item.dwTypeData = (LPWSTR)str.ptrw();
-		if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+		if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 			return String::utf16((const char16_t *)str.get_data());
 		}
 	}
@@ -4667,14 +4302,14 @@ RID NativeMenuWindows::get_item_submenu(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, RID());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, RID());
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, RID());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_SUBMENU;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		if (menu_lookup.has(item.hSubMenu)) {
 			return menu_lookup[item.hSubMenu];
 		}
@@ -4691,14 +4326,14 @@ bool NativeMenuWindows::is_item_disabled(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		return (item.fState & MFS_DISABLED) == MFS_DISABLED;
 	}
 	return false;
@@ -4718,14 +4353,14 @@ int NativeMenuWindows::get_item_state(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->state;
@@ -4738,14 +4373,14 @@ int NativeMenuWindows::get_item_max_states(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->max_states;
@@ -4758,14 +4393,14 @@ Ref<Texture2D> NativeMenuWindows::get_item_icon(const RID &p_rid, int p_idx) con
 	ERR_FAIL_COND_V(p_idx < 0, Ref<Texture2D>());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, Ref<Texture2D>());
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, Ref<Texture2D>());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return ImageTexture::create_from_image(item_data->img);
@@ -4783,14 +4418,14 @@ void NativeMenuWindows::set_item_checked(const RID &p_rid, int p_idx, bool p_che
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE | MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->checked = p_checked;
@@ -4800,7 +4435,7 @@ void NativeMenuWindows::set_item_checked(const RID &p_rid, int p_idx, bool p_che
 				item.fState &= ~MFS_CHECKED;
 			}
 		}
-		SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+		SetMenuItemInfoW(md->first, p_idx, true, &item);
 	}
 }
 
@@ -4808,19 +4443,19 @@ void NativeMenuWindows::set_item_checkable(const RID &p_rid, int p_idx, bool p_c
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item.fType &= ~MFT_RADIOCHECK;
 			item_data->checkable_type = (p_checkable) ? CHECKABLE_TYPE_CHECK_BOX : CHECKABLE_TYPE_NONE;
-			SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+			SetMenuItemInfoW(md->first, p_idx, true, &item);
 		}
 	}
 }
@@ -4829,14 +4464,14 @@ void NativeMenuWindows::set_item_radio_checkable(const RID &p_rid, int p_idx, bo
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (p_checkable) {
@@ -4846,53 +4481,7 @@ void NativeMenuWindows::set_item_radio_checkable(const RID &p_rid, int p_idx, bo
 				item.fType &= ~MFT_RADIOCHECK;
 				item_data->checkable_type = CHECKABLE_TYPE_NONE;
 			}
-			SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
-		}
-	}
-}
-
-void NativeMenuWindows::set_item_callback(const RID &p_rid, int p_idx, const Callable &p_callback) {
-	ERR_FAIL_COND(p_idx < 0);
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
-	ERR_FAIL_COND(p_idx >= count);
-
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
-		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-		if (item_data) {
-			item_data->callback = p_callback;
-		}
-	}
-}
-
-void NativeMenuWindows::set_item_key_callback(const RID &p_rid, int p_idx, const Callable &p_key_callback) {
-	// Not supported.
-}
-
-void NativeMenuWindows::set_item_hover_callbacks(const RID &p_rid, int p_idx, const Callable &p_callback) {
-	// Not supported.
-}
-
-void NativeMenuWindows::set_item_tag(const RID &p_rid, int p_idx, const Variant &p_tag) {
-	ERR_FAIL_COND(p_idx < 0);
-	const MenuData *md = menus.get_or_null(p_rid);
-	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
-	ERR_FAIL_COND(p_idx >= count);
-
-	MENUITEMINFOW item;
-	ZeroMemory(&item, sizeof(item));
-	item.cbSize = sizeof(item);
-	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
-		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
-		if (item_data) {
-			item_data->meta = p_tag;
+			SetMenuItemInfoW(md->first, p_idx, true, &item);
 		}
 	}
 }
@@ -4901,7 +4490,7 @@ void NativeMenuWindows::set_item_text(const RID &p_rid, int p_idx, const String 
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	Char16String label = p_text.utf16();
@@ -4909,9 +4498,9 @@ void NativeMenuWindows::set_item_text(const RID &p_rid, int p_idx, const String 
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		item.dwTypeData = (LPWSTR)label.get_data();
-		SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+		SetMenuItemInfoW(md->first, p_idx, true, &item);
 	}
 }
 
@@ -4919,23 +4508,23 @@ void NativeMenuWindows::set_item_submenu(const RID &p_rid, int p_idx, const RID 
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_SUBMENU;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		if (p_submenu_rid.is_valid()) {
 			MenuData *md_sub = menus.get_or_null(p_submenu_rid);
 			ERR_FAIL_NULL(md_sub);
-			ERR_FAIL_COND_MSG(tuple_get<0>(*md) == tuple_get<0>(*md_sub), "Can't set submenu to self!");
-			item.hSubMenu = tuple_get<0>(*md_sub);
+			ERR_FAIL_COND_MSG(md->first == md_sub->first, "Can't set submenu to self!");
+			item.hSubMenu = md_sub->first;
 		} else {
 			item.hSubMenu = nullptr;
 		}
-		SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+		SetMenuItemInfoW(md->first, p_idx, true, &item);
 	}
 }
 
@@ -4947,20 +4536,20 @@ void NativeMenuWindows::set_item_disabled(const RID &p_rid, int p_idx, bool p_di
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		if (p_disabled) {
 			item.fState |= MFS_DISABLED;
 		} else {
 			item.fState &= ~MFS_DISABLED;
 		}
-		SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+		SetMenuItemInfoW(md->first, p_idx, true, &item);
 	}
 }
 
@@ -4976,14 +4565,14 @@ void NativeMenuWindows::set_item_state(const RID &p_rid, int p_idx, int p_state)
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->state = p_state;
@@ -4995,14 +4584,14 @@ void NativeMenuWindows::set_item_max_states(const RID &p_rid, int p_idx, int p_m
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->max_states = p_max_states;
@@ -5014,14 +4603,14 @@ void NativeMenuWindows::set_item_icon(const RID &p_rid, int p_idx, const Ref<Tex
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA | MIIM_BITMAP;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (item_data->bmp) {
@@ -5029,7 +4618,7 @@ void NativeMenuWindows::set_item_icon(const RID &p_rid, int p_idx, const Ref<Tex
 			}
 			if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
 				item_data->img = p_icon->get_image();
-				item_data->img = item_data->img->duplicate();
+				item_data->img = item_data->img->duplicate(false);
 				if (item_data->img->is_compressed()) {
 					item_data->img->decompress();
 				}
@@ -5039,7 +4628,7 @@ void NativeMenuWindows::set_item_icon(const RID &p_rid, int p_idx, const Ref<Tex
 				item_data->bmp = nullptr;
 			}
 			item.hbmpItem = item_data->bmp;
-			SetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item);
+			SetMenuItemInfoW(md->first, p_idx, true, &item);
 		}
 	}
 }
@@ -5052,7 +4641,7 @@ int NativeMenuWindows::set_item_index(const RID &p_rid, int p_idx, int p_target_
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 	ERR_FAIL_INDEX_V(p_target_idx, count, -1);
 
@@ -5063,29 +4652,29 @@ int NativeMenuWindows::set_item_index(const RID &p_rid, int p_idx, int p_target_
 	item.fMask = MIIM_STRING;
 	item.dwTypeData = nullptr;
 	Char16String str;
-	if (!GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		return -1;
 	}
 	item.cch++;
 	str.resize_uninitialized(item.cch);
 	item.dwTypeData = (LPWSTR)str.ptrw();
-	if (!GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		return -1;
 	}
 
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_STRING | MIIM_STATE | MIIM_SUBMENU | MIIM_BITMAP;
-	if (!GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		return -1;
 	}
 
 	item.dwTypeData = (LPWSTR)str.get_data();
 
-	if (!RemoveMenu(tuple_get<0>(*md), p_idx, MF_BYPOSITION)) {
+	if (!RemoveMenu(md->first, p_idx, MF_BYPOSITION)) {
 		return -1;
 	}
-	if (!InsertMenuItemW(tuple_get<0>(*md), p_target_idx, true, &item)) {
+	if (!InsertMenuItemW(md->first, p_target_idx, true, &item)) {
 		// Delete item if failed to insert.
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
@@ -5104,7 +4693,7 @@ int NativeMenuWindows::get_item_count(const RID &p_rid) const {
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, 0);
 
-	return GetMenuItemCount(tuple_get<0>(*md));
+	return GetMenuItemCount(md->first);
 }
 
 bool NativeMenuWindows::is_system_menu(const RID &p_rid) const {
@@ -5115,14 +4704,14 @@ void NativeMenuWindows::remove_item(const RID &p_rid, int p_idx) {
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(tuple_get<0>(*md), p_idx, true, &item)) {
+	if (GetMenuItemInfoW(md->first, p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (item_data->bmp) {
@@ -5131,7 +4720,7 @@ void NativeMenuWindows::remove_item(const RID &p_rid, int p_idx) {
 			memdelete(item_data);
 		}
 	}
-	RemoveMenu(tuple_get<0>(*md), p_idx, MF_BYPOSITION);
+	RemoveMenu(md->first, p_idx, MF_BYPOSITION);
 }
 
 void NativeMenuWindows::clear(const RID &p_rid) {
@@ -5139,12 +4728,12 @@ void NativeMenuWindows::clear(const RID &p_rid) {
 	ERR_FAIL_NULL(md);
 
 	MENUITEMINFOW item;
-	int count = GetMenuItemCount(tuple_get<0>(*md));
+	int count = GetMenuItemCount(md->first);
 	for (int i = 0; i < count; i++) {
 		ZeroMemory(&item, sizeof(item));
 		item.cbSize = sizeof(item);
 		item.fMask = MIIM_DATA;
-		if (GetMenuItemInfoW(tuple_get<0>(*md), 0, true, &item)) {
+		if (GetMenuItemInfoW(md->first, 0, true, &item)) {
 			MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 			if (item_data) {
 				if (item_data->bmp) {
@@ -5153,7 +4742,7 @@ void NativeMenuWindows::clear(const RID &p_rid) {
 				memdelete(item_data);
 			}
 		}
-		RemoveMenu(tuple_get<0>(*md), 0, MF_BYPOSITION);
+		RemoveMenu(md->first, 0, MF_BYPOSITION);
 	}
 }
 
@@ -5247,11 +4836,13 @@ const IID IID_IAudioClient3 = __uuidof(IAudioClient3);
 const IID IID_IAudioRenderClient = __uuidof(IAudioRenderClient);
 const IID IID_IAudioCaptureClient = __uuidof(IAudioCaptureClient);
 
+#ifndef SAFE_RELEASE
 #define SAFE_RELEASE(memory) \
 	if ((memory) != nullptr) { \
 		(memory)->Release(); \
 		(memory) = nullptr; \
 	}
+#endif
 
 #define REFTIMES_PER_SEC 10000000
 #define REFTIMES_PER_MILLISEC 10000
@@ -6426,9 +6017,6 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 	}
 
 	String msg;
-	if (ProjectSettings::is_initialized()) {
-		msg = GLOBAL_GET("debug/settings/crash_handler/message");
-	}
 
 	// Tell MainLoop about the crash. This can be handled by users too in Node.
 	if (MainLoop::is_active()) {
@@ -6539,14 +6127,6 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 	print_error("================================================================");
 
 	SymCleanup(process);
-
-	for (const Ref<ScriptBacktrace> &backtrace : ScriptServer::capture_script_backtraces(false)) {
-		if (!backtrace->is_empty()) {
-			print_error(backtrace->format());
-			print_error(vformat("-- END OF %s BACKTRACE --", backtrace->get_language_name().to_upper()));
-			print_error("================================================================");
-		}
-	}
 
 	// Pass the exception to the OS
 	return EXCEPTION_CONTINUE_SEARCH;
@@ -6738,9 +6318,6 @@ extern void CrashHandlerException(int signal) {
 	}
 
 	String msg;
-	if (ProjectSettings::is_initialized()) {
-		msg = GLOBAL_GET("debug/settings/crash_handler/message");
-	}
 
 	// Tell MainLoop about the crash. This can be handled by users too in Node.
 	if (MainLoop::is_active()) {
@@ -6800,14 +6377,6 @@ extern void CrashHandlerException(int signal) {
 
 	if (tuple_get<6>(data)) {
 		SymCleanup(tuple_get<5>(data));
-	}
-
-	for (const Ref<ScriptBacktrace> &backtrace : ScriptServer::capture_script_backtraces(false)) {
-		if (!backtrace->is_empty()) {
-			print_error(backtrace->format());
-			print_error(vformat("-- END OF %s BACKTRACE --", backtrace->get_language_name().to_upper()));
-			print_error("================================================================");
-		}
 	}
 }
 #endif

@@ -42,7 +42,33 @@
 #if defined(MACOS_ENABLED)
 class JoypadSDL;
 
-class OS_MacOS : public OS_Unix {
+#define FontVariation AppleQuickDrawFontVariation
+#define BitMap AppleQuickDrawBitMap
+
+#import <AppKit/AppKit.h>
+#import <AppKit/NSCursor.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <CoreVideo/CoreVideo.h>
+#import <Foundation/Foundation.h>
+#import <IOKit/hidsystem/ev_keymap.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
+#import <Quartz/Quartz.h>
+#import <QuartzCore/CAMetalLayer.h>
+#if __has_include(<AVFAudio/AVSpeechSynthesis.h>)
+#import <AVFAudio/AVSpeechSynthesis.h>
+#else
+#import <AVFoundation/AVFoundation.h>
+#endif
+#if defined(GLES3_ENABLED)
+#import <AppKit/NSOpenGLView.h>
+#endif
+
+#undef BitMap
+#undef FontVariation
+
+class OS_MacOS {
+	static inline OS_MacOS *singleton = nullptr;
+
 #ifdef COREAUDIO_ENABLED
 	AudioDriverCoreAudio audio_driver;
 #endif
@@ -67,15 +93,17 @@ protected:
 #endif
 	CFRunLoopTimerRef wait_timer = nil;
 
-	virtual void initialize_core() override;
-	virtual void initialize() override;
-	virtual void finalize() override;
-
-	virtual void initialize_joypads() override;
-
 	void delete_main_loop();
 
 public:
+	static OS_MacOS *get_singleton() { return singleton; }
+
+	void initialize_core();
+	void initialize();
+	void finalize();
+
+	void initialize_joypads();
+
 	static inline const char *headless_args[] = {
 		"--headless",
 		"--build-game",
@@ -94,72 +122,72 @@ public:
 		"--test",
 	};
 
-	virtual void add_frame_delay(bool p_can_draw, bool p_wake_for_events) override;
+	void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
 
-	virtual void set_cmdline_platform_args(const List<String> &p_args);
-	virtual List<String> get_cmdline_platform_args() const override;
+	void set_cmdline_platform_args(const List<String> &p_args);
+	List<String> get_cmdline_platform_args() const;
 
-	virtual void load_shell_environment() const override;
+	void load_shell_environment() const;
 
-	virtual String get_name() const override;
-	virtual String get_distribution_name() const override;
-	virtual String get_version() const override;
-	virtual String get_version_alias() const override;
+	String get_name() const;
+	String get_distribution_name() const;
+	String get_version() const;
+	String get_version_alias() const;
 
-	virtual void alert(const String &p_alert, const String &p_title = "ALERT!") override;
+	void alert(const String &p_alert, const String &p_title = "ALERT!");
 
-	virtual Error open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data = nullptr) override;
+	Error open_dynamic_library(const String &p_path, void *&p_library_handle, OS::GDExtensionData *p_data = nullptr);
 
-	virtual String get_config_path() const override;
-	virtual String get_data_path() const override;
-	virtual String get_cache_path() const override;
-	virtual String get_temp_path() const override;
-	virtual String get_bundle_resource_dir() const override;
-	virtual String get_bundle_icon_path() const override;
-	virtual String get_bundle_icon_name() const override;
-	virtual String get_godot_dir_name() const override;
+	String get_config_path() const;
+	String get_data_path() const;
+	String get_cache_path() const;
+	String get_temp_path() const;
+	String get_bundle_resource_dir() const;
+	String get_bundle_icon_path() const;
+	String get_bundle_icon_name() const;
+	String get_godot_dir_name() const;
 
-	virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = true) const override;
+	String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true) const;
 
-	virtual Error shell_open(const String &p_uri) override;
-	virtual Error shell_show_in_file_manager(String p_path, bool p_open_folder) override;
+	Error shell_open(const String &p_uri);
+	Error shell_show_in_file_manager(String p_path, bool p_open_folder);
 
-	virtual String get_locale() const override;
-	virtual Vector<String> get_preferred_locales() const override;
+	String get_locale() const;
+	Vector<String> get_preferred_locales() const;
 
-	virtual Vector<String> get_system_fonts() const override;
-	virtual String get_system_font_path(const String &p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false) const override;
-	virtual Vector<String> get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale = String(), const String &p_script = String(), int p_weight = 400, int p_stretch = 100, bool p_italic = false) const override;
-	virtual String get_executable_path() const override;
-	virtual Error create_process(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id = nullptr, bool p_open_console = false) override;
-	virtual Error create_instance(const List<String> &p_arguments, ProcessID *r_child_id = nullptr) override;
-	virtual Error open_with_program(const String &p_program_path, const List<String> &p_paths) override;
-	virtual bool is_process_running(const ProcessID &p_pid) const override;
+	Vector<String> get_system_fonts() const;
+	String get_system_font_path(const String &p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false) const;
+	Vector<String> get_system_font_path_for_text(const String &p_font_name, const String &p_text, const String &p_locale = String(), const String &p_script = String(), int p_weight = 400, int p_stretch = 100, bool p_italic = false) const;
+	String get_executable_path() const;
+	Error create_process(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id = nullptr, bool p_open_console = false);
+	Error create_instance(const List<String> &p_arguments, ProcessID *r_child_id = nullptr);
+	Error open_with_program(const String &p_program_path, const List<String> &p_paths);
+	bool is_process_running(const ProcessID &p_pid) const;
 
-	virtual String get_unique_id() const override;
-	virtual String get_processor_name() const override;
+	String get_unique_id() const;
+	String get_processor_name() const;
 
-	virtual String get_model_name() const override;
+	String get_model_name() const;
 
-	virtual bool is_sandboxed() const override;
-	virtual bool request_permission(const String &p_name) override;
-	virtual Vector<String> get_granted_permissions() const override;
-	virtual void revoke_granted_permissions() override;
+	bool is_sandboxed() const;
+	bool request_permission(const String &p_name);
+	Vector<String> get_granted_permissions() const;
+	void revoke_granted_permissions();
 
 #ifdef TOOLS_ENABLED
 	static bool is_debugger_attached();
 	void wait_for_debugger(uint32_t p_msec);
 #endif
 
-	virtual bool _check_internal_feature_support(const String &p_feature) override;
+	bool _check_internal_feature_support(const String &p_feature);
 
-	virtual void disable_crash_handler() override;
-	virtual bool is_disable_crash_handler() const override;
+	void disable_crash_handler();
+	bool is_disable_crash_handler() const;
 
-	virtual Error move_to_trash(const String &p_path) override;
+	Error move_to_trash(const String &p_path);
 
-	virtual String get_system_ca_certificates() override;
-	virtual OS::PreferredTextureFormat get_preferred_texture_format() const override;
+	String get_system_ca_certificates();
+	OS::PreferredTextureFormat get_preferred_texture_format() const;
 
 	enum RunMode {
 		RUN_MODE_NSAPP,
@@ -188,7 +216,7 @@ public:
 
 	void run();
 
-	virtual String get_platform_string(PlatformString p_platform_string) const override {
+	String get_platform_string(OS::PlatformString p_platform_string) const {
 		switch (p_platform_string) {
 			case OS::PlatformString::PLATFORM_STRING_FILE_MANAGER_OPEN:
 				return ETR("Open in Finder");
@@ -200,6 +228,7 @@ public:
 	}
 
 	OS_MacOS(RunMode p_run_mode, const char *p_execpath, int p_argc, char **p_argv);
+	~OS_MacOS();
 };
 
 #if defined(UNIX_ENABLED)
@@ -211,10 +240,6 @@ public:
 
 
 #endif // UNIX ENABLED
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-#import <IOKit/hidsystem/ev_keymap.h>
 
 @class GodotApplicationDelegate;
 
@@ -229,9 +254,6 @@ extern "C" GodotApplication *GodotApp;
 - (void)activateApplication;
 @end
 
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 class OS_MacOS;
 
 @interface GodotApplicationDelegate : NSObject <NSUserInterfaceItemSearching, NSApplicationDelegate, NSMenuItemValidation>
@@ -245,13 +267,6 @@ class OS_MacOS;
 @end
 
 #if defined(MACOS_ENABLED)
-
-#define FontVariation __FontVariation
-
-#import <AppKit/AppKit.h>
-#import <IOKit/pwr_mgt/IOPMLib.h>
-
-#undef FontVariation
 
 class RenderingContextDriver;
 class RenderingDevice;
@@ -282,8 +297,6 @@ struct MacOSDisplayBaseState {
 	mutable int current_layout = 0;
 	mutable bool keyboard_layout_dirty = true;
 
-	Callable system_theme_changed;
-
 	DisplayServerEnums::MouseMode mouse_mode = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_base = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_override = DisplayServerEnums::MOUSE_MODE_VISIBLE;
@@ -308,7 +321,7 @@ struct MacOSDisplayBaseState {
 
 	bool tts_is_speaking() const;
 	bool tts_is_paused() const;
-	TypedArray<Dictionary> tts_get_voices() const;
+	PackedStringArray tts_get_voices_for_language(const String &p_language) const;
 	void tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt);
 	void tts_pause();
 	void tts_resume();
@@ -319,7 +332,6 @@ struct MacOSDisplayBaseState {
 	bool is_dark_mode() const;
 	Color get_accent_color() const;
 	Color get_base_color() const;
-	void set_system_theme_change_callback(const Callable &p_callable);
 
 	void clipboard_set(const String &p_text);
 	String clipboard_get() const;
@@ -357,8 +369,8 @@ struct MacOSDisplayBaseState {
 	}
 
 	static void update_hdr_output(RenderingContextDriver *p_rc, DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
-	static bool window_is_hdr_output_supported(RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr);
-	static void window_request_hdr_output(RenderingContextDriver *p_rc, RenderingDevice *p_rd, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enable, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
+	static bool window_is_hdr_output_supported(bool p_has_window, DisplayServerEnums::WindowID p_window, const void *p_owner, GetEdrValuesFn p_get_edr);
+	static void window_request_hdr_output(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window, bool p_enable, HDROutput *p_hdr, const void *p_owner, GetEdrValuesFn p_get_edr, SendWindowEventFn p_send_event);
 	static bool window_is_hdr_output_requested(bool p_has_window, const HDROutput *p_hdr);
 	static bool window_is_hdr_output_enabled(RenderingContextDriver *p_rc, bool p_has_window, DisplayServerEnums::WindowID p_window);
 	static void window_set_hdr_output_reference_luminance(float p_reference_luminance);
@@ -397,9 +409,6 @@ struct MacOSDisplayBaseState {
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#import <Foundation/Foundation.h>
-#import <Quartz/Quartz.h>
-
 #include <cstdint>
 
 // https://chromium.googlesource.com/chromium/src/+/refs/heads/main/ui/base/cocoa/remote_layer_api.h
@@ -436,23 +445,6 @@ extern "C" CGSConnectionID CGSMainConnectionID(void);
 
 extern "C" NSString *const kCAContextCIFilterBehavior;
 
-#ifdef VULKAN_ENABLED
-
-#import <QuartzCore/CAMetalLayer.h>
-
-
-
-#endif // VULKAN_ENABLED
-
-
-#import <AppKit/AppKit.h>
-
-#if __has_include(<AVFAudio/AVSpeechSynthesis.h>)
-#import <AVFAudio/AVSpeechSynthesis.h>
-#else
-#import <AVFoundation/AVFoundation.h>
-#endif
-
 @interface TTS_MacOS : NSObject <AVSpeechSynthesizerDelegate> {
 	bool speaking;
 	HashMap<id, int64_t> ids;
@@ -467,22 +459,8 @@ extern "C" NSString *const kCAContextCIFilterBehavior;
 - (bool)isSpeaking;
 - (bool)isPaused;
 - (void)speak:(const String &)text voice:(const String &)voice volume:(int)volume pitch:(float)pitch rate:(float)rate utterance_id:(int64_t)utterance_id interrupt:(bool)interrupt;
-- (Array)getVoices;
+- (PackedStringArray)getVoicesForLanguage:(const String &)p_language;
 @end
-
-
-#define FontVariation __FontVariation
-#define BitMap _QDBitMap // Suppress deprecated QuickDraw definition.
-
-#import <AppKit/AppKit.h>
-#import <AppKit/NSCursor.h>
-#import <ApplicationServices/ApplicationServices.h>
-#import <CoreVideo/CoreVideo.h>
-#import <Foundation/Foundation.h>
-#import <IOKit/pwr_mgt/IOPMLib.h>
-
-#undef BitMap
-#undef FontVariation
 
 @class GodotWindow;
 @class GodotContentView;
@@ -490,13 +468,8 @@ extern "C" NSString *const kCAContextCIFilterBehavior;
 @class GodotButtonView;
 @class GodotProgressView;
 
-class InputEvent;
-class InputEventWithModifiers;
+struct InputEvent;
 class NativeMenuMacOS;
-
-#ifdef TOOLS_ENABLED
-class EmbeddedProcessMacOS;
-#endif
 
 #ifdef GLES3_ENABLED
 class GLManagerLegacy_MacOS;
@@ -516,12 +489,9 @@ private:
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CURSOR_ARROW;
 #if defined(RD_ENABLED)
 	RenderingContextDriver *rendering_context = nullptr;
-	RenderingDevice *rendering_device = nullptr;
 	RenderingContextDriver *_rc_ptr() const { return rendering_context; }
-	RenderingDevice *_rd_ptr() const { return rendering_device; }
 #else
 	RenderingContextDriver *_rc_ptr() const { return nullptr; }
-	RenderingDevice *_rd_ptr() const { return nullptr; }
 #endif
 	static void _mouse_apply_thunk(void *p_self, DisplayServerEnums::MouseMode p_prev, DisplayServerEnums::MouseMode p_new) { static_cast<DisplayServerMacOS *>(p_self)->_mouse_apply_mode(p_prev, p_new); }
 	static void _send_event_thunk(const void *p_self, DisplayServerEnums::WindowEvent p_ev, DisplayServerEnums::WindowID p_id) { static_cast<const DisplayServerMacOS *>(p_self)->send_window_event_by_id(p_ev, p_id); }
@@ -554,13 +524,6 @@ public:
 		bool im_active = false;
 		Size2i im_position;
 
-		Callable rect_changed_callback;
-		Callable event_callback;
-		Callable input_event_callback;
-		Callable input_text_callback;
-		Callable drop_files_callback;
-
-		ObjectID instance_id;
 		bool fs_transition = false;
 		bool initial_size = true;
 
@@ -634,7 +597,8 @@ private:
 	bool is_resizing = false;
 
 	NSCursor *cursors[DisplayServerEnums::CURSOR_MAX];
-	HashMap<DisplayServerEnums::CursorShape, Vector<Variant>> cursors_cache;
+	using CursorCacheEntry = Pair<Ref<Resource>, Vector2>;
+	HashMap<DisplayServerEnums::CursorShape, CursorCacheEntry> cursors_cache;
 
 	HashMap<DisplayServerEnums::WindowID, WindowData> windows;
 
@@ -643,12 +607,6 @@ private:
 	DisplayServerEnums::IndicatorID indicator_id_counter = 0;
 	HashMap<DisplayServerEnums::IndicatorID, IndicatorData> indicators;
 
-	Callable help_search_callback;
-	Callable help_action_callback;
-
-	using MenuCall = Pair<Variant, Callable>;
-	List<MenuCall> deferred_menu_calls;
-
 	DisplayServerEnums::WindowID _create_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, const Rect2i &p_rect);
 	void _update_window_style(WindowData p_wd, DisplayServerEnums::WindowID p_window);
 
@@ -656,19 +614,13 @@ private:
 	Point2i _get_native_screen_position(int p_screen) const;
 	static void _displays_arrangement_changed(CGDirectDisplayID display_id, CGDisplayChangeSummaryFlags flags, void *user_info);
 
-	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
-	void _dispatch_input_event(const Ref<InputEvent> &p_event);
-	void _push_input(const Ref<InputEvent> &p_event);
+	static void _dispatch_input_events(const InputEvent &p_event);
+	void _dispatch_input_event(const InputEvent &p_event);
+	void _push_input(const InputEvent &p_event);
 	void _process_key_events();
 
 	static NSCursor *_cursor_from_selector(SEL p_selector, SEL p_fallback = nil);
 
-	Error _file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, bool p_options_in_cb, DisplayServerEnums::WindowID p_window_id);
-
-#ifdef TOOLS_ENABLED
-	using EmbeddedProcessData = Pair<Pair<EmbeddedProcessMacOS *, WindowData *>, CALayer *>;
-	HashMap<ProcessID, EmbeddedProcessData> embedded_processes;
-#endif
 	void _window_update_display_id(WindowData *p_wd);
 
 public:
@@ -687,7 +639,7 @@ public:
 	void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void release_pressed_events();
 	void sync_mouse_state();
-	void get_key_modifier_state(unsigned int p_macos_state, Ref<InputEventWithModifiers> r_state) const;
+	void get_key_modifier_state(unsigned int p_macos_state, InputEvent &r_state) const;
 	void update_mouse_pos(WindowData &p_wd, NSPoint p_location_in_window);
 	void push_to_key_event_buffer(const KeyEvent &p_event);
 	void pop_last_key_event();
@@ -717,22 +669,11 @@ public:
 	virtual bool has_feature(DisplayServerEnums::Feature p_feature) const override;
 	virtual String get_name() const override;
 
-	virtual void help_set_search_callbacks(const Callable &p_search_callback = Callable(), const Callable &p_action_callback = Callable()) override;
-	Callable _help_get_search_callback() const;
-	Callable _help_get_action_callback() const;
-
-	virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons, const Callable &p_callback) override;
-	virtual Error dialog_input_text(String p_title, String p_description, String p_partial, const Callable &p_callback) override;
-
-	virtual Error file_dialog_show(const String &p_title, const String &p_current_directory, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) override;
-	virtual Error file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, DisplayServerEnums::WindowID p_window_id) override;
-
 	bool update_mouse_wrap(WindowData &p_wd, NSPoint &r_delta, NSPoint &r_mpos, NSTimeInterval p_timestamp);
 	virtual void warp_mouse(const Point2i &p_position) override;
 	virtual Point2i mouse_get_position() const override;
 	virtual uint32_t mouse_get_button_state() const override;
 
-	virtual TypedArray<Rect2> get_display_cutouts(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
 	virtual Rect2i get_display_safe_area(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
 
 	virtual int get_screen_count() const override;
@@ -746,7 +687,7 @@ public:
 	virtual Color screen_get_pixel(const Point2i &p_position) const override;
 	virtual Ref<Image> screen_get_image(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override;
 	virtual Ref<Image> screen_get_image_rect(const Rect2i &p_rect) const override;
-	virtual Vector<int> get_window_list() const override;
+	virtual Vector<DisplayServerEnums::WindowID> get_window_list() const override;
 
 	virtual DisplayServerEnums::WindowID create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i &p_rect = Rect2i(), bool p_exclusive = false, DisplayServerEnums::WindowID p_transient_parent = DisplayServerEnums::INVALID_WINDOW_ID) override;
 	virtual void show_window(DisplayServerEnums::WindowID p_id) override;
@@ -756,14 +697,8 @@ public:
 	virtual void window_set_popup_safe_rect(DisplayServerEnums::WindowID p_window, const Rect2i &p_rect) override;
 	virtual Rect2i window_get_popup_safe_rect(DisplayServerEnums::WindowID p_window) const override;
 
-	virtual void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_text_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_drop_files_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-
 	virtual void window_set_title(const String &p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual Size2i window_get_title_size(const String &p_title, DisplayServerEnums::WindowID p_window) const override;
+	virtual Size2i window_get_title_size(const String &p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 	virtual void window_set_mouse_passthrough(const Vector<Vector2> &p_region, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 
 	virtual int window_get_current_screen(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
@@ -813,8 +748,6 @@ public:
 
 	virtual int64_t window_get_native_handle(DisplayServerEnums::HandleType p_handle_type, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 
-	virtual void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 	virtual void gl_window_make_current(DisplayServerEnums::WindowID p_window_id) override;
 
 	virtual void window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
@@ -840,7 +773,6 @@ public:
 
 	virtual void enable_for_stealing_focus(ProcessID pid) override;
 #ifdef TOOLS_ENABLED
-	Error embed_process_update(DisplayServerEnums::WindowID p_window, EmbeddedProcessMacOS *p_process);
 	virtual Error request_close_embedded_process(ProcessID p_pid) override;
 	virtual Error remove_embedded_process(ProcessID p_pid) override;
 #endif
@@ -855,11 +787,9 @@ public:
 	virtual void set_native_icon(const String &p_filename) override;
 	virtual void set_icon(const Ref<Image> &p_icon) override;
 
-	virtual DisplayServerEnums::IndicatorID create_status_indicator(const Ref<Texture2D> &p_icon, const String &p_tooltip, const Callable &p_callback) override;
 	virtual void status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D> &p_icon) override;
 	virtual void status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String &p_tooltip) override;
 	virtual void status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID &p_menu_rid) override;
-	virtual void status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) override;
 	virtual Rect2 status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id) const override;
 	virtual void delete_status_indicator(DisplayServerEnums::IndicatorID p_id) override;
 
@@ -869,7 +799,7 @@ public:
 
 	virtual bool tts_is_speaking() const override { return base_state.tts_is_speaking(); }
 	virtual bool tts_is_paused() const override { return base_state.tts_is_paused(); }
-	virtual TypedArray<Dictionary> tts_get_voices() const override { return base_state.tts_get_voices(); }
+	virtual PackedStringArray tts_get_voices_for_language(const String &p_language) const override { return base_state.tts_get_voices_for_language(p_language); }
 	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override { base_state.tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt); }
 	virtual void tts_pause() override { base_state.tts_pause(); }
 	virtual void tts_resume() override { base_state.tts_resume(); }
@@ -880,7 +810,6 @@ public:
 	virtual bool is_dark_mode() const override { return base_state.is_dark_mode(); }
 	virtual Color get_accent_color() const override { return base_state.get_accent_color(); }
 	virtual Color get_base_color() const override { return base_state.get_base_color(); }
-	virtual void set_system_theme_change_callback(const Callable &p_callable) override { base_state.set_system_theme_change_callback(p_callable); }
 
 	virtual void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode(p_mode, this, &_mouse_apply_thunk); }
 	virtual DisplayServerEnums::MouseMode mouse_get_mode() const override { return base_state.mouse_get_mode(); }
@@ -920,8 +849,8 @@ public:
 	virtual Key keyboard_get_label_from_physical(Key p_keycode) const override { return base_state.keyboard_get_label_from_physical(p_keycode); }
 	virtual void show_emoji_and_symbol_picker() const override { base_state.show_emoji_and_symbol_picker(); }
 
-	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(_rd_ptr(), has_window(p_window), p_window, this, &_get_edr_thunk); }
-	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), _rd_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(has_window(p_window), p_window, this, &_get_edr_thunk); }
+	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
 	virtual bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_is_hdr_output_requested(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
 	virtual bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_enabled(_rc_ptr(), has_window(p_window), p_window); }
 	virtual void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { MacOSDisplayBaseState::window_set_hdr_output_reference_luminance(p_reference_luminance); }
@@ -944,29 +873,6 @@ public:
 using DisplayServerMacOSBase = DisplayServerMacOS;
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
-
-
-// Suppress redefinition conflicts
-#define FontVariation __FontVariation
-#define BitMap __BitMap
-
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
-#import <CoreVideo/CoreVideo.h>
-
-#undef BitMap
-#undef FontVariation
-
-
-
-#endif // MACOS_ENABLED && GLES3_ENABLED
-
-#if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
-
-
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
-#import <CoreVideo/CoreVideo.h>
 
 GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wdeprecated-declarations") // OpenGL is deprecated in macOS 10.14.
 
@@ -1013,12 +919,9 @@ public:
 	~GLManagerLegacy_MacOS();
 };
 
-GODOT_CLANG_WARNING_PUSH
+GODOT_CLANG_WARNING_POP
 
 #endif // MACOS_ENABLED && GLES3_ENABLED
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 
 constexpr int32_t GDCoreCursorWindowMove = 39;
 
@@ -1031,41 +934,6 @@ constexpr int32_t GDCoreCursorWindowMove = 39;
 
 @end
 
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-
-@interface GodotOpenSaveDelegate : NSObject <NSOpenSavePanelDelegate> {
-	NSSavePanel *dialog;
-	NSMutableArray *allowed_types;
-	Vector<Vector<String>> preferred_types;
-
-	HashMap<int, String> ctr_ids;
-	Dictionary options;
-	int cur_index;
-	int ctr_id;
-
-	String root;
-}
-
-- (void)makeAccessoryView:(NSSavePanel *)p_panel filters:(const Vector<String> &)p_filters options:(const TypedArray<Dictionary> &)p_options;
-- (void)setFileTypes:(NSMutableArray *)p_allowed_types pref:(const Vector<Vector<String>> &)p_preftypes;
-- (void)popupOptionAction:(id)p_sender;
-- (void)popupCheckAction:(id)p_sender;
-- (void)popupFileAction:(id)p_sender;
-- (int)getIndex;
-- (Dictionary)getSelection;
-- (int)setDefaultInt:(const String &)p_name value:(int)p_value;
-- (int)setDefaultBool:(const String &)p_name value:(bool)p_value;
-- (void)setRootPath:(const String &)p_root_path;
-- (String)validateFilename:(const String &)p_path;
-
-@end
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 @interface GodotProgressView : NSView {
 	DisplayServerEnums::ProgressState pr_state;
 	float pr_value;
@@ -1075,22 +943,12 @@ constexpr int32_t GDCoreCursorWindowMove = 39;
 - (void)setState:(DisplayServerEnums::ProgressState)state;
 @end
 
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 @interface GodotStatusItemDelegate : NSObject {
-	Callable cb;
 }
 
 - (IBAction)click:(id)sender;
 
-- (void)setCallback:(const Callable &)callback;
-
 @end
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 
 class DisplayServerMacOS;
 
@@ -1102,9 +960,6 @@ class DisplayServerMacOS;
 
 @end
 
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 @interface GodotWindow : NSWindow {
 	DisplayServerEnums::WindowID window_id;
 	NSTimeInterval anim_duration;
@@ -1114,9 +969,6 @@ class DisplayServerMacOS;
 - (void)setAnimDuration:(NSTimeInterval)duration;
 
 @end
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 
 @interface GodotButtonView : NSView {
 	NSTrackingArea *tracking_area;
@@ -1136,18 +988,11 @@ class DisplayServerMacOS;
 
 @end
 
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 #if defined(GLES3_ENABLED)
-#import <AppKit/NSOpenGLView.h>
 #define RootView NSOpenGLView
 #else
 #define RootView NSView
 #endif
-
-#import <QuartzCore/CAMetalLayer.h>
 
 @interface GodotContentLayerDelegate : NSObject <CALayerDelegate> {
 	DisplayServerEnums::WindowID window_id;
@@ -1187,7 +1032,7 @@ GODOT_CLANG_WARNING_POP
 
 @class CAContext;
 @class CALayer;
-class InputEvent;
+struct InputEvent;
 
 #ifdef GLES3_ENABLED
 class GLManagerEmbedded;
@@ -1212,12 +1057,9 @@ private:
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CURSOR_ARROW;
 #if defined(RD_ENABLED)
 	RenderingContextDriver *rendering_context = nullptr;
-	RenderingDevice *rendering_device = nullptr;
 	RenderingContextDriver *_rc_ptr() const { return rendering_context; }
-	RenderingDevice *_rd_ptr() const { return rendering_device; }
 #else
 	RenderingContextDriver *_rc_ptr() const { return nullptr; }
-	RenderingDevice *_rd_ptr() const { return nullptr; }
 #endif
 	static void _mouse_apply_thunk(void *p_self, DisplayServerEnums::MouseMode p_prev, DisplayServerEnums::MouseMode p_new) { static_cast<DisplayServerMacOSEmbedded *>(p_self)->_mouse_apply_mode(p_prev, p_new); }
 	static void _send_event_thunk(const void *p_self, DisplayServerEnums::WindowEvent p_ev, DisplayServerEnums::WindowID p_id) { static_cast<const DisplayServerMacOSEmbedded *>(p_self)->send_window_event_by_id(p_ev, p_id); }
@@ -1225,13 +1067,6 @@ private:
 	void _update_hdr_output(DisplayServerEnums::WindowID p_window, const HDROutput &p_hdr) { MacOSDisplayBaseState::update_hdr_output(_rc_ptr(), p_window, p_hdr, this, &_get_edr_thunk, &_send_event_thunk); }
 
 	DisplayServerMacOSEmbeddedState state = make_macos_embedded_state();
-
-	HashMap<DisplayServerEnums::WindowID, ObjectID> window_attached_instance_id;
-
-	HashMap<DisplayServerEnums::WindowID, Callable> window_event_callbacks;
-	HashMap<DisplayServerEnums::WindowID, Callable> window_resize_callbacks;
-	HashMap<DisplayServerEnums::WindowID, Callable> input_event_callbacks;
-	HashMap<DisplayServerEnums::WindowID, Callable> input_text_callbacks;
 
 	DisplayServerEnums::WindowID window_id_counter = DisplayServerEnums::MAIN_WINDOW_ID;
 
@@ -1270,17 +1105,10 @@ public:
 
 	virtual void process_events() override;
 
-	virtual void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_input_text_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual void window_set_drop_files_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-
-	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
-	void send_input_event(const Ref<InputEvent> &p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
+	static void _dispatch_input_events(const InputEvent &p_event);
+	void send_input_event(const InputEvent &p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void send_input_text(const String &p_text, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
 	void send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id = DisplayServerEnums::MAIN_WINDOW_ID) const;
-	void _window_callback(const Callable &p_callable, const Variant &p_arg) const;
 
 	// MARK: - Mouse
 	virtual void warp_mouse(const Point2i &p_position) override;
@@ -1301,9 +1129,6 @@ public:
 	virtual Vector<DisplayServerEnums::WindowID> get_window_list() const override;
 
 	virtual DisplayServerEnums::WindowID get_window_at_screen_position(const Point2i &p_position) const override;
-
-	virtual void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
-	virtual ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
 
 	virtual void window_set_title(const String &p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 
@@ -1362,7 +1187,7 @@ public:
 
 	virtual bool tts_is_speaking() const override { return base_state.tts_is_speaking(); }
 	virtual bool tts_is_paused() const override { return base_state.tts_is_paused(); }
-	virtual TypedArray<Dictionary> tts_get_voices() const override { return base_state.tts_get_voices(); }
+	virtual PackedStringArray tts_get_voices_for_language(const String &p_language) const override { return base_state.tts_get_voices_for_language(p_language); }
 	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false) override { base_state.tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt); }
 	virtual void tts_pause() override { base_state.tts_pause(); }
 	virtual void tts_resume() override { base_state.tts_resume(); }
@@ -1373,7 +1198,6 @@ public:
 	virtual bool is_dark_mode() const override { return base_state.is_dark_mode(); }
 	virtual Color get_accent_color() const override { return base_state.get_accent_color(); }
 	virtual Color get_base_color() const override { return base_state.get_base_color(); }
-	virtual void set_system_theme_change_callback(const Callable &p_callable) override { base_state.set_system_theme_change_callback(p_callable); }
 
 	virtual void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override { base_state.mouse_set_mode(p_mode, this, &_mouse_apply_thunk); }
 	virtual DisplayServerEnums::MouseMode mouse_get_mode() const override { return base_state.mouse_get_mode(); }
@@ -1413,8 +1237,8 @@ public:
 	virtual Key keyboard_get_label_from_physical(Key p_keycode) const override { return base_state.keyboard_get_label_from_physical(p_keycode); }
 	virtual void show_emoji_and_symbol_picker() const override { base_state.show_emoji_and_symbol_picker(); }
 
-	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(_rd_ptr(), has_window(p_window), p_window, this, &_get_edr_thunk); }
-	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), _rd_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
+	virtual bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_supported(has_window(p_window), p_window, this, &_get_edr_thunk); }
+	virtual void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); MacOSDisplayBaseState::window_request_hdr_output(_rc_ptr(), ok, p_window, p_enable, ok ? &_get_hdr_output(p_window) : nullptr, this, &_get_edr_thunk, &_send_event_thunk); }
 	virtual bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ bool ok = has_window(p_window); return MacOSDisplayBaseState::window_is_hdr_output_requested(ok, ok ? &_get_hdr_output(p_window) : nullptr); }
 	virtual bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { _THREAD_SAFE_METHOD_ return MacOSDisplayBaseState::window_is_hdr_output_enabled(_rc_ptr(), has_window(p_window), p_window); }
 	virtual void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { MacOSDisplayBaseState::window_set_hdr_output_reference_luminance(p_reference_luminance); }
@@ -1432,46 +1256,13 @@ public:
 	~DisplayServerMacOSEmbedded();
 };
 
-
-class DisplayServerMacOSEmbedded;
-
 namespace EmbeddedDebugger
 {
-
-#ifdef DEBUG_ENABLED
-	typedef Error (*ParseMessageFunc)(const Array& p_args);
-
-	using Data = Pair<DisplayServerMacOSEmbedded*, HashMap<String, ParseMessageFunc>>;
-
-	inline Data* data = nullptr;
-
-	void _init_parse_message_handlers();
-
-	Error _msg_window_size(const Array& p_args);
-	Error _msg_mouse_set_mode(const Array& p_args);
-	Error _msg_event(const Array& p_args);
-	Error _msg_win_event(const Array& p_args);
-	Error _msg_notification(const Array& p_args);
-	Error _msg_ime_update(const Array& p_args);
-	Error _msg_ds_state(const Array& p_args);
-#endif
-
-
 	void initialize(DisplayServerMacOSEmbedded* p_ds);
 	void deinitialize();
-
-#ifdef DEBUG_ENABLED
-	Error parse_message(
-		void* p_user, const String& p_msg, const Array& p_args, bool& r_captured);
-#endif
 } // namespace EmbeddedDebugger
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
-
-
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
-#import <CoreVideo/CoreVideo.h>
 
 GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wdeprecated-declarations") // OpenGL is deprecated in macOS 10.14.
 
@@ -1548,7 +1339,7 @@ public:
 	~GLManagerEmbedded();
 };
 
-GODOT_CLANG_WARNING_PUSH
+GODOT_CLANG_WARNING_POP
 
 #endif // MACOS_ENABLED && GLES3_ENABLED
 
@@ -1570,17 +1361,11 @@ namespace KeyMappingMacOS
 	unsigned int keycode_get_native_mask(Key p_keycode);
 } // namespace KeyMappingMacOS
 
-
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
-
 class NativeMenuMacOS : public NativeMenuDriver {
 
 	struct MenuData {
 		NSMenu *menu = nullptr;
 
-		Callable open_cb;
-		Callable close_cb;
 		bool is_open = false;
 		bool is_system = false;
 	};
@@ -1614,7 +1399,6 @@ public:
 	void _menu_need_update(NSMenu *p_menu);
 	void _menu_open(NSMenu *p_menu);
 	void _menu_close(NSMenu *p_menu);
-	void _menu_close_cb(const RID &p_rid);
 
 	virtual bool has_feature(Feature p_feature) const override;
 
@@ -1634,35 +1418,20 @@ public:
 	virtual void popup(const RID &p_rid, const Vector2i &p_position) override;
 
 	virtual void set_interface_direction(const RID &p_rid, bool p_is_rtl) override;
-	virtual void set_popup_open_callback(const RID &p_rid, const Callable &p_callback) override;
-	virtual Callable get_popup_open_callback(const RID &p_rid) const override;
-	virtual void set_popup_close_callback(const RID &p_rid, const Callable &p_callback) override;
-	virtual Callable get_popup_close_callback(const RID &p_rid) const override;
 	virtual void set_minimum_width(const RID &p_rid, float p_width) override;
 	virtual float get_minimum_width(const RID &p_rid) const override;
 
 	virtual bool is_opened(const RID &p_rid) const override;
 
-	virtual int add_submenu_item(const RID &p_rid, const String &p_label, const RID &p_submenu_rid, const Variant &p_tag = Variant(), int p_index = -1) override;
-	virtual int add_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_radio_check_item(const RID &p_rid, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_icon_radio_check_item(const RID &p_rid, const Ref<Texture2D> &p_icon, const String &p_label, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
-	virtual int add_multistate_item(const RID &p_rid, const String &p_label, int p_max_states, int p_default_state, const Callable &p_callback = Callable(), const Callable &p_key_callback = Callable(), const Variant &p_tag = Variant(), Key p_accel = Key::NONE, int p_index = -1) override;
 	virtual int add_separator(const RID &p_rid, int p_index = -1) override;
 
 	virtual int find_item_index_with_text(const RID &p_rid, const String &p_text) const override;
-	virtual int find_item_index_with_tag(const RID &p_rid, const Variant &p_tag) const override;
+	virtual int find_item_index_with_submenu(const RID &p_rid, const RID &p_submenu_rid) const override;
 
 	virtual bool is_item_checked(const RID &p_rid, int p_idx) const override;
 	virtual bool is_item_indeterminate(const RID &p_rid, int p_idx) const override;
 	virtual bool is_item_checkable(const RID &p_rid, int p_idx) const override;
 	virtual bool is_item_radio_checkable(const RID &p_rid, int p_idx) const override;
-	virtual Callable get_item_callback(const RID &p_rid, int p_idx) const override;
-	virtual Callable get_item_key_callback(const RID &p_rid, int p_idx) const override;
-	virtual Variant get_item_tag(const RID &p_rid, int p_idx) const override;
 	virtual String get_item_text(const RID &p_rid, int p_idx) const override;
 	virtual RID get_item_submenu(const RID &p_rid, int p_idx) const override;
 	virtual Key get_item_accelerator(const RID &p_rid, int p_idx) const override;
@@ -1675,13 +1444,9 @@ public:
 	virtual int get_item_indentation_level(const RID &p_rid, int p_idx) const override;
 
 	virtual void set_item_checked(const RID &p_rid, int p_idx, bool p_checked) override;
-	virtual void set_item_indeterminate(const RID &p_rid, int p_idx, bool p_cindeterminate) override;
+	virtual void set_item_indeterminate(const RID &p_rid, int p_idx, bool p_indeterminate) override;
 	virtual void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
 	virtual void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_callback(const RID &p_rid, int p_idx, const Callable &p_callback) override;
-	virtual void set_item_key_callback(const RID &p_rid, int p_idx, const Callable &p_key_callback) override;
-	virtual void set_item_hover_callbacks(const RID &p_rid, int p_idx, const Callable &p_callback) override;
-	virtual void set_item_tag(const RID &p_rid, int p_idx, const Variant &p_tag) override;
 	virtual void set_item_text(const RID &p_rid, int p_idx, const String &p_text) override;
 	virtual void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid) override;
 	virtual void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode) override;
@@ -1704,19 +1469,12 @@ public:
 	~NativeMenuMacOS();
 };
 
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-
 @interface GodotMenuDelegate : NSObject <NSMenuDelegate> {
 }
 
 - (void)doNothing:(id)sender;
 
 @end
-
-
-#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 
 #define MENU_TAG_START 0x00004447
 #define MENU_TAG_END 0xFFFF4447
@@ -1729,10 +1487,6 @@ enum GlobalMenuCheckType {
 
 @interface GodotMenuItem : NSObject {
 @public
-	Callable callback;
-	Callable key_callback;
-	Callable hover_callback;
-	Variant meta;
 	Key accel;
 	GlobalMenuCheckType checkable_type;
 	bool checked;

@@ -184,9 +184,6 @@ Error AudioDriverCoreAudio::init() {
 	result = AudioUnitInitialize(audio_unit);
 	ERR_FAIL_COND_V(result != noErr, FAILED);
 
-	if (GLOBAL_GET("audio/driver/enable_input")) {
-		return init_input_device();
-	}
 	return OK;
 }
 
@@ -820,12 +817,8 @@ void *Thread::thread_callback(void *p_data) {
 	// Set the caller ID for this thread
 	caller_id = thread_data->second;
 
-	ScriptServer::thread_enter(); // Scripts may need to attach a stack.
-
 	// Call the actual callback
 	thread_data->first.first(thread_data->first.second);
-
-	ScriptServer::thread_exit();
 
 	// Clean up
 	memdelete(thread_data);
@@ -938,7 +931,9 @@ Thread::~Thread() {
 
 #include "servers/display/display_server.hh"
 
+#define BitMap AppleQuickDrawBitMap
 #import <AVFoundation/AVFoundation.h>
+#undef BitMap
 #ifdef IOS_ENABLED
 #import <UIKit/UIKit.h>
 #endif
@@ -994,12 +989,12 @@ Thread::~Thread() {
 		input = [[AVCaptureDeviceInput alloc] initWithDevice:p_device error:&error];
 
 		if (!input) {
-			print_line("Couldn't get input device for camera");
+			__print_line("Couldn't get input device for camera");
 			[self commitConfiguration];
 			return nil;
 		}
 		if (![self canAddInput:input]) {
-			print_line("Couldn't add input to capture session");
+			__print_line("Couldn't add input to capture session");
 			input = nullptr;
 			[self commitConfiguration];
 			return nil;
@@ -1008,14 +1003,14 @@ Thread::~Thread() {
 
 		output = [AVCaptureVideoDataOutput new];
 		if (!output) {
-			print_line("Couldn't get output device for camera");
+			__print_line("Couldn't get output device for camera");
 			[self removeInput:input];
 			input = nullptr;
 			[self commitConfiguration];
 			return nil;
 		}
 		if (![self canAddOutput:output]) {
-			print_line("Couldn't add output to capture session");
+			__print_line("Couldn't add output to capture session");
 			[self removeInput:input];
 			input = nullptr;
 			output = nullptr;
@@ -1219,10 +1214,10 @@ static bool apple_camera_feed_activate(CameraFeed *p_feed) {
 								 }];
 		return false;
 	} else if (status == AVAuthorizationStatusDenied) {
-		print_line("Camera permission denied by user.");
+		__print_line("Camera permission denied by user.");
 		return false;
 	} else if (status == AVAuthorizationStatusRestricted) {
-		print_line("Camera access restricted.");
+		__print_line("Camera access restricted.");
 		return false;
 	}
 	return false;

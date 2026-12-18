@@ -59,6 +59,7 @@
 #include "drivers/metal/rendering_metal.hh"
 
 #include <Metal/Metal.hpp>
+#include <atomic>
 #include <os/log.h>
 #include <os/signpost.h>
 #include <simd/simd.h>
@@ -1715,7 +1716,7 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 		int exit_code;
 		Error err = OS::execute("/usr/bin/xcrun", args, &r_pipe, &exit_code, true);
 		if (!r_pipe.is_empty()) {
-			print_line(r_pipe);
+			__print_line(r_pipe);
 		}
 		if (err != OK) {
 			ERR_PRINT(vformat("Metal compiler returned error code: %d", err));
@@ -1737,7 +1738,7 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 		int exit_code;
 		Error err = OS::execute("/usr/bin/xcrun", args, &r_pipe, &exit_code, true);
 		if (!r_pipe.is_empty()) {
-			print_line(r_pipe);
+			__print_line(r_pipe);
 		}
 		if (err != OK) {
 			ERR_PRINT(vformat("metal-dsymutil tool returned error code: %d", err));
@@ -2471,7 +2472,7 @@ Error RenderingDeviceDriverMetal::initialize(uint32_t p_device_index, uint32_t p
 	bool barriers_enabled = OS::get_environment("GODOT_MTL_FORCE_BARRIERS") == "1";
 	if (__builtin_available(macos 26.0, ios 26.0, tvos 26.0, visionos 26.0, *)) {
 		if (barriers_enabled) {
-			print_line("Metal 3: Resource barriers enabled.");
+			__print_line("Metal 3: Resource barriers enabled.");
 			NS::SharedPtr<MTL::ResidencySetDescriptor> rs_desc = NS::TransferPtr(MTL::ResidencySetDescriptor::alloc()->init());
 			rs_desc->setInitialCapacity(250);
 			rs_desc->setLabel(MTLSTR("Main Residency Set"));
@@ -2918,7 +2919,7 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 		}
 
 		if (render.pipeline != rp) {
-			render.dirty.set_flag((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_RASTER));
+			render.dirty |= uint32_t((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_RASTER));
 			// Mark all uniforms as dirty, as variants of a shader pipeline may have a different entry point ABI,
 			// due to setting force_active_argument_buffer_resources = true for spirv_cross::CompilerMSL::Options.
 			// As a result, uniform sets with the same layout will generate redundant binding warnings when
@@ -2929,10 +2930,10 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 			render.mark_uniforms_dirty();
 
 			if (render.pipeline != nullptr && render.pipeline->depth_stencil != rp->depth_stencil) {
-				render.dirty.set_flag(RenderState::DIRTY_DEPTH);
+				render.dirty |= uint32_t(RenderState::DIRTY_DEPTH);
 			}
 			if (rp->raster_blend_enabled) {
-				render.dirty.set_flag(RenderState::DIRTY_BLEND);
+				render.dirty |= uint32_t(RenderState::DIRTY_BLEND);
 			}
 			render.pipeline = rp;
 		}
@@ -2941,7 +2942,7 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 		type = MDCommandBufferStateType::Compute;
 
 		if (compute.pipeline != p) {
-			compute.dirty.set_flag(ComputeState::DIRTY_PIPELINE);
+			compute.dirty |= uint32_t(ComputeState::DIRTY_PIPELINE);
 			binding_cache.clear();
 			compute.mark_uniforms_dirty();
 			compute.pipeline = (MDComputePipeline *)p;
@@ -2952,10 +2953,10 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 void MDCommandBuffer::mark_push_constants_dirty() {
 	switch (type) {
 		case MDCommandBufferStateType::Render:
-			render.dirty.set_flag(RenderState::DirtyFlag::DIRTY_PUSH);
+			render.dirty |= uint32_t(RenderState::DirtyFlag::DIRTY_PUSH);
 			break;
 		case MDCommandBufferStateType::Compute:
-			compute.dirty.set_flag(ComputeState::DirtyFlag::DIRTY_PUSH);
+			compute.dirty |= uint32_t(ComputeState::DirtyFlag::DIRTY_PUSH);
 			break;
 		default:
 			break;
@@ -3019,7 +3020,7 @@ void MDCommandBuffer::clear_color_texture(RDD::TextureID p_texture, RDD::Texture
 
 	NS::SharedPtr<MTL::RenderPassDescriptor> desc = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
 
-	if (p_subresources.aspect.has_flag(RDD::TEXTURE_ASPECT_COLOR_BIT)) {
+	if (((p_subresources.aspect & uint32_t(RDD::TEXTURE_ASPECT_COLOR_BIT)) != 0)) {
 		MTL::RenderPassColorAttachmentDescriptor *caDesc = desc->colorAttachments()->object(0);
 		caDesc->setTexture(src_tex);
 		caDesc->setLoadAction(MTL::LoadActionClear);
@@ -3104,8 +3105,8 @@ void MDCommandBuffer::clear_depth_stencil_texture(RDD::TextureID p_texture, RDD:
 		ERR_FAIL_MSG("invalid: color texture format");
 	}
 
-	bool clear_depth = is_depth_format && p_subresources.aspect.has_flag(RDD::TEXTURE_ASPECT_DEPTH_BIT);
-	bool clear_stencil = is_stencil_format && p_subresources.aspect.has_flag(RDD::TEXTURE_ASPECT_STENCIL_BIT);
+	bool clear_depth = is_depth_format && ((p_subresources.aspect & uint32_t(RDD::TEXTURE_ASPECT_DEPTH_BIT)) != 0);
+	bool clear_stencil = is_stencil_format && ((p_subresources.aspect & uint32_t(RDD::TEXTURE_ASPECT_STENCIL_BIT)) != 0);
 
 	if (clear_depth || clear_stencil) {
 		NS::SharedPtr<MTL::RenderPassDescriptor> desc = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
@@ -3424,7 +3425,7 @@ void MDCommandBuffer::render_bind_uniform_sets(VectorView<RDD::UniformSetID> p_u
 
 		uint32_t index = p_first_set_index + i;
 		if (render.uniform_sets[index] != set || layout.get_count(index) > 0) {
-			render.dirty.set_flag(RenderState::DIRTY_UNIFORMS);
+			render.dirty |= uint32_t(RenderState::DIRTY_UNIFORMS);
 			render.uniform_set_mask |= 1ULL << index;
 			render.uniform_sets[index] = set;
 		}
@@ -3457,14 +3458,14 @@ void MDCommandBuffer::render_clear_attachments(VectorView<RDD::AttachmentClear> 
 	for (uint32_t i = 0; i < p_attachment_clears.size(); i++) {
 		const RDD::AttachmentClear &attClear = p_attachment_clears[i];
 		uint32_t attachment_index;
-		if (attClear.aspect.has_flag(RDD::TEXTURE_ASPECT_COLOR_BIT)) {
+		if (((attClear.aspect & uint32_t(RDD::TEXTURE_ASPECT_COLOR_BIT)) != 0)) {
 			attachment_index = attClear.color_attachment;
 		} else {
 			attachment_index = subpass.depth_stencil_reference.attachment;
 		}
 
 		const MDAttachment &mda = render.pass->attachments[attachment_index];
-		if (attClear.aspect.has_flag(RDD::TEXTURE_ASPECT_COLOR_BIT)) {
+		if (((attClear.aspect & uint32_t(RDD::TEXTURE_ASPECT_COLOR_BIT)) != 0)) {
 			key.set_color_format(attachment_index, mda.format);
 			clear_colors[attachment_index] = {
 				attClear.value.color.r,
@@ -3474,12 +3475,12 @@ void MDCommandBuffer::render_clear_attachments(VectorView<RDD::AttachmentClear> 
 			};
 		}
 
-		if (attClear.aspect.has_flag(RDD::TEXTURE_ASPECT_DEPTH_BIT)) {
+		if (((attClear.aspect & uint32_t(RDD::TEXTURE_ASPECT_DEPTH_BIT)) != 0)) {
 			key.set_depth_format(mda.format);
 			depth_value = attClear.value.depth;
 		}
 
-		if (attClear.aspect.has_flag(RDD::TEXTURE_ASPECT_STENCIL_BIT)) {
+		if (((attClear.aspect & uint32_t(RDD::TEXTURE_ASPECT_STENCIL_BIT)) != 0)) {
 			key.set_stencil_format(mda.format);
 			stencil_value = attClear.value.stencil;
 		}
@@ -3514,7 +3515,7 @@ void MDCommandBuffer::render_clear_attachments(VectorView<RDD::AttachmentClear> 
 	enc->drawPrimitives(MTL::PrimitiveTypeTriangle, (NS::UInteger)0, vertex_count);
 	enc->popDebugGroup();
 
-	render.dirty.set_flag((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_DEPTH | RenderState::DIRTY_RASTER));
+	render.dirty |= uint32_t((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_DEPTH | RenderState::DIRTY_RASTER));
 	binding_cache.clear();
 	render.mark_uniforms_dirty({ 0 }); // Mark index 0 dirty, if there is already a binding for index 0.
 	render.mark_viewport_dirty();
@@ -3526,7 +3527,7 @@ void MDCommandBuffer::render_clear_attachments(VectorView<RDD::AttachmentClear> 
 void MDCommandBuffer::_render_set_dirty_state() {
 	_render_bind_uniform_sets();
 
-	if (render.dirty.has_flag(RenderState::DIRTY_PUSH)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_PUSH)) != 0)) {
 		if (push_constant_binding != UINT32_MAX) {
 			render.encoder->setVertexBytes(push_constant_data, push_constant_data_len, push_constant_binding);
 			render.encoder->setFragmentBytes(push_constant_data, push_constant_data_len, push_constant_binding);
@@ -3540,23 +3541,23 @@ void MDCommandBuffer::_render_set_dirty_state() {
 		render.encoder->setFragmentBytes(view_range, sizeof(view_range), VIEW_MASK_BUFFER_INDEX);
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_PIPELINE)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_PIPELINE)) != 0)) {
 		render.encoder->setRenderPipelineState(render.pipeline->state.get());
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_VIEWPORT)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_VIEWPORT)) != 0)) {
 		render.encoder->setViewports(reinterpret_cast<const MTL::Viewport *>(render.viewports.ptr()), render.viewports.size());
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_DEPTH)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_DEPTH)) != 0)) {
 		render.encoder->setDepthStencilState(render.pipeline->depth_stencil.get());
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_RASTER)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_RASTER)) != 0)) {
 		render.pipeline->apply_raster_state(render.encoder.get());
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_SCISSOR) && !render.scissors.is_empty()) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_SCISSOR)) != 0) && !render.scissors.is_empty()) {
 		size_t len = render.scissors.size();
 		MTL::ScissorRect *rects = ALLOCA_ARRAY(MTL::ScissorRect, len);
 		for (size_t i = 0; i < len; i++) {
@@ -3565,11 +3566,11 @@ void MDCommandBuffer::_render_set_dirty_state() {
 		render.encoder->setScissorRects(rects, len);
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_BLEND) && render.blend_constants.has_value()) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_BLEND)) != 0) && render.blend_constants.has_value()) {
 		render.encoder->setBlendColor(render.blend_constants->r, render.blend_constants->g, render.blend_constants->b, render.blend_constants->a);
 	}
 
-	if (render.dirty.has_flag(RenderState::DIRTY_VERTEX)) {
+	if (((render.dirty & uint32_t(RenderState::DIRTY_VERTEX)) != 0)) {
 		uint32_t p_binding_count = render.vertex_buffers.size();
 		if (p_binding_count > 0) {
 			uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(p_binding_count - 1);
@@ -3581,7 +3582,7 @@ void MDCommandBuffer::_render_set_dirty_state() {
 		render.resource_tracker.encode(render.encoder.get());
 	}
 
-	render.dirty.clear();
+	render.dirty = RenderState::DIRTY_NONE;
 }
 
 void ResourceTracker::merge_from(const ::ResourceUsageMap &p_from) {
@@ -3705,11 +3706,11 @@ void ResourceTracker::reset() {
 
 void MDCommandBuffer::_render_bind_uniform_sets() {
 	DEV_ASSERT(type == MDCommandBufferStateType::Render);
-	if (!render.dirty.has_flag(RenderState::DIRTY_UNIFORMS)) {
+	if (!((render.dirty & uint32_t(RenderState::DIRTY_UNIFORMS)) != 0)) {
 		return;
 	}
 
-	render.dirty.clear_flag(RenderState::DIRTY_UNIFORMS);
+	render.dirty &= ~uint32_t(RenderState::DIRTY_UNIFORMS);
 	uint64_t set_uniforms = render.uniform_set_mask;
 	render.uniform_set_mask = 0;
 
@@ -3863,7 +3864,7 @@ void MDCommandBuffer::render_next_subpass() {
 			_render_clear_render_area();
 		}
 		// With a new encoder, all state is dirty.
-		render.dirty.set_flag(RenderState::DIRTY_ALL);
+		render.dirty |= uint32_t(RenderState::DIRTY_ALL);
 	}
 }
 
@@ -3926,9 +3927,9 @@ void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const
 		} else {
 			render.encoder->setVertexBuffers(render.vertex_buffers.ptr(), render.vertex_offsets.ptr(), NS::Range(first, p_binding_count));
 		}
-		render.dirty.clear_flag(RenderState::DIRTY_VERTEX);
+		render.dirty &= ~uint32_t(RenderState::DIRTY_VERTEX);
 	} else {
-		render.dirty.set_flag(RenderState::DIRTY_VERTEX);
+		render.dirty |= uint32_t(RenderState::DIRTY_VERTEX);
 	}
 }
 
@@ -4066,7 +4067,7 @@ void MDCommandBuffer::ComputeState::end_encoding() {
 #pragma mark - Compute
 
 void MDCommandBuffer::_compute_set_dirty_state() {
-	if (compute.dirty.has_flag(ComputeState::DIRTY_PIPELINE)) {
+	if (((compute.dirty & uint32_t(ComputeState::DIRTY_PIPELINE)) != 0)) {
 		compute.encoder = NS::RetainPtr(command_buffer()->computeCommandEncoder(MTL::DispatchTypeConcurrent));
 		_encode_barrier(compute.encoder.get());
 		compute.encoder->setComputePipelineState(compute.pipeline->state.get());
@@ -4074,7 +4075,7 @@ void MDCommandBuffer::_compute_set_dirty_state() {
 
 	_compute_bind_uniform_sets();
 
-	if (compute.dirty.has_flag(ComputeState::DIRTY_PUSH)) {
+	if (((compute.dirty & uint32_t(ComputeState::DIRTY_PUSH)) != 0)) {
 		if (push_constant_binding != UINT32_MAX) {
 			compute.encoder->setBytes(push_constant_data, push_constant_data_len, push_constant_binding);
 		}
@@ -4084,16 +4085,16 @@ void MDCommandBuffer::_compute_set_dirty_state() {
 		compute.resource_tracker.encode(compute.encoder.get());
 	}
 
-	compute.dirty.clear();
+	compute.dirty = ComputeState::DIRTY_NONE;
 }
 
 void MDCommandBuffer::_compute_bind_uniform_sets() {
 	DEV_ASSERT(type == MDCommandBufferStateType::Compute);
-	if (!compute.dirty.has_flag(ComputeState::DIRTY_UNIFORMS)) {
+	if (!((compute.dirty & uint32_t(ComputeState::DIRTY_UNIFORMS)) != 0)) {
 		return;
 	}
 
-	compute.dirty.clear_flag(ComputeState::DIRTY_UNIFORMS);
+	compute.dirty &= ~uint32_t(ComputeState::DIRTY_UNIFORMS);
 	uint64_t set_uniforms = compute.uniform_set_mask;
 	compute.uniform_set_mask = 0;
 
@@ -4158,7 +4159,7 @@ void MDCommandBuffer::compute_bind_uniform_sets(VectorView<RDD::UniformSetID> p_
 
 		uint32_t index = p_first_set_index + i;
 		if (compute.uniform_sets[index] != set || layout.get_count(index) > 0) {
-			compute.dirty.set_flag(ComputeState::DIRTY_UNIFORMS);
+			compute.dirty |= uint32_t(ComputeState::DIRTY_UNIFORMS);
 			compute.uniform_set_mask |= 1ULL << index;
 			compute.uniform_sets[index] = set;
 		}
@@ -4497,9 +4498,11 @@ GODOT_CLANG_WARNING_POP
 
 #ifdef METAL_ENABLED
 
+#include "MetalFX/MetalFX.hpp"
+
 /* MetalFX Spatial Scaler */
 
-void SpatialUpscaler::_metalfx_callback(
+void RendererRD::SpatialUpscaler::_metalfx_callback(
 	RDD* p_driver, RDD::CommandBufferID p_command_buffer, MetalFXCallbackArgs* p_userdata)
 {
 	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
@@ -4519,11 +4522,11 @@ void SpatialUpscaler::_metalfx_callback(
 	_free_metalfx_callback_args(&p_userdata);
 }
 
-MFXSpatialContext* SpatialUpscaler::create_context(CreateParams p_params) const
+RendererRD::MFXSpatialContext* RendererRD::SpatialUpscaler::create_context(CreateParams p_params) const
 {
 	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_SPATIAL));
 
-	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	::RenderingDeviceDriverMetal* rdd = (::RenderingDeviceDriverMetal*)RD::get_device_driver();
 	PixelFormats& pf = rdd->get_pixel_formats();
 	MTL::Device* dev = rdd->get_device();
 
@@ -4548,14 +4551,14 @@ MFXSpatialContext* SpatialUpscaler::create_context(CreateParams p_params) const
 
 
 
-MFXTemporalEffect::MFXTemporalEffect() {}
-MFXTemporalEffect::~MFXTemporalEffect() {}
+RendererRD::MFXTemporalEffect::MFXTemporalEffect() {}
+RendererRD::MFXTemporalEffect::~MFXTemporalEffect() {}
 
-MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) const
+RendererRD::MFXTemporalContext* RendererRD::MFXTemporalEffect::create_context(CreateParams p_params) const
 {
 	DEV_ASSERT(RD::has_feature(RD::SUPPORTS_METALFX_TEMPORAL));
 
-	RenderingDeviceDriverMetal* rdd = (RenderingDeviceDriverMetal*)RD::get_device_driver();
+	::RenderingDeviceDriverMetal* rdd = (::RenderingDeviceDriverMetal*)RD::get_device_driver();
 	PixelFormats& pf = rdd->get_pixel_formats();
 	MTL::Device* dev = rdd->get_device();
 
@@ -4582,7 +4585,7 @@ MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) con
 	return scaler;
 }
 
-void MFXTemporalEffect::process(
+void RendererRD::MFXTemporalEffect::process(
 	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
 {
 	CallbackArgs* userdata = args_allocator.alloc(this, p_ctx,
@@ -4605,7 +4608,7 @@ void MFXTemporalEffect::process(
 		VectorView<RD::CallbackResource>(res, 3));
 }
 
-void MFXTemporalEffect::callback(
+void RendererRD::MFXTemporalEffect::callback(
 	RDD* p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs* p_userdata)
 {
 	MDCommandBufferBase* obj = (MDCommandBufferBase*)(p_command_buffer.id);
