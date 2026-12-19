@@ -128,20 +128,20 @@ void RendererRD::LightStorage::_light_initialize(RID p_light, RSE::LightType p_t
 	light.param[RSE::LIGHT_PARAM_INDIRECT_ENERGY] = 1.0;
 	light.param[RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SPECULAR] = 0.5;
-	light.param[RSE::LIGHT_PARAM_RANGE] = 1.0;
+	light.param[RSE::LIGHT_PARAM_RANGE] = 5.0;
 	light.param[RSE::LIGHT_PARAM_SIZE] = 0.0;
 	light.param[RSE::LIGHT_PARAM_ATTENUATION] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SPOT_ANGLE] = 45;
 	light.param[RSE::LIGHT_PARAM_SPOT_ATTENUATION] = 1.0;
-	light.param[RSE::LIGHT_PARAM_SHADOW_MAX_DISTANCE] = 0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_MAX_DISTANCE] = 100.0;
 	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET] = 0.1;
-	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_2_OFFSET] = 0.3;
-	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_3_OFFSET] = 0.6;
+	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_2_OFFSET] = 0.2;
+	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_3_OFFSET] = 0.5;
 	light.param[RSE::LIGHT_PARAM_SHADOW_FADE_START] = 0.8;
-	light.param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] = 1.0;
-	light.param[RSE::LIGHT_PARAM_SHADOW_BIAS] = 0.02;
+	light.param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] = 2.0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_BIAS] = 0.1;
 	light.param[RSE::LIGHT_PARAM_SHADOW_OPACITY] = 1.0;
-	light.param[RSE::LIGHT_PARAM_SHADOW_BLUR] = 0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_BLUR] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SHADOW_PANCAKE_SIZE] = 20.0;
 	light.param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS] = 0.05;
 	light.param[RSE::LIGHT_PARAM_INTENSITY] = p_type == RSE::LIGHT_DIRECTIONAL ? 100000.0 : 1000.0;
@@ -877,11 +877,13 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 				light_data.blend_splits = (smode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) &&
 										  light->directional_blend_splits;
 				for (int j = 0; j < 4; j++) {
-					Rect2 atlas_rect = tuple_get<7>(light_instance->shadow_transform[j]);
+					const int split_idx = MIN(limit, j);
+					Rect2 atlas_rect = tuple_get<7>(light_instance->shadow_transform[split_idx]);
 					Projection correction;
 					correction.set_depth_correction(false, true, false);
-					Projection matrix = correction * tuple_get<0>(light_instance->shadow_transform[j]);
-					float split = tuple_get<3>(light_instance->shadow_transform[MIN(limit, j)]);
+					Projection matrix =
+						correction * tuple_get<0>(light_instance->shadow_transform[split_idx]);
+					float split = tuple_get<3>(light_instance->shadow_transform[split_idx]);
 
 					Projection bias;
 					bias.set_light_bias();
@@ -889,27 +891,28 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 					rectm.set_light_atlas_rect(atlas_rect);
 
 					Transform3D modelview =
-						(inverse_transform * tuple_get<1>(light_instance->shadow_transform[j]))
+						(inverse_transform * tuple_get<1>(light_instance->shadow_transform[split_idx]))
 							.inverse();
 
 					Projection shadow_mtx = rectm * bias * matrix * modelview;
 					light_data.shadow_split_offsets[j] = split;
-					float bias_scale = tuple_get<4>(light_instance->shadow_transform[j]) *
-									   light_data.soft_shadow_scale;
+					float bias_scale = tuple_get<4>(light_instance->shadow_transform[split_idx]) *
+									   MAX(1.0f, light_data.soft_shadow_scale);
 					light_data.shadow_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_BIAS] / 100.0 * bias_scale;
 					light_data.shadow_normal_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] *
-						tuple_get<5>(light_instance->shadow_transform[j]);
+						tuple_get<5>(light_instance->shadow_transform[split_idx]);
 					light_data.shadow_transmittance_bias[j] =
 						light->param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS] / 100.0 * bias_scale;
-					light_data.shadow_z_range[j] = tuple_get<2>(light_instance->shadow_transform[j]);
+					light_data.shadow_z_range[j] =
+						tuple_get<2>(light_instance->shadow_transform[split_idx]);
 					light_data.shadow_range_begin[j] =
-						tuple_get<6>(light_instance->shadow_transform[j]);
+						tuple_get<6>(light_instance->shadow_transform[split_idx]);
 					RendererRD::MaterialStorage::store_camera(
 						shadow_mtx, light_data.shadow_matrices[j]);
 
-					Vector2 uv_scale = tuple_get<8>(light_instance->shadow_transform[j]);
+					Vector2 uv_scale = tuple_get<8>(light_instance->shadow_transform[split_idx]);
 					uv_scale *= atlas_rect.size; // adapt to atlas size
 					switch (j) {
 					case 0: {
@@ -1349,7 +1352,7 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 						RendererSceneRenderRD::shadows_quality_radius_get(); // Only use quality
 																			 // radius for PCF
 				}
-				light_data.shadow_bias *= light_data.soft_shadow_scale;
+				light_data.shadow_bias *= MAX(1.0f, light_data.soft_shadow_scale);
 			}
 		}
 		else {
@@ -3140,7 +3143,7 @@ int RendererRD::LightStorage::get_directional_light_shadow_size(RID p_light_inst
 		break;
 	}
 
-	return MAX(r.size.width, r.size.height);
+	return MIN(r.size.width, r.size.height);
 }
 
 RendererRD::LightStorage::ShadowCubemap* RendererRD::LightStorage::_get_shadow_cubemap(int p_size)
@@ -3227,7 +3230,19 @@ void RendererRD::LightStorage::finalize()
 	shadow_cubemaps.clear();
 }
 
-bool RendererRD::LightStorage::has_directional_shadows(unsigned int p_index) { return false; }
+bool RendererRD::LightStorage::has_directional_shadows(unsigned int p_directional_light_count)
+{
+	if (!directional_lights) {
+		return false;
+	}
+	const unsigned int count = MIN(p_directional_light_count, max_directional_lights);
+	for (unsigned int i = 0; i < count; i++) {
+		if (directional_lights[i].shadow_opacity > 0.001f) {
+			return true;
+		}
+	}
+	return false;
+}
 
 
 // ---------------------------------------------------------------------------

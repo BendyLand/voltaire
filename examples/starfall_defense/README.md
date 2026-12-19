@@ -11,9 +11,10 @@ A playable arcade defense game showcasing Voltaire's native C++ gameplay hooks, 
   - `laser.vscript`: Drives upward plasma bolts (`velocity 0 -720`, `lifetime 1.1` -> automatic `queue_free()`).
   - `drone.vscript`: Drives an autonomous shield-patrol drone (`velocity 240 0`, `bounce_bounds`, `rotate 180`).
   - Inline spark scripts (`set_script_source`): Drives explosion debris with gravity, spin, and short lifetimes.
-- **2D & 3D Physics**:
-  - 2D `PhysicsBody2D` static arena walls + gravity-driven rigid-body meteors + `PhysicsDirectSpaceState2D::intersect_point` laser/drone hit detection.
-  - Concurrent 3D Jolt `PhysicsBody3D` orbital beacon sphere boosted upward each time a meteor is destroyed.
+- **2D & 3D Primitives, Physics, Audio & Save Storage**:
+  - Single-header `vltr_body2d_create_box` / `vltr_body2d_create_circle` arena walls & rigid meteors + `vltr_physics2d_overlap_circle` / `vltr_physics2d_raycast` hit & hazard queries.
+  - Concurrent 3D Jolt `vltr_body3d_create_sphere` orbital beacon boosted live via `vltr_body3d_get_velocity` / `vltr_body3d_set_velocity` each time a meteor is destroyed.
+  - Vector polygon asteroid & thruster rendering, `vltr_draw_arc` shield rings, `vltr_draw_text_outlined` HUD, procedural `vltr_audio_play_tone` SFX, and persistent `user://starfall_highscore.txt` storage via `vltr_storage_read_text` / `vltr_storage_write_text`.
 
 ## Building & Running
 

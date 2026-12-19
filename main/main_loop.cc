@@ -4149,6 +4149,21 @@ bool Main::iteration()
 
 	const uint64_t ticks_elapsed = ticks - last_ticks;
 
+	static bool physics_refresh_checked = false;
+	if (!physics_refresh_checked && fixed_fps == -1 && !SceneTree::is_editor_preview() &&
+		Engine::get_user_physics_ticks_per_second() == 60 &&
+		DisplayServer::is_initialized() && DisplayServer::window_can_draw()) {
+		physics_refresh_checked = true;
+		const float screen_hz =
+			DisplayServer::screen_get_refresh_rate(DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+		if (screen_hz > 60.5f && screen_hz <= 360.0f) {
+			const int target_ips = CLAMP((int)Math::round(screen_hz), 60, 240);
+			if (target_ips > 60) {
+				Engine::set_physics_ticks_per_second(target_ips);
+			}
+		}
+	}
+
 	const int physics_ticks_per_second = Engine::get_user_physics_ticks_per_second();
 	const double physics_step = 1.0 / physics_ticks_per_second;
 

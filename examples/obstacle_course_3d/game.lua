@@ -85,6 +85,9 @@ function physics_process(dt)
             if not PlatformMotion.player_riding then
                 PlatformMotion.player_riding = true
                 plat:set_material(0.24, 0.56, 0.72, 0.42, 0.16, 0.04, 0.16, 0.24, 1.0)
+                if not vltr.is_editor_preview() then
+                    vltr.play_tone("sine", 420, 620, 0.08, 0.16)
+                end
             end
         elseif PlatformMotion.player_riding then
             PlatformMotion.player_riding = false

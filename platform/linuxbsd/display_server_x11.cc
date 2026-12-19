@@ -1198,7 +1198,6 @@ int DisplayServerX11::get_screen_count() const
 	_THREAD_SAFE_METHOD_
 	int count = 0;
 
-#if defined(XRANDR_ENABLED)
 	if (xrandr_ext_ok && xrr_get_monitors) {
 		int monitors_count = 0;
 		xrr_monitor_info* monitors = xrr_get_monitors(x11_display,
@@ -1208,10 +1207,8 @@ int DisplayServerX11::get_screen_count() const
 			xrr_free_monitors(monitors);
 		}
 	}
-#endif
 
-#if defined(XINERAMA_ENABLED)
-	if (count == 0 && xinerama_ext_ok && XineramaQueryExtension_dylibloader_wrapper_xinerama) {
+	if (count == 0 && xinerama_ext_ok) {
 		int event_base = 0;
 		int error_base = 0;
 		if (XineramaQueryExtension(x11_display, &event_base, &error_base)) {
@@ -1221,7 +1218,6 @@ int DisplayServerX11::get_screen_count() const
 			}
 		}
 	}
-#endif
 
 	if (count == 0 && x11_display) {
 		count = ScreenCount(x11_display);
@@ -1232,6 +1228,27 @@ int DisplayServerX11::get_screen_count() const
 
 int DisplayServerX11::get_primary_screen() const
 {
+	_THREAD_SAFE_METHOD_
+
+	if (xrandr_ext_ok && xrr_get_monitors) {
+		int count = 0;
+		xrr_monitor_info* monitors = xrr_get_monitors(x11_display,
+			RootWindow(x11_display, DefaultScreen(x11_display)), True, &count);
+		if (monitors) {
+			int primary_idx = 0;
+			for (int i = 0; i < count; i++) {
+				if (monitors[i].primary) {
+					primary_idx = i;
+					break;
+				}
+			}
+			xrr_free_monitors(monitors);
+			if (count > 0) {
+				return primary_idx;
+			}
+		}
+	}
+
 	int event_base, error_base;
 	if (xinerama_ext_ok && XineramaQueryExtension(x11_display, &event_base, &error_base)) {
 		return 0;
@@ -1289,10 +1306,26 @@ Rect2i DisplayServerX11::_screen_get_rect(int p_screen) const
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Rect2i());
 
-	// Using Xinerama Extension.
 	bool found = false;
+	if (xrandr_ext_ok && xrr_get_monitors) {
+		int count = 0;
+		xrr_monitor_info* monitors = xrr_get_monitors(x11_display,
+			RootWindow(x11_display, DefaultScreen(x11_display)), True, &count);
+		if (monitors) {
+			if (p_screen < count) {
+				rect.position.x = monitors[p_screen].x;
+				rect.position.y = monitors[p_screen].y;
+				rect.size.width = monitors[p_screen].width;
+				rect.size.height = monitors[p_screen].height;
+				found = true;
+			}
+			xrr_free_monitors(monitors);
+		}
+	}
+
+	// Fallback to Xinerama Extension.
 	int event_base, error_base;
-	if (xinerama_ext_ok && XineramaQueryExtension(x11_display, &event_base, &error_base)) {
+	if (!found && xinerama_ext_ok && XineramaQueryExtension(x11_display, &event_base, &error_base)) {
 		int count;
 		XineramaScreenInfo* xsi = XineramaQueryScreens(x11_display, &count);
 		if (xsi) {
@@ -1734,14 +1767,17 @@ int DisplayServerX11::screen_get_dpi(int p_screen) const
 		int count = 0;
 		if (xrr_get_monitors) {
 			xrr_monitor_info* monitors = xrr_get_monitors(
-				x11_display, windows[DisplayServerEnums::MAIN_WINDOW_ID].x11_window, true, &count);
-			if (p_screen < count) {
-				double xdpi = sc.width / (double)monitors[p_screen].mwidth * 25.4;
-				double ydpi = sc.height / (double)monitors[p_screen].mheight * 25.4;
+				x11_display, RootWindow(x11_display, DefaultScreen(x11_display)), True, &count);
+			if (monitors) {
+				if (p_screen < count && monitors[p_screen].mwidth > 0 &&
+					monitors[p_screen].mheight > 0) {
+					double xdpi = sc.width / (double)monitors[p_screen].mwidth * 25.4;
+					double ydpi = sc.height / (double)monitors[p_screen].mheight * 25.4;
+					xrr_free_monitors(monitors);
+					return (xdpi + ydpi) / 2;
+				}
 				xrr_free_monitors(monitors);
-				return (xdpi + ydpi) / 2;
 			}
-			xrr_free_monitors(monitors);
 		}
 		else if (p_screen == 0) {
 			XRRScreenSize* sizes = XRRSizes(x11_display, 0, &count);
@@ -1805,7 +1841,7 @@ Color DisplayServerX11::screen_get_pixel(const Point2i& p_position) const
 
 Ref<Image> DisplayServerX11::screen_get_image(int p_screen) const
 {
-	ERR_FAIL_INDEX_V(p_screen, get_screen_count(), Ref<Image>());
+	_THREAD_SAFE_METHOD_
 
 	p_screen = _get_screen_index(p_screen);
 	int screen_count = get_screen_count();
@@ -1820,8 +1856,25 @@ Ref<Image> DisplayServerX11::screen_get_image(int p_screen) const
 	XImage* image = nullptr;
 
 	bool found = false;
+	if (xrandr_ext_ok && xrr_get_monitors) {
+		Rect2i sc_rect = _screen_get_rect(p_screen);
+		if (sc_rect.size.width > 0 && sc_rect.size.height > 0) {
+			Window root = RootWindow(x11_display, DefaultScreen(x11_display));
+			XWindowAttributes root_attrs;
+			XGetWindowAttributes(x11_display, root, &root_attrs);
+			if (sc_rect.position.x >= root_attrs.x &&
+				sc_rect.position.y >= root_attrs.y &&
+				sc_rect.position.x + sc_rect.size.width <= root_attrs.x + root_attrs.width &&
+				sc_rect.position.y + sc_rect.size.height <= root_attrs.y + root_attrs.height) {
+				found = true;
+				image = XGetImage(x11_display, root, sc_rect.position.x, sc_rect.position.y,
+					sc_rect.size.width, sc_rect.size.height, AllPlanes, ZPixmap);
+			}
+		}
+	}
+
 	int event_base, error_base;
-	if (xinerama_ext_ok && XineramaQueryExtension(x11_display, &event_base, &error_base)) {
+	if (!found && xinerama_ext_ok && XineramaQueryExtension(x11_display, &event_base, &error_base)) {
 		int xin_count;
 		XineramaScreenInfo* xsi = XineramaQueryScreens(x11_display, &xin_count);
 		if (xsi) {
@@ -1932,8 +1985,21 @@ float DisplayServerX11::screen_get_refresh_rate(int p_screen) const
 {
 	_THREAD_SAFE_METHOD_
 
-	ERR_FAIL_COND_V_MSG(!xrandr_ext_ok || !xrr_get_monitors, SCREEN_REFRESH_RATE_FALLBACK,
-		"XRandR extension is not available.");
+	if (!xrandr_ext_ok) {
+		return SCREEN_REFRESH_RATE_FALLBACK;
+	}
+	Window root_win = RootWindow(x11_display, DefaultScreen(x11_display));
+	if (!xrr_get_monitors || !xrr_free_monitors) {
+		XRRScreenConfiguration* sc_cfg = XRRGetScreenInfo(x11_display, root_win);
+		if (sc_cfg) {
+			const short rate = XRRConfigCurrentRate(sc_cfg);
+			XRRFreeScreenConfigInfo(sc_cfg);
+			if (rate > 0) {
+				return (float)rate;
+			}
+		}
+		return SCREEN_REFRESH_RATE_FALLBACK;
+	}
 
 	p_screen = _get_screen_index(p_screen);
 	int screen_count = get_screen_count();
@@ -1943,8 +2009,7 @@ float DisplayServerX11::screen_get_refresh_rate(int p_screen) const
 	int target_y;
 	{
 		int count = 0;
-		xrr_monitor_info* monitors = xrr_get_monitors(
-			x11_display, windows[DisplayServerEnums::MAIN_WINDOW_ID].x11_window, true, &count);
+		xrr_monitor_info* monitors = xrr_get_monitors(x11_display, root_win, True, &count);
 		ERR_FAIL_NULL_V(monitors, SCREEN_REFRESH_RATE_FALLBACK);
 		if (count <= p_screen) {
 			xrr_free_monitors(monitors);
@@ -1956,8 +2021,7 @@ float DisplayServerX11::screen_get_refresh_rate(int p_screen) const
 		xrr_free_monitors(monitors);
 	}
 
-	XRRScreenResources* screen_res = XRRGetScreenResourcesCurrent(
-		x11_display, windows[DisplayServerEnums::MAIN_WINDOW_ID].x11_window);
+	XRRScreenResources* screen_res = XRRGetScreenResourcesCurrent(x11_display, root_win);
 	ERR_FAIL_NULL_V(screen_res, SCREEN_REFRESH_RATE_FALLBACK);
 
 	XRRModeInfo* mode_info = nullptr;
@@ -6206,23 +6270,47 @@ DisplayServerX11::DisplayServerX11(const String& p_rendering_driver,
 	}
 #endif
 
-#if defined(XRANDR_ENABLED)
+#ifdef SOWRAP_ENABLED
 	xrandr_ext_ok = (initialize_xrandr(0) == 0);
 #else
-	xrandr_ext_ok = false;
+	xrandr_ext_ok = true;
 #endif
+	if (xrandr_ext_ok) {
+		int xrr_event_base = 0;
+		int xrr_error_base = 0;
+		int xrr_major = 0;
+		int xrr_minor = 0;
+		if (XRRQueryExtension(x11_display, &xrr_event_base, &xrr_error_base) &&
+			XRRQueryVersion(x11_display, &xrr_major, &xrr_minor)) {
+			if (xrr_major > 1 || (xrr_major == 1 && xrr_minor >= 5)) {
+#ifdef SOWRAP_ENABLED
+				xrr_get_monitors = (xrr_get_monitors_t)XRRGetMonitors_dylibloader_wrapper_xrandr;
+				xrr_free_monitors = (xrr_free_monitors_t)XRRFreeMonitors_dylibloader_wrapper_xrandr;
+#else
+				xrr_get_monitors = (xrr_get_monitors_t)&XRRGetMonitors;
+				xrr_free_monitors = (xrr_free_monitors_t)&XRRFreeMonitors;
+#endif
+			}
+		}
+		else {
+			xrandr_ext_ok = false;
+		}
+	}
 
-#if defined(XINERAMA_ENABLED)
+#ifdef SOWRAP_ENABLED
 	xinerama_ext_ok = (initialize_xinerama(0) == 0);
+	xshaped_ext_ok = (initialize_xext(0) == 0);
 #else
-	xinerama_ext_ok = false;
+	xinerama_ext_ok = true;
+	xshaped_ext_ok = true;
 #endif
-
-#if defined(XSHAPE_ENABLED)
-	xshaped_ext_ok = (initialize_xshape(0) == 0);
-#else
-	xshaped_ext_ok = false;
-#endif
+	if (xshaped_ext_ok) {
+		int shape_event_base = 0;
+		int shape_error_base = 0;
+		if (!XShapeQueryExtension(x11_display, &shape_event_base, &shape_error_base)) {
+			xshaped_ext_ok = false;
+		}
+	}
 
 	r_error = OK;
 

@@ -2274,7 +2274,26 @@ bool OS_LinuxBSD::_test_create_rendering_device_and_gl(const String& p_display_d
 
 bool OS_LinuxBSD::_test_create_rendering_device(const String& p_display_driver)
 {
-	return false;
+	bool ok = false;
+#if defined(RD_ENABLED) && defined(VULKAN_ENABLED)
+	RenderingContextDriverVulkan::SurfaceMode sm = RenderingContextDriverVulkan::SURFACE_PLATFORM;
+#ifdef WAYLAND_ENABLED
+	if (p_display_driver == "wayland") {
+		sm = RenderingContextDriverVulkan::SURFACE_WAYLAND;
+	}
+#endif
+	if (p_display_driver == "headless" || p_display_driver == "dummy") {
+		sm = RenderingContextDriverVulkan::SURFACE_NONE;
+	}
+	RenderingContextDriverVulkan* rcd = memnew(RenderingContextDriverVulkan(sm));
+	if (rcd->initialize() == OK && rcd->device_get_count() > 0) {
+		ok = true;
+	}
+	memdelete(rcd);
+#else
+	(void)p_display_driver;
+#endif
+	return ok;
 }
 
 void OS_LinuxBSD::run()

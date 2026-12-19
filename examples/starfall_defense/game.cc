@@ -31,6 +31,7 @@ struct Star
 struct MeteorEntry
 {
 	PhysicsBody2D* body = nullptr;
+	VltrNode handle = VLTR_NULL_NODE;
 	RID rid;
 	float radius = 20.0f;
 	int hp = 1;
@@ -46,12 +47,14 @@ struct GameState
 {
 	Window* root = nullptr;
 	Node2D* world_layer = nullptr;
+	VltrNode world_layer_h = VLTR_NULL_NODE;
 	Node2D* hud_layer = nullptr;
+	VltrNode hud_layer_h = VLTR_NULL_NODE;
 	Node2D* drone = nullptr;
 	DefenderShip* ship = nullptr;
 	Timer* spawn_timer = nullptr;
-	PhysicsBody3D* floor_3d = nullptr;
-	PhysicsBody3D* beacon_3d = nullptr;
+	VltrNode floor_3d_h = VLTR_NULL_NODE;
+	VltrNode beacon_3d_h = VLTR_NULL_NODE;
 	Vector<MeteorEntry> meteors;
 	Star stars[NUM_STARS];
 	uint32_t rng_state = 0xC0FFEE11u;
@@ -61,6 +64,7 @@ struct GameState
 	float drone_prev_vx_sign = 1.0f;
 	float drone_last_x = 576.0f;
 	int score = 0;
+	int best_score = 0;
 	int wave = 1;
 	int combo = 0;
 	int shields = 100;
@@ -181,7 +185,10 @@ static void draw_laser_item(CanvasItem* p_item)
 
 static void draw_drone_item(CanvasItem* p_item)
 {
-	p_item->draw_circle(Point2(), 14.0f, Color(0.25f, 1.0f, 0.68f, 0.25f));
+	float spin = static_cast<float>(g_game.elapsed_time * 3.4);
+	p_item->draw_circle(Point2(), 14.0f, Color(0.25f, 1.0f, 0.68f, 0.20f));
+	p_item->draw_arc(Point2(), 15.5f, spin, spin + Math::PI * 1.25f, 20, Color(0.32f, 1.0f, 0.78f, 0.92f), 2.2f);
+	p_item->draw_arc(Point2(), 15.5f, spin + Math::PI, spin + Math::PI * 1.65f, 12, Color(0.65f, 1.0f, 0.92f, 0.75f), 2.2f);
 	p_item->draw_rect(
 		Rect2(Point2(-10.0f, -4.0f), Size2(20.0f, 8.0f)),
 		Color(0.30f, 0.95f, 0.72f, 1.0f)
@@ -190,6 +197,16 @@ static void draw_drone_item(CanvasItem* p_item)
 		Rect2(Point2(-4.0f, -10.0f), Size2(8.0f, 20.0f)),
 		Color(0.75f, 1.0f, 0.88f, 1.0f)
 	);
+}
+
+static void save_best_score_if_needed()
+{
+	if (g_game.score > g_game.best_score) {
+		g_game.best_score = g_game.score;
+		char buf[32];
+		snprintf(buf, sizeof(buf), "%d", g_game.best_score);
+		vltr_storage_write_text("user://starfall_highscore.txt", buf);
+	}
 }
 
 static void spawn_explosion_sparks(const Point2& p_origin, int p_count)
@@ -237,6 +254,9 @@ static void spawn_laser_bolt(const Point2& p_origin)
 	g_game.world_layer->add_child(bolt);
 	g_game.lasers_fired++;
 	g_game.muzzle_flash = 0.08f;
+	if (!g_game.autoplay && !vltr_is_editor_preview()) {
+		vltr_audio_play_tone(VLTR_WAVE_SAWTOOTH, 820.0f, 240.0f, 0.08f, 0.16f);
+	}
 }
 
 static void spawn_meteor()
@@ -249,18 +269,20 @@ static void spawn_meteor()
 		WALL_THICKNESS + radius + 24.0f,
 		ARENA_W - WALL_THICKNESS - radius - 24.0f
 	);
-	PhysicsBody2D* body = memnew(PhysicsBody2D(PhysicsBody2D::MODE_RIGID));
-	body->set_name("Meteor");
-	body->set_position(Point2(spawn_x, -radius - 10.0f));
-	body->set_gravity_scale(0.16f + 0.03f * static_cast<float>(MIN(g_game.wave, 8)));
-	CollisionShape2D* cs = memnew(CollisionShape2D);
-	Ref<Shape2D> circle = memnew(Shape2D(Shape2D::SHAPE_CIRCLE));
-	circle->set_radius(radius);
-	cs->set_shape(circle);
-	body->add_child(cs);
-	g_game.world_layer->add_child(body);
+	char mname[32];
+	snprintf(mname, sizeof(mname), "Meteor_%d", g_game.meteors_spawned + 1);
+	VltrNode m_handle = vltr_body2d_create_circle(
+		mname, VLTR_BODY_RIGID, spawn_x, -radius - 10.0f, radius, g_game.world_layer_h);
+	vltr_body2d_set_gravity_scale(m_handle, 0.16f + 0.03f * static_cast<float>(MIN(g_game.wave, 8)));
+
+	PhysicsBody2D* body = node_as_physics_body_2d(
+		g_game.world_layer->get_child(g_game.world_layer->get_child_count(false) - 1, false));
+	if (!body) {
+		return;
+	}
 	MeteorEntry entry;
 	entry.body = body;
+	entry.handle = m_handle;
 	entry.rid = body->get_rid();
 	entry.radius = radius;
 	entry.hp = (radius > 25.0f && g_game.wave >= 3) ? 2 : 1;
@@ -290,19 +312,14 @@ static void on_meteor_wave_timer(Timer* p_timer, void* p_ud)
 
 static void boost_3d_orbital_beacon()
 {
-	if (!g_game.beacon_3d) {
+	if (!g_game.beacon_3d_h) {
 		return;
 	}
-	PhysicsDirectBodyState3D* st3d = PhysicsServer3D::body_get_direct_state(
-		g_game.beacon_3d->get_rid()
-	);
-	if (st3d) {
-		Vector3 v = st3d->get_linear_velocity();
-		if (v.y < 3.5f) {
-			v.y = 5.5f;
-			st3d->set_linear_velocity(v);
-			g_game.beacon3d_boosts++;
-		}
+	float vx = 0.0f, vy = 0.0f, vz = 0.0f;
+	vltr_body3d_get_velocity(g_game.beacon_3d_h, &vx, &vy, &vz);
+	if (vy < 3.5f) {
+		vltr_body3d_set_velocity(g_game.beacon_3d_h, vx, 5.5f, vz);
+		g_game.beacon3d_boosts++;
 	}
 }
 
@@ -461,14 +478,21 @@ static void draw_ship_thruster(CanvasItem* p_item)
 	if (g_game.game_over) {
 		return;
 	}
-	float flicker = 10.0f + 6.0f * std::sin(static_cast<float>(g_game.elapsed_time * 38.0));
-	p_item->draw_circle(Point2(0.0f, 18.0f), 6.5f, Color(1.0f, 0.55f, 0.12f, 0.65f));
-	p_item->draw_line(
-		Point2(0.0f, 16.0f),
-		Point2(0.0f, 16.0f + flicker),
-		Color(1.0f, 0.92f, 0.45f, 0.95f),
-		4.0f
-	);
+	float flicker = 11.0f + 6.5f * std::sin(static_cast<float>(g_game.elapsed_time * 38.0));
+	Vector<Point2> outer_flame;
+	outer_flame.resize(3);
+	outer_flame.write[0] = Point2(-6.5f, 16.0f);
+	outer_flame.write[1] = Point2(6.5f, 16.0f);
+	outer_flame.write[2] = Point2(0.0f, 16.0f + flicker + 5.0f);
+	p_item->draw_colored_polygon(outer_flame, Color(1.0f, 0.48f, 0.10f, 0.72f));
+
+	Vector<Point2> core_flame;
+	core_flame.resize(3);
+	core_flame.write[0] = Point2(-3.2f, 16.0f);
+	core_flame.write[1] = Point2(3.2f, 16.0f);
+	core_flame.write[2] = Point2(0.0f, 16.0f + flicker);
+	p_item->draw_colored_polygon(core_flame, Color(1.0f, 0.94f, 0.52f, 0.96f));
+
 	if (g_game.muzzle_flash > 0.0f) {
 		p_item->draw_circle(Point2(0.0f, -20.0f), 9.0f, Color(0.55f, 1.0f, 1.0f, 0.75f));
 	}
@@ -564,7 +588,7 @@ static void draw_backdrop_item(CanvasItem* p_item)
 
 static void draw_hud_and_meteors(CanvasItem* p_item)
 {
-	// Render active physics meteors with glowing core + rotation indicator
+	// Render active physics meteors as faceted rotating asteroid polygons with glowing aura
 	for (int i = 0; i < g_game.meteors.size(); i++) {
 		const MeteorEntry& m = g_game.meteors[i];
 		if (!m.body || !m.body->is_inside_tree()) {
@@ -572,11 +596,19 @@ static void draw_hud_and_meteors(CanvasItem* p_item)
 		}
 		Point2 pos = m.body->get_global_position();
 		float rot = m.body->get_global_rotation();
-		p_item->draw_circle(pos, m.radius + 4.0f, Color(m.tint.r, m.tint.g, m.tint.b, 0.22f));
-		p_item->draw_circle(pos, m.radius, m.tint);
+		p_item->draw_circle(pos, m.radius + 4.5f, Color(m.tint.r, m.tint.g, m.tint.b, 0.20f));
+		Vector<Point2> rock;
+		rock.resize(8);
+		static const float k_lobe[8] = { 1.02f, 0.88f, 1.04f, 0.90f, 1.00f, 0.86f, 1.03f, 0.92f };
+		for (int v = 0; v < 8; v++) {
+			float a = rot + (Math::TAU * static_cast<float>(v)) / 8.0f;
+			float rr = m.radius * k_lobe[v];
+			rock.write[v] = pos + Point2(std::cos(a) * rr, std::sin(a) * rr);
+		}
+		p_item->draw_colored_polygon(rock, m.tint);
 		p_item->draw_circle(
 			pos + Point2(std::cos(rot), std::sin(rot)) * (m.radius * 0.42f),
-			m.radius * 0.28f,
+			m.radius * 0.26f,
 			Color(0.28f, 0.12f, 0.08f, 0.65f)
 		);
 	}
@@ -586,8 +618,8 @@ static void draw_hud_and_meteors(CanvasItem* p_item)
 		Color(0.04f, 0.08f, 0.16f, 0.86f)
 	);
 	// Shield integrity bar
-	float bar_x = 460.0f;
-	float bar_w = 220.0f;
+	float bar_x = 492.0f;
+	float bar_w = 196.0f;
 	float pct = CLAMP(static_cast<float>(g_game.shields) / 100.0f, 0.0f, 1.0f);
 	p_item->draw_rect(
 		Rect2(Point2(bar_x, 20.0f), Size2(bar_w, 16.0f)),
@@ -597,26 +629,20 @@ static void draw_hud_and_meteors(CanvasItem* p_item)
 		Rect2(Point2(bar_x + 2.0f, 22.0f), Size2((bar_w - 4.0f) * pct, 12.0f)),
 		pct > 0.35f ? Color(0.22f, 0.92f, 0.62f, 1.0f) : Color(1.0f, 0.28f, 0.32f, 1.0f)
 	);
-	Ref<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();
-	if (font.is_valid()) {
-		char left_txt[160];
+	if (g_game.hud_layer_h) {
+		char left_txt[180];
 		snprintf(
 			left_txt,
 			sizeof(left_txt),
-			"STARFALL DEFENSE   SCORE: %05d   WAVE: %d   COMBO: x%d",
+			"STARFALL DEFENSE   SCORE: %05d   BEST: %05d   WAVE: %d   x%d",
 			g_game.score,
+			MAX(g_game.score, g_game.best_score),
 			g_game.wave,
 			MAX(1, g_game.combo)
 		);
-		p_item->draw_string(
-			font.ptr(),
-			Point2(40.0f, 34.0f),
-			String::utf8(left_txt),
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1.0f,
-			16,
-			Color(0.92f, 0.97f, 1.0f, 1.0f)
-		);
+		vltr_draw_text_outlined(g_game.hud_layer_h, 38.0f, 34.0f, left_txt, 15, 2,
+			0.93f, 0.98f, 1.0f, 1.0f, 0.02f, 0.04f, 0.08f, 0.90f);
+
 		char right_txt[160];
 		snprintf(
 			right_txt,
@@ -625,30 +651,20 @@ static void draw_hud_and_meteors(CanvasItem* p_item)
 			g_game.beacon3d_current_y,
 			g_game.autoplay ? "AUTO-AI" : "MANUAL"
 		);
-		p_item->draw_string(
-			font.ptr(),
-			Point2(700.0f, 34.0f),
-			String::utf8(right_txt),
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1.0f,
-			14,
-			Color(0.70f, 0.88f, 1.0f, 0.95f)
-		);
+		vltr_draw_text(g_game.hud_layer_h, 702.0f, 34.0f, right_txt, 14,
+			0.72f, 0.89f, 1.0f, 0.95f);
+
 		if (g_game.game_over) {
 			p_item->draw_rect(
 				Rect2(Point2(336.0f, 260.0f), Size2(480.0f, 110.0f)),
 				Color(0.05f, 0.06f, 0.12f, 0.94f)
 			);
-			p_item->draw_string(font.ptr(), Point2(390.0f, 308.0f), String::utf8("SHIELD BREACHED - GAME OVER"), HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 22, Color(1.0f, 0.38f, 0.38f, 1.0f));
-			p_item->draw_string(
-				font.ptr(),
-				Point2(415.0f, 344.0f),
-				String::utf8("Press R to Restart or ESC to Quit"),
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1.0f,
-				16,
-				Color(0.88f, 0.94f, 1.0f, 1.0f)
-			);
+			vltr_draw_text_outlined(g_game.hud_layer_h, 390.0f, 308.0f,
+				"SHIELD BREACHED - GAME OVER", 22, 3,
+				1.0f, 0.38f, 0.38f, 1.0f, 0.04f, 0.02f, 0.04f, 0.95f);
+			vltr_draw_text(g_game.hud_layer_h, 415.0f, 344.0f,
+				"Press R to Restart or ESC to Quit", 16,
+				0.88f, 0.94f, 1.0f, 1.0f);
 		}
 	}
 }
@@ -664,6 +680,10 @@ static void trigger_game_over()
 	g_game.game_over_count++;
 	g_game.meteors_spawned_at_game_over = g_game.meteors_spawned;
 	g_game.score_at_game_over = g_game.score;
+	save_best_score_if_needed();
+	if (!g_game.autoplay && !vltr_is_editor_preview()) {
+		vltr_audio_play_tone(VLTR_WAVE_NOISE, 220.0f, 55.0f, 0.35f, 0.32f);
+	}
 	if (g_game.spawn_timer) {
 		g_game.spawn_timer->stop();
 	}
@@ -744,24 +764,6 @@ static void reset_match()
 	spawn_meteor();
 }
 
-static void build_static_wall(
-	Node* p_parent,
-	const char* p_name,
-	const Point2& p_center,
-	const Size2& p_size
-)
-{
-	PhysicsBody2D* wall = memnew(PhysicsBody2D(PhysicsBody2D::MODE_STATIC));
-	wall->set_name(p_name);
-	wall->set_position(p_center);
-	CollisionShape2D* cs = memnew(CollisionShape2D);
-	Ref<Shape2D> rect = memnew(Shape2D(Shape2D::SHAPE_RECTANGLE));
-	rect->set_size(p_size);
-	cs->set_shape(rect);
-	wall->add_child(cs);
-	p_parent->add_child(wall);
-}
-
 } // namespace
 
 // ===========================================================================
@@ -790,28 +792,25 @@ for (int i = 0; i < NUM_STARS; i++) {
 	g_game.stars[i].size = (g_game.stars[i].speed > 75.0f) ? 3.0f : 2.0f;
 	g_game.stars[i].phase = randf_range(0.0f, Math::TAU);
 }
-// 1. Backdrop layer
+// 1. Backdrop layer + load persisted high score
+{
+	char hs_buf[32] = {0};
+	if (vltr_storage_read_text("user://starfall_highscore.txt", hs_buf, sizeof(hs_buf)) > 0) {
+		g_game.best_score = MAX(0, atoi(hs_buf));
+	}
+}
 Node2D* backdrop = memnew(Node2D);
 backdrop->set_name("Backdrop");
 backdrop->set_z_index(-10);
 backdrop->draw_callback = &draw_backdrop_item;
 p_root->add_child(backdrop);
-// 2. Gameplay world layer + static 2D physics containment walls
-g_game.world_layer = memnew(Node2D);
-g_game.world_layer->set_name("WorldLayer");
-p_root->add_child(g_game.world_layer);
-build_static_wall(
-	g_game.world_layer,
-	"LeftWall",
-	Point2(WALL_THICKNESS * 0.5f, ARENA_H * 0.5f),
-	Size2(WALL_THICKNESS, ARENA_H * 2.0f)
-);
-build_static_wall(
-	g_game.world_layer,
-	"RightWall",
-	Point2(ARENA_W - WALL_THICKNESS * 0.5f, ARENA_H * 0.5f),
-	Size2(WALL_THICKNESS, ARENA_H * 2.0f)
-);
+// 2. Gameplay world layer + static 2D physics containment walls via single-header primitives
+g_game.world_layer_h = vltr_node2d_create("WorldLayer", VLTR_NULL_NODE);
+g_game.world_layer = node_as_node_2d(p_root->get_node_or_null(NodePath("WorldLayer")));
+vltr_body2d_create_box("LeftWall", VLTR_BODY_STATIC,
+	WALL_THICKNESS * 0.5f, ARENA_H * 0.5f, WALL_THICKNESS, ARENA_H * 2.0f, g_game.world_layer_h);
+vltr_body2d_create_box("RightWall", VLTR_BODY_STATIC,
+	ARENA_W - WALL_THICKNESS * 0.5f, ARENA_H * 0.5f, WALL_THICKNESS, ARENA_H * 2.0f, g_game.world_layer_h);
 // 3. Autonomous patrolling shield drone driven by res://drone.vscript
 g_game.drone = memnew(Node2D);
 g_game.drone->set_name("ShieldDrone");
@@ -832,33 +831,19 @@ g_game.spawn_timer->set_autostart(true);
 g_game.spawn_timer->set_timeout_callback(&on_meteor_wave_timer, &g_game);
 p_root->add_child(g_game.spawn_timer);
 // 6. Zero-subclass callback HUD & meteor overlay
-g_game.hud_layer = memnew(Node2D);
-g_game.hud_layer->set_name("HudLayer");
+g_game.hud_layer_h = vltr_node2d_create("HudLayer", VLTR_NULL_NODE);
+g_game.hud_layer = node_as_node_2d(p_root->get_node_or_null(NodePath("HudLayer")));
 g_game.hud_layer->set_z_index(20);
 g_game.hud_layer->draw_callback = &draw_hud_and_meteors;
 g_game.hud_layer->set_ready_callback(&on_hud_ready, &g_game);
 g_game.hud_layer->set_process_callback(&on_hud_process, &g_game);
 g_game.hud_layer->set_input_callback(&on_hud_input, &g_game);
-p_root->add_child(g_game.hud_layer);
-// 7. Concurrent 3D Jolt Physics orbital gravity beacon + platform
-g_game.floor_3d = memnew(PhysicsBody3D(PhysicsBody3D::MODE_STATIC));
-g_game.floor_3d->set_name("OrbitalFloor3D");
-g_game.floor_3d->set_position(Vector3(0.0f, 0.0f, 0.0f));
-CollisionShape3D* floor3d_cs = memnew(CollisionShape3D);
-Ref<Shape3D> box3d = memnew(Shape3D(Shape3D::SHAPE_BOX));
-box3d->set_size(Vector3(20.0f, 1.0f, 20.0f));
-floor3d_cs->set_shape(box3d);
-g_game.floor_3d->add_child(floor3d_cs);
-p_root->add_child(g_game.floor_3d);
-g_game.beacon_3d = memnew(PhysicsBody3D(PhysicsBody3D::MODE_RIGID));
-g_game.beacon_3d->set_name("OrbitalBeacon3D");
-g_game.beacon_3d->set_position(Vector3(0.0f, 8.0f, 0.0f));
-CollisionShape3D* beacon_cs = memnew(CollisionShape3D);
-Ref<Shape3D> sphere3d = memnew(Shape3D(Shape3D::SHAPE_SPHERE));
-sphere3d->set_radius(0.5f);
-beacon_cs->set_shape(sphere3d);
-g_game.beacon_3d->add_child(beacon_cs);
-p_root->add_child(g_game.beacon_3d);
+// 7. Concurrent 3D Jolt Physics orbital gravity beacon + platform via single-header primitives
+VltrResource beacon_mat = vltr_material3d_create(0.24f, 0.88f, 0.98f, 0.25f, 0.30f, 0.10f, 0.55f, 0.75f, 1.4f);
+g_game.floor_3d_h = vltr_body3d_create_box(
+	"OrbitalFloor3D", VLTR_BODY_STATIC, 0.0f, 0.0f, 0.0f, 20.0f, 1.0f, 20.0f, VLTR_NULL_RES, VLTR_NULL_NODE);
+g_game.beacon_3d_h = vltr_body3d_create_sphere(
+	"OrbitalBeacon3D", VLTR_BODY_RIGID, 0.0f, 8.0f, 0.0f, 0.5f, beacon_mat, VLTR_NULL_NODE);
 // Spawn first meteor immediately so action starts on frame 1!
 spawn_meteor();
 backdrop->queue_redraw();
@@ -906,9 +891,10 @@ extern "C" void voltaire_game_physics_process(double p_delta)
 {
 (void)p_delta;
 g_game.physics_frames++;
-// Track 3D Jolt orbital beacon altitude
-if (g_game.beacon_3d && g_game.beacon_3d->is_inside_tree()) {
-	float y3 = g_game.beacon_3d->get_global_position().y;
+// Track 3D Jolt orbital beacon altitude via single-header `vltr_node3d_get_global_position`
+if (g_game.beacon_3d_h && vltr_node_is_valid(g_game.beacon_3d_h)) {
+	float x3 = 0.0f, y3 = 0.0f, z3 = 0.0f;
+	vltr_node3d_get_global_position(g_game.beacon_3d_h, &x3, &y3, &z3);
 	g_game.beacon3d_current_y = y3;
 	if (y3 < g_game.beacon3d_min_y) {
 		g_game.beacon3d_min_y = y3;
@@ -951,12 +937,13 @@ for (int i = 0; i < g_game.meteors.size(); i++) {
 		}
 	}
 }
-// Real 2D PhysicsDirectSpaceState2D point-intersection queries for laser bolts & shield drone!
-PhysicsDirectSpaceState2D* space_state = (g_game.world_layer &&
-	g_game.world_layer->get_world_2d().is_valid()) ? g_game.world_layer->get_world_2d()->get_direct_space_state() : nullptr;
-auto damage_meteor_by_rid = [&](RID p_hit_rid, const Point2& p_hit_pos, int p_dmg) -> bool {
+// Single-header 2D raycast (`vltr_physics2d_raycast`) & circle-overlap (`vltr_physics2d_overlap_circle`) queries!
+auto damage_meteor_by_handle = [&](VltrNode p_hit_handle, const Point2& p_hit_pos, int p_dmg) -> bool {
+	if (!p_hit_handle) {
+		return false;
+	}
 	for (int m_idx = 0; m_idx < g_game.meteors.size(); m_idx++) {
-		if (g_game.meteors[m_idx].rid == p_hit_rid) {
+		if (g_game.meteors[m_idx].handle == p_hit_handle) {
 			g_game.meteors.write[m_idx].hp -= p_dmg;
 			if (g_game.meteors[m_idx].hp <= 0) {
 				Point2 mpos = g_game.meteors[m_idx].body->get_global_position();
@@ -966,20 +953,27 @@ auto damage_meteor_by_rid = [&](RID p_hit_rid, const Point2& p_hit_pos, int p_dm
 				g_game.meteors_destroyed++;
 				g_game.combo++;
 				g_game.score += 100 * MAX(1, g_game.combo);
+				save_best_score_if_needed();
 				g_game.wave = 1 + (g_game.meteors_destroyed / 6);
 				boost_3d_orbital_beacon();
+				if (!g_game.autoplay && !vltr_is_editor_preview()) {
+					vltr_audio_play_tone(VLTR_WAVE_NOISE, 340.0f, 95.0f, 0.13f, 0.22f);
+				}
 			}
 			else {
 				g_game.meteors.write[m_idx].tint = Color(1.0f, 0.82f, 0.28f, 1.0f);
 				spawn_explosion_sparks(p_hit_pos, 4);
+				if (!g_game.autoplay && !vltr_is_editor_preview()) {
+					vltr_audio_play_tone(VLTR_WAVE_SQUARE, 480.0f, 320.0f, 0.07f, 0.18f);
+				}
 			}
 			return true;
 		}
 	}
 	return false;
 };
-if (space_state) {
-	PS2DT::ShapeResult hits[8];
+{
+	VltrNode overlap_hits[8];
 	Vector<Node*> active_lasers = SceneTree::get_nodes_in_group("starfall_lasers");
 	for (int i = active_lasers.size() - 1; i >= 0; i--) {
 		Node2D* bolt = node_as_node_2d(active_lasers[i]);
@@ -988,20 +982,18 @@ if (space_state) {
 		}
 		Point2 bpos = bolt->get_global_position();
 		bool consumed = false;
-		// Sweep ray along the full 28px length of the plasma bolt to prevent high-speed tunneling
-		PS2DT::RayParameters rp = make_physics_ray_params<Vector2>();
-		tuple_get<0>(rp) = bpos + Vector2(0.0f, 16.0f);
-		tuple_get<1>(rp) = bpos - Vector2(0.0f, 16.0f);
-		PS2DT::RayResult rr = make_physics_ray_result<Vector2>();
-		if (space_state->intersect_ray(rp, rr)) {
-			consumed = damage_meteor_by_rid(tuple_get<2>(rr), tuple_get<0>(rr), 1);
+		// Sweep 2D ray along the full 32px length of the plasma bolt to prevent high-speed tunneling
+		VltrRaycastHit2D rhit;
+		if (vltr_physics2d_raycast(bpos.x, bpos.y + 16.0f, bpos.x, bpos.y - 16.0f,
+				0xFFFFFFFFu, VLTR_NULL_NODE, &rhit)) {
+			consumed = damage_meteor_by_handle(
+				rhit.collider, Point2(rhit.position[0], rhit.position[1]), 1);
 		}
 		if (!consumed) {
-			PS2DT::PointParameters pp = make_physics_point_params<Vector2>();
-			tuple_get<0>(pp) = bpos;
-			int count = space_state->intersect_point(pp, hits, 8);
-			for (int h = 0; h < count; h++) {
-				if (damage_meteor_by_rid(hits[h].first, bpos, 1)) {
+			int32_t count = vltr_physics2d_overlap_circle(
+				bpos.x, bpos.y, 6.0f, 0xFFFFFFFFu, VLTR_NULL_NODE, overlap_hits, 8);
+			for (int32_t h = 0; h < count; h++) {
+				if (damage_meteor_by_handle(overlap_hits[h], bpos, 1)) {
 					consumed = true;
 					break;
 				}
@@ -1011,13 +1003,13 @@ if (space_state) {
 			bolt->queue_free();
 		}
 	}
-	// Check autonomous shield drone interception
+	// Check autonomous shield drone interception via 2D circle overlap
 	if (g_game.drone && g_game.drone->is_inside_tree()) {
-		PS2DT::PointParameters dpp = make_physics_point_params<Vector2>();
-		tuple_get<0>(dpp) = g_game.drone->get_global_position();
-		int count = space_state->intersect_point(dpp, hits, 8);
-		for (int h = 0; h < count; h++) {
-			damage_meteor_by_rid(hits[h].first, g_game.drone->get_global_position(), 2);
+		Point2 dpos = g_game.drone->get_global_position();
+		int32_t count = vltr_physics2d_overlap_circle(
+			dpos.x, dpos.y, 16.0f, 0xFFFFFFFFu, VLTR_NULL_NODE, overlap_hits, 8);
+		for (int32_t h = 0; h < count; h++) {
+			damage_meteor_by_handle(overlap_hits[h], dpos, 2);
 		}
 	}
 }

@@ -76,20 +76,20 @@ void GLES3::LightStorage::_light_initialize(RID p_light, RSE::LightType p_type)
 	light.param[RSE::LIGHT_PARAM_INDIRECT_ENERGY] = 1.0;
 	light.param[RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SPECULAR] = 0.5;
-	light.param[RSE::LIGHT_PARAM_RANGE] = 1.0;
+	light.param[RSE::LIGHT_PARAM_RANGE] = 5.0;
 	light.param[RSE::LIGHT_PARAM_SIZE] = 0.0;
 	light.param[RSE::LIGHT_PARAM_ATTENUATION] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SPOT_ANGLE] = 45;
 	light.param[RSE::LIGHT_PARAM_SPOT_ATTENUATION] = 1.0;
-	light.param[RSE::LIGHT_PARAM_SHADOW_MAX_DISTANCE] = 0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_MAX_DISTANCE] = 100.0;
 	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET] = 0.1;
-	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_2_OFFSET] = 0.3;
-	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_3_OFFSET] = 0.6;
+	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_2_OFFSET] = 0.2;
+	light.param[RSE::LIGHT_PARAM_SHADOW_SPLIT_3_OFFSET] = 0.5;
 	light.param[RSE::LIGHT_PARAM_SHADOW_FADE_START] = 0.8;
-	light.param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] = 1.0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] = 2.0;
 	light.param[RSE::LIGHT_PARAM_SHADOW_OPACITY] = 1.0;
-	light.param[RSE::LIGHT_PARAM_SHADOW_BIAS] = 0.02;
-	light.param[RSE::LIGHT_PARAM_SHADOW_BLUR] = 0;
+	light.param[RSE::LIGHT_PARAM_SHADOW_BIAS] = 0.1;
+	light.param[RSE::LIGHT_PARAM_SHADOW_BLUR] = 1.0;
 	light.param[RSE::LIGHT_PARAM_SHADOW_PANCAKE_SIZE] = 20.0;
 	light.param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS] = 0.05;
 	light.param[RSE::LIGHT_PARAM_INTENSITY] = p_type == RSE::LIGHT_DIRECTIONAL ? 100000.0 : 1000.0;
@@ -2003,7 +2003,7 @@ int GLES3::LightStorage::get_directional_light_shadow_size(RID p_light_instance)
 
 void GLES3::LightStorage::initialize()
 {
-	directional_shadow_size = 4096;
+	directional_shadow_size = 2048;
 	directional_shadow_use_16_bits = true;
 }
 

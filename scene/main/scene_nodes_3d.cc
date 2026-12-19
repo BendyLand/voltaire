@@ -7974,6 +7974,10 @@ void Light3D::_create_light_rid()
 	switch (type) {
 	case RSE::LIGHT_DIRECTIONAL:
 		light = Renderer::directional_light_create();
+		Renderer::light_directional_set_shadow_mode(
+			light, RSE::LightDirectionalShadowMode(directional_shadow_mode));
+		Renderer::light_directional_set_blend_splits(light, blend_splits);
+		Renderer::light_directional_set_sky_mode(light, RSE::LightDirectionalSkyMode(sky_mode));
 		break;
 	case RSE::LIGHT_OMNI:
 		light = Renderer::omni_light_create();
@@ -7984,7 +7988,29 @@ void Light3D::_create_light_rid()
 		break;
 	case RSE::LIGHT_AREA:
 		light = Renderer::area_light_create();
+		Renderer::light_area_set_size(light, area_size);
+		Renderer::light_area_set_normalize_energy(light, area_normalize_energy);
+		if (area_texture.is_valid()) {
+			Renderer::light_area_set_texture(light, area_texture->get_rid());
+		}
 		break;
+	}
+	if (light.is_valid()) {
+		Renderer::light_set_color(light, color * correlated_color);
+		Renderer::light_set_shadow(light, shadow);
+		Renderer::light_set_negative(light, negative);
+		Renderer::light_set_cull_mask(light, cull_mask);
+		Renderer::light_set_reverse_cull_face_mode(light, reverse_cull);
+		Renderer::light_set_shadow_caster_mask(light, shadow_caster_mask);
+		Renderer::light_set_bake_mode(light, RSE::LightBakeMode(bake_mode));
+		Renderer::light_set_distance_fade(light, distance_fade_enabled, distance_fade_begin,
+			distance_fade_shadow, distance_fade_length);
+		if (projector.is_valid()) {
+			Renderer::light_set_projector(light, projector->get_rid());
+		}
+		for (int i = 0; i < PARAM_MAX; i++) {
+			Renderer::light_set_param(light, RSE::LightParam(i), param[i]);
+		}
 	}
 	set_base(light);
 }

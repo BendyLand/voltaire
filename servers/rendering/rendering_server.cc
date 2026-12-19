@@ -5808,11 +5808,17 @@ Ref<Image> RendererSceneRender::environment_bake_panorama(
 void RendererSceneRender::positional_soft_shadow_filter_set_quality(
 	RenderingServerEnums::ShadowQuality p_quality)
 {
+	if (RendererSceneRenderRD::data) {
+		RendererSceneRenderRD::positional_soft_shadow_filter_set_quality(p_quality);
+	}
 }
 
 void RendererSceneRender::directional_soft_shadow_filter_set_quality(
 	RenderingServerEnums::ShadowQuality p_quality)
 {
+	if (RendererSceneRenderRD::data) {
+		RendererSceneRenderRD::directional_soft_shadow_filter_set_quality(p_quality);
+	}
 }
 
 RID RendererSceneRender::fog_volume_instance_create(RID p_fog_volume) { return RID(); }

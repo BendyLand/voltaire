@@ -4518,7 +4518,9 @@ bool RenderingLightCuller::_prepare_light(const RendererSceneCull::Instance &p_i
 			// That must be accounted for, or else GH-120457 happens.
 			// For perspective cameras, shadow far must also never be further than the camera far plane (otherwise things break).
 			float camera_far = camera_projection.get_z_far();
-			float shadow_far = camera_projection.is_orthogonal() ? camera_far : MIN(lsource.range, camera_far);
+			float shadow_far = (camera_projection.is_orthogonal() || lsource.range <= 0.0f)
+								   ? camera_far
+								   : MIN(lsource.range, camera_far);
 			real_t plane_distances[MAX_PLANES] = {
 				camera_projection.get_z_near(),
 				lsource.cascade_splits[0] * shadow_far,

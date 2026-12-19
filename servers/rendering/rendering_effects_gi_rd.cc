@@ -7359,8 +7359,8 @@ void RendererSceneRenderRD::initialize()
 	data->directional_soft_shadow_kernel = memnew_arr(float, 128);
 	data->penumbra_shadow_kernel = memnew_arr(float, 128);
 	data->soft_shadow_kernel = memnew_arr(float, 128);
-	positional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_LOW);
-	directional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_LOW);
+	positional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_MEDIUM);
+	directional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_MEDIUM);
 
 	RendererRD::CopyEffects::initialize(0);
 	RendererRD::SSEffects::initialize();

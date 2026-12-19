@@ -2896,11 +2896,11 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 						spec_constants |= SceneShaderGLES3::DISABLE_LIGHTMAP;
 					}
 					else {
-						if (inst->omni_light_gl_cache.is_empty()) {
+						if (tuple_get<27>(*p_render_data) == 0) {
 							spec_constants |= SceneShaderGLES3::DISABLE_LIGHT_OMNI;
 						}
 
-						if (inst->spot_light_gl_cache.is_empty()) {
+						if (tuple_get<26>(*p_render_data) == 0) {
 							spec_constants |= SceneShaderGLES3::DISABLE_LIGHT_SPOT;
 						}
 

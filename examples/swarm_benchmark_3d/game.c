@@ -419,6 +419,9 @@ static void trigger_singularity_shockwave(void)
 	g_shock_pos[1] = 24.0f;
 	g_shock_pos[2] = g_attr_pos[0][2] * 0.35f;
 	g_shock_timer = 1.0f;
+	if (!vltr_is_editor_preview()) {
+		vltr_audio_play_tone(VLTR_WAVE_SAWTOOTH, 150.0f, 36.0f, 0.30f, 0.24f);
+	}
 
 	const int32_t n = g_num_agents;
 	for (int32_t i = 0; i < n; ++i) {
@@ -1474,6 +1477,42 @@ static void on_mouse_motion(float x, float y, float rel_x, float rel_y, void* us
 	}
 }
 
+static VltrResource build_arena_deck_texture(void)
+{
+	enum { TEX_W = 64, TEX_H = 64 };
+	uint8_t px[TEX_W * TEX_H * 4];
+	for (int32_t y = 0; y < TEX_H; ++y) {
+		for (int32_t x = 0; x < TEX_W; ++x) {
+			const bool major = (x < 2 || y < 2);
+			const bool minor = (x == 32 || y == 32);
+			const bool cross = ((x == 16 || x == 48) && (y >= 14 && y <= 18))
+				|| ((y == 16 || y == 48) && (x >= 14 && x <= 18));
+			uint8_t r = 185u;
+			uint8_t g = 200u;
+			uint8_t b = 220u;
+			if (major) {
+				r = 85u;
+				g = 175u;
+				b = 245u;
+			} else if (cross) {
+				r = 120u;
+				g = 210u;
+				b = 255u;
+			} else if (minor) {
+				r = 115u;
+				g = 140u;
+				b = 175u;
+			}
+			const int32_t idx = (y * TEX_W + x) * 4;
+			px[idx + 0] = r;
+			px[idx + 1] = g;
+			px[idx + 2] = b;
+			px[idx + 3] = 255u;
+		}
+	}
+	return vltr_texture2d_create_rgba(TEX_W, TEX_H, px);
+}
+
 static void on_draw_hud(VltrNode canvas, void* user_data)
 {
 	(void)user_data;
@@ -1492,7 +1531,8 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 	char line[192];
 	snprintf(line, sizeof(line),
 		"HYPERION SWARM 3D  |  PURE C11 ABI BENCHMARK (v%u)", vltr_abi_version());
-	vltr_draw_text(canvas, px + 14.0f, py + 24.0f, line, 15, 0.42f, 0.88f, 1.0f, 1.0f);
+	vltr_draw_text_outlined(canvas, px + 14.0f, py + 24.0f, line, 15, 3,
+		0.42f, 0.88f, 1.0f, 1.0f, 0.01f, 0.03f, 0.07f, 0.96f);
 
 	const double pairs_m = (double)g_pair_checks * 1e-6;
 	const double pairs_per_sec_m = pairs_m * g_fps_smooth;
@@ -1548,6 +1588,7 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 		11, 0.58f, 0.76f, 0.92f, 0.85f);
 
 	const float bar_step = gw / (float)HIST_FRAMES;
+	float trend_pts[HIST_FRAMES * 2];
 	for (int32_t k = 0; k < HIST_FRAMES; ++k) {
 		const int32_t idx = (g_hist_head + k) % HIST_FRAMES;
 		const float ms = g_hist_ms[idx];
@@ -1557,8 +1598,11 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 		const float by = gy + gh - bh;
 		const float r = clamp_f32(norm * 1.5f, 0.15f, 1.0f);
 		const float g = clamp_f32(1.25f - norm * 0.85f, 0.25f, 0.96f);
-		vltr_draw_rect(canvas, bx, by, fmaxf(1.5f, bar_step - 1.0f), bh, r, g, 0.42f, 0.92f, true, 1.0f);
+		vltr_draw_rect(canvas, bx, by, fmaxf(1.5f, bar_step - 1.0f), bh, r, g, 0.42f, 0.85f, true, 1.0f);
+		trend_pts[k * 2 + 0] = bx + bar_step * 0.5f;
+		trend_pts[k * 2 + 1] = by;
 	}
+	vltr_draw_polyline(canvas, trend_pts, HIST_FRAMES, 0.55f, 0.96f, 1.0f, 0.92f, 1.6f);
 
 	/* Bottom controls bar */
 	vltr_draw_rect(canvas, 16.0f, h - 38.0f, w - 32.0f, 26.0f, 0.03f, 0.06f, 0.11f, 0.82f, true, 1.0f);
@@ -1597,9 +1641,11 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 	vltr_viewport_set_msaa_3d(2);
 
 	g_world = vltr_node3d_create("SwarmArena3D", root);
-	vltr_environment_create("SpaceEnv",
+	VltrNode env = vltr_environment_create("SpaceEnv",
 		0.025f, 0.040f, 0.075f,
 		0.20f, 0.28f, 0.40f, 0.85f, g_world);
+	vltr_environment_set_tonemap(env, VLTR_TONEMAP_ACES, 1.0f);
+	vltr_environment_set_fog(env, true, 0.025f, 0.040f, 0.075f, 0.0014f);
 
 	VltrNode sun = vltr_light3d_create_directional(
 		"KeySun", 0.96f, 0.95f, 1.0f, 2.15f, true, g_world);
@@ -1609,37 +1655,58 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 		"RimLight", 0.28f, 0.56f, 0.98f, 0.85f, false, g_world);
 	vltr_node3d_set_rotation(rim, 0.65f, -2.35f, 0.0f);
 
+	VltrNode spire_spot = vltr_light3d_create_spot(
+		"SpireSpotLight", 0.0f, 58.0f, 0.0f,
+		0.36f, 0.82f, 1.0f, 3.2f, 74.0f, 44.0f, false, g_world);
+	vltr_node3d_look_at_from(spire_spot, 0.0f, 58.0f, 0.0f, 0.0f, 0.0f, 0.01f);
+
 	g_camera = vltr_camera3d_create("ArenaCamera", 58.0f, 0.25f, 650.0f, true, g_world);
 
-	/* Build arena floor deck, central reactor core & 8 obsidian monolith pillars */
+	/* Build procedurally textured arena floor deck, cylindrical central reactor core & 8 monolith towers */
+	VltrResource tex_floor = build_arena_deck_texture();
 	VltrResource mat_floor = vltr_material3d_create(
-		0.07f, 0.09f, 0.13f, 0.78f, 0.25f, 0.01f, 0.02f, 0.04f, 0.2f);
+		0.10f, 0.13f, 0.19f, 0.74f, 0.28f, 0.01f, 0.02f, 0.04f, 0.2f);
+	if (tex_floor != VLTR_NULL_RES) {
+		vltr_material3d_set_texture(mat_floor, tex_floor, false);
+		vltr_material3d_set_uv_scale(mat_floor, 22.0f, 22.0f, 0.0f, 0.0f);
+	}
 	VltrNode floor_mesh = vltr_mesh3d_create_box("ArenaDeck", 152.0f, 1.5f, 152.0f, mat_floor, g_world);
 	vltr_node3d_set_position(floor_mesh, 0.0f, -0.75f, 0.0f);
 
 	VltrResource mat_grid_trim = vltr_material3d_create(
 		0.10f, 0.26f, 0.42f, 0.35f, 0.65f, 0.08f, 0.36f, 0.68f, 1.2f);
 	for (int32_t ring = 0; ring < 2; ++ring) {
-		const float span = (ring == 0) ? 44.0f : 96.0f;
-		VltrNode b0 = vltr_mesh3d_create_box("DeckLineX0", span, 0.12f, 0.45f, mat_grid_trim, g_world);
-		vltr_node3d_set_position(b0, 0.0f, 0.08f, -span * 0.5f);
-		VltrNode b1 = vltr_mesh3d_create_box("DeckLineX1", span, 0.12f, 0.45f, mat_grid_trim, g_world);
-		vltr_node3d_set_position(b1, 0.0f, 0.08f, span * 0.5f);
-		VltrNode b2 = vltr_mesh3d_create_box("DeckLineZ0", 0.45f, 0.12f, span, mat_grid_trim, g_world);
-		vltr_node3d_set_position(b2, -span * 0.5f, 0.095f, 0.0f);
-		VltrNode b3 = vltr_mesh3d_create_box("DeckLineZ1", 0.45f, 0.12f, span, mat_grid_trim, g_world);
-		vltr_node3d_set_position(b3, span * 0.5f, 0.095f, 0.0f);
+		const float rad = (ring == 0) ? 28.0f : 43.0f;
+		char rname[32];
+		snprintf(rname, sizeof(rname), "SectorOrbitRing_%d", ring);
+		VltrNode deck_ring = vltr_mesh3d_create_torus(
+			rname, rad - 0.24f, rad + 0.24f, 64, 10, mat_grid_trim, g_world);
+		vltr_node3d_set_position(deck_ring, 0.0f, 0.08f, 0.0f);
 	}
 
 	VltrResource mat_spire = vltr_material3d_create(
 		0.12f, 0.15f, 0.21f, 0.38f, 0.72f, 0.04f, 0.16f, 0.32f, 0.7f);
-	VltrNode central_spire = vltr_mesh3d_create_box("CentralSpire", 9.0f, 44.0f, 9.0f, mat_spire, g_world);
-	vltr_node3d_set_position(central_spire, 0.0f, 22.0f, 0.0f);
+	VltrResource mat_beacon = vltr_material3d_create(
+		0.30f, 0.80f, 1.0f, 0.20f, 0.10f, 0.18f, 0.72f, 1.0f, 2.6f);
+
+	VltrNode central_spire = vltr_mesh3d_create_cylinder(
+		"CentralSpire", 3.9f, 4.7f, 41.0f, 24, mat_spire, g_world);
+	vltr_node3d_set_position(central_spire, 0.0f, 20.5f, 0.0f);
+
+	VltrNode spire_crown = vltr_mesh3d_create_cylinder(
+		"CentralSpireCrown", 0.0f, 4.1f, 3.8f, 24, mat_beacon, g_world);
+	vltr_node3d_set_position(spire_crown, 0.0f, 42.9f, 0.0f);
+
+	for (int32_t c = 0; c < 2; ++c) {
+		char cname[32];
+		snprintf(cname, sizeof(cname), "SpireCollar_%d", c);
+		VltrNode collar = vltr_mesh3d_create_torus(
+			cname, 4.25f, 4.95f, 32, 14, mat_beacon, g_world);
+		vltr_node3d_set_position(collar, 0.0f, (c == 0) ? 14.5f : 29.5f, 0.0f);
+	}
 
 	VltrResource mat_pillar = vltr_material3d_create(
 		0.11f, 0.13f, 0.18f, 0.44f, 0.60f, 0.02f, 0.06f, 0.12f, 0.35f);
-	VltrResource mat_beacon = vltr_material3d_create(
-		0.30f, 0.80f, 1.0f, 0.20f, 0.10f, 0.18f, 0.72f, 1.0f, 2.6f);
 
 	for (int32_t p = 0; p < NUM_PILLARS; ++p) {
 		const float ang = ((float)p / (float)NUM_PILLARS) * 6.2831853f;
@@ -1654,12 +1721,19 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 
 		char pname[48];
 		snprintf(pname, sizeof(pname), "Monolith_%d", p);
-		VltrNode pm = vltr_mesh3d_create_box(pname, rad * 1.75f, hgt, rad * 1.75f, mat_pillar, g_world);
+		VltrNode pm = vltr_mesh3d_create_cylinder(
+			pname, rad * 0.88f, rad * 0.98f, hgt, 20, mat_pillar, g_world);
 		vltr_node3d_set_position(pm, g_pillars[p].x, hgt * 0.5f, g_pillars[p].z);
 
-		snprintf(pname, sizeof(pname), "BeaconCap_%d", p);
-		VltrNode cap = vltr_mesh3d_create_box(pname, rad * 1.85f, 0.9f, rad * 1.85f, mat_beacon, g_world);
-		vltr_node3d_set_position(cap, g_pillars[p].x, hgt + 0.45f, g_pillars[p].z);
+		snprintf(pname, sizeof(pname), "BeaconCollar_%d", p);
+		VltrNode collar = vltr_mesh3d_create_torus(
+			pname, rad * 0.82f, rad * 1.02f, 24, 12, mat_beacon, g_world);
+		vltr_node3d_set_position(collar, g_pillars[p].x, hgt + 0.15f, g_pillars[p].z);
+
+		snprintf(pname, sizeof(pname), "BeaconCone_%d", p);
+		VltrNode tip = vltr_mesh3d_create_cylinder(
+			pname, 0.0f, rad * 0.62f, 1.5f, 16, mat_beacon, g_world);
+		vltr_node3d_set_position(tip, g_pillars[p].x, hgt + 0.90f, g_pillars[p].z);
 	}
 
 	/* Glowing Singularity Vortex Cores + Dynamic Omni Lights */
@@ -1683,7 +1757,10 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 
 	VltrResource mat_shock = vltr_material3d_create(
 		0.55f, 0.92f, 1.0f, 0.15f, 0.1f, 0.45f, 0.88f, 1.0f, 4.0f);
-	g_shock_ring = vltr_mesh3d_create_sphere("ShockwaveSphere", 1.0f, mat_shock, g_world);
+	vltr_material3d_set_albedo(mat_shock, 0.55f, 0.92f, 1.0f, 0.58f);
+	vltr_material3d_set_transparency(mat_shock, VLTR_TRANSPARENCY_ALPHA, 0.5f);
+	g_shock_ring = vltr_mesh3d_create_torus("ShockwaveTorus", 0.82f, 1.0f, 32, 14, mat_shock, g_world);
+	vltr_node3d_set_cast_shadows(g_shock_ring, false);
 	vltr_node_set_visible(g_shock_ring, false);
 
 	/* Hardware-instanced MultiMesh3D for up to 32,768 interceptor drones.

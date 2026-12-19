@@ -72,7 +72,9 @@ struct CourseState {
 	Node2D* hud = nullptr;
 
 	PhysicsBody3D* player = nullptr;
+	VltrNode player_h = VLTR_NULL_NODE;
 	Node3D* player_visual = nullptr;
+	MeshInstance3D* drop_shadow = nullptr;
 	Ref<StandardMaterial3D> player_body_mat;
 	PhysicsBody3D* step_b = nullptr;
 
@@ -105,6 +107,7 @@ struct CourseState {
 	float checkpoint_banner_timer = 0.0f;
 
 	double elapsed_time = 0.0;
+	double phys_elapsed = 0.0;
 	double run_time = 0.0;
 	double finish_time = 0.0;
 	bool autoplay = false;
@@ -121,34 +124,25 @@ struct CourseState {
 
 static CourseState g_course;
 
-static Ref<StandardMaterial3D> make_pbr_material(const Color& p_albedo, float p_roughness = 0.48f,
-	float p_metallic = 0.10f, const Color& p_emission = Color(0, 0, 0, 1), float p_emission_energy = 1.0f) {
-	Ref<StandardMaterial3D> mat;
-	mat.instantiate();
-	mat->set_albedo(p_albedo);
-	mat->set_roughness(p_roughness);
-	mat->set_metallic(p_metallic);
-	if (p_emission.r > 0.0f || p_emission.g > 0.0f || p_emission.b > 0.0f) {
-		mat->set_feature(StandardMaterial3D::FEATURE_EMISSION, true);
-		mat->set_emission(p_emission);
-		mat->set_emission_energy_multiplier(p_emission_energy);
+static Ref<ImageTexture> create_course_deck_texture() {
+	constexpr int SZ = 64;
+	Vector<uint8_t> bytes;
+	bytes.resize(SZ * SZ * 4);
+	uint8_t* px = bytes.ptrw();
+	for (int y = 0; y < SZ; y++) {
+		for (int x = 0; x < SZ; x++) {
+			bool border = (x == 0 || y == 0 || x == SZ - 1 || y == SZ - 1);
+			bool sub = ((x % 16) == 0 || (y % 16) == 0);
+			uint8_t v = border ? 236 : (sub ? 202 : 176);
+			int idx = (y * SZ + x) * 4;
+			px[idx + 0] = static_cast<uint8_t>(v * 0.88f);
+			px[idx + 1] = static_cast<uint8_t>(v * 0.94f);
+			px[idx + 2] = v;
+			px[idx + 3] = 255;
+		}
 	}
-	return mat;
-}
-
-static MeshInstance3D* add_box_mesh(Node* p_parent, const char* p_name, const Vector3& p_size,
-	const Ref<StandardMaterial3D>& p_mat, const Vector3& p_local_pos = Vector3()) {
-	MeshInstance3D* mi = memnew(MeshInstance3D);
-	mi->set_name(p_name);
-	mi->set_position(p_local_pos);
-	Ref<PrimitiveMesh> box = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
-	box->set_size(p_size);
-	mi->set_mesh(box);
-	if (p_mat.is_valid()) {
-		mi->set_material_override(p_mat);
-	}
-	p_parent->add_child(mi);
-	return mi;
+	Ref<Image> img = Image::create_from_data(SZ, SZ, false, Image::FORMAT_RGBA8, bytes);
+	return ImageTexture::create_from_image(img);
 }
 
 static PhysicsBody3D* build_static_platform(Node* p_parent, const char* p_name,
@@ -164,7 +158,7 @@ static PhysicsBody3D* build_static_platform(Node* p_parent, const char* p_name,
 	cs->set_shape(box_shape);
 	body->add_child(cs);
 
-	add_box_mesh(body, "PlatformMesh", p_size, p_mat);
+	vltr::spawn_box_3d(body, "PlatformMesh", p_size, p_mat);
 	p_parent->add_child(body);
 	return body;
 }
@@ -173,7 +167,7 @@ static void add_checkpoint(Node* p_parent, int p_index, const Vector3& p_deck_su
 	CheckpointPad cp;
 	cp.pos = p_deck_surface_pos;
 	cp.respawn_pos = p_respawn;
-	cp.pad_mat = make_pbr_material(
+	cp.pad_mat = vltr::make_material_3d(
 		Color(0.16f, 0.78f, 0.98f, 1.0f), 0.30f, 0.18f, Color(0.06f, 0.38f, 0.62f, 1.0f), 1.2f);
 
 	Node3D* holder = memnew(Node3D);
@@ -181,11 +175,12 @@ static void add_checkpoint(Node* p_parent, int p_index, const Vector3& p_deck_su
 	holder->set_position(p_deck_surface_pos);
 	p_parent->add_child(holder);
 
-	// Recessed/proud plinth & posts: bottom faces sit 0.08m inside the 1.0m deck and top faces
-	// rise 0.16m clear of the deck surface so zero faces are coplanar at any viewing distance.
-	add_box_mesh(holder, "PadVisual", Vector3(3.0f, 0.24f, 1.5f), cp.pad_mat, Vector3(0.0f, 0.04f, 0.0f));
-	add_box_mesh(holder, "LeftBeacon", Vector3(0.20f, 1.80f, 0.20f), cp.pad_mat, Vector3(-1.85f, 0.82f, 0.0f));
-	add_box_mesh(holder, "RightBeacon", Vector3(0.20f, 1.80f, 0.20f), cp.pad_mat, Vector3(1.85f, 0.82f, 0.0f));
+	// Recessed/proud plinth & cylindrical beacon posts + cone emitters (zero coplanar z-fighting)
+	vltr::spawn_box_3d(holder, "PadVisual", Vector3(3.0f, 0.24f, 1.5f), cp.pad_mat, Vector3(0.0f, 0.04f, 0.0f));
+	vltr::spawn_cylinder_3d(holder, "LeftBeacon", 0.11f, 0.14f, 1.65f, cp.pad_mat, Vector3(-1.85f, 0.75f, 0.0f), 20);
+	vltr::spawn_cone_3d(holder, "LeftBeaconCap", 0.22f, 0.36f, cp.pad_mat, Vector3(-1.85f, 1.74f, 0.0f), 20);
+	vltr::spawn_cylinder_3d(holder, "RightBeacon", 0.11f, 0.14f, 1.65f, cp.pad_mat, Vector3(1.85f, 0.75f, 0.0f), 20);
+	vltr::spawn_cone_3d(holder, "RightBeaconCap", 0.22f, 0.36f, cp.pad_mat, Vector3(1.85f, 1.74f, 0.0f), 20);
 
 	Light3D* omni = memnew(Light3D(RSE::LIGHT_OMNI));
 	omni->set_position(Vector3(0.0f, 1.65f, 0.0f));
@@ -202,15 +197,7 @@ static void add_collectible_orb(Node* p_parent, const Vector3& p_pos, const Ref<
 	Node3D* holder = memnew(Node3D);
 	holder->set_name("EnergyOrb");
 	holder->set_position(p_pos);
-
-	MeshInstance3D* core = memnew(MeshInstance3D);
-	Ref<PrimitiveMesh> sphere = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
-	sphere->set_radius(0.28f);
-	sphere->set_height(0.56f);
-	core->set_mesh(sphere);
-	core->set_material_override(p_mat);
-	holder->add_child(core);
-
+	vltr::spawn_sphere_3d(holder, "OrbCore", 0.28f, p_mat);
 	p_parent->add_child(holder);
 
 	CollectibleOrb orb;
@@ -233,7 +220,7 @@ static void add_sweeper_hazard(Node* p_parent, const char* p_name, const Vector3
 	cs->set_shape(sh);
 	body->add_child(cs);
 
-	add_box_mesh(body, "HazardMesh", p_size, p_mat);
+	vltr::spawn_box_3d(body, "HazardMesh", p_size, p_mat);
 	p_parent->add_child(body);
 
 	SweeperHazard hz;
@@ -260,7 +247,7 @@ static void add_moving_ferry(Node* p_parent, const char* p_name, const Vector3& 
 	cs->set_shape(sh);
 	body->add_child(cs);
 
-	add_box_mesh(body, "FerryMesh", p_size, p_mat);
+	vltr::spawn_box_3d(body, "FerryMesh", p_size, p_mat);
 	p_parent->add_child(body);
 
 	MovingPlatform mp;
@@ -286,7 +273,7 @@ static void add_rigid_crate(Node* p_parent, const Vector3& p_pos, const Ref<Stan
 	cs->set_shape(box);
 	crate->add_child(cs);
 
-	add_box_mesh(crate, "CrateMesh", Vector3(0.95f, 0.95f, 0.95f), p_mat);
+	vltr::spawn_box_3d(crate, "CrateMesh", Vector3(0.95f, 0.95f, 0.95f), p_mat);
 	p_parent->add_child(crate);
 
 	RigidCrateEntry entry;
@@ -306,6 +293,9 @@ static void respawn_at_checkpoint(bool p_is_hazard_hit) {
 	g_course.respawns++;
 	if (p_is_hazard_hit) {
 		g_course.hurt_flash = 0.45f;
+	}
+	if (!g_course.autoplay && !vltr_is_editor_preview()) {
+		vltr_audio_play_tone(VLTR_WAVE_SAWTOOTH, 280.0f, 110.0f, 0.18f, 0.24f);
 	}
 }
 
@@ -542,9 +532,14 @@ static void compute_autoplay_controls(const Vector3& p_pos, bool p_on_floor, Vec
 			}
 			Vector3 hp = hz.body->get_global_position();
 			float dz = p_pos.z - hp.z;
-			if (dz > -1.0f && dz < 5.2f) {
+			if (dz > -1.0f && dz < 5.6f) {
 				if (hz.axis == 0) {
-					target_x = (hp.x >= 0.0f) ? -2.35f : 2.35f;
+					float t_arr = static_cast<float>(g_course.phys_elapsed) + MAX(0.0f, dz / MOVE_SPEED);
+					float pred_hx = hz.base_pos.x + std::sin(t_arr * hz.speed + hz.phase) * hz.amplitude;
+					target_x = (pred_hx >= 0.0f) ? -2.65f : 2.65f;
+					if (dz > 0.75f && dz < 2.4f && (std::abs(p_pos.x - pred_hx) < 1.85f || std::abs(p_pos.x - hp.x) < 1.85f)) {
+						r_wish.y = 0.10f;
+					}
 				} else if (hz.axis == 2 && p_on_floor && dz > 0.4f && dz < 2.8f) {
 					r_want_jump = true;
 				}
@@ -618,26 +613,36 @@ extern "C" void voltaire_game_init(Window* p_root) {
 	g_course.world_env->set_environment(env);
 	g_course.world_root->add_child(g_course.world_env);
 
-	// 2. Angled Directional Sun Light
+	// 2. Angled Directional Sun Light with smooth 4-cascade PCF shadows
 	g_course.sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));
 	g_course.sun->set_name("SunDirectionalLight");
 	g_course.sun->set_color(Color(1.0f, 0.97f, 0.90f, 1.0f));
 	g_course.sun->set_param(Light3D::PARAM_ENERGY, 1.30f);
+	g_course.sun->set_shadow(true);
+	g_course.sun->set_directional_shadow_mode(Light3D::DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS);
+	g_course.sun->set_blend_splits(true);
+	g_course.sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 95.0f);
+	g_course.sun->set_param(Light3D::PARAM_SHADOW_SPLIT_1_OFFSET, 0.12f);
+	g_course.sun->set_param(Light3D::PARAM_SHADOW_SPLIT_2_OFFSET, 0.30f);
+	g_course.sun->set_param(Light3D::PARAM_SHADOW_SPLIT_3_OFFSET, 0.60f);
+	g_course.sun->set_param(Light3D::PARAM_SHADOW_BLUR, 1.15f);
 	g_course.sun->look_at_from_position(Vector3(16.0f, 26.0f, 14.0f), Vector3(0.0f, 0.0f, -36.0f));
 	g_course.world_root->add_child(g_course.sun);
 
-	// Shared PBR Materials (clean matte surfaces + distinct high-readability hazard/goal accents)
-	Ref<StandardMaterial3D> mat_deck = make_pbr_material(Color(0.20f, 0.25f, 0.33f, 1.0f), 0.62f, 0.12f);
-	Ref<StandardMaterial3D> mat_step = make_pbr_material(Color(0.28f, 0.39f, 0.54f, 1.0f), 0.50f, 0.14f);
-	Ref<StandardMaterial3D> mat_ferry = make_pbr_material(Color(0.35f, 0.30f, 0.58f, 1.0f), 0.45f, 0.20f);
-	Ref<StandardMaterial3D> mat_hazard = make_pbr_material(
+	// Shared PBR Materials via `vltr::make_material_3d` + procedural deck grid texture
+	Ref<StandardMaterial3D> mat_deck = vltr::make_material_3d(Color(0.24f, 0.30f, 0.40f, 1.0f), 0.60f, 0.14f);
+	mat_deck->set_texture(StandardMaterial3D::TEXTURE_ALBEDO, create_course_deck_texture());
+	mat_deck->set_uv1_scale(Vector3(5.0f, 5.0f, 1.0f));
+	Ref<StandardMaterial3D> mat_step = vltr::make_material_3d(Color(0.28f, 0.39f, 0.54f, 1.0f), 0.50f, 0.14f);
+	Ref<StandardMaterial3D> mat_ferry = vltr::make_material_3d(Color(0.35f, 0.30f, 0.58f, 1.0f), 0.45f, 0.20f);
+	Ref<StandardMaterial3D> mat_hazard = vltr::make_material_3d(
 		Color(0.95f, 0.26f, 0.30f, 1.0f), 0.32f, 0.18f, Color(0.62f, 0.08f, 0.12f, 1.0f), 1.25f);
-	Ref<StandardMaterial3D> mat_bar = make_pbr_material(
+	Ref<StandardMaterial3D> mat_bar = vltr::make_material_3d(
 		Color(0.98f, 0.50f, 0.16f, 1.0f), 0.28f, 0.15f, Color(0.72f, 0.24f, 0.05f, 1.0f), 1.35f);
-	Ref<StandardMaterial3D> mat_orb = make_pbr_material(
+	Ref<StandardMaterial3D> mat_orb = vltr::make_material_3d(
 		Color(1.0f, 0.84f, 0.24f, 1.0f), 0.20f, 0.55f, Color(0.70f, 0.48f, 0.06f, 1.0f), 1.45f);
-	Ref<StandardMaterial3D> mat_crate = make_pbr_material(Color(0.88f, 0.58f, 0.24f, 1.0f), 0.55f, 0.08f);
-	Ref<StandardMaterial3D> mat_goal = make_pbr_material(
+	Ref<StandardMaterial3D> mat_crate = vltr::make_material_3d(Color(0.88f, 0.58f, 0.24f, 1.0f), 0.55f, 0.08f);
+	Ref<StandardMaterial3D> mat_goal = vltr::make_material_3d(
 		Color(0.26f, 0.96f, 0.62f, 1.0f), 0.24f, 0.30f, Color(0.12f, 0.62f, 0.36f, 1.0f), 1.75f);
 
 	// 3. Stage 1 — Start Deck & 3 Well-Spaced Stepping Platforms (>= 2.8m clear air gaps)
@@ -691,11 +696,11 @@ extern "C" void voltaire_game_init(Window* p_root) {
 		scs->set_shape(sbox);
 		g_course.spinner_body->add_child(scs);
 
-		add_box_mesh(g_course.spinner_body, "SpinnerHub",
-			Vector3(0.64f, 0.90f, 0.64f), mat_step, Vector3(0.0f, -0.08f, 0.0f));
-		add_box_mesh(g_course.spinner_body, "SpinnerArmLeft",
+		vltr::spawn_cylinder_3d(g_course.spinner_body, "SpinnerHub",
+			0.34f, 0.38f, 0.92f, mat_step, Vector3(0.0f, -0.08f, 0.0f), 24);
+		vltr::spawn_box_3d(g_course.spinner_body, "SpinnerArmLeft",
 			Vector3(2.08f, 0.38f, 0.40f), mat_bar, Vector3(-1.38f, 0.0f, 0.0f));
-		add_box_mesh(g_course.spinner_body, "SpinnerArmRight",
+		vltr::spawn_box_3d(g_course.spinner_body, "SpinnerArmRight",
 			Vector3(2.08f, 0.38f, 0.40f), mat_bar, Vector3(1.38f, 0.0f, 0.0f));
 	}
 	g_course.world_root->add_child(g_course.spinner_body);
@@ -707,41 +712,38 @@ extern "C" void voltaire_game_init(Window* p_root) {
 	add_rigid_crate(g_course.world_root, Vector3(0.56f, 2.25f, -79.6f), mat_crate);
 	add_rigid_crate(g_course.world_root, Vector3(0.0f, 3.22f, -79.6f), mat_crate);
 
-	// Finish Arch & Goal Ring at Z = GOAL_Z (-84.0), recessed into FinalDeck so zero faces z-fight
+	// Finish Arch & Goal Ring at Z = GOAL_Z (-84.0) using cylinder, cone, torus, 3D text & spotlight primitives
 	{
 		Node3D* arch = memnew(Node3D);
 		arch->set_name("FinishArch");
 		arch->set_position(Vector3(0.0f, 1.75f, GOAL_Z));
 		g_course.world_root->add_child(arch);
 
-		Ref<StandardMaterial3D> pillar_mat = make_pbr_material(Color(0.86f, 0.91f, 0.97f, 1.0f), 0.35f, 0.35f);
-		add_box_mesh(arch, "LeftGoalPillar", Vector3(0.48f, 3.90f, 0.48f), pillar_mat, Vector3(-2.35f, 1.85f, 0.0f));
-		add_box_mesh(arch, "RightGoalPillar", Vector3(0.48f, 3.90f, 0.48f), pillar_mat, Vector3(2.35f, 1.85f, 0.0f));
-		add_box_mesh(arch, "TopGoalBeam", Vector3(5.30f, 0.48f, 0.58f), mat_goal, Vector3(0.0f, 3.99f, 0.0f));
-		add_box_mesh(arch, "FinishPad", Vector3(4.10f, 0.26f, 1.90f), mat_goal, Vector3(0.0f, 0.03f, 0.0f));
+		Ref<StandardMaterial3D> pillar_mat = vltr::make_material_3d(Color(0.86f, 0.91f, 0.97f, 1.0f), 0.35f, 0.35f);
+		vltr::spawn_cylinder_3d(arch, "LeftGoalPillar", 0.24f, 0.28f, 3.90f, pillar_mat, Vector3(-2.35f, 1.85f, 0.0f), 24);
+		vltr::spawn_cone_3d(arch, "LeftGoalCone", 0.38f, 0.65f, mat_goal, Vector3(-2.35f, 4.12f, 0.0f), 24);
+		vltr::spawn_cylinder_3d(arch, "RightGoalPillar", 0.24f, 0.28f, 3.90f, pillar_mat, Vector3(2.35f, 1.85f, 0.0f), 24);
+		vltr::spawn_cone_3d(arch, "RightGoalCone", 0.38f, 0.65f, mat_goal, Vector3(2.35f, 4.12f, 0.0f), 24);
+		vltr::spawn_box_3d(arch, "TopGoalBeam", Vector3(5.30f, 0.48f, 0.58f), mat_goal, Vector3(0.0f, 3.99f, 0.0f));
+		vltr::spawn_box_3d(arch, "FinishPad", Vector3(4.10f, 0.26f, 1.90f), mat_goal, Vector3(0.0f, 0.03f, 0.0f));
 
-		MeshInstance3D* portal_ring = memnew(MeshInstance3D);
-		Ref<PrimitiveMesh> ptorus = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TORUS));
-		ptorus->set_inner_radius(1.00f);
-		ptorus->set_outer_radius(1.34f);
-		ptorus->set_rings(32);
-		ptorus->set_ring_segments(16);
-		portal_ring->set_mesh(ptorus);
-		portal_ring->set_position(Vector3(0.0f, 2.05f, 0.0f));
+		MeshInstance3D* portal_ring = vltr::spawn_torus_3d(
+			arch, "GoalPortalTorus", 1.00f, 1.34f, mat_goal, Vector3(0.0f, 2.05f, 0.0f), 32, 16);
 		portal_ring->set_rotation(Vector3(Math::PI * 0.5f, 0.0f, 0.0f));
-		portal_ring->set_material_override(mat_goal);
-		arch->add_child(portal_ring);
 		g_course.goal_ring = portal_ring;
 
-		Light3D* goal_light = memnew(Light3D(RSE::LIGHT_OMNI));
-		goal_light->set_position(Vector3(0.0f, 2.2f, 0.5f));
-		goal_light->set_color(Color(0.28f, 1.0f, 0.66f, 1.0f));
-		goal_light->set_param(Light3D::PARAM_RANGE, 12.0f);
-		goal_light->set_param(Light3D::PARAM_ENERGY, 2.0f);
-		arch->add_child(goal_light);
+		Ref<PrimitiveMesh> finish_txt = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TEXT));
+		finish_txt->set_text("FINISH");
+		finish_txt->set_pixel_size(0.020f);
+		finish_txt->set_depth(0.14f);
+		vltr::attach_mesh_3d(arch, "FinishTitle3D", finish_txt, mat_goal, Vector3(0.0f, 4.62f, 0.0f));
+
+		vltr::spawn_spot_light_3d(arch, "FinishSpotLight",
+			Vector3(0.0f, 5.8f, 3.8f), Vector3(0.0f, 1.6f, 0.0f),
+			Color(0.28f, 1.0f, 0.66f, 1.0f), 2.8f, 18.0f, 42.0f, true);
 	}
 
-	// 7. Player Character (PhysicsBody3D::MODE_CHARACTER + Capsule Collider + 3D Runner Rig)
+	// 7. Player Character (PhysicsBody3D::MODE_CHARACTER + Capsule Collider + 3D Runner Rig + Raycast Shadow)
 	g_course.player = memnew(PhysicsBody3D(PhysicsBody3D::MODE_CHARACTER));
 	g_course.player->set_name("RunnerCharacter3D");
 	g_course.player->set_position(g_course.spawn_point);
@@ -759,36 +761,30 @@ extern "C" void voltaire_game_init(Window* p_root) {
 		g_course.player_visual->set_name("RunnerVisualRig");
 		g_course.player->add_child(g_course.player_visual);
 
-		g_course.player_body_mat = make_pbr_material(
+		g_course.player_body_mat = vltr::make_material_3d(
 			Color(0.16f, 0.84f, 0.98f, 1.0f), 0.28f, 0.22f, Color(0.04f, 0.28f, 0.42f, 1.0f), 1.0f);
-		Ref<StandardMaterial3D> visor_mat = make_pbr_material(
+		Ref<StandardMaterial3D> visor_mat = vltr::make_material_3d(
 			Color(1.0f, 0.92f, 0.35f, 1.0f), 0.18f, 0.55f, Color(0.70f, 0.54f, 0.10f, 1.0f), 1.35f);
-		Ref<StandardMaterial3D> pack_mat = make_pbr_material(Color(0.92f, 0.95f, 1.0f, 1.0f), 0.35f, 0.28f);
+		Ref<StandardMaterial3D> pack_mat = vltr::make_material_3d(Color(0.92f, 0.95f, 1.0f, 1.0f), 0.35f, 0.28f);
 
-		MeshInstance3D* torso = memnew(MeshInstance3D);
-		Ref<PrimitiveMesh> cap_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
-		cap_mesh->set_radius(0.38f);
-		cap_mesh->set_height(1.35f);
-		torso->set_mesh(cap_mesh);
-		torso->set_position(Vector3(0.0f, -0.10f, 0.0f));
-		torso->set_material_override(g_course.player_body_mat);
-		g_course.player_visual->add_child(torso);
-
-		MeshInstance3D* head = memnew(MeshInstance3D);
-		Ref<PrimitiveMesh> head_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
-		head_mesh->set_radius(0.30f);
-		head_mesh->set_height(0.60f);
-		head->set_mesh(head_mesh);
-		head->set_position(Vector3(0.0f, 0.62f, 0.0f));
-		head->set_material_override(pack_mat);
-		g_course.player_visual->add_child(head);
-
-		add_box_mesh(g_course.player_visual, "Visor",
+		vltr::spawn_capsule_3d(g_course.player_visual, "Torso", 0.38f, 1.35f, g_course.player_body_mat, Vector3(0.0f, -0.10f, 0.0f));
+		vltr::spawn_sphere_3d(g_course.player_visual, "Head", 0.30f, pack_mat, Vector3(0.0f, 0.62f, 0.0f));
+		vltr::spawn_box_3d(g_course.player_visual, "Visor",
 			Vector3(0.40f, 0.16f, 0.18f), visor_mat, Vector3(0.0f, 0.64f, -0.22f));
-		add_box_mesh(g_course.player_visual, "Jetpack",
+		vltr::spawn_box_3d(g_course.player_visual, "Jetpack",
 			Vector3(0.42f, 0.52f, 0.24f), pack_mat, Vector3(0.0f, 0.02f, 0.30f));
 	}
 	g_course.world_root->add_child(g_course.player);
+	g_course.player_h = vltr_node_find(VLTR_NULL_NODE, "ObstacleCourse3D/RunnerCharacter3D");
+
+	Ref<StandardMaterial3D> reticle_mat = vltr::make_material_3d(
+		Color(0.22f, 0.90f, 1.0f, 0.62f), 0.25f, 0.2f, Color(0.12f, 0.72f, 0.92f, 1.0f), 1.35f);
+	reticle_mat->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	g_course.drop_shadow = vltr::spawn_torus_3d(
+		g_course.world_root, "RunnerLandingRing", 0.34f, 0.44f, reticle_mat,
+		Vector3(g_course.spawn_point.x, 0.04f, g_course.spawn_point.z), 24, 10);
+	g_course.drop_shadow->set_cast_shadows_setting(RenderInstance3D::SHADOW_CASTING_SETTING_OFF);
+	g_course.drop_shadow->set_visible(false);
 
 	// 8. Smooth Follow 3D Perspective Camera (near=0.35, far=180 for high depth-buffer precision at range)
 	g_course.camera = memnew(Camera3D);
@@ -870,7 +866,8 @@ extern "C" void voltaire_game_process(double p_delta) {
 extern "C" void voltaire_game_physics_process(double p_delta) {
 	g_course.physics_frames++;
 	float dt = static_cast<float>(CLAMP(p_delta, 0.001, 0.05));
-	float t = static_cast<float>(g_course.elapsed_time);
+	g_course.phys_elapsed += dt;
+	float t = static_cast<float>(g_course.phys_elapsed);
 
 	// 1. Step kinematic sweeping hazard beams
 	for (int i = 0; i < g_course.sweepers.size(); i++) {
@@ -998,6 +995,9 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 		g_course.coyote_timer = 0.0f;
 		g_course.jump_buffer_timer = 0.0f;
 		g_course.jumps++;
+		if (!g_course.autoplay && !vltr_is_editor_preview()) {
+			vltr_audio_play_tone(VLTR_WAVE_SQUARE, 250.0f, 560.0f, 0.11f, 0.20f);
+		}
 	}
 
 	g_course.player->set_velocity(vel);
@@ -1015,6 +1015,24 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 	ppos = g_course.player->get_global_position();
 	if (ppos.z < g_course.furthest_neg_z) {
 		g_course.furthest_neg_z = ppos.z;
+	}
+
+	// Project airborne jump-landing ring onto decks & moving ferries below via Jolt 3D raycast
+	if (g_course.drop_shadow && g_course.drop_shadow->is_inside_tree()) {
+		VltrRaycastHit3D hit;
+		bool grounded_now = g_course.player->is_on_floor();
+		if (!grounded_now &&
+			vltr_physics3d_raycast(ppos.x, ppos.y, ppos.z, ppos.x, ppos.y - 12.0f, ppos.z,
+				0xFFFFFFFFu, g_course.player_h, &hit) &&
+			hit.distance >= 1.12f) {
+			float s = CLAMP(1.0f - (hit.distance - 0.85f) * 0.08f, 0.40f, 1.0f);
+			g_course.drop_shadow->set_visible(true);
+			g_course.drop_shadow->set_global_position(
+				Vector3(hit.position[0], hit.position[1] + 0.04f, hit.position[2]));
+			g_course.drop_shadow->set_scale(Vector3(s, 0.35f, s));
+		} else {
+			g_course.drop_shadow->set_visible(false);
+		}
 	}
 
 	// 6. Push dynamic Jolt 3D rigid crates on contact & track crate motion
@@ -1080,6 +1098,10 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 			orb.collected = true;
 			orb.visual->set_visible(false);
 			g_course.orbs_collected++;
+			if (!g_course.autoplay && !vltr_is_editor_preview()) {
+				vltr_audio_play_tone(VLTR_WAVE_SINE, 620.0f + g_course.orbs_collected * 80.0f,
+					960.0f + g_course.orbs_collected * 100.0f, 0.14f, 0.25f);
+			}
 		}
 	}
 
@@ -1099,6 +1121,9 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 			if (cp.beacon_light) {
 				cp.beacon_light->set_color(Color(0.25f, 1.0f, 0.58f, 1.0f));
 			}
+			if (!g_course.autoplay && !vltr_is_editor_preview()) {
+				vltr_audio_play_tone(VLTR_WAVE_TRIANGLE, 440.0f, 880.0f, 0.20f, 0.26f);
+			}
 		}
 	}
 
@@ -1107,6 +1132,9 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 		std::abs(ppos.x) < 2.4f && ppos.y > 1.5f) {
 		g_course.course_completed = true;
 		g_course.finish_time = g_course.run_time;
+		if (!g_course.autoplay && !vltr_is_editor_preview()) {
+			vltr_audio_play_tone(VLTR_WAVE_SINE, 523.25f, 1046.5f, 0.32f, 0.30f);
+		}
 	}
 }
 

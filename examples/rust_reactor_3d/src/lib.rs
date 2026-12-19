@@ -7,12 +7,15 @@
 //! Features demonstrated:
 //!   - Zero-link runtime `VltrGetProcAddress` function-pointer loader (portable across
 //!     Linux, macOS, and Windows without needing an engine import library)
-//!   - 3D Forward+ / GLES3 PBR world (`WorldEnvironment`, directional sun, dynamic omni lights)
+//!   - 3D Forward+ / GLES3 PBR world (`WorldEnvironment` with ACES tonemapping & depth fog,
+//!     procedural RGBA8 panel textures, directional sun, spot light & dynamic omni lights)
+//!   - Rich 3D primitive geometry (torus gyro rings, cylinder/cone pylons & thrusters,
+//!     extruded 3D title text, sphere cores, capsule character & raycast ground shadow)
 //!   - Jolt 3D `VLTR_BODY_CHARACTER` controller with coyote jump, jump buffering & magnetic dash
 //!   - Kinematic `VLTR_BODY_ANIMATABLE` moving bridges (with passenger carry) & laser sweepers
 //!   - Dynamic Jolt `VLTR_BODY_RIGID` physics supply crates reactive to collisions & dash bursts
-//!   - Core retrieval & reactor stabilization gameplay loop + autonomous Rust AI (`TAB`)
-//!   - Immediate-mode 2D HUD overlay with live tactical mini-radar
+//!   - Procedural C-ABI waveform sound effects (`vltr_audio_play_tone`)
+//!   - Immediate-mode 2D HUD overlay with `vltr_draw_arc` / `vltr_draw_triangle` tactical radar
 
 #![allow(clippy::too_many_arguments)]
 
@@ -42,6 +45,24 @@ const VLTR_BODY_STATIC: i32 = 0;
 const VLTR_BODY_ANIMATABLE: i32 = 1;
 const VLTR_BODY_CHARACTER: i32 = 2;
 const VLTR_BODY_RIGID: i32 = 3;
+
+const VLTR_TRANSPARENCY_ALPHA: i32 = 1;
+const VLTR_TONEMAP_ACES: i32 = 3;
+
+const VLTR_WAVE_SINE: i32 = 0;
+const VLTR_WAVE_SQUARE: i32 = 1;
+const VLTR_WAVE_TRIANGLE: i32 = 2;
+const VLTR_WAVE_SAWTOOTH: i32 = 3;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct VltrRaycastHit3D {
+    collider: VltrNode,
+    position: [f32; 3],
+    normal: [f32; 3],
+    distance: f32,
+    shape_index: i32,
+}
 
 const VLTR_MOUSE_LEFT: i32 = 1;
 const VLTR_MOUSE_RIGHT: i32 = 2;
@@ -106,25 +127,42 @@ define_vltr_api! {
     vltr_node2d_queue_redraw: unsafe extern "C" fn(VltrNode);
     vltr_draw_rect: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32, f32, f32, bool, f32);
     vltr_draw_circle: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32, f32);
+    vltr_draw_circle_ex: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32, f32, bool, f32);
+    vltr_draw_arc: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, i32, f32, f32, f32, f32, f32);
     vltr_draw_line: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+    vltr_draw_triangle: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, bool, f32);
     vltr_draw_text: unsafe extern "C" fn(VltrNode, f32, f32, *const c_char, i32, f32, f32, f32, f32);
+    vltr_draw_text_outlined: unsafe extern "C" fn(VltrNode, f32, f32, *const c_char, i32, i32, f32, f32, f32, f32, f32, f32, f32, f32);
+    vltr_texture2d_create_rgba: unsafe extern "C" fn(i32, i32, *const u8) -> VltrResource;
     vltr_node3d_create: unsafe extern "C" fn(*const c_char, VltrNode) -> VltrNode;
     vltr_node3d_set_position: unsafe extern "C" fn(VltrNode, f32, f32, f32);
     vltr_node3d_set_global_position: unsafe extern "C" fn(VltrNode, f32, f32, f32);
     vltr_node3d_get_global_position: unsafe extern "C" fn(VltrNode, *mut f32, *mut f32, *mut f32);
     vltr_node3d_set_rotation: unsafe extern "C" fn(VltrNode, f32, f32, f32);
+    vltr_node3d_set_scale: unsafe extern "C" fn(VltrNode, f32, f32, f32);
     vltr_node3d_look_at_from: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32, f32, f32);
+    vltr_node3d_set_cast_shadows: unsafe extern "C" fn(VltrNode, bool);
     vltr_environment_create: unsafe extern "C" fn(*const c_char, f32, f32, f32, f32, f32, f32, f32, VltrNode) -> VltrNode;
+    vltr_environment_set_fog: unsafe extern "C" fn(VltrNode, bool, f32, f32, f32, f32);
+    vltr_environment_set_tonemap: unsafe extern "C" fn(VltrNode, i32, f32);
     vltr_camera3d_create: unsafe extern "C" fn(*const c_char, f32, f32, f32, bool, VltrNode) -> VltrNode;
     vltr_light3d_create_directional: unsafe extern "C" fn(*const c_char, f32, f32, f32, f32, bool, VltrNode) -> VltrNode;
     vltr_light3d_create_omni: unsafe extern "C" fn(*const c_char, f32, f32, f32, f32, f32, f32, f32, f32, VltrNode) -> VltrNode;
+    vltr_light3d_create_spot: unsafe extern "C" fn(*const c_char, f32, f32, f32, f32, f32, f32, f32, f32, f32, bool, VltrNode) -> VltrNode;
     vltr_light3d_set_color_energy: unsafe extern "C" fn(VltrNode, f32, f32, f32, f32);
     vltr_material3d_create: unsafe extern "C" fn(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> VltrResource;
     vltr_material3d_set_albedo: unsafe extern "C" fn(VltrResource, f32, f32, f32, f32);
     vltr_material3d_set_emission: unsafe extern "C" fn(VltrResource, f32, f32, f32, f32);
+    vltr_material3d_set_texture: unsafe extern "C" fn(VltrResource, VltrResource, bool);
+    vltr_material3d_set_uv_scale: unsafe extern "C" fn(VltrResource, f32, f32, f32, f32);
+    vltr_material3d_set_transparency: unsafe extern "C" fn(VltrResource, i32, f32);
+    vltr_material3d_set_unshaded: unsafe extern "C" fn(VltrResource, bool);
     vltr_mesh3d_create_box: unsafe extern "C" fn(*const c_char, f32, f32, f32, VltrResource, VltrNode) -> VltrNode;
     vltr_mesh3d_create_sphere: unsafe extern "C" fn(*const c_char, f32, VltrResource, VltrNode) -> VltrNode;
     vltr_mesh3d_create_capsule: unsafe extern "C" fn(*const c_char, f32, f32, VltrResource, VltrNode) -> VltrNode;
+    vltr_mesh3d_create_cylinder: unsafe extern "C" fn(*const c_char, f32, f32, f32, i32, VltrResource, VltrNode) -> VltrNode;
+    vltr_mesh3d_create_torus: unsafe extern "C" fn(*const c_char, f32, f32, i32, i32, VltrResource, VltrNode) -> VltrNode;
+    vltr_mesh3d_create_text: unsafe extern "C" fn(*const c_char, *const c_char, i32, f32, f32, VltrResource, VltrNode) -> VltrNode;
     vltr_body3d_create_box: unsafe extern "C" fn(*const c_char, i32, f32, f32, f32, f32, f32, f32, VltrResource, VltrNode) -> VltrNode;
     vltr_body3d_create_capsule: unsafe extern "C" fn(*const c_char, i32, f32, f32, f32, f32, f32, VltrResource, VltrNode) -> VltrNode;
     vltr_body3d_set_velocity: unsafe extern "C" fn(VltrNode, f32, f32, f32);
@@ -132,8 +170,12 @@ define_vltr_api! {
     vltr_body3d_move_and_slide: unsafe extern "C" fn(VltrNode) -> bool;
     vltr_body3d_is_on_floor: unsafe extern "C" fn(VltrNode) -> bool;
     vltr_body3d_set_mass: unsafe extern "C" fn(VltrNode, f32);
+    vltr_body3d_set_damping: unsafe extern "C" fn(VltrNode, f32, f32);
+    vltr_body3d_set_physics_material: unsafe extern "C" fn(VltrNode, f32, f32);
     vltr_body3d_apply_impulse: unsafe extern "C" fn(VltrNode, f32, f32, f32);
     vltr_physics_flush_transforms: unsafe extern "C" fn();
+    vltr_physics3d_raycast: unsafe extern "C" fn(f32, f32, f32, f32, f32, f32, u32, VltrNode, *mut VltrRaycastHit3D) -> bool;
+    vltr_audio_play_tone: unsafe extern "C" fn(i32, f32, f32, f32, f32);
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +357,7 @@ struct ReactorGame {
 
     player: VltrNode,
     player_visual: VltrNode,
+    drop_shadow: VltrNode,
     player_mat: VltrResource,
     thruster_mat: VltrResource,
 
@@ -346,6 +389,7 @@ struct ReactorGame {
     delivery_flash: f32,
 
     elapsed: f64,
+    phys_elapsed: f64,
     run_time: f64,
     finish_time: f64,
     dashes_used: u32,
@@ -402,6 +446,7 @@ impl ReactorGame {
             hud: VLTR_NULL_NODE,
             player: VLTR_NULL_NODE,
             player_visual: VLTR_NULL_NODE,
+            drop_shadow: VLTR_NULL_NODE,
             player_mat: VLTR_NULL_RES,
             thruster_mat: VLTR_NULL_RES,
             bridges: [empty_bridge; NUM_QUADRANTS],
@@ -428,6 +473,7 @@ impl ReactorGame {
             hurt_flash: 0.0,
             delivery_flash: 0.0,
             elapsed: 0.0,
+            phys_elapsed: 0.0,
             run_time: 0.0,
             finish_time: 0.0,
             dashes_used: 0,
@@ -456,6 +502,84 @@ unsafe fn node3d_get_pos(api: &VltrApi, node: VltrNode) -> Vec3 {
     let (mut x, mut y, mut z) = (0.0f32, 0.0f32, 0.0f32);
     (api.vltr_node3d_get_global_position)(node, &mut x, &mut y, &mut z);
     Vec3::new(x, y, z)
+}
+
+unsafe fn play_sfx(g: &ReactorGame, wave: i32, start_hz: f32, end_hz: f32, dur_sec: f32, vol: f32) {
+    if g.autoplay {
+        return;
+    }
+    let Some(ref api) = g.api else { return };
+    if (api.vltr_is_editor_preview)() {
+        return;
+    }
+    (api.vltr_audio_play_tone)(wave, start_hz, end_hz, dur_sec, vol);
+}
+
+unsafe fn build_reactor_deck_texture(api: &VltrApi) -> VltrResource {
+    const W: usize = 64;
+    const H: usize = 64;
+    let mut px = [0u8; W * H * 4];
+    for y in 0..H {
+        for x in 0..W {
+            let border = x < 2 || y < 2 || x >= W - 2 || y >= H - 2;
+            let sub_seam = x == 32 || y == 32;
+            let diag_rivet = (x == 6 || x == W - 7) && (y == 6 || y == H - 7);
+            let checker = ((x / 16) + (y / 16)) & 1;
+            let (r, g, b) = if border {
+                (108u8, 138u8, 178u8)
+            } else if diag_rivet {
+                (140u8, 210u8, 250u8)
+            } else if sub_seam {
+                (148u8, 168u8, 198u8)
+            } else if checker != 0 {
+                (224u8, 232u8, 245u8)
+            } else {
+                (198u8, 208u8, 224u8)
+            };
+            let idx = (y * W + x) * 4;
+            px[idx] = r;
+            px[idx + 1] = g;
+            px[idx + 2] = b;
+            px[idx + 3] = 255;
+        }
+    }
+    (api.vltr_texture2d_create_rgba)(W as i32, H as i32, px.as_ptr())
+}
+
+unsafe fn update_drone_hover_shadow(g: &ReactorGame, ppos: Vec3) {
+    let Some(ref api) = g.api else { return };
+    if g.drop_shadow == VLTR_NULL_NODE {
+        return;
+    }
+    if (api.vltr_body3d_is_on_floor)(g.player) {
+        (api.vltr_node_set_visible)(g.drop_shadow, false);
+        return;
+    }
+    let mut hit = VltrRaycastHit3D::default();
+    if (api.vltr_physics3d_raycast)(
+        ppos.x,
+        ppos.y,
+        ppos.z,
+        ppos.x,
+        ppos.y - 12.0,
+        ppos.z,
+        0xFFFF_FFFF,
+        g.player,
+        &mut hit,
+    ) && hit.distance >= 1.12
+    {
+        (api.vltr_node_set_visible)(g.drop_shadow, true);
+        (api.vltr_node3d_set_global_position)(
+            g.drop_shadow,
+            hit.position[0],
+            hit.position[1] + 0.04,
+            hit.position[2],
+        );
+        let scale = (1.0 - (hit.distance - 0.85).max(0.0) * 0.09).clamp(0.40, 1.0);
+        (api.vltr_node3d_set_scale)(g.drop_shadow, scale, 0.35, scale);
+    } else {
+        (api.vltr_node_set_visible)(g.drop_shadow, false);
+    }
 }
 
 unsafe fn sync_reactor_visual_state(g: &mut ReactorGame) {
@@ -491,12 +615,16 @@ unsafe fn respawn_player_at_hub(g: &mut ReactorGame, hazard_hit: bool) {
     let Some(ref api) = g.api else { return };
     (api.vltr_node3d_set_global_position)(g.player, 0.0, 1.45, 4.2);
     (api.vltr_body3d_set_velocity)(g.player, 0.0, 0.0, 0.0);
+    update_drone_hover_shadow(g, Vec3::new(0.0, 1.45, 4.2));
     g.coyote_timer = 0.0;
     g.jump_buffer_timer = 0.0;
     g.dash_timer = 0.0;
     g.falls += 1;
     if hazard_hit {
         g.hurt_flash = 0.48;
+        play_sfx(g, VLTR_WAVE_SAWTOOTH, 240.0, 82.0, 0.22, 0.22);
+    } else {
+        play_sfx(g, VLTR_WAVE_TRIANGLE, 210.0, 110.0, 0.16, 0.18);
     }
 }
 
@@ -542,6 +670,7 @@ unsafe fn reset_full_arena(g: &mut ReactorGame) {
         }
         (api.vltr_node3d_set_global_position)(g.player, 0.0, 1.45, 4.2);
         (api.vltr_body3d_set_velocity)(g.player, 0.0, 0.0, 0.0);
+        update_drone_hover_shadow(g, Vec3::new(0.0, 1.45, 4.2));
         (api.vltr_node3d_look_at_from)(
             g.camera,
             g.cam_pos.x,
@@ -580,7 +709,7 @@ unsafe fn compute_rust_ai_controls(
         pick
     };
 
-    let t = g.elapsed as f32;
+    let t = g.phys_elapsed as f32;
     let (dx_u, dz_u) = QUAD_DIRS[target_quad];
     let radial_dist = ppos.x * dx_u + ppos.z * dz_u;
     let br = &g.bridges[target_quad];
@@ -791,7 +920,22 @@ unsafe extern "C" fn on_draw_hud(canvas: VltrNode, _ud: *mut c_void) {
     let shown_time = if g.reactor_stabilized { g.finish_time } else { g.run_time };
     let title_str = format!("AETHER REACTOR 3D [RUST]   TIME: {:05.2}s", shown_time);
     let title_c = CStrBuf::<96>::from_str(&title_str);
-    (api.vltr_draw_text)(canvas, 28.0, 43.0, title_c.as_ptr(), 16, 0.94, 0.98, 1.0, 1.0);
+    (api.vltr_draw_text_outlined)(
+        canvas,
+        28.0,
+        43.0,
+        title_c.as_ptr(),
+        16,
+        3,
+        0.94,
+        0.98,
+        1.0,
+        1.0,
+        0.02,
+        0.04,
+        0.09,
+        0.95,
+    );
 
     // Reactor core delivery progress bar
     let bar_x = 392.0;
@@ -852,8 +996,49 @@ unsafe extern "C" fn on_draw_hud(canvas: VltrNode, _ud: *mut c_void) {
     let radar_cy = 74.0 + radar_r;
     let map_scale = radar_r / 27.0;
 
-    (api.vltr_draw_circle)(canvas, radar_cx, radar_cy, radar_r + 4.0, 0.04, 0.08, 0.14, 0.82);
+    (api.vltr_draw_circle)(canvas, radar_cx, radar_cy, radar_r + 4.0, 0.04, 0.08, 0.14, 0.84);
+    (api.vltr_draw_circle_ex)(
+        canvas,
+        radar_cx,
+        radar_cy,
+        radar_r + 4.0,
+        0.24,
+        0.66,
+        0.96,
+        0.72,
+        false,
+        1.8,
+    );
+    // Dash charge arc around outer radar bezel
+    if dash_ready > 0.02 {
+        (api.vltr_draw_arc)(
+            canvas,
+            radar_cx,
+            radar_cy,
+            radar_r + 7.0,
+            -PI * 0.5,
+            -PI * 0.5 + TAU * dash_ready,
+            28,
+            0.26,
+            0.94,
+            0.88,
+            0.86,
+            2.4,
+        );
+    }
     (api.vltr_draw_circle)(canvas, radar_cx, radar_cy, 7.2 * map_scale, 0.14, 0.22, 0.34, 0.95);
+    (api.vltr_draw_circle_ex)(
+        canvas,
+        radar_cx,
+        radar_cy,
+        SANCTUM_RADIUS * map_scale,
+        0.18,
+        0.30,
+        0.46,
+        0.55,
+        false,
+        1.0,
+    );
     (api.vltr_draw_line)(
         canvas,
         radar_cx - radar_r,
@@ -897,14 +1082,44 @@ unsafe extern "C" fn on_draw_hud(canvas: VltrNode, _ud: *mut c_void) {
         (api.vltr_draw_circle)(canvas, cx, cy, 4.5, cr, cg, cb, 1.0);
     }
 
-    // Player blip + camera look vector on radar
+    // Player directional triangle chevron + camera FOV sector arc on radar
     let ppos = node3d_get_pos(api, g.player);
     let px = (radar_cx + ppos.x * map_scale).clamp(radar_cx - radar_r, radar_cx + radar_r);
     let py = (radar_cy + ppos.z * map_scale).clamp(radar_cy - radar_r, radar_cy + radar_r);
-    let look_x = px - g.cam_yaw.sin() * 11.0;
-    let look_y = py - g.cam_yaw.cos() * 11.0;
-    (api.vltr_draw_line)(canvas, px, py, look_x, look_y, 0.30, 0.94, 1.0, 0.95, 2.0);
-    (api.vltr_draw_circle)(canvas, px, py, 4.2, 0.96, 0.99, 1.0, 1.0);
+    let cam_ang = (-g.cam_yaw.cos()).atan2(-g.cam_yaw.sin());
+    (api.vltr_draw_arc)(
+        canvas,
+        px,
+        py,
+        13.5,
+        cam_ang - 0.48,
+        cam_ang + 0.48,
+        12,
+        0.30,
+        0.94,
+        1.0,
+        0.75,
+        1.8,
+    );
+    let fx = -g.player_yaw.sin();
+    let fy = -g.player_yaw.cos();
+    let rx = -fy;
+    let ry = fx;
+    (api.vltr_draw_triangle)(
+        canvas,
+        px + fx * 6.2,
+        py + fy * 6.2,
+        px - fx * 4.2 + rx * 3.6,
+        py - fy * 4.2 + ry * 3.6,
+        px - fx * 4.2 - rx * 3.6,
+        py - fy * 4.2 - ry * 3.6,
+        0.96,
+        0.99,
+        1.0,
+        1.0,
+        true,
+        1.0,
+    );
 
     // Bottom controls legend bar
     (api.vltr_draw_rect)(
@@ -1010,33 +1225,58 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
     let world = (api.vltr_node3d_create)(cstr!("AetherReactor3D"), root);
     g.world = world;
 
-    (api.vltr_environment_create)(
+    let env = (api.vltr_environment_create)(
         cstr!("ReactorEnvironment"),
         0.05,
         0.08,
         0.15,
-        0.54,
-        0.66,
-        0.84,
-        0.76,
+        0.50,
+        0.62,
+        0.80,
+        0.64,
         world,
     );
+    (api.vltr_environment_set_tonemap)(env, VLTR_TONEMAP_ACES, 1.0);
+    (api.vltr_environment_set_fog)(env, true, 0.05, 0.09, 0.17, 0.0045);
 
     let sun = (api.vltr_light3d_create_directional)(
         cstr!("SunLight3D"),
         1.0,
         0.96,
         0.90,
-        1.30,
+        1.38,
         true,
         world,
     );
     (api.vltr_node3d_look_at_from)(sun, 18.0, 28.0, 16.0, 0.0, 0.0, 0.0);
 
-    // 2. Shared PBR Materials
-    let mat_hub = (api.vltr_material3d_create)(0.18, 0.23, 0.31, 0.58, 0.16, 0.0, 0.0, 0.0, 1.0);
+    let core_spot = (api.vltr_light3d_create_spot)(
+        cstr!("ReactorOverheadSpot3D"),
+        0.0,
+        12.5,
+        0.0,
+        0.58,
+        0.86,
+        1.0,
+        2.4,
+        20.0,
+        36.0,
+        false,
+        world,
+    );
+    (api.vltr_node3d_look_at_from)(core_spot, 0.0, 12.5, 0.0, 0.0, 0.0, 0.01);
+
+    // 2. Shared PBR Materials + Procedural RGBA8 Deck Panel Texture
+    let deck_tex = build_reactor_deck_texture(&api);
+    let mat_hub = (api.vltr_material3d_create)(0.26, 0.33, 0.44, 0.56, 0.18, 0.0, 0.0, 0.0, 1.0);
     let mat_trim = (api.vltr_material3d_create)(0.26, 0.36, 0.50, 0.44, 0.24, 0.0, 0.0, 0.0, 1.0);
-    let mat_sanctum = (api.vltr_material3d_create)(0.22, 0.28, 0.38, 0.52, 0.18, 0.0, 0.0, 0.0, 1.0);
+    let mat_sanctum = (api.vltr_material3d_create)(0.30, 0.38, 0.50, 0.50, 0.20, 0.0, 0.0, 0.0, 1.0);
+    if deck_tex != VLTR_NULL_RES {
+        (api.vltr_material3d_set_texture)(mat_hub, deck_tex, false);
+        (api.vltr_material3d_set_uv_scale)(mat_hub, 6.0, 6.0, 0.0, 0.0);
+        (api.vltr_material3d_set_texture)(mat_sanctum, deck_tex, false);
+        (api.vltr_material3d_set_uv_scale)(mat_sanctum, 4.0, 4.0, 0.0, 0.0);
+    }
     let mat_bridge = (api.vltr_material3d_create)(0.34, 0.30, 0.60, 0.42, 0.22, 0.05, 0.04, 0.14, 1.0);
     let mat_ring = (api.vltr_material3d_create)(0.78, 0.86, 0.96, 0.28, 0.55, 0.08, 0.16, 0.28, 1.0);
     let mat_laser = (api.vltr_material3d_create)(0.98, 0.26, 0.30, 0.25, 0.20, 0.72, 0.08, 0.12, 1.45);
@@ -1082,48 +1322,47 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         g.reactor_crystal_mat,
         world,
     );
+    (api.vltr_node3d_set_cast_shadows)(g.reactor_crystal, false);
     (api.vltr_node3d_set_position)(g.reactor_crystal, 0.0, 2.35, 0.0);
 
-    // Two articulated 3D gyroscopic containment frames around the central crystal
+    // Two smooth 3D torus gyroscopic containment hoops + extruded 3D reactor header
     g.reactor_ring_outer = (api.vltr_node3d_create)(cstr!("ContainmentGyroOuter"), world);
     (api.vltr_node3d_set_position)(g.reactor_ring_outer, 0.0, 2.35, 0.0);
-    for &(nm, pos, sz) in &[
-        ("GyroOuterTop", Vec3::new(0.0, 1.55, 0.0), Vec3::new(3.3, 0.18, 0.22)),
-        ("GyroOuterBot", Vec3::new(0.0, -1.55, 0.0), Vec3::new(3.3, 0.18, 0.22)),
-        ("GyroOuterL", Vec3::new(-1.55, 0.0, 0.0), Vec3::new(0.18, 3.1, 0.22)),
-        ("GyroOuterR", Vec3::new(1.55, 0.0, 0.0), Vec3::new(0.18, 3.1, 0.22)),
-    ] {
-        let nm_c = CStrBuf::<32>::from_str(nm);
-        let seg = (api.vltr_mesh3d_create_box)(
-            nm_c.as_ptr(),
-            sz.x,
-            sz.y,
-            sz.z,
-            mat_ring,
-            g.reactor_ring_outer,
-        );
-        (api.vltr_node3d_set_position)(seg, pos.x, pos.y, pos.z);
-    }
+    let outer_torus = (api.vltr_mesh3d_create_torus)(
+        cstr!("GyroOuterTorus"),
+        1.48,
+        1.68,
+        32,
+        14,
+        mat_ring,
+        g.reactor_ring_outer,
+    );
+    (api.vltr_node3d_set_rotation)(outer_torus, PI * 0.5, 0.0, 0.0);
 
     g.reactor_ring_inner = (api.vltr_node3d_create)(cstr!("ContainmentGyroInner"), world);
     (api.vltr_node3d_set_position)(g.reactor_ring_inner, 0.0, 2.35, 0.0);
-    for &(nm, pos, sz) in &[
-        ("GyroInnerTop", Vec3::new(0.0, 1.18, 0.0), Vec3::new(0.20, 0.16, 2.52)),
-        ("GyroInnerBot", Vec3::new(0.0, -1.18, 0.0), Vec3::new(0.20, 0.16, 2.52)),
-        ("GyroInnerF", Vec3::new(0.0, 0.0, -1.18), Vec3::new(0.20, 2.36, 0.16)),
-        ("GyroInnerB", Vec3::new(0.0, 0.0, 1.18), Vec3::new(0.20, 2.36, 0.16)),
-    ] {
-        let nm_c = CStrBuf::<32>::from_str(nm);
-        let seg = (api.vltr_mesh3d_create_box)(
-            nm_c.as_ptr(),
-            sz.x,
-            sz.y,
-            sz.z,
-            mat_ring,
-            g.reactor_ring_inner,
-        );
-        (api.vltr_node3d_set_position)(seg, pos.x, pos.y, pos.z);
-    }
+    let inner_torus = (api.vltr_mesh3d_create_torus)(
+        cstr!("GyroInnerTorus"),
+        1.12,
+        1.28,
+        28,
+        12,
+        mat_ring,
+        g.reactor_ring_inner,
+    );
+    (api.vltr_node3d_set_rotation)(inner_torus, 0.0, 0.0, PI * 0.5);
+
+    let title_3d = (api.vltr_mesh3d_create_text)(
+        cstr!("ReactorTitle3D"),
+        cstr!("AETHER CORE"),
+        26,
+        0.014,
+        0.10,
+        mat_ring,
+        world,
+    );
+    (api.vltr_node3d_set_cast_shadows)(title_3d, false);
+    (api.vltr_node3d_set_position)(title_3d, 0.0, 4.75, 0.0);
 
     g.reactor_light = (api.vltr_light3d_create_omni)(
         cstr!("ReactorOmniLight"),
@@ -1134,7 +1373,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         0.52,
         0.16,
         1.8,
-        16.0,
+        15.0,
         world,
     );
 
@@ -1144,20 +1383,34 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         let (dx, dz) = QUAD_DIRS[i];
         let perp = Vec3::new(-dz, 0.0, dx);
 
-        // Receptor pillar on Central Hub perimeter
+        // Cylindrical receptor column + torus socket ring on Central Hub perimeter
         let rec_mat =
             (api.vltr_material3d_create)(0.24, 0.30, 0.40, 0.36, 0.25, 0.04, 0.07, 0.12, 0.6);
         let rec_pos = Vec3::new(dx * RECEPTOR_RADIUS, 0.85, dz * RECEPTOR_RADIUS);
         let rec_name = CStrBuf::<40>::from_str(&format!("ReceptorPillar_{}", quad_names[i]));
-        let pillar = (api.vltr_mesh3d_create_box)(
+        let pillar = (api.vltr_mesh3d_create_cylinder)(
             rec_name.as_ptr(),
-            0.62,
+            0.29,
+            0.35,
             1.70,
-            0.62,
+            20,
             rec_mat,
             world,
         );
         (api.vltr_node3d_set_position)(pillar, rec_pos.x, rec_pos.y, rec_pos.z);
+
+        let socket_name = CStrBuf::<40>::from_str(&format!("ReceptorSocket_{}", quad_names[i]));
+        let socket = (api.vltr_mesh3d_create_torus)(
+            socket_name.as_ptr(),
+            0.26,
+            0.38,
+            16,
+            8,
+            rec_mat,
+            world,
+        );
+        (api.vltr_node3d_set_cast_shadows)(socket, false);
+        (api.vltr_node3d_set_position)(socket, rec_pos.x, 1.72, rec_pos.z);
 
         // Moving Kinetic Bridge spanning Central Hub <-> Outer Sanctum
         let bridge_base = Vec3::new(dx * BRIDGE_RADIUS, 0.05, dz * BRIDGE_RADIUS);
@@ -1213,7 +1466,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
             world,
         );
 
-        // Twin decorative beacon pylons flanking the Core Pedestal
+        // Twin cylindrical + cone-tipped beacon pylons flanking the Core Pedestal
         for side in [-1.0f32, 1.0f32] {
             let py_pos = Vec3::new(
                 dx * (CORE_SPAWN_RADIUS + 0.8) + perp.x * (side * 2.1),
@@ -1225,15 +1478,32 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
                 quad_names[i],
                 if side < 0.0 { "L" } else { "R" }
             ));
-            let pylon = (api.vltr_mesh3d_create_box)(
+            let pylon = (api.vltr_mesh3d_create_cylinder)(
                 py_name.as_ptr(),
-                0.38,
-                2.50,
-                0.38,
+                0.17,
+                0.23,
+                2.40,
+                16,
                 mat_trim,
                 world,
             );
             (api.vltr_node3d_set_position)(pylon, py_pos.x, py_pos.y, py_pos.z);
+
+            let tip_name = CStrBuf::<48>::from_str(&format!(
+                "SanctumPylonTip_{}_{}",
+                quad_names[i],
+                if side < 0.0 { "L" } else { "R" }
+            ));
+            let tip = (api.vltr_mesh3d_create_cylinder)(
+                tip_name.as_ptr(),
+                0.0,
+                0.24,
+                0.55,
+                16,
+                mat_ring,
+                world,
+            );
+            (api.vltr_node3d_set_position)(tip, py_pos.x, py_pos.y + 1.48, py_pos.z);
         }
 
         // Rotating Laser Sweeper Hazard guarding the Sanctum (hub pylon collider + spinning laser emitter bar)
@@ -1260,6 +1530,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
             mat_laser,
             sw_body,
         );
+        (api.vltr_node3d_set_cast_shadows)(beam_mesh, false);
         (api.vltr_node3d_set_position)(beam_mesh, 0.0, 0.0, 0.0);
 
         let sw_angle = (i as f32) * 0.8;
@@ -1283,6 +1554,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
             mat_core,
             world,
         );
+        (api.vltr_node3d_set_cast_shadows)(core_vis, false);
         (api.vltr_node3d_set_position)(core_vis, core_pos.x, core_pos.y + core_init_bob, core_pos.z);
 
         let light_name = CStrBuf::<40>::from_str(&format!("SanctumLight_{}", i + 1));
@@ -1335,6 +1607,8 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
                 world,
             );
             (api.vltr_body3d_set_mass)(cbody, 0.65);
+            (api.vltr_body3d_set_physics_material)(cbody, 0.72, 0.18);
+            (api.vltr_body3d_set_damping)(cbody, 0.22, 0.32);
             g.crates[ci] = SupplyCrate {
                 body: cbody,
                 spawn_pos: cpos,
@@ -1360,11 +1634,11 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
     let torso = (api.vltr_mesh3d_create_capsule)(
         cstr!("DroneChassis"),
         0.38,
-        1.28,
+        1.36,
         g.player_mat,
         g.player_visual,
     );
-    (api.vltr_node3d_set_position)(torso, 0.0, -0.08, 0.0);
+    (api.vltr_node3d_set_position)(torso, 0.0, -0.12, 0.0);
 
     let mat_visor =
         (api.vltr_material3d_create)(1.00, 0.92, 0.34, 0.16, 0.55, 0.72, 0.56, 0.10, 1.40);
@@ -1385,16 +1659,34 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
 
     for (tname, tx) in [("LeftThruster", -0.44f32), ("RightThruster", 0.44f32)] {
         let tn_c = CStrBuf::<24>::from_str(tname);
-        let pod = (api.vltr_mesh3d_create_box)(
+        let pod = (api.vltr_mesh3d_create_cylinder)(
             tn_c.as_ptr(),
-            0.18,
-            0.48,
-            0.28,
+            0.10,
+            0.13,
+            0.50,
+            14,
             g.thruster_mat,
             g.player_visual,
         );
         (api.vltr_node3d_set_position)(pod, tx, 0.02, 0.22);
     }
+
+    // Raycast-projected airborne jump-landing ring (hidden when grounded so real sun shadows stay crisp)
+    let reticle_mat = (api.vltr_material3d_create)(0.22, 0.90, 1.0, 0.25, 0.2, 0.14, 0.74, 0.95, 1.45);
+    (api.vltr_material3d_set_albedo)(reticle_mat, 0.22, 0.90, 1.0, 0.62);
+    (api.vltr_material3d_set_transparency)(reticle_mat, VLTR_TRANSPARENCY_ALPHA, 0.5);
+    (api.vltr_material3d_set_unshaded)(reticle_mat, true);
+    g.drop_shadow = (api.vltr_mesh3d_create_torus)(
+        cstr!("DroneLandingRing"),
+        0.38,
+        0.48,
+        24,
+        10,
+        reticle_mat,
+        world,
+    );
+    (api.vltr_node3d_set_cast_shadows)(g.drop_shadow, false);
+    (api.vltr_node_set_visible)(g.drop_shadow, false);
 
     // 6. 3rd-Person Orbit Camera3D (exact initial follow pose behind player spawn)
     let init_cp = g.cam_pitch.cos();
@@ -1539,7 +1831,8 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
 
     g.physics_frames += 1;
     let dt = (delta as f32).clamp(0.001, 0.05);
-    let t = g.elapsed as f32;
+    g.phys_elapsed += dt as f64;
+    let t = g.phys_elapsed as f32;
 
     // 1. Step oscillating 3D Kinetic Bridges & record frame delta for passenger carry
     for i in 0..NUM_QUADRANTS {
@@ -1659,6 +1952,7 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
             g.dash_timer = DASH_DURATION;
             g.dash_cooldown_timer = DASH_COOLDOWN;
             g.dashes_used += 1;
+            play_sfx(g, VLTR_WAVE_SAWTOOTH, 520.0, 960.0, 0.14, 0.18);
 
             // Shockwave impulse on nearby Jolt rigid crates when dashing!
             let ppos_now = ppos;
@@ -1706,6 +2000,7 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
         vy = JUMP_SPEED;
         g.coyote_timer = 0.0;
         g.jump_buffer_timer = 0.0;
+        play_sfx(g, VLTR_WAVE_TRIANGLE, 300.0, 560.0, 0.11, 0.16);
     }
 
     (api.vltr_body3d_set_velocity)(g.player, vx, vy, vz);
@@ -1732,6 +2027,7 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
     }
 
     ppos = node3d_get_pos(api, g.player);
+    update_drone_hover_shadow(g, ppos);
 
     // 6. Push Dynamic Jolt 3D Supply Crates on Contact
     for i in 0..NUM_CRATES {
@@ -1794,6 +2090,7 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
                         1.0,
                         0.95,
                     );
+                    play_sfx(g, VLTR_WAVE_SINE, 480.0, 820.0, 0.18, 0.20);
                     break;
                 }
             }
@@ -1823,6 +2120,9 @@ pub unsafe extern "C" fn vltr_game_physics_process(delta: f64) {
                 if g.cores_delivered >= NUM_QUADRANTS {
                     g.reactor_stabilized = true;
                     g.finish_time = g.run_time;
+                    play_sfx(g, VLTR_WAVE_SQUARE, 440.0, 880.0, 0.36, 0.22);
+                } else {
+                    play_sfx(g, VLTR_WAVE_SINE, 540.0, 960.0, 0.22, 0.20);
                 }
                 sync_reactor_visual_state(g);
             }

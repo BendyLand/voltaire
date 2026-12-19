@@ -5752,6 +5752,11 @@ VLTR_API void vltr_body2d_set_velocity(VltrNode body, float vx, float vy)
 	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		if (b->get_body_mode() == PhysicsBody2D::MODE_RIGID) {
 			b->set_linear_velocity(Vector2(vx, vy));
+			if (b->get_rid().is_valid()) {
+				if (PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(b->get_rid())) {
+					st->set_linear_velocity(Vector2(vx, vy));
+				}
+			}
 		} else {
 			b->set_velocity(Vector2(vx, vy));
 		}
@@ -5762,7 +5767,16 @@ VLTR_API void vltr_body2d_get_velocity(VltrNode body, float* r_vx, float* r_vy)
 {
 	Vector2 v;
 	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
-		v = (b->get_body_mode() == PhysicsBody2D::MODE_RIGID) ? b->get_linear_velocity() : b->get_velocity();
+		if (b->get_body_mode() == PhysicsBody2D::MODE_RIGID) {
+			v = b->get_linear_velocity();
+			if (b->get_rid().is_valid()) {
+				if (PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(b->get_rid())) {
+					v = st->get_linear_velocity();
+				}
+			}
+		} else {
+			v = b->get_velocity();
+		}
 	}
 	if (r_vx) *r_vx = v.x;
 	if (r_vy) *r_vy = v.y;
@@ -5772,13 +5786,23 @@ VLTR_API void vltr_body2d_set_angular_velocity(VltrNode body, float omega_rad)
 {
 	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		b->set_angular_velocity(omega_rad);
+		if (b->get_body_mode() == PhysicsBody2D::MODE_RIGID && b->get_rid().is_valid()) {
+			if (PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(b->get_rid())) {
+				st->set_angular_velocity(omega_rad);
+			}
+		}
 	}
 }
 
 VLTR_API float vltr_body2d_get_angular_velocity(VltrNode body)
 {
 	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
-		return b->get_angular_velocity();
+		if (b->get_body_mode() == PhysicsBody2D::MODE_RIGID && b->get_rid().is_valid()) {
+			if (PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(b->get_rid())) {
+				return (float)st->get_angular_velocity();
+			}
+		}
+		return (float)b->get_angular_velocity();
 	}
 	return 0.0f;
 }
@@ -6261,7 +6285,13 @@ VLTR_API VltrNode vltr_light3d_create_directional(const char* name,
 	sun->set_param(Light3D::PARAM_ENERGY, energy);
 	sun->set_shadow(shadows);
 	if (shadows) {
-		sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 240.0f);
+		sun->set_directional_shadow_mode(Light3D::DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS);
+		sun->set_blend_splits(true);
+		sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 90.0f);
+		sun->set_param(Light3D::PARAM_SHADOW_SPLIT_1_OFFSET, 0.12f);
+		sun->set_param(Light3D::PARAM_SHADOW_SPLIT_2_OFFSET, 0.30f);
+		sun->set_param(Light3D::PARAM_SHADOW_SPLIT_3_OFFSET, 0.60f);
+		sun->set_param(Light3D::PARAM_SHADOW_BLUR, 1.15f);
 	}
 	VoltaireCApi::attach_to_parent(sun, parent, (name && name[0]) ? name : "DirectionalLight3D");
 	return VoltaireCApi::register_node(sun);
@@ -6860,17 +6890,19 @@ VLTR_API VltrNode vltr_body3d_create_capsule(const char* name, int32_t body_mode
 	cs->set_shape(sh);
 	body->add_child(cs);
 
-	MeshInstance3D* mi = memnew(MeshInstance3D);
-	mi->set_name("BodyMesh");
-	Ref<PrimitiveMesh> cap_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
-	cap_mesh->set_radius(r);
-	cap_mesh->set_height(h);
-	mi->set_mesh(cap_mesh);
-	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
-	if (m.is_valid()) {
-		mi->set_material_override(m);
+	if (mat != VLTR_NULL_RES) {
+		MeshInstance3D* mi = memnew(MeshInstance3D);
+		mi->set_name("BodyMesh");
+		Ref<PrimitiveMesh> cap_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
+		cap_mesh->set_radius(r);
+		cap_mesh->set_height(h);
+		mi->set_mesh(cap_mesh);
+		Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+		if (m.is_valid()) {
+			mi->set_material_override(m);
+		}
+		body->add_child(mi);
 	}
-	body->add_child(mi);
 
 	VoltaireCApi::attach_to_parent(body, parent, name);
 	return VoltaireCApi::register_node(body);
@@ -7045,6 +7077,11 @@ VLTR_API void vltr_body3d_set_velocity(VltrNode body, float vx, float vy, float 
 	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		if (b->get_body_mode() == PhysicsBody3D::MODE_RIGID) {
 			b->set_linear_velocity(Vector3(vx, vy, vz));
+			if (b->get_rid().is_valid()) {
+				if (PhysicsDirectBodyState3D* st = PhysicsServer3D::body_get_direct_state(b->get_rid())) {
+					st->set_linear_velocity(Vector3(vx, vy, vz));
+				}
+			}
 		} else {
 			b->set_velocity(Vector3(vx, vy, vz));
 		}
@@ -7055,7 +7092,16 @@ VLTR_API void vltr_body3d_get_velocity(VltrNode body, float* r_vx, float* r_vy, 
 {
 	Vector3 v;
 	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
-		v = (b->get_body_mode() == PhysicsBody3D::MODE_RIGID) ? b->get_linear_velocity() : b->get_velocity();
+		if (b->get_body_mode() == PhysicsBody3D::MODE_RIGID) {
+			v = b->get_linear_velocity();
+			if (b->get_rid().is_valid()) {
+				if (PhysicsDirectBodyState3D* st = PhysicsServer3D::body_get_direct_state(b->get_rid())) {
+					v = st->get_linear_velocity();
+				}
+			}
+		} else {
+			v = b->get_velocity();
+		}
 	}
 	if (r_vx) *r_vx = v.x;
 	if (r_vy) *r_vy = v.y;
@@ -7066,6 +7112,11 @@ VLTR_API void vltr_body3d_set_angular_velocity(VltrNode body, float wx, float wy
 {
 	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		b->set_angular_velocity(Vector3(wx, wy, wz));
+		if (b->get_body_mode() == PhysicsBody3D::MODE_RIGID && b->get_rid().is_valid()) {
+			if (PhysicsDirectBodyState3D* st = PhysicsServer3D::body_get_direct_state(b->get_rid())) {
+				st->set_angular_velocity(Vector3(wx, wy, wz));
+			}
+		}
 	}
 }
 
@@ -7074,6 +7125,11 @@ VLTR_API void vltr_body3d_get_angular_velocity(VltrNode body, float* r_wx, float
 	Vector3 w;
 	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		w = b->get_angular_velocity();
+		if (b->get_body_mode() == PhysicsBody3D::MODE_RIGID && b->get_rid().is_valid()) {
+			if (PhysicsDirectBodyState3D* st = PhysicsServer3D::body_get_direct_state(b->get_rid())) {
+				w = st->get_angular_velocity();
+			}
+		}
 	}
 	if (r_wx) *r_wx = w.x;
 	if (r_wy) *r_wy = w.y;
