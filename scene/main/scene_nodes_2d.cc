@@ -7873,31 +7873,88 @@ void AudioStreamPlayer::set_playback_type(AudioServer::PlaybackType p_playback_t
 	internal->set_playback_type(p_playback_type);
 }
 
+AudioStreamPlayer::AudioStreamPlayer()
+{
+	internal = memnew(AudioStreamPlayerInternal);
+	internal->bus = SceneString(Master);
+}
+
 AudioStreamPlayer::~AudioStreamPlayer() { memdelete(internal); }
 
 // ---------------------------------------------------------------------------
 // AudioStreamPlayerInternal
 // ---------------------------------------------------------------------------
 
-void AudioStreamPlayerInternal::set_stream(Ref<AudioStream>) {}
+void AudioStreamPlayerInternal::set_stream(Ref<AudioStream> p_stream)
+{
+	stop_basic();
+	stream = p_stream;
+}
 
-void AudioStreamPlayerInternal::set_playing(bool) {}
+void AudioStreamPlayerInternal::set_playing(bool p_enable)
+{
+	if (p_enable) {
+		play_basic();
+	} else {
+		stop_basic();
+	}
+}
 
-void AudioStreamPlayerInternal::seek(float) {}
+void AudioStreamPlayerInternal::seek(float p_seconds)
+{
+	if (is_playing() && !stream_playbacks.is_empty()) {
+		Ref<AudioStreamPlayback> pb = stream_playbacks[stream_playbacks.size() - 1];
+		if (pb.is_valid()) {
+			pb->seek(p_seconds);
+		}
+	}
+}
 
 Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic()
 {
-	Ref<AudioStreamPlayback> asp = memnew(AudioStreamPlayback);
-	return asp;
+	if (stream.is_null() || !AudioServer::is_initialized()) {
+		return Ref<AudioStreamPlayback>();
+	}
+	Ref<AudioStreamPlayback> stream_playback = stream->instantiate_playback();
+	if (stream_playback.is_null()) {
+		return Ref<AudioStreamPlayback>();
+	}
+	stream_playbacks.push_back(stream_playback);
+	active.set();
+	_set_process(true);
+	return stream_playback;
 }
 
-void AudioStreamPlayerInternal::process() {}
+void AudioStreamPlayerInternal::process()
+{
+	Vector<Ref<AudioStreamPlayback>> to_remove;
+	for (Ref<AudioStreamPlayback>& playback : stream_playbacks) {
+		if (playback.is_valid() && !AudioServer::is_playback_active(playback)) {
+			to_remove.push_back(playback);
+		}
+	}
+	for (Ref<AudioStreamPlayback>& playback : to_remove) {
+		stream_playbacks.erase(playback);
+	}
+	if (stream_playbacks.is_empty()) {
+		active.clear();
+		_set_process(false);
+	}
+}
 
-void AudioStreamPlayerInternal::notification(int) {}
+void AudioStreamPlayerInternal::notification(int p_what)
+{
+	if (p_what == Node::NOTIFICATION_EXIT_TREE) {
+		stop_basic();
+	}
+}
 
 
 void AudioStreamPlayerInternal::_set_process(bool p_enabled)
 {
+	if (!node) {
+		return;
+	}
 	if (physical) {
 		node->set_physics_process_internal(p_enabled);
 	}

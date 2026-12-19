@@ -1446,6 +1446,59 @@ static void _draw_vscn_box_item(CanvasItem* p_item)
 	p_item->draw_rect(Rect2(-sz * 0.5f, sz), Color(1.0f, 1.0f, 1.0f, 1.0f));
 }
 
+static void _draw_vscn_circle_item(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	Size2 sz = p_item->get_custom_draw_size();
+	if (sz.x <= 0.0f || sz.y <= 0.0f) {
+		return;
+	}
+	float rx = sz.x * 0.5f;
+	float ry = sz.y * 0.5f;
+	if (Math::is_equal_approx(rx, ry)) {
+		p_item->draw_circle(Point2(), rx, Color(1.0f, 1.0f, 1.0f, 1.0f));
+	} else {
+		Vector<Point2> pts;
+		pts.resize(32);
+		for (int i = 0; i < 32; i++) {
+			float a = (Math::TAU * (float)i) / 32.0f;
+			pts.write[i] = Point2(Math::cos(a) * rx, Math::sin(a) * ry);
+		}
+		p_item->draw_colored_polygon(pts, Color(1.0f, 1.0f, 1.0f, 1.0f));
+	}
+}
+
+static void _draw_vscn_triangle_item(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	Size2 sz = p_item->get_custom_draw_size();
+	if (sz.x <= 0.0f || sz.y <= 0.0f) {
+		return;
+	}
+	Vector<Point2> pts;
+	pts.resize(3);
+	pts.write[0] = Point2(0.0f, -sz.y * 0.5f);
+	pts.write[1] = Point2(sz.x * 0.5f, sz.y * 0.5f);
+	pts.write[2] = Point2(-sz.x * 0.5f, sz.y * 0.5f);
+	p_item->draw_colored_polygon(pts, Color(1.0f, 1.0f, 1.0f, 1.0f));
+}
+
+static Ref<StandardMaterial3D> _make_vscn_material3d(const Color& p_col, const Ref<ImageTexture>& p_tex, float p_rough = 0.42f, float p_metal = 0.08f)
+{
+	Ref<StandardMaterial3D> mat = memnew(StandardMaterial3D);
+	mat->set_albedo(p_col);
+	mat->set_roughness(p_rough);
+	mat->set_metallic(p_metal);
+	if (p_tex.is_valid()) {
+		mat->set_texture(StandardMaterial3D::TEXTURE_ALBEDO, p_tex);
+	}
+	return mat;
+}
+
 static Ref<ImageTexture> _load_vscn_texture(const String& p_tex_path)
 {
 	if (p_tex_path.is_empty()) {
@@ -1495,6 +1548,10 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 	Node* scene_root = nullptr;
 	int spawned = 0;
 	int row_index = 0;
+	bool any_3d_spawned = false;
+	bool has_env_3d = false;
+	bool has_light_3d = false;
+	bool has_cam_3d = false;
 
 	while (!fa->eof_reached()) {
 		String line = fa->get_line().strip_edges();
@@ -1516,10 +1573,17 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 		String tex_path = parts.size() >= 10 ? parts[9].strip_edges() : String();
 		String script_path = parts.size() >= 11 ? parts[10].strip_edges() : String();
 
-		if (row_index == 0 && (type_name == "Node2D" || type_name == "Node") && tex_path.is_empty() && script_path.is_empty()) {
-			Node2D* container = memnew(Node2D);
+		if (row_index == 0 && (type_name == "Node2D" || type_name == "Node" || type_name == "Node3D") && tex_path.is_empty() && script_path.is_empty()) {
+			Node* container = nullptr;
+			if (type_name == "Node3D") {
+				container = memnew(Node3D);
+				any_3d_spawned = true;
+			} else {
+				Node2D* c2 = memnew(Node2D);
+				c2->set_position(Point2(x, y));
+				container = c2;
+			}
 			container->set_name(name.is_empty() ? "MainScene" : name);
-			container->set_position(Point2(x, y));
 			target_parent->add_child(container);
 			scene_root = container;
 			spawned++;
@@ -1532,7 +1596,13 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 		Ref<ImageTexture> tex = _load_vscn_texture(tex_path);
 		Node* created = nullptr;
 
-		if (type_name == "Sprite2D") {
+		// Consistent 3D mapping matching EditorUI's 3D wireframe grid:
+		const float cx3 = (x - 240.0f) / 80.0f;
+		const float cz3 = (y - 200.0f) / 80.0f;
+		const float hw3 = MAX(0.25f, w / 180.0f);
+		const float hh3 = MAX(0.25f, h / 120.0f);
+
+		if (type_name == "Sprite2D" || type_name == "Rect2D") {
 			Sprite2D* spr = memnew(Sprite2D);
 			spr->set_position(center_pos);
 			if (tex.is_valid()) {
@@ -1547,18 +1617,37 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 				spr->draw_callback = &_draw_vscn_box_item;
 			}
 			created = spr;
-		} else if (type_name == "StaticBody2D" || type_name == "RigidBody2D" || type_name == "CharacterBody2D") {
+		} else if (type_name == "Circle2D" || type_name == "Triangle2D") {
+			Node2D* shape2d = memnew(Node2D);
+			shape2d->set_position(center_pos);
+			shape2d->set_custom_draw_size(Size2(w, h));
+			shape2d->set_self_modulate(col);
+			shape2d->draw_callback = (type_name == "Circle2D") ? &_draw_vscn_circle_item : &_draw_vscn_triangle_item;
+			created = shape2d;
+		} else if (type_name == "Camera2D") {
+			Camera2D* cam2 = memnew(Camera2D);
+			cam2->set_position(center_pos);
+			created = cam2;
+		} else if (type_name == "StaticBody2D" || type_name == "RigidBody2D" || type_name == "CharacterBody2D" ||
+				   type_name == "CircleBody2D" || type_name == "CapsuleBody2D") {
 			PhysicsBody2D::BodyMode bmode = PhysicsBody2D::MODE_STATIC;
-			if (type_name == "RigidBody2D") {
+			if (type_name == "RigidBody2D" || type_name == "CircleBody2D") {
 				bmode = PhysicsBody2D::MODE_RIGID;
-			} else if (type_name == "CharacterBody2D") {
+			} else if (type_name == "CharacterBody2D" || type_name == "CapsuleBody2D") {
 				bmode = PhysicsBody2D::MODE_CHARACTER;
 			}
 			PhysicsBody2D* body = memnew(PhysicsBody2D(bmode));
 			body->set_position(center_pos);
 
 			CollisionShape2D* cs = memnew(CollisionShape2D);
-			if (bmode == PhysicsBody2D::MODE_RIGID && Math::is_equal_approx(w, h)) {
+			const bool use_circle = (type_name == "CircleBody2D") ||
+									(bmode == PhysicsBody2D::MODE_RIGID && Math::is_equal_approx(w, h));
+			if (type_name == "CapsuleBody2D") {
+				Ref<Shape2D> cap = memnew(Shape2D(Shape2D::SHAPE_CAPSULE));
+				cap->set_radius(w * 0.5f);
+				cap->set_height(MAX(w, h));
+				cs->set_shape(cap);
+			} else if (use_circle) {
 				Ref<Shape2D> circle = memnew(Shape2D(Shape2D::SHAPE_CIRCLE));
 				circle->set_radius(w * 0.5f);
 				cs->set_shape(circle);
@@ -1580,20 +1669,165 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 			} else {
 				body->set_custom_draw_size(Size2(w, h));
 				body->set_self_modulate(col);
-				body->draw_callback = &_draw_vscn_box_item;
+				body->draw_callback = (use_circle || type_name == "CapsuleBody2D")
+										 ? &_draw_vscn_circle_item
+										 : &_draw_vscn_box_item;
 			}
 			created = body;
-		} else if (type_name == "StaticBody3D" || type_name == "RigidBody3D") {
-			PhysicsBody3D::BodyMode m3 =
-				(type_name == "RigidBody3D") ? PhysicsBody3D::MODE_RIGID : PhysicsBody3D::MODE_STATIC;
+		} else if (type_name == "Box3D" || type_name == "Sphere3D" || type_name == "Capsule3D" ||
+				   type_name == "Cylinder3D" || type_name == "Cone3D" || type_name == "Prism3D" ||
+				   type_name == "Torus3D" || type_name == "Plane3D" || type_name == "Text3D") {
+			any_3d_spawned = true;
+			MeshInstance3D* mi = memnew(MeshInstance3D);
+			Ref<PrimitiveMesh> pm;
+			float pos_y = hh3;
+			if (type_name == "Sphere3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
+				pm->set_radius(hw3);
+				pm->set_height(hw3 * 2.0f);
+				pos_y = hw3;
+			} else if (type_name == "Capsule3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
+				pm->set_radius(hw3 * 0.75f);
+				pm->set_height(MAX(hw3 * 1.6f, hh3 * 2.0f));
+			} else if (type_name == "Cylinder3D" || type_name == "Cone3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CYLINDER));
+				pm->set_top_radius(type_name == "Cone3D" ? 0.0f : hw3);
+				pm->set_bottom_radius(hw3);
+				pm->set_height(hh3 * 2.0f);
+			} else if (type_name == "Prism3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_PRISM));
+				pm->set_size(Vector3(hw3 * 2.0f, hh3 * 2.0f, hw3 * 2.0f));
+			} else if (type_name == "Torus3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TORUS));
+				pm->set_inner_radius(MAX(0.1f, hw3 * 0.48f));
+				pm->set_outer_radius(MAX(0.25f, hw3));
+				pos_y = MAX(0.4f, hh3 * 0.5f);
+			} else if (type_name == "Plane3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_PLANE));
+				pm->set_size(Size2(MAX(2.0f, hw3 * 6.0f), MAX(2.0f, hh3 * 6.0f)));
+				pos_y = 0.0f;
+			} else if (type_name == "Text3D") {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TEXT));
+				pm->set_text(name.is_empty() ? String("Voltaire 3D") : name);
+				pm->set_pixel_size(0.025f);
+				pm->set_depth(0.14f);
+			} else {
+				pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+				pm->set_size(Vector3(hw3 * 2.0f, hh3 * 2.0f, hw3 * 2.0f));
+			}
+			mi->set_mesh(pm);
+			mi->set_material_override(_make_vscn_material3d(col, tex));
+			mi->set_position(Vector3(cx3, pos_y, cz3));
+			created = mi;
+		} else if (type_name == "StaticBody3D" || type_name == "RigidBody3D" || type_name == "CharacterBody3D") {
+			any_3d_spawned = true;
+			PhysicsBody3D::BodyMode m3 = PhysicsBody3D::MODE_STATIC;
+			if (type_name == "RigidBody3D") {
+				m3 = PhysicsBody3D::MODE_RIGID;
+			} else if (type_name == "CharacterBody3D") {
+				m3 = PhysicsBody3D::MODE_CHARACTER;
+			}
 			PhysicsBody3D* b3 = memnew(PhysicsBody3D(m3));
-			b3->set_position(Vector3((x - 576.0f) / 64.0f, MAX(0.5f, (600.0f - y) / 64.0f), 0.0f));
+			const float sy3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? 0.5f : (hh3 * 2.0f);
+			const float py3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? -0.25f : (hh3 + (m3 == PhysicsBody3D::MODE_RIGID ? 2.5f : 0.0f));
+			const Vector3 bsz(hw3 * 2.0f, sy3, hw3 * 2.0f);
+			b3->set_position(Vector3(cx3, py3, cz3));
 			CollisionShape3D* cs3 = memnew(CollisionShape3D);
 			Ref<Shape3D> box3 = memnew(Shape3D(Shape3D::SHAPE_BOX));
-			box3->set_size(Vector3(MAX(0.5f, w / 64.0f), MAX(0.5f, h / 64.0f), 1.0f));
+			box3->set_size(bsz);
 			cs3->set_shape(box3);
 			b3->add_child(cs3);
+
+			MeshInstance3D* vis3 = memnew(MeshInstance3D);
+			vis3->set_name("Mesh");
+			Ref<PrimitiveMesh> pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+			pm->set_size(bsz);
+			vis3->set_mesh(pm);
+			vis3->set_material_override(_make_vscn_material3d(col, tex));
+			b3->add_child(vis3);
 			created = b3;
+		} else if (type_name == "DirectionalLight3D" || type_name == "OmniLight3D" || type_name == "SpotLight3D") {
+			any_3d_spawned = true;
+			has_light_3d = true;
+			RSE::LightType ltype = RSE::LIGHT_DIRECTIONAL;
+			if (type_name == "OmniLight3D") {
+				ltype = RSE::LIGHT_OMNI;
+			} else if (type_name == "SpotLight3D") {
+				ltype = RSE::LIGHT_SPOT;
+			}
+			Light3D* lt = memnew(Light3D(ltype));
+			lt->set_color(col);
+			lt->set_param(Light3D::PARAM_ENERGY, ltype == RSE::LIGHT_DIRECTIONAL ? 1.45f : 2.2f);
+			if (ltype != RSE::LIGHT_DIRECTIONAL) {
+				lt->set_param(Light3D::PARAM_RANGE, 18.0f);
+				if (ltype == RSE::LIGHT_SPOT) {
+					lt->set_param(Light3D::PARAM_SPOT_ANGLE, 38.0f);
+					lt->set_shadow(true);
+				}
+				lt->set_position(Vector3(cx3, MAX(2.5f, hh3 * 3.0f), cz3));
+			} else {
+				lt->set_shadow(true);
+				lt->set_position(Vector3(8.0f, 14.0f, 10.0f));
+				lt->set_rotation_degrees(Vector3(-48.0f, 35.0f, 0.0f));
+			}
+			created = lt;
+		} else if (type_name == "Camera3D") {
+			any_3d_spawned = true;
+			has_cam_3d = true;
+			Camera3D* cam3 = memnew(Camera3D);
+			cam3->set_perspective(65.0f, 0.1f, 350.0f);
+			cam3->set_position(Vector3(cx3, MAX(4.0f, hh3 * 3.5f), MAX(6.5f, cz3 + 8.0f)));
+			cam3->set_rotation_degrees(Vector3(-24.0f, 0.0f, 0.0f));
+			created = cam3;
+		} else if (type_name == "WorldEnvironment") {
+			any_3d_spawned = true;
+			has_env_3d = true;
+			WorldEnvironment* we = memnew(WorldEnvironment);
+			Ref<Environment> env = memnew(Environment);
+			env->set_background(Environment::BG_COLOR);
+			env->set_bg_color(col);
+			env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+			env->set_ambient_light_color(col.lightened(0.35f));
+			env->set_ambient_light_energy(0.65f);
+			env->set_tonemapper(Environment::TONE_MAPPER_ACES);
+			env->set_glow_enabled(true);
+			we->set_environment(env);
+			created = we;
+		} else if (type_name == "ToneSfxPlayer" || type_name == "AudioStreamPlayer") {
+			AudioStreamPlayer* ap = memnew(AudioStreamPlayer);
+			const int sr = 44100;
+			const int frames = (int)(sr * 0.24f);
+			Vector<uint8_t> pcm;
+			pcm.resize(frames * 2);
+			uint8_t* dst = pcm.ptrw();
+			double phase = 0.0;
+			const float base_hz = 330.0f + CLAMP(col.g, 0.0f, 1.0f) * 330.0f;
+			for (int i = 0; i < frames; i++) {
+				float t = (float)i / (float)frames;
+				float hz = base_hz * (1.0f + 0.5f * t);
+				float env_a = (t < 0.06f) ? (t / 0.06f) : (1.0f - (t - 0.06f) / 0.94f);
+				float s = (float)Math::sin(phase) * env_a * 0.32f;
+				phase += (Math::TAU * (double)hz) / (double)sr;
+				int16_t v = (int16_t)CLAMP((int)Math::round(s * 32767.0f), -32767, 32767);
+				dst[i * 2 + 0] = (uint8_t)(v & 0xFF);
+				dst[i * 2 + 1] = (uint8_t)((v >> 8) & 0xFF);
+			}
+			Ref<AudioStream> wav = memnew(AudioStream(AudioStream::KIND_WAV));
+			wav->set_format(AudioStream::FORMAT_16_BITS);
+			wav->set_mix_rate((float)sr);
+			wav->set_stereo(false);
+			wav->set_data(pcm);
+			ap->set_stream(wav);
+			if (!is_editor_preview()) {
+				ap->set_autoplay(true);
+			}
+			created = ap;
+		} else if (type_name == "Timer") {
+			Timer* tmr = memnew(Timer);
+			tmr->set_wait_time(MAX(0.1, (double)w / 60.0));
+			tmr->set_autostart(!is_editor_preview());
+			created = tmr;
 		} else {
 			Node2D* n2 = memnew(Node2D);
 			n2->set_position(center_pos);
@@ -1619,12 +1853,52 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 				created->set_script_path(script_path);
 			}
 			attach_parent->add_child(created);
+			if (!is_editor_preview()) {
+				if (Camera3D* c3 = node_as_camera_3d(created)) {
+					c3->make_current();
+				} else if (type_name == "Camera2D") {
+					static_cast<Camera2D*>(created)->make_current();
+				}
+			}
 			if (CanvasItem* ci = node_as_canvas_item(created)) {
 				ci->queue_redraw();
 			}
 			spawned++;
 		}
 		row_index++;
+	}
+
+	if (any_3d_spawned) {
+		Node* attach_parent = scene_root ? scene_root : target_parent;
+		if (!has_env_3d) {
+			WorldEnvironment* we = memnew(WorldEnvironment);
+			we->set_name("DefaultEnvironment");
+			Ref<Environment> env = memnew(Environment);
+			env->set_background(Environment::BG_COLOR);
+			env->set_bg_color(Color(0.06f, 0.08f, 0.12f, 1.0f));
+			env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+			env->set_ambient_light_color(Color(0.32f, 0.38f, 0.48f, 1.0f));
+			env->set_ambient_light_energy(0.65f);
+			env->set_tonemapper(Environment::TONE_MAPPER_ACES);
+			we->set_environment(env);
+			attach_parent->add_child(we);
+		}
+		if (!has_light_3d) {
+			Light3D* sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));
+			sun->set_name("DefaultSunLight");
+			sun->set_shadow(true);
+			sun->set_param(Light3D::PARAM_ENERGY, 1.4f);
+			attach_parent->add_child(sun);
+			sun->look_at_from_position(Vector3(8.0f, 14.0f, 10.0f), Vector3(0.0f, 0.0f, 0.0f));
+		}
+		if (!has_cam_3d && !is_editor_preview()) {
+			Camera3D* cam = memnew(Camera3D);
+			cam->set_name("DefaultCamera3D");
+			cam->set_perspective(65.0f, 0.1f, 350.0f);
+			attach_parent->add_child(cam);
+			cam->look_at_from_position(Vector3(0.0f, 6.5f, 11.0f), Vector3(0.0f, 0.8f, 0.0f));
+			cam->make_current();
+		}
 	}
 
 	return spawned;

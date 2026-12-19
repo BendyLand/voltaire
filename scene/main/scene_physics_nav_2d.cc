@@ -5320,7 +5320,8 @@ void physics_2d_sync_shape_params(RID p_shape, int p_type, const Vector2& p_norm
 
 void Shape2D::_update_shape()
 {
-	if (shape.is_valid() && PhysicsServer2D::is_initialized()) {
+	const bool ready = !(shape_type == SHAPE_CONVEX_POLYGON && points.size() < 3);
+	if (ready && shape.is_valid() && PhysicsServer2D::is_initialized()) {
 		physics_2d_sync_shape_params(shape, (int)shape_type, normal, distance, length,
 			slide_on_slope, a, b, radius, height, size, points, segments);
 	}

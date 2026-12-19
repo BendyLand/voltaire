@@ -39,6 +39,7 @@
 #include <cstring>
 
 #include "core/typedefs.hh"
+#include "core/voltaire_c.h"
 #include "core/version_generated.gen.h"
 #include "core/os/memory.hh"
 #include "core/os/mutex.hh"
@@ -4904,12 +4905,13 @@ void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p
 	place_right(37, "Undo", 42.0f, false, false);
 	place_right(36, "Fit", 32.0f, s_img_zoom_auto, false);
 
-	const int presets[5] = {16, 32, 40, 48, 64};
+	const int presets[6] = {16, 32, 40, 48, 64, 128};
+	const int preset_ids[6] = {31, 32, 33, 34, 35, 65};
 	const int cur_w = s_img_base->get_width();
 	const int cur_h = s_img_base->get_height();
-	for (int p = 4; p >= 0; p--) {
+	for (int p = 5; p >= 0; p--) {
 		bool match_sz = (cur_w == presets[p] && cur_h == presets[p]);
-		place_right(31 + p, itos(presets[p]), 28.0f, match_sz, false);
+		place_right(preset_ids[p], itos(presets[p]), presets[p] >= 100 ? 34.0f : 28.0f, match_sz, false);
 	}
 	place_right(30, "+ New", 46.0f, false, false);
 
@@ -5322,9 +5324,9 @@ static void _img_execute_button(int p_id, bool p_shift, const String& p_project_
 		}
 		return;
 	}
-	if (p_id >= 31 && p_id <= 35) {
+	if ((p_id >= 31 && p_id <= 35) || p_id == 65) {
 		const int presets[5] = {16, 32, 40, 48, 64};
-		int sz = presets[p_id - 31];
+		int sz = (p_id == 65) ? 128 : presets[p_id - 31];
 		_img_resize_canvas(sz, sz);
 		r_log_msg = vformat("Resized image canvas to %dx%d.", sz, sz);
 		return;
@@ -6027,6 +6029,702 @@ bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_pa
 		break;
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------------------
+// Add Primitive Palette Modal (2D / 3D / Lighting & Cameras / Audio & Utility)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+enum PrimTab
+{
+	PRIM_TAB_2D = 0,
+	PRIM_TAB_3D = 1,
+	PRIM_TAB_LIGHT_CAM = 2,
+	PRIM_TAB_AUDIO_UTIL = 3,
+	PRIM_TAB_COUNT = 4
+};
+
+enum PrimLang
+{
+	PRIM_LANG_C = 0,
+	PRIM_LANG_CPP = 1,
+	PRIM_LANG_RUST = 2,
+	PRIM_LANG_LUA = 3,
+	PRIM_LANG_COUNT = 4
+};
+
+struct PrimCatalogItem
+{
+	PrimTab tab;
+	const char* label;
+	const char* subtitle;
+	const char* type_name;
+	const char* name_prefix;
+	float def_w;
+	float def_h;
+	float col_r;
+	float col_g;
+	float col_b;
+	bool is_3d;
+	const char* code_c;
+	const char* code_cpp;
+	const char* code_rust;
+	const char* code_lua;
+};
+
+static const PrimCatalogItem k_prim_catalog[] = {
+	// --- Tab 0: 2D Primitives ---
+	{ PRIM_TAB_2D, "Sprite2D", "2D textured or tinted quad", "Sprite2D", "Sprite2D", 88.0f, 72.0f, 0.22f, 0.78f, 0.96f, false,
+	  "VltrNode spr = vltr_sprite2d_create(\"Sprite2D\", tex, root);\nvltr_node2d_set_position(spr, 320.0f, 240.0f);",
+	  "Sprite2D* spr = memnew(Sprite2D);\nspr->set_position(Point2(320.0f, 240.0f));\nroot->add_child(spr);",
+	  "let spr = (api.vltr_sprite2d_create)(c\"Sprite2D\".as_ptr(), tex, root);\n(api.vltr_node2d_set_position)(spr, 320.0, 240.0);",
+	  "local spr = vltr.spawn_sprite2d(\"Sprite2D\", \"res://icon.png\", 320, 240, 64, 64)" },
+	{ PRIM_TAB_2D, "Rect2D", "2D filled rectangle primitive", "Rect2D", "Rect2D", 96.0f, 64.0f, 0.28f, 0.86f, 0.64f, false,
+	  "vltr_draw_rect(canvas, -48.0f, -32.0f, 96.0f, 64.0f, 0.28f, 0.86f, 0.64f, 1.0f, true, -1.0f);",
+	  "canvas->draw_rect(Rect2(-48.0f, -32.0f, 96.0f, 64.0f), Color(0.28f, 0.86f, 0.64f));",
+	  "(api.vltr_draw_rect)(canvas, -48.0, -32.0, 96.0, 64.0, 0.28, 0.86, 0.64, 1.0, true, -1.0);",
+	  "self:draw_rect(-48, -32, 96, 64, 0.28, 0.86, 0.64, 1.0)" },
+	{ PRIM_TAB_2D, "Circle2D", "2D circle / arc canvas shape", "Circle2D", "Circle2D", 72.0f, 72.0f, 0.98f, 0.72f, 0.24f, false,
+	  "vltr_draw_circle_ex(canvas, 0.0f, 0.0f, 36.0f, 0.98f, 0.72f, 0.24f, 1.0f, true, -1.0f);",
+	  "canvas->draw_circle(Point2(), 36.0f, Color(0.98f, 0.72f, 0.24f));",
+	  "(api.vltr_draw_circle_ex)(canvas, 0.0, 0.0, 36.0, 0.98, 0.72, 0.24, 1.0, true, -1.0);",
+	  "self:draw_circle(0, 0, 36, 0.98, 0.72, 0.24, 1.0)" },
+	{ PRIM_TAB_2D, "Triangle2D", "2D polygon / triangle primitive", "Triangle2D", "Triangle2D", 76.0f, 72.0f, 0.96f, 0.42f, 0.56f, false,
+	  "vltr_draw_triangle(canvas, 0.0f, -36.0f, 38.0f, 36.0f, -38.0f, 36.0f, 0.96f, 0.42f, 0.56f, 1.0f, true, -1.0f);",
+	  "vltr_draw_triangle(canvas_h, 0.0f, -36.0f, 38.0f, 36.0f, -38.0f, 36.0f, 0.96f, 0.42f, 0.56f, 1.0f, true, -1.0f);",
+	  "(api.vltr_draw_triangle)(canvas, 0.0, -36.0, 38.0, 36.0, -38.0, 36.0, 0.96, 0.42, 0.56, 1.0, true, -1.0);",
+	  "self:draw_triangle(0, -36, 38, 36, -38, 36, 0.96, 0.42, 0.56, 1.0)" },
+	{ PRIM_TAB_2D, "Camera2D", "2D scrolling & zoom camera", "Camera2D", "Camera2D", 96.0f, 60.0f, 0.58f, 0.74f, 0.98f, false,
+	  "VltrNode cam2 = vltr_camera2d_create(\"Camera2D\", true, root);\nvltr_node2d_set_position(cam2, 576.0f, 324.0f);",
+	  "Camera2D* cam2 = memnew(Camera2D);\ncam2->set_position(Point2(576.0f, 324.0f));\nroot->add_child(cam2);\ncam2->make_current();",
+	  "let cam2 = (api.vltr_camera2d_create)(c\"Camera2D\".as_ptr(), true, root);",
+	  "local cam2 = vltr.spawn_node2d(\"Camera2D\", 576, 324)" },
+	{ PRIM_TAB_2D, "StaticBody2D", "Immovable 2D floor / wall collider", "StaticBody2D", "Wall2D", 220.0f, 32.0f, 0.34f, 0.44f, 0.56f, false,
+	  "VltrNode wall = vltr_body2d_create_box(\"Wall2D\", VLTR_BODY_STATIC, 576.0f, 600.0f, 800.0f, 32.0f, root);",
+	  "VltrNode wall = vltr_body2d_create_box(\"Wall2D\", VLTR_BODY_STATIC, 576.0f, 600.0f, 800.0f, 32.0f, VLTR_NULL_NODE);",
+	  "let wall = (api.vltr_body2d_create_box)(c\"Wall2D\".as_ptr(), 0, 576.0, 600.0, 800.0, 32.0, root);",
+	  "local wall = vltr.spawn_body2d(\"static\", \"Wall2D\", 576, 600, 800, 32)" },
+	{ PRIM_TAB_2D, "CharacterBody2D", "2D move_and_slide player collider", "CharacterBody2D", "Player2D", 48.0f, 72.0f, 0.24f, 0.88f, 0.96f, false,
+	  "VltrNode player = vltr_body2d_create_capsule(\"Player2D\", VLTR_BODY_CHARACTER, 300.0f, 200.0f, 20.0f, 64.0f, root);",
+	  "VltrNode player = vltr_body2d_create_capsule(\"Player2D\", VLTR_BODY_CHARACTER, 300.0f, 200.0f, 20.0f, 64.0f, VLTR_NULL_NODE);",
+	  "let player = (api.vltr_body2d_create_capsule)(c\"Player2D\".as_ptr(), 2, 300.0, 200.0, 20.0, 64.0, root);",
+	  "local player = vltr.spawn_body2d(\"character\", \"Player2D\", 300, 200, 40, 64)" },
+	{ PRIM_TAB_2D, "RigidBody2D", "Dynamic 2D physics box", "RigidBody2D", "Crate2D", 56.0f, 56.0f, 0.94f, 0.62f, 0.26f, false,
+	  "VltrNode crate = vltr_body2d_create_box(\"Crate2D\", VLTR_BODY_RIGID, 400.0f, 120.0f, 48.0f, 48.0f, root);",
+	  "VltrNode crate = vltr_body2d_create_box(\"Crate2D\", VLTR_BODY_RIGID, 400.0f, 120.0f, 48.0f, 48.0f, VLTR_NULL_NODE);",
+	  "let crate = (api.vltr_body2d_create_box)(c\"Crate2D\".as_ptr(), 1, 400.0, 120.0, 48.0, 48.0, root);",
+	  "local crate = vltr.spawn_body2d(\"rigid\", \"Crate2D\", 400, 120, 48, 48)" },
+	{ PRIM_TAB_2D, "CircleBody2D", "Dynamic 2D physics ball + raycast", "CircleBody2D", "Ball2D", 52.0f, 52.0f, 0.98f, 0.84f, 0.28f, false,
+	  "VltrNode ball = vltr_body2d_create_circle(\"Ball2D\", VLTR_BODY_RIGID, 420.0f, 100.0f, 24.0f, root);",
+	  "VltrNode ball = vltr_body2d_create_circle(\"Ball2D\", VLTR_BODY_RIGID, 420.0f, 100.0f, 24.0f, VLTR_NULL_NODE);",
+	  "let ball = (api.vltr_body2d_create_circle)(c\"Ball2D\".as_ptr(), 1, 420.0, 100.0, 24.0, root);",
+	  "local ball = vltr.spawn_body2d(\"rigid\", \"Ball2D\", 420, 100, 48, 48, \"circle\")" },
+
+	// --- Tab 1: 3D Shapes & Physics ---
+	{ PRIM_TAB_3D, "Box3D", "3D PBR box mesh", "Box3D", "Box3D", 140.0f, 100.0f, 0.24f, 0.78f, 0.96f, true,
+	  "VltrNode box = vltr_mesh3d_create_box(\"Box3D\", 1.6f, 1.6f, 1.6f, mat, root);\nvltr_node3d_set_position(box, 0.0f, 1.0f, 0.0f);",
+	  "MeshInstance3D* box = vltr::spawn_box_3d(root, \"Box3D\", Vector3(0, 1, 0), Vector3(1.6f, 1.6f, 1.6f), Color(0.24f, 0.78f, 0.96f));",
+	  "let box_n = (api.vltr_mesh3d_create_box)(c\"Box3D\".as_ptr(), 1.6, 1.6, 1.6, mat, root);",
+	  "local box = vltr.spawn_box3d(\"Box3D\", 0, 1, 0, 1.6, 1.6, 1.6, 0.24, 0.78, 0.96)" },
+	{ PRIM_TAB_3D, "Sphere3D", "3D PBR UV sphere mesh", "Sphere3D", "Sphere3D", 120.0f, 100.0f, 0.98f, 0.68f, 0.24f, true,
+	  "VltrNode sph = vltr_mesh3d_create_sphere(\"Sphere3D\", 0.8f, mat, root);\nvltr_node3d_set_position(sph, 0.0f, 1.0f, 0.0f);",
+	  "MeshInstance3D* sph = vltr::spawn_sphere_3d(root, \"Sphere3D\", Vector3(0, 1, 0), 0.8f, Color(0.98f, 0.68f, 0.24f));",
+	  "let sph = (api.vltr_mesh3d_create_sphere)(c\"Sphere3D\".as_ptr(), 0.8, mat, root);",
+	  "local sph = vltr.spawn_sphere3d(\"Sphere3D\", 0, 1, 0, 0.8, 0.98, 0.68, 0.24)" },
+	{ PRIM_TAB_3D, "Capsule3D", "3D PBR capsule mesh", "Capsule3D", "Capsule3D", 96.0f, 140.0f, 0.30f, 0.90f, 0.72f, true,
+	  "VltrNode cap = vltr_mesh3d_create_capsule(\"Capsule3D\", 0.45f, 1.8f, mat, root);\nvltr_node3d_set_position(cap, 0.0f, 1.1f, 0.0f);",
+	  "MeshInstance3D* cap = vltr::spawn_capsule_3d(root, \"Capsule3D\", Vector3(0, 1.1f, 0), 0.45f, 1.8f, Color(0.30f, 0.90f, 0.72f));",
+	  "let cap = (api.vltr_mesh3d_create_capsule)(c\"Capsule3D\".as_ptr(), 0.45, 1.8, mat, root);",
+	  "local cap = vltr.spawn_capsule3d(\"Capsule3D\", 0, 1.1, 0, 0.45, 1.8, 0.30, 0.90, 0.72)" },
+	{ PRIM_TAB_3D, "Cylinder3D", "3D PBR cylinder pillar mesh", "Cylinder3D", "Cylinder3D", 110.0f, 130.0f, 0.44f, 0.84f, 0.56f, true,
+	  "VltrNode cyl = vltr_mesh3d_create_cylinder(\"Cylinder3D\", 0.6f, 0.6f, 2.0f, 24, mat, root);\nvltr_node3d_set_position(cyl, 0.0f, 1.0f, 0.0f);",
+	  "MeshInstance3D* cyl = vltr::spawn_cylinder_3d(root, \"Cylinder3D\", Vector3(0, 1, 0), 0.6f, 0.6f, 2.0f, Color(0.44f, 0.84f, 0.56f));",
+	  "let cyl = (api.vltr_mesh3d_create_cylinder)(c\"Cylinder3D\".as_ptr(), 0.6, 0.6, 2.0, 24, mat, root);",
+	  "local cyl = vltr.spawn_cylinder3d(\"Cylinder3D\", 0, 1, 0, 0.6, 0.6, 2.0, 0.44, 0.84, 0.56)" },
+	{ PRIM_TAB_3D, "Cone3D", "3D tapered cone mesh (top_r = 0)", "Cone3D", "Cone3D", 120.0f, 130.0f, 0.96f, 0.42f, 0.32f, true,
+	  "VltrNode cone = vltr_mesh3d_create_cylinder(\"Cone3D\", 0.0f, 0.8f, 2.0f, 24, mat, root);\nvltr_node3d_set_position(cone, 0.0f, 1.0f, 0.0f);",
+	  "MeshInstance3D* cone = vltr::spawn_cone_3d(root, \"Cone3D\", Vector3(0, 1, 0), 0.8f, 2.0f, Color(0.96f, 0.42f, 0.32f));",
+	  "let cone = (api.vltr_mesh3d_create_cylinder)(c\"Cone3D\".as_ptr(), 0.0, 0.8, 2.0, 24, mat, root);",
+	  "local cone = vltr.spawn_cone3d(\"Cone3D\", 0, 1, 0, 0.8, 2.0, 0.96, 0.42, 0.32)" },
+	{ PRIM_TAB_3D, "Prism3D", "3D wedge / ramp prism mesh", "Prism3D", "Prism3D", 140.0f, 100.0f, 0.72f, 0.48f, 0.96f, true,
+	  "VltrNode ramp = vltr_mesh3d_create_prism(\"Prism3D\", 0.5f, 2.0f, 1.5f, 2.0f, mat, root);\nvltr_node3d_set_position(ramp, 0.0f, 0.75f, 0.0f);",
+	  "MeshInstance3D* ramp = vltr::spawn_prism_3d(root, \"Prism3D\", Vector3(0, 0.75f, 0), Vector3(2.0f, 1.5f, 2.0f), 0.5f, Color(0.72f, 0.48f, 0.96f));",
+	  "let ramp = (api.vltr_mesh3d_create_prism)(c\"Prism3D\".as_ptr(), 0.5, 2.0, 1.5, 2.0, mat, root);",
+	  "local ramp = vltr.spawn_prism3d(\"Prism3D\", 0, 0.75, 0, 2.0, 1.5, 2.0, 0.5, 0.72, 0.48, 0.96)" },
+	{ PRIM_TAB_3D, "Torus3D", "3D ring / portal torus mesh", "Torus3D", "Torus3D", 140.0f, 80.0f, 0.98f, 0.80f, 0.22f, true,
+	  "VltrNode ring = vltr_mesh3d_create_torus(\"Torus3D\", 0.55f, 1.0f, 32, 16, mat, root);\nvltr_node3d_set_position(ring, 0.0f, 1.2f, 0.0f);",
+	  "MeshInstance3D* ring = vltr::spawn_torus_3d(root, \"Torus3D\", Vector3(0, 1.2f, 0), 0.55f, 1.0f, Color(0.98f, 0.80f, 0.22f));",
+	  "let ring = (api.vltr_mesh3d_create_torus)(c\"Torus3D\".as_ptr(), 0.55, 1.0, 32, 16, mat, root);",
+	  "local ring = vltr.spawn_torus3d(\"Torus3D\", 0, 1.2, 0, 0.55, 1.0, 0.98, 0.80, 0.22)" },
+	{ PRIM_TAB_3D, "Plane3D", "3D ground plane / quad mesh", "Plane3D", "Floor3D", 220.0f, 220.0f, 0.20f, 0.24f, 0.30f, true,
+	  "VltrNode plane = vltr_mesh3d_create_plane(\"Floor3D\", 20.0f, 20.0f, 1, 1, mat, root);",
+	  "MeshInstance3D* plane = vltr::spawn_plane_3d(root, \"Floor3D\", Vector3(), Size2(20.0f, 20.0f), Color(0.20f, 0.24f, 0.30f));",
+	  "let plane = (api.vltr_mesh3d_create_plane)(c\"Floor3D\".as_ptr(), 20.0, 20.0, 1, 1, mat, root);",
+	  "local plane = vltr.spawn_plane3d(\"Floor3D\", 0, 0, 0, 20, 20, 0.20, 0.24, 0.30)" },
+	{ PRIM_TAB_3D, "Text3D", "Extruded 3D title / label mesh", "Text3D", "Banner3D", 150.0f, 80.0f, 0.32f, 0.96f, 0.62f, true,
+	  "VltrNode txt = vltr_mesh3d_create_text(\"Banner3D\", \"VOLTAIRE\", 32, 0.02f, 0.14f, mat, root);\nvltr_node3d_set_position(txt, 0.0f, 2.5f, 0.0f);",
+	  "VltrNode txt = vltr_mesh3d_create_text(\"Banner3D\", \"VOLTAIRE\", 32, 0.02f, 0.14f, VLTR_NULL_RES, VLTR_NULL_NODE);",
+	  "let txt = (api.vltr_mesh3d_create_text)(c\"Banner3D\".as_ptr(), c\"VOLTAIRE\".as_ptr(), 32, 0.02, 0.14, mat, root);",
+	  "local txt = vltr.spawn_box3d(\"Banner3D\", 0, 2.5, 0, 2.4, 0.6, 0.2, 0.32, 0.96, 0.62)" },
+	{ PRIM_TAB_3D, "StaticBody3D", "Jolt 3D static floor / obstacle", "StaticBody3D", "FloorBody3D", 280.0f, 280.0f, 0.24f, 0.30f, 0.38f, true,
+	  "VltrNode floor3 = vltr_body3d_create_box(\"FloorBody3D\", VLTR_BODY_STATIC, 0.0f, -0.25f, 0.0f, 20.0f, 0.5f, 20.0f, mat, root);",
+	  "VltrNode floor3 = vltr_body3d_create_box(\"FloorBody3D\", VLTR_BODY_STATIC, 0.0f, -0.25f, 0.0f, 20.0f, 0.5f, 20.0f, mat, VLTR_NULL_NODE);",
+	  "let floor3 = (api.vltr_body3d_create_box)(c\"FloorBody3D\".as_ptr(), 0, 0.0, -0.25, 0.0, 20.0, 0.5, 20.0, mat, root);",
+	  "local floor3 = vltr.spawn_box3d(\"FloorBody3D\", 0, -0.25, 0, 20, 0.5, 20, 0.24, 0.30, 0.38, \"static\")" },
+	{ PRIM_TAB_3D, "CharacterBody3D", "Jolt 3D capsule player controller", "CharacterBody3D", "Player3D", 96.0f, 140.0f, 0.20f, 0.86f, 1.0f, true,
+	  "VltrNode p3 = vltr_body3d_create_capsule(\"Player3D\", VLTR_BODY_CHARACTER, 0.0f, 1.2f, 0.0f, 0.42f, 1.7f, mat, root);",
+	  "VltrNode p3 = vltr_body3d_create_capsule(\"Player3D\", VLTR_BODY_CHARACTER, 0.0f, 1.2f, 0.0f, 0.42f, 1.7f, mat, VLTR_NULL_NODE);",
+	  "let p3 = (api.vltr_body3d_create_capsule)(c\"Player3D\".as_ptr(), 2, 0.0, 1.2, 0.0, 0.42, 1.7, mat, root);",
+	  "local p3 = vltr.spawn_capsule3d(\"Player3D\", 0, 1.2, 0, 0.42, 1.7, 0.20, 0.86, 1.0, \"character\")" },
+	{ PRIM_TAB_3D, "RigidBody3D", "Jolt 3D dynamic rigid body + raycast", "RigidBody3D", "Crate3D", 110.0f, 110.0f, 0.96f, 0.58f, 0.24f, true,
+	  "VltrNode rb3 = vltr_body3d_create_box(\"Crate3D\", VLTR_BODY_RIGID, 0.0f, 4.0f, 0.0f, 1.0f, 1.0f, 1.0f, mat, root);",
+	  "VltrNode rb3 = vltr_body3d_create_box(\"Crate3D\", VLTR_BODY_RIGID, 0.0f, 4.0f, 0.0f, 1.0f, 1.0f, 1.0f, mat, VLTR_NULL_NODE);",
+	  "let rb3 = (api.vltr_body3d_create_box)(c\"Crate3D\".as_ptr(), 1, 0.0, 4.0, 0.0, 1.0, 1.0, 1.0, mat, root);",
+	  "local rb3 = vltr.spawn_box3d(\"Crate3D\", 0, 4.0, 0, 1.0, 1.0, 1.0, 0.96, 0.58, 0.24, \"rigid\")" },
+
+	// --- Tab 2: Lighting & Cameras ---
+	{ PRIM_TAB_LIGHT_CAM, "DirectionalLight3D", "Sun / key directional shadow light", "DirectionalLight3D", "SunLight", 80.0f, 80.0f, 1.0f, 0.96f, 0.88f, true,
+	  "VltrNode sun = vltr_light3d_create_directional(\"SunLight\", 1.0f, 0.96f, 0.88f, 1.4f, true, root);\nvltr_node3d_look_at_from(sun, 8.0f, 14.0f, 10.0f, 0.0f, 0.0f, 0.0f);",
+	  "VltrNode sun = vltr_light3d_create_directional(\"SunLight\", 1.0f, 0.96f, 0.88f, 1.4f, true, VLTR_NULL_NODE);\nvltr_node3d_look_at_from(sun, 8.0f, 14.0f, 10.0f, 0.0f, 0.0f, 0.0f);",
+	  "let sun = (api.vltr_light3d_create_directional)(c\"SunLight\".as_ptr(), 1.0, 0.96, 0.88, 1.4, true, root);",
+	  "local sun = vltr.spawn_light3d(\"directional\", \"SunLight\", 8, 14, 10, 1.4, 1.0, 0.96, 0.88)" },
+	{ PRIM_TAB_LIGHT_CAM, "OmniLight3D", "3D point / omni radial light", "OmniLight3D", "PointLight", 72.0f, 72.0f, 0.32f, 0.86f, 1.0f, true,
+	  "VltrNode omni = vltr_light3d_create_omni(\"PointLight\", 0.0f, 3.0f, 0.0f, 0.32f, 0.86f, 1.0f, 2.2f, 16.0f, root);",
+	  "VltrNode omni = vltr_light3d_create_omni(\"PointLight\", 0.0f, 3.0f, 0.0f, 0.32f, 0.86f, 1.0f, 2.2f, 16.0f, VLTR_NULL_NODE);",
+	  "let omni = (api.vltr_light3d_create_omni)(c\"PointLight\".as_ptr(), 0.0, 3.0, 0.0, 0.32, 0.86, 1.0, 2.2, 16.0, root);",
+	  "local omni = vltr.spawn_light3d(\"omni\", \"PointLight\", 0, 3, 0, 2.2, 0.32, 0.86, 1.0, 16.0)" },
+	{ PRIM_TAB_LIGHT_CAM, "SpotLight3D", "3D cone spotlight with shadows", "SpotLight3D", "SpotLight", 76.0f, 76.0f, 1.0f, 0.78f, 0.36f, true,
+	  "VltrNode spot = vltr_light3d_create_spot(\"SpotLight\", 0.0f, 6.0f, 4.0f, 1.0f, 0.78f, 0.36f, 3.0f, 22.0f, 38.0f, true, root);\nvltr_node3d_look_at_from(spot, 0.0f, 6.0f, 4.0f, 0.0f, 0.0f, 0.0f);",
+	  "Light3D* spot = vltr::spawn_spot_light_3d(root, \"SpotLight\", Vector3(0, 6, 4), Vector3(), Color(1.0f, 0.78f, 0.36f), 3.0f, 22.0f, 38.0f);",
+	  "let spot = (api.vltr_light3d_create_spot)(c\"SpotLight\".as_ptr(), 0.0, 6.0, 4.0, 1.0, 0.78, 0.36, 3.0, 22.0, 38.0, true, root);",
+	  "local spot = vltr.spawn_light3d(\"spot\", \"SpotLight\", 0, 6, 4, 3.0, 1.0, 0.78, 0.36, 22.0)" },
+	{ PRIM_TAB_LIGHT_CAM, "Camera3D", "3D perspective / ortho camera", "Camera3D", "MainCamera3D", 84.0f, 68.0f, 0.62f, 0.78f, 1.0f, true,
+	  "VltrNode cam = vltr_camera3d_create(\"MainCamera3D\", 65.0f, 0.1f, 350.0f, true, root);\nvltr_node3d_look_at_from(cam, 0.0f, 6.0f, 11.0f, 0.0f, 1.0f, 0.0f);",
+	  "VltrNode cam = vltr_camera3d_create(\"MainCamera3D\", 65.0f, 0.1f, 350.0f, true, VLTR_NULL_NODE);\nvltr_node3d_look_at_from(cam, 0.0f, 6.0f, 11.0f, 0.0f, 1.0f, 0.0f);",
+	  "let cam = (api.vltr_camera3d_create)(c\"MainCamera3D\".as_ptr(), 65.0, 0.1, 350.0, true, root);",
+	  "local cam = vltr.spawn_camera3d(\"MainCamera3D\", 0, 6, 11, 0, 1, 0, 65)" },
+	{ PRIM_TAB_LIGHT_CAM, "WorldEnvironment", "Sky, fog, ACES tonemap, glow & SSAO", "WorldEnvironment", "WorldEnv", 96.0f, 64.0f, 0.10f, 0.16f, 0.28f, true,
+	  "VltrNode env = vltr_environment_create(\"WorldEnv\", 0.05f, 0.08f, 0.13f, 0.30f, 0.38f, 0.50f, 0.65f, root);\nvltr_environment_set_fog(env, true, 0.08f, 0.12f, 0.20f, 0.008f);",
+	  "VltrNode env = vltr_environment_create(\"WorldEnv\", 0.05f, 0.08f, 0.13f, 0.30f, 0.38f, 0.50f, 0.65f, VLTR_NULL_NODE);",
+	  "let env = (api.vltr_environment_create)(c\"WorldEnv\".as_ptr(), 0.05, 0.08, 0.13, 0.30, 0.38, 0.50, 0.65, root);",
+	  "vltr.setup_environment(0.05, 0.08, 0.13, 0.30, 0.38, 0.50, 0.65, true)" },
+
+	// --- Tab 3: Audio & Utility ---
+	{ PRIM_TAB_AUDIO_UTIL, "ToneSfxPlayer", "Procedural synth SFX player node", "ToneSfxPlayer", "SfxPlayer", 76.0f, 56.0f, 0.34f, 0.94f, 0.68f, false,
+	  "vltr_audio_play_tone(VLTR_WAVE_SQUARE, 320.0f, 680.0f, 0.16f, 0.35f);",
+	  "vltr_audio_play_tone(VLTR_WAVE_SQUARE, 320.0f, 680.0f, 0.16f, 0.35f);",
+	  "(api.vltr_audio_play_tone)(1, 320.0, 680.0, 0.16, 0.35);",
+	  "vltr.play_tone(\"square\", 320, 680, 0.16, 0.35)" },
+	{ PRIM_TAB_AUDIO_UTIL, "SpatialAudio3D", "3D positional WAV/OGG/MP3 emitter", "ToneSfxPlayer", "Audio3D", 76.0f, 56.0f, 0.52f, 0.78f, 0.98f, true,
+	  "VltrResource sfx = vltr_audio_load(\"res://sfx_jump.wav\", false);\nVltrNode ap3 = vltr_audio_player3d_create(\"Audio3D\", sfx, 10.0f, 45.0f, root);\nvltr_audio_player_play(ap3, 0.0f);",
+	  "VltrResource sfx = vltr_audio_load(\"res://sfx_jump.wav\", false);\nVltrNode ap3 = vltr_audio_player3d_create(\"Audio3D\", sfx, 10.0f, 45.0f, VLTR_NULL_NODE);",
+	  "let sfx = (api.vltr_audio_load)(c\"res://sfx_jump.wav\".as_ptr(), false);\nlet ap3 = (api.vltr_audio_player3d_create)(c\"Audio3D\".as_ptr(), sfx, 10.0, 45.0, root);",
+	  "vltr.play_tone(\"sine\", 440, 660, 0.20, 0.35)" },
+	{ PRIM_TAB_AUDIO_UTIL, "PhysicsRaycast", "3D & 2D line-of-sight ray query", "Box3D", "RayProbe", 64.0f, 64.0f, 0.98f, 0.44f, 0.44f, true,
+	  "VltrRaycastHit3D hit;\nif (vltr_physics3d_raycast(ox, oy, oz, tx, ty, tz, 0xFFFFFFFFu, self_node, &hit)) {\n    /* hit.position[0..2], hit.normal[0..2], hit.collider */\n}",
+	  "VltrRaycastHit3D hit;\nif (vltr_physics3d_raycast(ox, oy, oz, tx, ty, tz, 0xFFFFFFFFu, VLTR_NULL_NODE, &hit)) { }",
+	  "let mut hit = VltrRaycastHit3D::default();\nif (api.vltr_physics3d_raycast)(ox, oy, oz, tx, ty, tz, 0xFFFF_FFFF, 0, &mut hit) { }",
+	  "local node, hx, hy, hz, nx, ny, nz, dist = vltr.raycast3d(0, 5, 0, 0, -5, 0)" },
+	{ PRIM_TAB_AUDIO_UTIL, "CustomMesh3D", "Procedural triangle / line GPU mesh", "Box3D", "ProcMesh3D", 120.0f, 100.0f, 0.84f, 0.52f, 0.98f, true,
+	  "VltrNode cm = vltr_mesh3d_create_custom(\"ProcMesh\", VLTR_PRIMITIVE_TRIANGLES, pos9, nrm9, uv6, NULL, 3, NULL, 0, mat, root);",
+	  "VltrNode cm = vltr_mesh3d_create_custom(\"ProcMesh\", VLTR_PRIMITIVE_TRIANGLES, pos9, nrm9, uv6, nullptr, 3, nullptr, 0, mat, VLTR_NULL_NODE);",
+	  "let cm = (api.vltr_mesh3d_create_custom)(c\"ProcMesh\".as_ptr(), 3, pos.as_ptr(), nrm.as_ptr(), std::ptr::null(), std::ptr::null(), 3, std::ptr::null(), 0, mat, root);",
+	  "local cm = vltr.spawn_prism3d(\"ProcMesh\", 0, 1, 0, 1.5, 1.5, 1.5, 0.5)" },
+	{ PRIM_TAB_AUDIO_UTIL, "ProcTextureRGBA", "CPU pixel buffer -> GPU Texture2D", "Sprite2D", "ProcTex2D", 80.0f, 80.0f, 0.28f, 0.92f, 0.88f, false,
+	  "VltrResource tex = vltr_texture2d_create_rgba(64, 64, rgba_bytes);\nvltr_material3d_set_texture(mat, tex, false);",
+	  "VltrResource tex = vltr_texture2d_create_rgba(64, 64, rgba_bytes);",
+	  "let tex = (api.vltr_texture2d_create_rgba)(64, 64, rgba.as_ptr());",
+	  "local spr = vltr.spawn_sprite2d(\"ProcTex\", \"res://sprite.png\", 320, 240, 64, 64)" },
+	{ PRIM_TAB_AUDIO_UTIL, "Timer & SaveIO", "Countdown callback timer & user:// save", "Timer", "GameTimer", 60.0f, 40.0f, 0.96f, 0.78f, 0.30f, false,
+	  "VltrNode tmr = vltr_timer_create(\"SpawnTimer\", 1.5f, false, true, on_timer_cb, ctx, root);\nvltr_storage_write_text(\"user://save.json\", \"{\\\"score\\\":100}\");",
+	  "VltrNode tmr = vltr_timer_create(\"SpawnTimer\", 1.5f, false, true, on_timer_cb, ctx, VLTR_NULL_NODE);",
+	  "let tmr = (api.vltr_timer_create)(c\"SpawnTimer\".as_ptr(), 1.5, false, true, Some(on_timer), ctx, root);",
+	  "-- Save data & query time:\nlocal t = vltr.time()" },
+};
+
+static constexpr int k_prim_catalog_count = (int)(sizeof(k_prim_catalog) / sizeof(k_prim_catalog[0]));
+
+struct SfxPreset
+{
+	const char* label;
+	const char* filename;
+	int32_t waveform;
+	float start_hz;
+	float end_hz;
+	float duration;
+	float volume;
+};
+
+static const SfxPreset k_sfx_presets[5] = {
+	{ "Jump",  "sfx_jump.wav",  VLTR_WAVE_SQUARE,   220.0f, 620.0f, 0.16f, 0.32f },
+	{ "Laser", "sfx_laser.wav", VLTR_WAVE_SAWTOOTH, 880.0f, 190.0f, 0.15f, 0.30f },
+	{ "Coin",  "sfx_coin.wav",  VLTR_WAVE_SINE,     660.0f, 1320.0f, 0.18f, 0.35f },
+	{ "Boom",  "sfx_boom.wav",  VLTR_WAVE_NOISE,    240.0f, 60.0f,  0.34f, 0.42f },
+	{ "Blip",  "sfx_blip.wav",  VLTR_WAVE_TRIANGLE, 520.0f, 520.0f, 0.09f, 0.34f },
+};
+
+struct PrimBtnRect
+{
+	int id = -1;
+	Rect2 rect;
+};
+
+static bool s_prim_open = false;
+static PrimTab s_prim_tab = PRIM_TAB_2D;
+static PrimLang s_prim_lang = PRIM_LANG_C;
+static int s_prim_selected_idx = 0;
+static int s_prim_selected_sfx = 0;
+static int s_prim_hovered_id = -1;
+static Rect2 s_prim_modal_rect;
+static LocalVector<PrimBtnRect> s_prim_btns;
+
+static int _prim_first_index_for_tab(PrimTab p_tab)
+{
+	for (int i = 0; i < k_prim_catalog_count; i++) {
+		if (k_prim_catalog[i].tab == p_tab) {
+			return i;
+		}
+	}
+	return 0;
+}
+
+static const char* _prim_snippet_for(int p_idx, PrimLang p_lang)
+{
+	if (p_idx < 0 || p_idx >= k_prim_catalog_count) {
+		return "";
+	}
+	const PrimCatalogItem& it = k_prim_catalog[p_idx];
+	switch (p_lang) {
+	case PRIM_LANG_CPP:  return it.code_cpp;
+	case PRIM_LANG_RUST: return it.code_rust;
+	case PRIM_LANG_LUA:  return it.code_lua;
+	case PRIM_LANG_C:
+	default:             return it.code_c;
+	}
+}
+
+static PrimLang _detect_project_prim_lang(const String& p_project_path, const String& p_open_file)
+{
+	String low = p_open_file.to_lower();
+	if (low.ends_with(".rs")) return PRIM_LANG_RUST;
+	if (low.ends_with(".lua")) return PRIM_LANG_LUA;
+	if (low.ends_with(".cc") || low.ends_with(".cpp") || low.ends_with(".hh")) return PRIM_LANG_CPP;
+	if (low.ends_with(".c") || low.ends_with(".h")) return PRIM_LANG_C;
+
+	if (!p_project_path.is_empty()) {
+		if (FileAccess::exists(p_project_path.path_join("Cargo.toml")) ||
+			FileAccess::exists(p_project_path.path_join("src/lib.rs"))) {
+			return PRIM_LANG_RUST;
+		}
+		if (FileAccess::exists(p_project_path.path_join("main.lua")) ||
+			FileAccess::exists(p_project_path.path_join("game.lua"))) {
+			return PRIM_LANG_LUA;
+		}
+		if (FileAccess::exists(p_project_path.path_join("game.cc")) ||
+			FileAccess::exists(p_project_path.path_join("src/game.cc")) ||
+			FileAccess::exists(p_project_path.path_join("game.cpp"))) {
+			return PRIM_LANG_CPP;
+		}
+	}
+	return PRIM_LANG_C;
+}
+
+static void _prim_draw_btn(RID p_ci, const Ref<Font>& p_font, int p_id, const Rect2& p_rect,
+	const String& p_label, bool p_active, bool p_primary, int p_font_size,
+	const Color& p_col_accent, const Color& p_col_border, const Color& p_col_text)
+{
+	s_prim_btns.push_back({ p_id, p_rect });
+	const bool hov = (s_prim_hovered_id == p_id);
+	Color bg(0.15f, 0.18f, 0.23f, 1.0f);
+	Color border = p_col_border;
+	Color fg = p_col_text;
+	if (p_primary) {
+		bg = hov ? Color(0.08f, 0.68f, 0.88f, 1.0f) : Color(0.04f, 0.56f, 0.76f, 1.0f);
+		border = p_col_accent;
+		fg = Color(0.98f, 1.0f, 1.0f, 1.0f);
+	} else if (p_active) {
+		bg = Color(0.12f, 0.28f, 0.38f, 1.0f);
+		border = p_col_accent;
+	} else if (hov) {
+		bg = Color(0.20f, 0.25f, 0.32f, 1.0f);
+		border = Color(0.36f, 0.46f, 0.60f, 1.0f);
+	}
+	UIDraw::draw_bordered_rect(p_ci, p_rect, bg, border, (p_active || p_primary) ? 1.5f : 1.0f);
+	if (p_font.is_valid()) {
+		p_font->draw_string(p_ci,
+			Point2(p_rect.position.x + 4.0f, UIDraw::centered_baseline_y(p_font, p_rect, p_font_size)),
+			p_label, HORIZONTAL_ALIGNMENT_CENTER, MAX(4.0f, p_rect.size.x - 8.0f), p_font_size, fg);
+	}
+}
+
+} // namespace
+
+void editor_prim_reset()
+{
+	s_prim_open = false;
+	s_prim_hovered_id = -1;
+	s_prim_btns.clear();
+}
+
+bool editor_prim_is_open()
+{
+	return s_prim_open;
+}
+
+void editor_prim_open(const String& p_project_path, const String& p_open_file_name,
+	bool p_prefer_3d, bool p_cpp_preview_active)
+{
+	(void)p_cpp_preview_active;
+	s_prim_open = true;
+	s_prim_hovered_id = -1;
+	s_prim_lang = _detect_project_prim_lang(p_project_path, p_open_file_name);
+	s_prim_tab = p_prefer_3d ? PRIM_TAB_3D : PRIM_TAB_2D;
+	s_prim_selected_idx = _prim_first_index_for_tab(s_prim_tab);
+}
+
+void editor_prim_close()
+{
+	s_prim_open = false;
+	s_prim_hovered_id = -1;
+}
+
+// Button ID map inside Add Primitive modal:
+//   1..4     = Category tabs (2D, 3D, Lighting/Cameras, Audio/Utility)
+//   10..13   = Language selector pills (C, C++, Rust, Lua)
+//   20       = Close ("X" / "Cancel")
+//   21       = Primary Spawn ".vscn Node" button
+//   22       = "Copy Code" to clipboard
+//   23       = "Insert in Script" at caret
+//   30..34   = SFX Tone Synth Preview pills (Jump, Laser, Coin, Boom, Blip)
+//   39       = "Save .wav to res://" button
+//   100+idx  = Primitive card click (k_prim_catalog[idx])
+void editor_prim_draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_win_size,
+	bool p_cpp_preview_active, bool p_has_open_script,
+	const Color& p_col_dock, const Color& p_col_dock_hdr, const Color& p_col_vp_bg,
+	const Color& p_col_border, const Color& p_col_accent,
+	const Color& p_col_text, const Color& p_col_subtext)
+{
+	if (!s_prim_open) {
+		return;
+	}
+	s_prim_btns.clear();
+
+	const float W = p_win_size.x;
+	const float H = p_win_size.y;
+	Renderer::canvas_item_add_rect(p_ci, Rect2(0, 0, W, H), Color(0.02f, 0.03f, 0.05f, 0.76f));
+
+	const float mw = CLAMP(W - 64.0f, 480.0f, 760.0f);
+	const float mh = CLAMP(H - 56.0f, 400.0f, 560.0f);
+	const float mx = Math::floor((W - mw) * 0.5f);
+	const float my = Math::floor((H - mh) * 0.5f);
+	s_prim_modal_rect = Rect2(mx, my, mw, mh);
+
+	UIDraw::draw_bordered_rect(p_ci, s_prim_modal_rect, p_col_dock, p_col_accent, 2.0f);
+	Rect2 mhdr(mx + 2.0f, my + 2.0f, mw - 4.0f, 36.0f);
+	Renderer::canvas_item_add_rect(p_ci, mhdr, p_col_dock_hdr);
+	if (p_font.is_valid()) {
+		String title = p_cpp_preview_active
+			? "ENGINE PRIMITIVES  (Single-Header Code API + Scene Spawner)"
+			: "ADD PRIMITIVE NODE  (Scene + Single-Header Code Snippets)";
+		p_font->draw_string(p_ci,
+			Point2(mx + 16.0f, UIDraw::centered_baseline_y(p_font, mhdr, 14)),
+			title, HORIZONTAL_ALIGNMENT_LEFT, mw - 96.0f, 14, p_col_text);
+	}
+	_prim_draw_btn(p_ci, p_font, 20, Rect2(mx + mw - 74.0f, my + 6.0f, 64.0f, 26.0f),
+		"Close", false, false, 12, p_col_accent, p_col_border, p_col_text);
+
+	const float ix = mx + 16.0f;
+	const float iw = mw - 32.0f;
+	float cy = my + 46.0f;
+
+	// 1. Category Tabs
+	const char* tab_names[PRIM_TAB_COUNT] = {
+		"2D Primitives", "3D Shapes & Physics", "Lighting & Cameras", "Audio & Utility"
+	};
+	const float tab_gap = 6.0f;
+	const float tab_w = Math::floor((iw - tab_gap * 3.0f) / 4.0f);
+	for (int t = 0; t < PRIM_TAB_COUNT; t++) {
+		_prim_draw_btn(p_ci, p_font, 1 + t,
+			Rect2(ix + t * (tab_w + tab_gap), cy, tab_w, 28.0f),
+			tab_names[t], s_prim_tab == (PrimTab)t, false, 12,
+			p_col_accent, p_col_border, p_col_text);
+	}
+	cy += 36.0f;
+
+	// Optional procedural SFX synth preview strip on Audio & Utility tab
+	if (s_prim_tab == PRIM_TAB_AUDIO_UTIL) {
+		Rect2 sfx_bar(ix, cy, iw, 34.0f);
+		UIDraw::draw_bordered_rect(p_ci, sfx_bar, p_col_vp_bg, p_col_border, 1.0f);
+		float sx = ix + 8.0f;
+		if (p_font.is_valid()) {
+			p_font->draw_string(p_ci,
+				Point2(sx, UIDraw::centered_baseline_y(p_font, sfx_bar, 11)),
+				"Procedural SFX Synth:", HORIZONTAL_ALIGNMENT_LEFT, 130.0f, 11, p_col_subtext);
+		}
+		sx += 132.0f;
+		for (int s = 0; s < 5; s++) {
+			_prim_draw_btn(p_ci, p_font, 30 + s, Rect2(sx, cy + 4.0f, 58.0f, 26.0f),
+				String("Play ") + k_sfx_presets[s].label, s_prim_selected_sfx == s, false, 11,
+				p_col_accent, p_col_border, p_col_text);
+			sx += 62.0f;
+		}
+		const float save_w = MIN(152.0f, ix + iw - sx - 6.0f);
+		if (save_w >= 88.0f) {
+			_prim_draw_btn(p_ci, p_font, 39, Rect2(ix + iw - save_w - 6.0f, cy + 4.0f, save_w, 26.0f),
+				String("Save ") + k_sfx_presets[s_prim_selected_sfx].filename, false, true, 11,
+				p_col_accent, p_col_border, p_col_text);
+		}
+		cy += 40.0f;
+	}
+
+	// 2. Grid of Primitive Cards for active tab
+	const float footer_h = 114.0f;
+	const float grid_h = MAX(100.0f, (my + mh - footer_h) - cy - 8.0f);
+	const int cols = 3;
+	const float cgap = 8.0f;
+	const float card_w = Math::floor((iw - cgap * (cols - 1)) / (float)cols);
+	const float card_h = 52.0f;
+
+	int slot = 0;
+	for (int i = 0; i < k_prim_catalog_count; i++) {
+		const PrimCatalogItem& item = k_prim_catalog[i];
+		if (item.tab != s_prim_tab) {
+			continue;
+		}
+		int col_idx = slot % cols;
+		int row_idx = slot / cols;
+		float ry = cy + row_idx * (card_h + cgap);
+		if (ry + card_h > cy + grid_h + 6.0f) {
+			break;
+		}
+		Rect2 cr(ix + col_idx * (card_w + cgap), ry, card_w, card_h);
+		s_prim_btns.push_back({ 100 + i, cr });
+
+		const bool is_sel = (s_prim_selected_idx == i);
+		const bool is_hov = (s_prim_hovered_id == 100 + i);
+		Color cbg = is_sel ? Color(0.12f, 0.24f, 0.34f, 1.0f)
+						   : (is_hov ? Color(0.17f, 0.21f, 0.27f, 1.0f) : p_col_vp_bg);
+		Color cbd = is_sel ? p_col_accent : (is_hov ? Color(0.36f, 0.46f, 0.58f, 1.0f) : p_col_border);
+		UIDraw::draw_bordered_rect(p_ci, cr, cbg, cbd, is_sel ? 1.8f : 1.0f);
+
+		// Color swatch pill on left of card
+		Color sw_col(item.col_r, item.col_g, item.col_b, 1.0f);
+		Renderer::canvas_item_add_rect(
+			p_ci, Rect2(cr.position.x + 7.0f, cr.position.y + 8.0f, 6.0f, card_h - 16.0f), sw_col);
+
+		if (p_font.is_valid()) {
+			p_font->draw_string(p_ci, Point2(cr.position.x + 19.0f, cr.position.y + 21.0f),
+				item.label, HORIZONTAL_ALIGNMENT_LEFT, card_w - 26.0f, 13, p_col_text);
+			p_font->draw_string(p_ci, Point2(cr.position.x + 19.0f, cr.position.y + 39.0f),
+				item.subtitle, HORIZONTAL_ALIGNMENT_LEFT, card_w - 26.0f, 10, p_col_subtext);
+		}
+		slot++;
+	}
+
+	// 3. Bottom Single-Header Code Snippet & Action Footer
+	const float fy = my + mh - footer_h;
+	Rect2 code_panel(ix, fy, iw, footer_h - 12.0f);
+	UIDraw::draw_bordered_rect(p_ci, code_panel, p_col_vp_bg, p_col_border, 1.0f);
+
+	// Language selector pills + action buttons along top of footer
+	const char* lang_names[PRIM_LANG_COUNT] = {
+		"C (voltaire_c.h)", "C++ (voltaire_game.hh)", "Rust FFI", "Lua (vltr.*)"
+	};
+	float lx = ix + 8.0f;
+	const float lby = fy + 6.0f;
+	for (int l = 0; l < PRIM_LANG_COUNT; l++) {
+		float lw = (l == 0) ? 110.0f : ((l == 1) ? 134.0f : ((l == 2) ? 70.0f : 84.0f));
+		_prim_draw_btn(p_ci, p_font, 10 + l, Rect2(lx, lby, lw, 24.0f),
+			lang_names[l], s_prim_lang == (PrimLang)l, false, 11,
+			p_col_accent, p_col_border, p_col_text);
+		lx += lw + 5.0f;
+	}
+
+	// Right-aligned action buttons in footer header
+	float arx = ix + iw - 8.0f;
+	auto place_fbtn = [&](int id, const String& lbl, float w, bool prim) {
+		arx -= w;
+		if (arx >= lx + 4.0f) {
+			_prim_draw_btn(p_ci, p_font, id, Rect2(arx, lby, w, 24.0f),
+				lbl, false, prim, 11, p_col_accent, p_col_border, p_col_text);
+			arx -= 6.0f;
+		}
+	};
+	if (p_cpp_preview_active) {
+		place_fbtn(22, "Copy Code", 80.0f, !p_has_open_script);
+		if (p_has_open_script) {
+			place_fbtn(23, "Insert in Script", 104.0f, true);
+		}
+		place_fbtn(21, "+ .vscn Node", 88.0f, false);
+	} else {
+		place_fbtn(21, "Add Node to Scene", 122.0f, true);
+		if (p_has_open_script) {
+			place_fbtn(23, "Insert Code", 84.0f, false);
+		}
+		place_fbtn(22, "Copy Code", 76.0f, false);
+	}
+
+	// Render snippet lines
+	if (p_font.is_valid() && s_prim_selected_idx >= 0 && s_prim_selected_idx < k_prim_catalog_count) {
+		String snip = String::utf8(_prim_snippet_for(s_prim_selected_idx, s_prim_lang));
+		Vector<String> slines = snip.split("\n");
+		float sy = fy + 47.0f;
+		for (int sl = 0; sl < MIN(3, slines.size()); sl++) {
+			p_font->draw_string(p_ci, Point2(ix + 12.0f, sy), slines[sl],
+				HORIZONTAL_ALIGNMENT_LEFT, iw - 24.0f, 12, Color(0.56f, 0.92f, 0.78f, 1.0f));
+			sy += 17.0f;
+		}
+	}
+}
+
+bool editor_prim_handle_mouse_motion(Point2 p_mouse)
+{
+	if (!s_prim_open) {
+		return false;
+	}
+	int hit = -1;
+	for (uint32_t i = 0; i < s_prim_btns.size(); i++) {
+		if (s_prim_btns[i].rect.has_point(p_mouse)) {
+			hit = s_prim_btns[i].id;
+			break;
+		}
+	}
+	if (hit != s_prim_hovered_id) {
+		s_prim_hovered_id = hit;
+		return true;
+	}
+	return false;
+}
+
+int editor_prim_handle_mouse_button(const InputEvent& p_event, const String& p_project_path,
+	bool p_cpp_preview_active, bool p_has_open_script,
+	PrimSpawnSpec& r_spawn_out, String& r_code_snippet_out, String& r_log_msg)
+{
+	(void)p_has_open_script;
+	r_log_msg = String();
+	if (!s_prim_open) {
+		return 0;
+	}
+	if (p_event.mouse_button.button_index != MouseButton::LEFT || !p_event.is_pressed()) {
+		return 0;
+	}
+	const Point2 mpos = p_event.mouse_button.position;
+	if (!s_prim_modal_rect.has_point(mpos)) {
+		editor_prim_close();
+		return 0;
+	}
+
+	int hit = -1;
+	for (uint32_t i = 0; i < s_prim_btns.size(); i++) {
+		if (s_prim_btns[i].rect.has_point(mpos)) {
+			hit = s_prim_btns[i].id;
+			break;
+		}
+	}
+	if (hit < 0) {
+		return 0;
+	}
+
+	if (hit == 20) {
+		editor_prim_close();
+		return 0;
+	}
+	if (hit >= 1 && hit <= PRIM_TAB_COUNT) {
+		s_prim_tab = (PrimTab)(hit - 1);
+		s_prim_selected_idx = _prim_first_index_for_tab(s_prim_tab);
+		return 0;
+	}
+	if (hit >= 10 && hit < 10 + PRIM_LANG_COUNT) {
+		s_prim_lang = (PrimLang)(hit - 10);
+		return 0;
+	}
+	if (hit >= 30 && hit < 35) {
+		s_prim_selected_sfx = hit - 30;
+		const SfxPreset& sp = k_sfx_presets[s_prim_selected_sfx];
+		vltr_audio_play_tone(sp.waveform, sp.start_hz, sp.end_hz, sp.duration, sp.volume);
+		r_log_msg = vformat("Previewed procedural SFX '%s' (%.0f -> %.0f Hz).", sp.label, sp.start_hz, sp.end_hz);
+		return 0;
+	}
+	if (hit == 39) {
+		const SfxPreset& sp = k_sfx_presets[s_prim_selected_sfx];
+		VltrResource res = vltr_audio_create_tone(sp.waveform, sp.start_hz, sp.end_hz, sp.duration, sp.volume);
+		String out_path = p_project_path.is_empty() ? String(sp.filename) : p_project_path.path_join(sp.filename);
+		bool ok = vltr_audio_save_wav(res, out_path.utf8().get_data());
+		vltr_resource_release(res);
+		if (ok) {
+			vltr_audio_play_tone(sp.waveform, sp.start_hz, sp.end_hz, sp.duration, sp.volume);
+			r_log_msg = String("Saved procedural WAV asset: res://") + sp.filename;
+			return 3;
+		}
+		r_log_msg = String("Failed to write WAV asset: ") + out_path;
+		return 0;
+	}
+	if (hit == 22) {
+		String snip = String::utf8(_prim_snippet_for(s_prim_selected_idx, s_prim_lang));
+		if (DisplayServer::is_initialized()) {
+			DisplayServer::clipboard_set(snip);
+		}
+		r_log_msg = String("Copied primitive snippet to clipboard: ") + k_prim_catalog[s_prim_selected_idx].label;
+		return 0;
+	}
+	if (hit == 23) {
+		r_code_snippet_out = String::utf8(_prim_snippet_for(s_prim_selected_idx, s_prim_lang));
+		r_log_msg = String("Inserted primitive snippet: ") + k_prim_catalog[s_prim_selected_idx].label;
+		editor_prim_close();
+		return 2;
+	}
+
+	auto populate_spawn = [&](int idx) {
+		const PrimCatalogItem& it = k_prim_catalog[idx];
+		r_spawn_out.name_prefix = String::utf8(it.name_prefix);
+		r_spawn_out.type_name = String::utf8(it.type_name);
+		r_spawn_out.default_size = Size2(it.def_w, it.def_h);
+		r_spawn_out.default_color = Color(it.col_r, it.col_g, it.col_b, 1.0f);
+		r_spawn_out.is_3d = it.is_3d;
+	};
+
+	if (hit == 21) {
+		populate_spawn(s_prim_selected_idx);
+		editor_prim_close();
+		return 1;
+	}
+	if (hit >= 100 && hit < 100 + k_prim_catalog_count) {
+		int idx = hit - 100;
+		bool was_selected = (s_prim_selected_idx == idx);
+		s_prim_selected_idx = idx;
+		// In .vscn scene mode, clicking a card spawns immediately (or double-clicking in code mode)!
+		if (!p_cpp_preview_active || p_event.mouse_button.double_click || was_selected) {
+			if (!p_cpp_preview_active) {
+				populate_spawn(idx);
+				editor_prim_close();
+				return 1;
+			}
+			if (p_event.mouse_button.double_click) {
+				String snip = String::utf8(_prim_snippet_for(idx, s_prim_lang));
+				if (DisplayServer::is_initialized()) {
+					DisplayServer::clipboard_set(snip);
+				}
+				r_log_msg = String("Copied primitive snippet to clipboard: ") + k_prim_catalog[idx].label;
+			}
+		}
+		return 0;
+	}
+	return 0;
+}
+
+bool editor_prim_handle_key(const InputEvent& p_event)
+{
+	if (!s_prim_open || p_event.type != InputEventType::KEY || !p_event.is_pressed()) {
+		return false;
+	}
+	if (p_event.key.keycode == Key::ESCAPE) {
+		editor_prim_close();
+		return true;
+	}
+	return true;
 }
 
 } // namespace EditorUI

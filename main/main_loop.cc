@@ -4346,6 +4346,7 @@ bool Main::iteration()
 	uint64_t frame_time = OS::get_ticks_usec() - ticks;
 
 	AudioServer::update();
+	VoltaireCApi::end_frame();
 
 	frames++;
 	Engine::_process_frames++;

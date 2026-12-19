@@ -1244,6 +1244,31 @@ namespace EditorUI
 		const String& p_subdir, int& r_action_out, String& r_log_msg);
 	bool editor_img_is_name_focused();
 	void editor_img_unfocus_name();
+
+	struct PrimSpawnSpec
+	{
+		String name_prefix;
+		String type_name;
+		Size2 default_size = Size2(88.0f, 72.0f);
+		Color default_color = Color(0.22f, 0.78f, 0.96f, 1.0f);
+		bool is_3d = false;
+	};
+
+	void editor_prim_reset();
+	bool editor_prim_is_open();
+	void editor_prim_open(const String& p_project_path, const String& p_open_file_name,
+		bool p_prefer_3d, bool p_cpp_preview_active);
+	void editor_prim_close();
+	void editor_prim_draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_win_size,
+		bool p_cpp_preview_active, bool p_has_open_script,
+		const Color& p_col_dock, const Color& p_col_dock_hdr, const Color& p_col_vp_bg,
+		const Color& p_col_border, const Color& p_col_accent,
+		const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_prim_handle_mouse_motion(Point2 p_mouse);
+	int editor_prim_handle_mouse_button(const InputEvent& p_event, const String& p_project_path,
+		bool p_cpp_preview_active, bool p_has_open_script,
+		PrimSpawnSpec& r_spawn_out, String& r_code_snippet_out, String& r_log_msg);
+	bool editor_prim_handle_key(const InputEvent& p_event);
 } // namespace EditorUI
 
 #elif !defined(TOOLS_ENABLED)

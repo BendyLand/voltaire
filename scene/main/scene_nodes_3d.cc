@@ -2568,7 +2568,9 @@ void AudioStreamPlayer3D::_notification(int p_what)
 	internal->notification(p_what);
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {
-		velocity_tracker->reset(get_global_transform().origin);
+		if (velocity_tracker.is_valid()) {
+			velocity_tracker->reset(get_global_transform().origin);
+		}
 		AudioServer::add_listener_changed_callback(_listener_changed_cb, this);
 	} break;
 
@@ -2577,7 +2579,7 @@ void AudioStreamPlayer3D::_notification(int p_what)
 	} break;
 
 	case NOTIFICATION_TRANSFORM_CHANGED: {
-		if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
+		if (doppler_tracking != DOPPLER_TRACKING_DISABLED && velocity_tracker.is_valid()) {
 			velocity_tracker->update_position(get_global_transform().origin);
 		}
 	} break;
@@ -3075,7 +3077,11 @@ void AudioStreamPlayer3D::set_playback_type(AudioServer::PlaybackType p_playback
 	internal->set_playback_type(p_playback_type);
 }
 
-AudioStreamPlayer3D::AudioStreamPlayer3D() { internal = memnew(AudioStreamPlayerInternal); }
+AudioStreamPlayer3D::AudioStreamPlayer3D()
+{
+	internal = memnew(AudioStreamPlayerInternal);
+	velocity_tracker.instantiate();
+}
 
 AudioStreamPlayer3D::~AudioStreamPlayer3D()
 {

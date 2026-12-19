@@ -2464,6 +2464,7 @@ public:
 	void set_volume_linear(float p_volume);
 	float get_volume_linear() const;
 
+	void set_unit_size(float p_size) { unit_size = MAX(0.01f, p_size); }
 	float get_unit_size() const;
 
 	void set_max_db(float p_boost);
@@ -2487,6 +2488,7 @@ public:
 	void set_autoplay(bool p_enable);
 	bool is_autoplay_enabled() const;
 
+	void set_max_distance(float p_meters) { max_distance = MAX(0.0f, p_meters); }
 	float get_max_distance() const;
 
 	void set_area_mask(uint32_t p_mask);

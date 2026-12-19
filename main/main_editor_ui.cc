@@ -5453,6 +5453,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	LuaScripting::set_log_callback(&EditorUI::add_log);
 	editor_fs_reset();
 	editor_img_reset();
+	editor_prim_reset();
 
 	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&EditorUI::handle_input_event);
@@ -5663,6 +5664,13 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			return;
 		}
 
+		if (editor_prim_is_open()) {
+			if (editor_prim_handle_mouse_motion(data->ui.mouse_pos)) {
+				data->ui.needs_redraw = true;
+			}
+			return;
+		}
+
 		if (data->show_project_settings) {
 			if (data->ps_name_field.mouse_selecting) {
 				if (ui_tf_handle_mouse_motion(data->ps_name_field, p_event, data->ui.font, 13)) {
@@ -5833,6 +5841,53 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		const MouseButton btn = p_event.mouse_button.button_index;
 		const bool is_pressed = p_event.is_pressed();
 		data->ui.mouse_pos = p_event.mouse_button.position;
+
+		if (editor_prim_is_open()) {
+			PrimSpawnSpec spawn_spec;
+			String code_snip, prim_msg;
+			int act = editor_prim_handle_mouse_button(p_event, data->project_path,
+				data->cpp_preview_active, !data->open_file_path.is_empty(),
+				spawn_spec, code_snip, prim_msg);
+			if (!prim_msg.is_empty()) {
+				add_log(prim_msg);
+			}
+			if (act == 1) {
+				SceneEntity ent = make_scene_entity();
+				ent.name = vformat("%s_%d", spawn_spec.name_prefix, data->next_entity_serial++);
+				ent.type = spawn_spec.type_name;
+				float offset = 36.0f * ((data->entities.size() % 5));
+				ent.position = Vector2(140.0f + offset, 120.0f + offset);
+				ent.size = spawn_spec.default_size;
+				ent.color = spawn_spec.default_color;
+				ent.sim_vel = Vector2(120.0f + offset, -110.0f);
+				data->entities.push_back(ent);
+				data->selected_entity_idx = (int)data->entities.size() - 1;
+				data->scene_dirty = true;
+				if (spawn_spec.is_3d) {
+					data->project_data.header.flags |= PROJECT_FLAG_USE_3D;
+					if (!data->cpp_preview_active) {
+						data->view_mode = VIEW_3D;
+					}
+				} else if (!data->cpp_preview_active && data->view_mode != VIEW_2D) {
+					data->view_mode = VIEW_2D;
+				}
+				add_log("Added primitive node: " + ent.name + " (" + ent.type + ")");
+			} else if (act == 2 && !code_snip.is_empty() && !data->open_file_path.is_empty()) {
+				Vector<String> ins_lines = code_snip.split("\n");
+				int ins_at = CLAMP(data->caret_line + 1, 0, (int)data->script_lines.size());
+				for (int il = 0; il < ins_lines.size(); il++) {
+					data->script_lines.insert(ins_at + il, ins_lines[il]);
+				}
+				data->caret_line = MIN((int)data->script_lines.size() - 1, ins_at + ins_lines.size() - 1);
+				data->script_dirty = true;
+				data->view_mode = VIEW_SCRIPT;
+				data->focus_field = FOCUS_SCRIPT_EDITOR;
+			} else if (act == 3) {
+				scan_project_files();
+			}
+			data->ui.needs_redraw = true;
+			return;
+		}
 
 		if (data->show_project_settings) {
 			if (btn != MouseButton::LEFT) {
@@ -6348,6 +6403,13 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				if (ui_tf_handle_key(data->ps_main_scene_field, p_event)) {
 					data->ui.needs_redraw = true;
 				}
+			}
+			return;
+		}
+
+		if (editor_prim_is_open()) {
+			if (editor_prim_handle_key(p_event)) {
+				data->ui.needs_redraw = true;
 			}
 			return;
 		}
@@ -7252,6 +7314,39 @@ void EditorUI::process_and_draw()
 								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
 									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
 							}
+						} else if (e.type == "Circle2D" || e.type == "CircleBody2D" || e.type == "CapsuleBody2D") {
+							Point2 c = world_r.position + world_r.size * 0.5f;
+							if (vp.has_point(c)) {
+								Renderer::canvas_item_add_ellipse(
+									ci, c, world_r.size.x * 0.5f, world_r.size.y * 0.5f, e.color, true);
+							}
+							if (is_sel) {
+								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+							}
+						} else if (e.type == "Triangle2D") {
+							Vector<Point2> tri_pts;
+							tri_pts.resize(3);
+							tri_pts.write[0] = Point2(world_r.position.x + world_r.size.x * 0.5f, world_r.position.y);
+							tri_pts.write[1] = Point2(world_r.position.x + world_r.size.x, world_r.position.y + world_r.size.y);
+							tri_pts.write[2] = Point2(world_r.position.x, world_r.position.y + world_r.size.y);
+							if (vp.has_point(tri_pts[0]) && vp.has_point(tri_pts[1]) && vp.has_point(tri_pts[2])) {
+								Vector<Color> tri_cols;
+								tri_cols.push_back(e.color);
+								Renderer::canvas_item_add_polygon(ci, tri_pts, tri_cols);
+							} else {
+								UIDraw::draw_bordered_rect(ci, clipped, e.color, Color(0.05f, 0.07f, 0.09f, 0.8f), 1.0f);
+							}
+							if (is_sel) {
+								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+							}
+						} else if (e.type == "Camera2D") {
+							UIDraw::draw_bordered_rect(ci, clipped, Color(e.color.r, e.color.g, e.color.b, 0.16f),
+								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color, 2.0f);
+							Point2 c = clipped.position + clipped.size * 0.5f;
+							UIDraw::draw_clipped_line(ci, vp, c - Point2(8, 0), c + Point2(8, 0), e.color, 1.5f);
+							UIDraw::draw_clipped_line(ci, vp, c - Point2(0, 8), c + Point2(0, 8), e.color, 1.5f);
 						} else {
 							UIDraw::draw_bordered_rect(ci, clipped, e.color,
 								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
@@ -7417,32 +7512,97 @@ void EditorUI::process_and_draw()
 					const float cz = (e.position.y - 200.0f) / 80.0f;
 					const float hw = MAX(0.25f, e.size.x / 180.0f);
 					const float hh = MAX(0.25f, e.size.y / 120.0f);
-					Vector3 corners[8] = {
-						Vector3(cx - hw, 0.0f, cz - hw),
-						Vector3(cx + hw, 0.0f, cz - hw),
-						Vector3(cx + hw, 0.0f, cz + hw),
-						Vector3(cx - hw, 0.0f, cz + hw),
-						Vector3(cx - hw, hh * 2.0f, cz - hw),
-						Vector3(cx + hw, hh * 2.0f, cz - hw),
-						Vector3(cx + hw, hh * 2.0f, cz + hw),
-						Vector3(cx - hw, hh * 2.0f, cz + hw),
-					};
-					Point2 pts[8];
-					bool ok = true;
-					for (int c = 0; c < 8; c++) {
-						if (!_project_3d(corners[c], data->orbit_yaw, data->orbit_pitch, vp, pts[c])) {
-							ok = false;
-							break;
+					const bool is_sel = ((int)i == data->selected_entity_idx);
+					const Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color;
+					const float lw = is_sel ? 2.0f : 1.4f;
+					auto draw_seg3 = [&](const Vector3& a3, const Vector3& b3) {
+						Point2 pa, pb;
+						if (_project_3d(a3, data->orbit_yaw, data->orbit_pitch, vp, pa) &&
+							_project_3d(b3, data->orbit_yaw, data->orbit_pitch, vp, pb)) {
+							UIDraw::draw_clipped_line(ci, vp, pa, pb, wire_col, lw);
 						}
-					}
-					if (ok) {
+					};
+					auto draw_ring_xz = [&](float ry, float rad, int segs) {
+						for (int s = 0; s < segs; s++) {
+							float a0 = (Math::TAU * (float)s) / (float)segs;
+							float a1 = (Math::TAU * (float)(s + 1)) / (float)segs;
+							draw_seg3(Vector3(cx + Math::cos(a0) * rad, ry, cz + Math::sin(a0) * rad),
+									  Vector3(cx + Math::cos(a1) * rad, ry, cz + Math::sin(a1) * rad));
+						}
+					};
+
+					if (e.type == "Sphere3D") {
+						const int segs = 16;
+						draw_ring_xz(hw, hw, segs);
+						for (int s = 0; s < segs; s++) {
+							float a0 = (Math::TAU * (float)s) / (float)segs;
+							float a1 = (Math::TAU * (float)(s + 1)) / (float)segs;
+							draw_seg3(Vector3(cx + Math::cos(a0) * hw, hw + Math::sin(a0) * hw, cz),
+									  Vector3(cx + Math::cos(a1) * hw, hw + Math::sin(a1) * hw, cz));
+							draw_seg3(Vector3(cx, hw + Math::sin(a0) * hw, cz + Math::cos(a0) * hw),
+									  Vector3(cx, hw + Math::sin(a1) * hw, cz + Math::cos(a1) * hw));
+						}
+					} else if (e.type == "Cylinder3D" || e.type == "Capsule3D" || e.type == "CharacterBody3D") {
+						draw_ring_xz(0.0f, hw, 14);
+						draw_ring_xz(hh * 2.0f, hw, 14);
+						for (int k = 0; k < 4; k++) {
+							float ang = k * (Math::PI * 0.5f);
+							float rx = cx + Math::cos(ang) * hw;
+							float rz = cz + Math::sin(ang) * hw;
+							draw_seg3(Vector3(rx, 0.0f, rz), Vector3(rx, hh * 2.0f, rz));
+						}
+					} else if (e.type == "Cone3D") {
+						draw_ring_xz(0.0f, hw, 14);
+						Vector3 apex(cx, hh * 2.0f, cz);
+						for (int k = 0; k < 6; k++) {
+							float ang = (Math::TAU * (float)k) / 6.0f;
+							draw_seg3(Vector3(cx + Math::cos(ang) * hw, 0.0f, cz + Math::sin(ang) * hw), apex);
+						}
+					} else if (e.type == "Torus3D") {
+						draw_ring_xz(hh * 0.6f, hw, 18);
+						draw_ring_xz(hh * 0.6f, hw * 0.52f, 18);
+					} else if (e.type == "Plane3D") {
+						const float pw = hw * 2.5f;
+						const float pz = hh * 2.5f;
+						draw_seg3(Vector3(cx - pw, 0.02f, cz - pz), Vector3(cx + pw, 0.02f, cz - pz));
+						draw_seg3(Vector3(cx + pw, 0.02f, cz - pz), Vector3(cx + pw, 0.02f, cz + pz));
+						draw_seg3(Vector3(cx + pw, 0.02f, cz + pz), Vector3(cx - pw, 0.02f, cz + pz));
+						draw_seg3(Vector3(cx - pw, 0.02f, cz + pz), Vector3(cx - pw, 0.02f, cz - pz));
+						draw_seg3(Vector3(cx - pw, 0.02f, cz), Vector3(cx + pw, 0.02f, cz));
+						draw_seg3(Vector3(cx, 0.02f, cz - pz), Vector3(cx, 0.02f, cz + pz));
+					} else if (e.type == "Prism3D") {
+						Vector3 v[6] = {
+							Vector3(cx - hw, 0.0f, cz - hw), Vector3(cx + hw, 0.0f, cz - hw),
+							Vector3(cx + hw, 0.0f, cz + hw), Vector3(cx - hw, 0.0f, cz + hw),
+							Vector3(cx, hh * 2.0f, cz - hw), Vector3(cx, hh * 2.0f, cz + hw),
+						};
+						const int pe[9][2] = {{0,1},{1,2},{2,3},{3,0},{0,4},{1,4},{3,5},{2,5},{4,5}};
+						for (int ed = 0; ed < 9; ed++) {
+							draw_seg3(v[pe[ed][0]], v[pe[ed][1]]);
+						}
+					} else if (e.type == "DirectionalLight3D" || e.type == "OmniLight3D" || e.type == "SpotLight3D") {
+						Vector3 lc(cx, 2.6f, cz);
+						draw_seg3(lc - Vector3(0.45f, 0, 0), lc + Vector3(0.45f, 0, 0));
+						draw_seg3(lc - Vector3(0, 0.45f, 0), lc + Vector3(0, 0.45f, 0));
+						draw_seg3(lc - Vector3(0, 0, 0.45f), lc + Vector3(0, 0, 0.45f));
+						if (e.type != "OmniLight3D") {
+							draw_seg3(lc, lc + Vector3(0.0f, -1.3f, 0.0f));
+						}
+					} else {
+						Vector3 corners[8] = {
+							Vector3(cx - hw, 0.0f, cz - hw),
+							Vector3(cx + hw, 0.0f, cz - hw),
+							Vector3(cx + hw, 0.0f, cz + hw),
+							Vector3(cx - hw, 0.0f, cz + hw),
+							Vector3(cx - hw, hh * 2.0f, cz - hw),
+							Vector3(cx + hw, hh * 2.0f, cz - hw),
+							Vector3(cx + hw, hh * 2.0f, cz + hw),
+							Vector3(cx - hw, hh * 2.0f, cz + hw),
+						};
 						const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
 							{6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-						const bool is_sel = ((int)i == data->selected_entity_idx);
-						Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color;
 						for (int ed = 0; ed < 12; ed++) {
-							UIDraw::draw_clipped_line(ci, vp, pts[edges[ed][0]], pts[edges[ed][1]],
-								wire_col, is_sel ? 2.0f : 1.4f);
+							draw_seg3(corners[edges[ed][0]], corners[edges[ed][1]]);
 						}
 					}
 				}
@@ -7888,6 +8048,10 @@ void EditorUI::process_and_draw()
 		UIDraw::draw_button(ci, font, data->ps_buttons[11], 12);
 	}
 
+	editor_prim_draw_modal(ci, font, Size2(W, H), data->cpp_preview_active,
+		!data->open_file_path.is_empty(), col_dock, col_dock_hdr, col_vp_bg,
+		col_border, col_accent, col_text, col_subtext);
+
 	DisplayScale::draw_modal(ci, font, Size2(W, H));
 }
 
@@ -7903,6 +8067,7 @@ void EditorUI::finalize()
 	teardown_cpp_preview();
 	editor_fs_reset();
 	editor_img_reset();
+	editor_prim_reset();
 	LuaScripting::set_log_callback(nullptr);
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
@@ -7955,21 +8120,13 @@ void EditorUI::_switch_view_image()
 
 void EditorUI::_add_node()
 {
-	if (!data) {
+	if (!data || data->playing) {
 		return;
 	}
-	SceneEntity ent = make_scene_entity();
-	ent.name = vformat("Sprite2D_%d", data->next_entity_serial++);
-	ent.type = "Sprite2D";
-	float offset = 36.0f * ((data->entities.size() % 5));
-	ent.position = Vector2(140.0f + offset, 120.0f + offset);
-	ent.size = Size2(88.0f, 72.0f);
-	ent.color = data->swatches[data->entities.size() % data->swatches.size()].color;
-	ent.sim_vel = Vector2(120.0f + offset, -110.0f);
-	data->entities.push_back(ent);
-	data->selected_entity_idx = (int)data->entities.size() - 1;
-	data->scene_dirty = true;
-	add_log("Added node: " + ent.name);
+	const bool prefer_3d = (data->view_mode == VIEW_3D) || data->cpp_has_3d_content ||
+						   ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0);
+	editor_prim_open(data->project_path, data->open_file_name, prefer_3d, data->cpp_preview_active);
+	data->ui.needs_redraw = true;
 }
 
 void EditorUI::_save_all()

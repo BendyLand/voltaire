@@ -1252,6 +1252,13 @@ bool AudioServer::is_bus_mute(int p_bus)
 	return data->buses[p_bus]->mute;
 }
 
+void AudioServer::set_bus_mute(int p_bus, bool p_enable)
+{
+	ERR_FAIL_COND(!data);
+	ERR_FAIL_INDEX(p_bus, data->buses.size());
+	data->buses[p_bus]->mute = p_enable;
+}
+
 bool AudioServer::is_bus_bypassing_effects(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
@@ -1958,14 +1965,57 @@ void AudioServer::finalize()
 
 void AudioServer::_update_bus_effects(int) {}
 
-void AudioServer::set_bus_volume_db(int, float) {}
+void AudioServer::set_bus_volume_db(int p_bus, float p_volume_db)
+{
+	ERR_FAIL_COND(!data);
+	ERR_FAIL_INDEX(p_bus, data->buses.size());
+	data->buses[p_bus]->volume_db = p_volume_db;
+}
 
-void AudioServer::init() {}
+void AudioServer::init()
+{
+	if (!data) {
+		return;
+	}
+	data->buffer_size = 512;
+	data->channel_disable_threshold_db = -60.0f;
+	data->channel_disable_frames = (uint32_t)(get_mix_rate() * 5.0f);
+	if (data->buses.is_empty()) {
+		Bus* master = memnew(Bus);
+		master->name = "Master";
+		master->index_cache = 0;
+		data->buses.push_back(master);
+		data->bus_map["Master"] = master;
+	}
+	init_channels_and_buffers();
+	data->to_mix = 0;
+	if (AudioDriverManager::get_active_driver()) {
+		AudioDriverManager::get_active_driver()->start();
+	}
+}
 
+void AudioServer::update()
+{
+	if (!data) {
+		return;
+	}
+	_cleanup_lists();
+	for (CallbackItem* ci : data->update_callback_list) {
+		ci->first(ci->second);
+	}
+}
 
-void AudioServer::update() {}
-
-void AudioServer::load_default_bus_layout() {}
+void AudioServer::load_default_bus_layout()
+{
+	if (data && data->buses.is_empty()) {
+		Bus* master = memnew(Bus);
+		master->name = "Master";
+		master->index_cache = 0;
+		data->buses.push_back(master);
+		data->bus_map["Master"] = master;
+		init_channels_and_buffers();
+	}
+}
 
 void AudioServer::get_argument_options(
 	const String& p_function, int p_idx, List<String>* r_options)

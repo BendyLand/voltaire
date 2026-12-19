@@ -4717,7 +4717,9 @@ void physics_3d_sync_shape_params(RID p_shape, int p_type, const Plane& p_plane,
 
 void Shape3D::_update_shape()
 {
-	if (shape.is_valid() && PhysicsServer3D::is_initialized()) {
+	const bool ready = !((shape_type == SHAPE_CONVEX_POLYGON && points.size() < 3) ||
+						 (shape_type == SHAPE_CONCAVE_POLYGON && faces.size() < 3));
+	if (ready && shape.is_valid() && PhysicsServer3D::is_initialized()) {
 		physics_3d_sync_shape_params(shape, (int)shape_type, plane, length, slide_on_slope, radius,
 			height, size, points, faces, backface_collision, map_data, map_width, map_depth);
 	}

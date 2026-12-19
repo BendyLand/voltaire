@@ -21,6 +21,7 @@ namespace VoltaireCApi
 	uint64_t register_node(Node* p_node);
 	Node* resolve_node(uint64_t p_handle);
 	void on_node_destroyed(Node* p_node);
+	void end_frame();
 	void reset_session();
 } // namespace VoltaireCApi
 

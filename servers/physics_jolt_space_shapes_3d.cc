@@ -2063,8 +2063,10 @@ JPH::ShapeRefC JoltShape3D::_build() const {
 			const JPH::ShapeSettings::ShapeResult r = chs.Create();
 			return r.IsValid() ? r.Get() : JPH::ShapeRefC();
 		}
-		case ShapeType::SHAPE_CONCAVE_POLYGON:
-			return JoltShape3D::with_double_sided(_build_mesh(), back_face_collision);
+		case ShapeType::SHAPE_CONCAVE_POLYGON: {
+			JPH::ShapeRefC mesh = _build_mesh();
+			return mesh != nullptr ? JoltShape3D::with_double_sided(mesh, back_face_collision) : JPH::ShapeRefC();
+		}
 		case ShapeType::SHAPE_SEPARATION_RAY:
 			return _build_separation_ray();
 		case ShapeType::SHAPE_SPHERE:
@@ -2160,7 +2162,29 @@ JPH::ShapeRefC JoltShape3D::_build_height_map() const {
 }
 
 JPH::ShapeRefC JoltShape3D::_build_mesh() const {
-	return JPH::ShapeRefC();
+	const int vertex_count = (int)vertices.size();
+	const int face_count = vertex_count / 3;
+	if (face_count <= 0) {
+		return JPH::ShapeRefC();
+	}
+	JPH::TriangleList triangles;
+	triangles.reserve((size_t)face_count);
+	const Vector3 *v = vertices.ptr();
+	for (int i = 0; i < face_count; ++i) {
+		const Vector3 &v0 = v[i * 3 + 0];
+		const Vector3 &v1 = v[i * 3 + 1];
+		const Vector3 &v2 = v[i * 3 + 2];
+		triangles.emplace_back(
+			JPH::Float3((float)v0.x, (float)v0.y, (float)v0.z),
+			JPH::Float3((float)v1.x, (float)v1.y, (float)v1.z),
+			JPH::Float3((float)v2.x, (float)v2.y, (float)v2.z));
+	}
+	const JPH::MeshShapeSettings shape_settings(triangles);
+	const JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
+	if (shape_result.HasError()) {
+		return JPH::ShapeRefC();
+	}
+	return shape_result.Get();
 }
 
 JPH::ShapeRefC JoltShape3D::_build_height_field() const {
