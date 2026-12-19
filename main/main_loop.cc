@@ -4049,6 +4049,7 @@ int Main::start()
 				root->activate_standalone_viewport(win_size);
 				GameModule::initialize_root(root);
 				LuaScripting::start_project(proj_res, root, false);
+				SceneTree::flush_transform_notifications();
 				ran_game_module = true;
 			} else if (!game_lib_path.is_empty()) {
 				ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to load --game-lib: " + game_lib_path);
@@ -4075,6 +4076,7 @@ int Main::start()
 					if (has_lua) {
 						LuaScripting::start_project(proj_res, root, false);
 					}
+					SceneTree::flush_transform_notifications();
 					ran_game_module = true;
 				}
 			}
@@ -4288,12 +4290,27 @@ bool Main::iteration()
 
 	Renderer::sync(); // sync if still drawing from previous frames.
 
+#ifdef TOOLS_ENABLED
+	const bool was_playing_live = EditorUI::is_playing_live();
+#endif
 	if (ProjectManager::is_initialized()) {
 		ProjectManager::poll();
 	}
 #ifdef TOOLS_ENABLED
 	if (EditorUI::is_initialized()) {
 		EditorUI::poll(scaled_step);
+	}
+	const bool just_started_live_play = !was_playing_live && EditorUI::is_playing_live();
+	if (just_started_live_play && SceneTree::is_initialized() && !SceneTree::is_editor_preview()) {
+		SceneTree::flush_transform_notifications();
+		SceneTree::begin_process_frame(0.0);
+		GameModule::frame_tick(0.0);
+		LuaScripting::process_tick(0.0);
+		if (SceneTree::end_process_frame(0.0)) {
+			SceneTree::clear_quit_request();
+			EditorUI::stop_play();
+		}
+		SceneTree::flush_transform_notifications();
 	}
 #endif
 	if (!ProjectManager::is_initialized()
@@ -4314,6 +4331,12 @@ bool Main::iteration()
 	if (DisplayServer::window_can_draw()) {
 		Renderer::draw(true, scaled_step);
 	}
+#ifdef TOOLS_ENABLED
+	if (just_started_live_play) {
+		last_ticks = OS::get_ticks_usec();
+		MainTimerSync::init(last_ticks);
+	}
+#endif
 
 	const bool has_pending_resources_for_processing =
 		RD::data && RD::has_pending_resources_for_processing();

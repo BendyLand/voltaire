@@ -5005,6 +5005,7 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 			}
 		}
 	}
+	SceneTree::flush_transform_notifications();
 }
 
 bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
@@ -5042,6 +5043,7 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	if (has_lua) {
 		LuaScripting::start_project(data->project_path, root, true);
 	}
+	SceneTree::flush_transform_notifications();
 	SceneTree::clear_quit_request();
 
 	if (DisplayServer::is_initialized()) {
@@ -5299,6 +5301,7 @@ void EditorUI::start_play()
 			}
 			add_log("Running live SceneTree scene (ESC or F8 to stop).");
 		}
+		SceneTree::flush_transform_notifications();
 
 		data->playing = true;
 		data->live_scenetree_active = true;

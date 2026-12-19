@@ -1712,9 +1712,18 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 	vltr_node_set_mouse_callbacks(g_world, on_mouse_button, on_mouse_motion, NULL);
 
 	reset_simulation();
+	{
+		const float cp = cosf(g_cam_pitch);
+		const float eye_x = g_cam_target[0] + sinf(g_cam_yaw) * cp * g_cam_dist;
+		const float eye_y = g_cam_target[1] + sinf(g_cam_pitch) * g_cam_dist;
+		const float eye_z = g_cam_target[2] + cosf(g_cam_yaw) * cp * g_cam_dist;
+		vltr_node3d_look_at_from(
+			g_camera, eye_x, eye_y, eye_z, g_cam_target[0], g_cam_target[1], g_cam_target[2]);
+	}
 	update_attractors(0.0f);
 	step_build_spatial_grid(g_num_agents);
 	step_pack_and_upload_multimesh(g_num_agents, 0.0f);
+	vltr_physics_flush_transforms();
 
 	char msg[192];
 	snprintf(msg, sizeof(msg),

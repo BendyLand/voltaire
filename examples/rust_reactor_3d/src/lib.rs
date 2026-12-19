@@ -412,8 +412,8 @@ impl ReactorGame {
             cores_delivered: 0,
             reactor_stabilized: false,
             autoplay: false,
-            cam_pos: Vec3::new(0.0, 7.5, 11.5),
-            cam_look: Vec3::new(0.0, 1.2, 0.0),
+            cam_pos: Vec3::new(0.0, 6.694187, 12.948629),
+            cam_look: Vec3::new(0.0, 2.30, 2.00),
             cam_yaw: 0.0,
             cam_pitch: 0.54,
             cam_dist: 10.2,
@@ -515,6 +515,14 @@ unsafe fn reset_full_arena(g: &mut ReactorGame) {
     g.cam_yaw = 0.0;
     g.cam_pitch = 0.54;
     g.cam_dist = 10.2;
+    let cp = g.cam_pitch.cos();
+    let sp = g.cam_pitch.sin();
+    g.cam_pos = Vec3::new(
+        g.cam_yaw.sin() * cp * g.cam_dist,
+        1.45 + sp * g.cam_dist,
+        4.2 + g.cam_yaw.cos() * cp * g.cam_dist,
+    );
+    g.cam_look = Vec3::new(-g.cam_yaw.sin() * 2.2, 1.45 + 0.85, 4.2 - g.cam_yaw.cos() * 2.2);
 
     if let Some(ref api) = g.api {
         for i in 0..NUM_QUADRANTS {
@@ -534,6 +542,16 @@ unsafe fn reset_full_arena(g: &mut ReactorGame) {
         }
         (api.vltr_node3d_set_global_position)(g.player, 0.0, 1.45, 4.2);
         (api.vltr_body3d_set_velocity)(g.player, 0.0, 0.0, 0.0);
+        (api.vltr_node3d_look_at_from)(
+            g.camera,
+            g.cam_pos.x,
+            g.cam_pos.y,
+            g.cam_pos.z,
+            g.cam_look.x,
+            g.cam_look.y,
+            g.cam_look.z,
+        );
+        (api.vltr_physics_flush_transforms)();
     }
     sync_reactor_visual_state(g);
 }
@@ -1143,15 +1161,23 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
 
         // Moving Kinetic Bridge spanning Central Hub <-> Outer Sanctum
         let bridge_base = Vec3::new(dx * BRIDGE_RADIUS, 0.05, dz * BRIDGE_RADIUS);
+        let b_amp = 2.05f32;
+        let b_lift_amp = 0.22f32;
+        let b_phase = (i as f32) * 1.35;
+        let bridge_init_pos = Vec3::new(
+            bridge_base.x + perp.x * (b_phase.sin() * b_amp),
+            bridge_base.y + b_phase.cos() * b_lift_amp,
+            bridge_base.z + perp.z * (b_phase.sin() * b_amp),
+        );
         let b_sx = if dx.abs() > 0.5 { 5.6 } else { 4.8 };
         let b_sz = if dz.abs() > 0.5 { 5.6 } else { 4.8 };
         let b_name = CStrBuf::<40>::from_str(&format!("KineticBridge_{}", quad_names[i]));
         let bridge_body = (api.vltr_body3d_create_box)(
             b_name.as_ptr(),
             VLTR_BODY_ANIMATABLE,
-            bridge_base.x,
-            bridge_base.y,
-            bridge_base.z,
+            bridge_init_pos.x,
+            bridge_init_pos.y,
+            bridge_init_pos.z,
             b_sx,
             0.76,
             b_sz,
@@ -1163,11 +1189,11 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
             base_pos: bridge_base,
             perp_axis: perp,
             half_extents: Vec3::new(b_sx * 0.5, 0.38, b_sz * 0.5),
-            amplitude: 2.05,
-            lift_amp: 0.22,
+            amplitude: b_amp,
+            lift_amp: b_lift_amp,
             speed: 1.15 + (i as f32) * 0.08,
-            phase: (i as f32) * 1.35,
-            prev_pos: bridge_base,
+            phase: b_phase,
+            prev_pos: bridge_init_pos,
             frame_delta: Vec3::default(),
         };
 
@@ -1236,16 +1262,20 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         );
         (api.vltr_node3d_set_position)(beam_mesh, 0.0, 0.0, 0.0);
 
+        let sw_angle = (i as f32) * 0.8;
+        (api.vltr_node3d_set_rotation)(sw_body, 0.0, sw_angle, 0.0);
+
         g.sweepers[i] = SweeperBeam {
             body: sw_body,
             center: sw_center,
             half_len: 2.15,
-            angle: (i as f32) * 0.8,
+            angle: sw_angle,
             angular_speed: if i % 2 == 0 { 1.38 } else { -1.46 },
         };
 
         // Collectible Aether Energy Core + Sanctum Omni Beacon Light
         let core_pos = Vec3::new(dx * CORE_SPAWN_RADIUS, 2.05, dz * CORE_SPAWN_RADIUS);
+        let core_init_bob = ((i as f32) * 1.2).sin() * 0.16;
         let core_name = CStrBuf::<40>::from_str(&format!("EnergyCore_{}", i + 1));
         let core_vis = (api.vltr_mesh3d_create_sphere)(
             core_name.as_ptr(),
@@ -1253,7 +1283,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
             mat_core,
             world,
         );
-        (api.vltr_node3d_set_position)(core_vis, core_pos.x, core_pos.y, core_pos.z);
+        (api.vltr_node3d_set_position)(core_vis, core_pos.x, core_pos.y + core_init_bob, core_pos.z);
 
         let light_name = CStrBuf::<40>::from_str(&format!("SanctumLight_{}", i + 1));
         let s_light = (api.vltr_light3d_create_omni)(
@@ -1366,7 +1396,15 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         (api.vltr_node3d_set_position)(pod, tx, 0.02, 0.22);
     }
 
-    // 6. 3rd-Person Orbit Camera3D
+    // 6. 3rd-Person Orbit Camera3D (exact initial follow pose behind player spawn)
+    let init_cp = g.cam_pitch.cos();
+    let init_sp = g.cam_pitch.sin();
+    g.cam_pos = Vec3::new(
+        g.cam_yaw.sin() * init_cp * g.cam_dist,
+        1.45 + init_sp * g.cam_dist,
+        4.2 + g.cam_yaw.cos() * init_cp * g.cam_dist,
+    );
+    g.cam_look = Vec3::new(-g.cam_yaw.sin() * 2.2, 1.45 + 0.85, 4.2 - g.cam_yaw.cos() * 2.2);
     g.camera = (api.vltr_camera3d_create)(cstr!("ReactorOrbitCamera3D"), 60.0, 0.35, 220.0, true, world);
     (api.vltr_node3d_look_at_from)(
         g.camera,
@@ -1390,6 +1428,7 @@ pub unsafe extern "C" fn vltr_game_init(root: VltrNode, get_proc: VltrGetProcAdd
         std::ptr::null_mut(),
     );
     (api.vltr_node2d_queue_redraw)(g.hud);
+    (api.vltr_physics_flush_transforms)();
 
     (api.vltr_log)(cstr!("Aether Reactor 3D (Rust C-ABI module) initialized."));
     g.api = Some(api);

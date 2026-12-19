@@ -260,6 +260,9 @@ void initialize_root(Window* p_root)
 	} else if (init_fn) {
 		init_fn(p_root);
 	}
+	if (SceneTree::is_initialized()) {
+		SceneTree::flush_transform_notifications();
+	}
 }
 
 void frame_tick(double p_delta)
