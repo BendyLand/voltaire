@@ -41,6 +41,7 @@
 // ---------------------------------------------------------------------------
 
 #include <windef.h>
+#include <shellscalingapi.h>
 
 using _WinLocale = FlatTuple<const char *, int, int>;
 
@@ -2741,7 +2742,16 @@ void OS_Windows::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
 
 #ifdef TOOLS_ENABLED
 bool OS_Windows::_test_create_rendering_device(const String &p_display_driver) {
-	return false;
+	(void)p_display_driver;
+	bool ok = false;
+#if defined(RD_ENABLED) && defined(VULKAN_ENABLED)
+	RenderingContextDriverVulkan *rcd = memnew(RenderingContextDriverVulkan(RenderingContextDriverVulkan::SURFACE_PLATFORM));
+	if (rcd->initialize() == OK && rcd->device_get_count() > 0) {
+		ok = true;
+	}
+	memdelete(rcd);
+#endif
+	return ok;
 }
 
 bool OS_Windows::_test_create_rendering_device_and_gl(const String &p_display_driver) {
@@ -3511,7 +3521,37 @@ int _main() {
 	int argc;
 	int result;
 
-	wc_argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!godot_hinstance) {
+		godot_hinstance = GetModuleHandleW(nullptr);
+	}
+	OS_Windows::set_hinstance(godot_hinstance);
+
+	LPCWSTR raw_cmdline = GetCommandLineW();
+	if (!raw_cmdline || wcsstr(raw_cmdline, L"--low-dpi") == nullptr) {
+		HMODULE user32_mod = GetModuleHandleW(L"user32.dll");
+		if (!user32_mod) {
+			user32_mod = LoadLibraryW(L"user32.dll");
+		}
+		bool dpi_set = false;
+		if (user32_mod) {
+			typedef BOOL(WINAPI *SetProcessDpiAwarenessContextPtr)(HANDLE);
+			SetProcessDpiAwarenessContextPtr set_dpi_ctx =
+					(SetProcessDpiAwarenessContextPtr)(void *)GetProcAddress(user32_mod, "SetProcessDpiAwarenessContext");
+			if (set_dpi_ctx) {
+				// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4) / PER_MONITOR_AWARE (-3)
+				if (set_dpi_ctx((HANDLE)(LONG_PTR)-4) || set_dpi_ctx((HANDLE)(LONG_PTR)-3)) {
+					dpi_set = true;
+				}
+			}
+		}
+		if (!dpi_set) {
+			if (SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE) != S_OK) {
+				SetProcessDpiAwareness(PROCESS_SYSTEM_DPI_AWARE);
+			}
+		}
+	}
+
+	wc_argv = CommandLineToArgvW(raw_cmdline, &argc);
 
 	if (nullptr == wc_argv) {
 		wprintf(L"CommandLineToArgvW failed\n");
@@ -3542,7 +3582,8 @@ int main(int argc, char **argv) {
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
-	godot_hinstance = hInstance;
+	godot_hinstance = hInstance ? hInstance : GetModuleHandleW(nullptr);
+	OS_Windows::set_hinstance(godot_hinstance);
 	return main(0, nullptr);
 }
 #endif // !defined(LIBGODOT_ENABLED)

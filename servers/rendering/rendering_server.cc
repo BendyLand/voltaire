@@ -8294,6 +8294,19 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
             dst_rect.size.width > 32768.0f || dst_rect.size.height > 32768.0f) {
             dst_rect = Rect2(Point2(), screen_size);
         }
+        else if (DisplayServer::is_initialized()) {
+            Size2i win_sz = DisplayServer::window_get_size(p_screen);
+            if (win_sz.x > 0 && win_sz.y > 0 &&
+                (Math::abs(screen_size.width - (float)win_sz.x) > 0.5f ||
+                    Math::abs(screen_size.height - (float)win_sz.y) > 0.5f)) {
+                const float sx = screen_size.width / (float)win_sz.x;
+                const float sy = screen_size.height / (float)win_sz.y;
+                dst_rect.position.x *= sx;
+                dst_rect.position.y *= sy;
+                dst_rect.size.width *= sx;
+                dst_rect.size.height *= sy;
+            }
+        }
 
         Rect2 src_rect = Rect2((float)tuple_get<1>(p_render_targets[i]).position.x,
             (float)tuple_get<1>(p_render_targets[i]).position.y,

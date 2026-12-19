@@ -2078,6 +2078,22 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 				context_driver->surface_set_needs_resize(swap_chain->surface, true);
 				any_result_is_out_of_date = true;
 			}
+#if !defined(ANDROID_ENABLED)
+			else if (results[i] == VK_SUBOPTIMAL_KHR) {
+				RenderingContextDriverVulkan::Surface* surface =
+					(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
+				VkSurfaceCapabilitiesKHR caps = {};
+				if (surface &&
+					context_driver->functions_get().GetPhysicalDeviceSurfaceCapabilitiesKHR(
+						physical_device, tuple_get<0>(*surface), &caps) == VK_SUCCESS &&
+					caps.currentExtent.width != 0xFFFFFFFF &&
+					caps.currentExtent.width > 0 && caps.currentExtent.height > 0 &&
+					(caps.currentExtent.width != tuple_get<1>(*surface) ||
+						caps.currentExtent.height != tuple_get<2>(*surface))) {
+					context_driver->surface_set_needs_resize(swap_chain->surface, true);
+				}
+			}
+#endif
 		}
 
 		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {

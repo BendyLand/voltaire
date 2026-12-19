@@ -3371,7 +3371,8 @@ Error Main::setup2(bool p_show_boot_logo)
 #ifdef TOOLS_ENABLED
 	// If the editor is running in windowed mode, ensure the window rect fits
 	// the screen in case screen count or position has changed.
-	if (editor && init_windowed) {
+	if (editor && init_windowed &&
+		!DisplayServer::has_feature(DisplayServerEnums::FEATURE_SELF_FITTING_WINDOWS)) {
 		// We still need to check we are actually in windowed mode, because
 		// certain platform might only support one fullscreen window.
 		if (DisplayServer::window_get_mode() == DisplayServerEnums::WINDOW_MODE_WINDOWED) {
@@ -3385,7 +3386,7 @@ Error Main::setup2(bool p_show_boot_logo)
 			Vector2i adjusted_size =
 				DisplayServer::window_get_min_size().max(adjusted_end - adjusted_pos);
 
-			if (current_pos != adjusted_end || current_size != adjusted_size) {
+			if (current_pos != adjusted_pos || current_size != adjusted_size) {
 				DisplayServer::window_set_position(adjusted_pos);
 				DisplayServer::window_set_size(adjusted_size);
 			}

@@ -92,6 +92,7 @@ struct UITextField
 	int anchor = 0;
 	float scroll_x = 0.0f;
 	bool mouse_selecting = false;
+	bool hovered = false;
 };
 
 bool ui_tf_handle_mouse_button(
@@ -206,15 +207,24 @@ bool ui_tf_handle_mouse_button(
 bool ui_tf_handle_mouse_motion(
 	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
 {
-	if (!r_tf.mouse_selecting || p_event.type != InputEventType::MOUSE_MOTION) {
+	if (p_event.type != InputEventType::MOUSE_MOTION) {
 		return false;
+	}
+	bool changed = false;
+	const bool now_hovered = r_tf.rect.has_point(p_event.mouse_motion.position);
+	if (r_tf.hovered != now_hovered) {
+		r_tf.hovered = now_hovered;
+		changed = true;
+	}
+	if (!r_tf.mouse_selecting) {
+		return changed;
 	}
 	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
 	if (next != r_tf.caret) {
 		r_tf.caret = next;
-		return true;
+		changed = true;
 	}
-	return false;
+	return changed;
 }
 
 bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
@@ -3438,6 +3448,10 @@ bool handle_modal_input(const InputEvent& p_event, Point2 p_logical_mouse, Size2
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		s_hover_id = _hit_test_modal_id(p_logical_mouse);
+		if (DisplayServer::is_initialized()) {
+			DisplayServer::cursor_set_shape(
+				s_hover_id >= 0 ? DisplayServerEnums::CURSOR_POINTING_HAND : DisplayServerEnums::CURSOR_ARROW);
+		}
 		return true;
 	}
 

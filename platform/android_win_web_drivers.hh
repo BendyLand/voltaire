@@ -1562,7 +1562,7 @@ private:
 public:
 	Error window_create(DisplayServerEnums::WindowID p_window_id, HWND p_hwnd, HINSTANCE p_hinstance, int p_width, int p_height);
 	void window_destroy(DisplayServerEnums::WindowID p_window_id);
-	void window_resize(DisplayServerEnums::WindowID p_window_id, int p_width, int p_height) {}
+	void window_resize(DisplayServerEnums::WindowID p_window_id, int p_width, int p_height);
 
 	void release_current();
 	void swap_buffers();
@@ -1773,10 +1773,10 @@ class DisplayServerWindows : public DisplayServerDriver {
 	DisplayServerEnums::WindowID window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 
 	KeyEvent key_event_buffer[KEY_EVENT_BUFFER_SIZE];
-	int key_event_pos;
+	int key_event_pos = 0;
 
-	bool old_invalid;
-	int old_x, old_y;
+	bool old_invalid = true;
+	int old_x = 0, old_y = 0;
 	Point2i center;
 
 #if defined(GLES3_ENABLED)
@@ -1792,13 +1792,13 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	RBMap<int, Vector2> touch_state;
 
-	int pressrc;
-	HINSTANCE hInstance; // Holds The Instance Of The Application
+	int pressrc = 0;
+	HINSTANCE hInstance = nullptr; // Holds The Instance Of The Application
 	String rendering_driver;
 	bool app_focused = false;
 	bool keep_screen_on = false;
 	bool get_object_received = false;
-	HANDLE power_request;
+	HANDLE power_request = nullptr;
 
 	NativeMenuWindows *native_menu = nullptr;
 	ITaskbarList3 *taskbar = nullptr;
@@ -1808,8 +1808,8 @@ class DisplayServerWindows : public DisplayServerDriver {
 	static void _winrt_adv_color_info_thunk(void *p_userdata, int64_t p_window_id);
 
 	struct WindowData {
-		HWND hWnd;
-		DisplayServerEnums::WindowID id;
+		HWND hWnd = nullptr;
+		DisplayServerEnums::WindowID id = DisplayServerEnums::INVALID_WINDOW_ID;
 		WinRTWindowData *wrt_wd = nullptr;
 
 		Vector<Vector2> mpath;
@@ -1847,23 +1847,23 @@ class DisplayServerWindows : public DisplayServerDriver {
 		bool hide_from_capture = false;
 
 		// Used to transfer data between events using timer.
-		WPARAM saved_wparam;
-		LPARAM saved_lparam;
+		WPARAM saved_wparam = 0;
+		LPARAM saved_lparam = 0;
 
 		// Timers.
 		uint32_t move_timer_id = 0U;
 		uint32_t activate_timer_id = 0U;
 
-		HANDLE wtctx;
-		LOGCONTEXTW wtlc;
-		int min_pressure;
-		int max_pressure;
-		bool tilt_supported;
+		HANDLE wtctx = nullptr;
+		LOGCONTEXTW wtlc = {};
+		int min_pressure = 0;
+		int max_pressure = 0;
+		bool tilt_supported = false;
 		bool pen_inverted = false;
 		bool block_mm = false;
 
-		int last_pressure_update;
-		float last_pressure;
+		int last_pressure_update = 0;
+		float last_pressure = 0.0f;
 		Vector2 last_tilt;
 		bool last_pen_inverted = false;
 
@@ -1882,7 +1882,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 		HICON icon_small = nullptr;
 
 		// IME
-		HIMC im_himc;
+		HIMC im_himc = nullptr;
 		Vector2 im_position;
 		bool ime_active = false;
 		bool ime_in_progress = false;
@@ -1937,7 +1937,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	DisplayServerEnums::WindowID last_focused_window = DisplayServerEnums::INVALID_WINDOW_ID;
 	DisplayServerEnums::WindowID last_mouse_button_down_window = DisplayServerEnums::INVALID_WINDOW_ID;
-	HCURSOR hCursor;
+	HCURSOR hCursor = nullptr;
 
 	WNDPROC user_proc = nullptr;
 
@@ -1954,7 +1954,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 	void _send_window_event(const WindowData &wd, DisplayServerEnums::WindowEvent p_event);
 	void _get_window_style(bool p_main_window, bool p_initialized, bool p_fullscreen, bool p_multiwindow_fs, bool p_borderless, bool p_resizable, bool p_no_min_btn, bool p_no_max_btn, bool p_minimized, bool p_maximized, bool p_maximized_fs, bool p_no_activate_focus, bool p_embed_child, bool p_no_redirection_bitmap, DWORD &r_style, DWORD &r_style_ex);
 
-	DisplayServerEnums::MouseMode mouse_mode;
+	DisplayServerEnums::MouseMode mouse_mode = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_base = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	DisplayServerEnums::MouseMode mouse_mode_override = DisplayServerEnums::MOUSE_MODE_VISIBLE;
 	bool mouse_mode_override_enabled = false;
@@ -1964,6 +1964,16 @@ class DisplayServerWindows : public DisplayServerDriver {
 	bool use_raw_input = false;
 	bool drop_events = false;
 	bool in_dispatch_input_event = false;
+	bool is_wine = false;
+	bool wine_raw_pos_valid = false;
+	bool wine_mouse_entered = false;
+	bool wine_have_leave_pos = false;
+	double wine_raw_pos_x = 0.0;
+	double wine_raw_pos_y = 0.0;
+	int wine_last_raw_dx = 0;
+	int wine_last_raw_dy = 0;
+	uint64_t wine_show_window_ms = 0;
+	Point2i _wine_resolve_client_mouse_pos(DisplayServerEnums::WindowID p_window_id, HWND p_hwnd, LPARAM p_lparam, bool p_lparam_is_screen, bool p_is_enter, bool *r_used_unclamped = nullptr);
 
 	WNDCLASSEXW wc;
 	HBRUSH window_bkg_brush = nullptr;

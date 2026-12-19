@@ -3888,6 +3888,22 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
 		// the same as VK_SUCCESS.
 		return FramebufferID();
 	}
+#if !defined(ANDROID_ENABLED)
+	if (err == VK_SUBOPTIMAL_KHR) {
+		RenderingContextDriverVulkan::Surface* surface =
+			(RenderingContextDriverVulkan::Surface*)(swap_chain->surface);
+		VkSurfaceCapabilitiesKHR caps = {};
+		if (surface &&
+			context_driver->functions_get().GetPhysicalDeviceSurfaceCapabilitiesKHR(
+				physical_device, tuple_get<0>(*surface), &caps) == VK_SUCCESS &&
+			caps.currentExtent.width != 0xFFFFFFFF &&
+			caps.currentExtent.width > 0 && caps.currentExtent.height > 0 &&
+			(caps.currentExtent.width != tuple_get<1>(*surface) ||
+				caps.currentExtent.height != tuple_get<2>(*surface))) {
+			context_driver->surface_set_needs_resize(swap_chain->surface, true);
+		}
+	}
+#endif
 
 	// Indicate the command queue should wait on these semaphores on the next submission and that it
 	// should indicate they're free again on the next fence.
