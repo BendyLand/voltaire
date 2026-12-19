@@ -3787,3 +3787,308 @@ void StyleBox::_draw_line(RID p_canvas_item, const Rect2& p_rect) const
 }
 
 // ---------------------------------------------------------------------------
+// DisplayScale: Runtime Per-Device & Engine Layer Scaling
+// ---------------------------------------------------------------------------
+
+namespace DisplayScale
+{
+static bool s_loaded = false;
+static float s_scales[LAYER_COUNT] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+static float s_last_oversampling = 0.0f;
+static String s_config_dir_override;
+
+static constexpr float k_min_scales[LAYER_COUNT] = { 0.75f, 0.75f, 0.75f, 0.75f, 0.50f, 0.50f };
+static constexpr float k_max_scales[LAYER_COUNT] = { 2.50f, 2.00f, 1.75f, 2.00f, 2.50f, 2.00f };
+
+void set_config_dir_override(const String& p_dir)
+{
+	s_config_dir_override = p_dir;
+}
+
+static float _quantize_scale(int p_layer, float p_val)
+{
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return 1.0f;
+	}
+	float q = Math::round(p_val * 20.0f) / 20.0f;
+	return CLAMP(q, k_min_scales[p_layer], k_max_scales[p_layer]);
+}
+
+static float _parse_scale_str(const String& p_raw)
+{
+	String s = p_raw.strip_edges().trim_suffix("%").strip_edges();
+	if (s.is_empty()) {
+		return -1.0f;
+	}
+	float v = s.to_float();
+	if (v >= 25.0f) {
+		v *= 0.01f;
+	}
+	return (v >= 0.25f && v <= 4.0f) ? v : -1.0f;
+}
+
+static String _resolve_scale_cfg_path()
+{
+	String dir = s_config_dir_override;
+	if (dir.is_empty()) {
+		dir = OS::get_data_path();
+	}
+	if (dir.is_empty()) {
+		String home = OS::get_environment("HOME");
+		if (home.is_empty()) {
+			home = OS::get_environment("USERPROFILE");
+		}
+		if (!home.is_empty()) {
+			dir = home.simplify_path().path_join(".local/share/voltaire");
+		}
+	}
+	return dir.is_empty() ? String() : dir.path_join("display_scale.cfg");
+}
+
+void fit_main_window_to_scale(bool p_force)
+{
+	if (!DisplayServer::is_initialized()) {
+		return;
+	}
+	const DisplayServerEnums::WindowMode wm =
+		DisplayServer::window_get_mode(DisplayServerEnums::MAIN_WINDOW_ID);
+	if (wm == DisplayServerEnums::WINDOW_MODE_FULLSCREEN ||
+		wm == DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN ||
+		wm == DisplayServerEnums::WINDOW_MODE_MAXIMIZED) {
+		return;
+	}
+	const float us = s_scales[LAYER_UI_GLOBAL];
+	Size2i cur = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i desired(
+		(int)Math::round(1240.0f * us),
+		(int)Math::round(700.0f * us));
+
+	int scr = DisplayServer::window_get_current_screen(DisplayServerEnums::MAIN_WINDOW_ID);
+	Rect2i usable = DisplayServer::screen_get_usable_rect(scr);
+	if (usable.size.x > 320 && usable.size.y > 240) {
+		desired.x = MIN(desired.x, (int)Math::round((float)usable.size.x * 0.92f));
+		desired.y = MIN(desired.y, (int)Math::round((float)usable.size.y * 0.90f));
+	}
+
+	if (!p_force && cur.x >= (int)Math::round(980.0f * us) && cur.y >= (int)Math::round(560.0f * us)) {
+		return;
+	}
+	Size2i target = p_force ? desired : Size2i(MAX(cur.x, desired.x), MAX(cur.y, desired.y));
+	if (usable.size.x > 320 && usable.size.y > 240) {
+		target.x = MIN(target.x, usable.size.x);
+		target.y = MIN(target.y, usable.size.y);
+	}
+	if (target != cur && target.x > 0 && target.y > 0) {
+		DisplayServer::window_set_size(target, DisplayServerEnums::MAIN_WINDOW_ID);
+		if (p_force && usable.size.x >= target.x && usable.size.y >= target.y) {
+			DisplayServer::window_set_position(
+				usable.position + (usable.size - target) / 2,
+				DisplayServerEnums::MAIN_WINDOW_ID);
+		}
+	}
+}
+
+void ensure_loaded()
+{
+	if (s_loaded) {
+		return;
+	}
+	s_loaded = true;
+
+	String cfg_path = _resolve_scale_cfg_path();
+	if (!cfg_path.is_empty() && FileAccess::exists(cfg_path)) {
+		Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::READ);
+		if (fa.is_valid()) {
+			while (!fa->eof_reached()) {
+				String line = fa->get_line().strip_edges();
+				if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
+					continue;
+				}
+				int eq = line.find_char('=');
+				if (eq <= 0) {
+					continue;
+				}
+				String key = line.substr(0, eq).strip_edges().to_lower();
+				float val = _parse_scale_str(line.substr(eq + 1));
+				if (val <= 0.0f) {
+					continue;
+				}
+				for (int i = 0; i < LAYER_COUNT; i++) {
+					if (key == k_layer_keys[i]) {
+						s_scales[i] = _quantize_scale(i, val);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	String env_s = OS::get_environment("VOLTAIRE_UI_SCALE");
+	if (!env_s.is_empty()) {
+		float ev = _parse_scale_str(env_s);
+		if (ev > 0.0f) {
+			s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, ev);
+		}
+	}
+	const List<String>& args = OS::get_cmdline_args();
+	for (const List<String>::Element* E = args.front(); E; E = E->next()) {
+		const String& a = E->get();
+		if (a == "--ui-scale" && E->next()) {
+			float cv = _parse_scale_str(E->next()->get());
+			if (cv > 0.0f) {
+				s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, cv);
+			}
+			E = E->next();
+		} else if (a.begins_with("--ui-scale=")) {
+			float cv = _parse_scale_str(a.substr(11));
+			if (cv > 0.0f) {
+				s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, cv);
+			}
+		}
+	}
+}
+
+void save_config()
+{
+	ensure_loaded();
+	String cfg_path = _resolve_scale_cfg_path();
+	if (cfg_path.is_empty()) {
+		return;
+	}
+	String base_dir = cfg_path.get_base_dir();
+	if (!DirAccess::dir_exists_absolute(base_dir)) {
+		DirAccess::make_dir_recursive_absolute(base_dir);
+	}
+	Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return;
+	}
+	fa->store_line("# Voltaire Per-Device Display & Engine Layer Scales (1.00 = 100%)");
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		fa->store_line(vformat("%s=%.2f", k_layer_keys[i], s_scales[i]));
+	}
+}
+
+float get_scale(int p_layer)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return 1.0f;
+	}
+	return s_scales[p_layer];
+}
+
+void set_scale(int p_layer, float p_value, bool p_persist)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return;
+	}
+	const float prev = s_scales[p_layer];
+	s_scales[p_layer] = _quantize_scale(p_layer, p_value);
+	if (p_layer == LAYER_UI_GLOBAL && s_scales[p_layer] > prev + 0.01f) {
+		fit_main_window_to_scale(false);
+	}
+	if (Window* root = SceneTree::get_root()) {
+		if (p_layer == LAYER_GAME_2D || p_layer == LAYER_GAME_3D) {
+			apply_to_game_window(root, SceneTree::is_editor_preview());
+		}
+	}
+	if (p_persist) {
+		save_config();
+	}
+}
+
+void step_scale(int p_layer, float p_delta, bool p_persist)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return;
+	}
+	set_scale(p_layer, s_scales[p_layer] + p_delta, p_persist);
+}
+
+void reset_all(bool p_persist)
+{
+	ensure_loaded();
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		s_scales[i] = 1.0f;
+	}
+	if (Window* root = SceneTree::get_root()) {
+		apply_to_game_window(root, SceneTree::is_editor_preview());
+	}
+	if (p_persist) {
+		save_config();
+	}
+}
+
+int script_font_size()
+{
+	return CLAMP((int)Math::round(13.0f * get_script_scale()), 9, 32);
+}
+
+int script_line_num_font_size()
+{
+	return CLAMP((int)Math::round(12.0f * get_script_scale()), 8, 28);
+}
+
+float script_line_height()
+{
+	return Math::round(22.0f * get_script_scale());
+}
+
+float script_gutter_width()
+{
+	return Math::round(44.0f * get_script_scale());
+}
+
+void apply_font_oversampling(const Ref<Font>& p_font)
+{
+	ensure_loaded();
+	const float target = CLAMP(
+		MAX(s_scales[LAYER_UI_GLOBAL], s_scales[LAYER_GAME_2D]), 1.0f, 4.0f);
+	if (Math::abs(target - s_last_oversampling) < 0.01f) {
+		return;
+	}
+	s_last_oversampling = target;
+
+	auto apply_one = [&](const Ref<Font>& f) {
+		if (f.is_null() || (TS == nullptr)) {
+			return;
+		}
+		if (f->get_kind() == Font::KIND_FILE || f->get_kind() == Font::KIND_SYSTEM) {
+			f->set_oversampling(target);
+		}
+		RID rid = f->_get_rid();
+		if (rid.is_valid()) {
+			TS->font_set_oversampling(rid, target);
+		}
+	};
+	apply_one(p_font);
+	if (ThemeDB::is_initialized()) {
+		apply_one(ThemeDB::get_fallback_font());
+	}
+}
+
+void apply_to_game_window(Window* p_window, bool p_is_preview)
+{
+	if (!p_window) {
+		return;
+	}
+	ensure_loaded();
+	p_window->set_scaling_3d_scale(s_scales[LAYER_GAME_3D]);
+	if (!p_is_preview) {
+		p_window->set_content_scale_factor(s_scales[LAYER_GAME_2D]);
+	}
+	if (ThemeDB::is_initialized()) {
+		apply_font_oversampling(ThemeDB::get_fallback_font());
+	}
+}
+
+String format_toolbar_label()
+{
+	return vformat("Scale %d%%", (int)Math::round(get_ui_scale() * 100.0f));
+}
+} // namespace DisplayScale
+
+// ---------------------------------------------------------------------------

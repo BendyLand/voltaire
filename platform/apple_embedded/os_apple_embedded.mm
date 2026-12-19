@@ -1941,7 +1941,6 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 
 #import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 @implementation GDTTTS
 
@@ -2081,11 +2080,8 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #include "core/io/net_socket.hh"
-#include "core/os/os.hh"
 #import "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #import <GameController/GameController.h>
 
@@ -3023,7 +3019,6 @@ void DisplayServerAppleEmbedded::set_icon(const Ref<Image> &p_icon) {
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #import "servers/display/display_server.hh"
 
 @interface GDTKeyboardInputView () <UITextViewDelegate>
@@ -3197,8 +3192,6 @@ void DisplayServerAppleEmbedded::set_icon(const Ref<Image> &p_icon) {
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
 #import "servers/display/display_server.hh"
 
 #import <CoreMotion/CoreMotion.h>
@@ -3639,9 +3632,7 @@ static const float earth_gravity = 9.80665;
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #import "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
@@ -3992,9 +3983,7 @@ static const float earth_gravity = 9.80665;
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #import "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #import <AudioToolbox/AudioServices.h>
 #import <CoreMotion/CoreMotion.h>

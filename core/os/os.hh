@@ -732,6 +732,9 @@ public:
 
 	static int get_exit_code();
 	static void set_exit_code(int p_code);
+	static void request_quit();
+	static bool is_quit_requested();
+	static void clear_quit_request();
 
 	static int get_processor_count();
 	static String get_processor_name();
@@ -1747,6 +1750,8 @@ namespace MainLoop
 
 	inline void _default_notification(int p_notification) { (void)p_notification; }
 
+	inline void _default_quit(int p_exit_code) { (void)p_exit_code; }
+
 	inline void _default_destroy() {}
 
 	enum
@@ -1773,6 +1778,7 @@ namespace MainLoop
 	inline bool (*process)(double p_time) = &_default_process;
 	inline void (*finalize)() = &_default_finalize;
 	inline void (*notification)(int p_notification) = &_default_notification;
+	inline void (*quit)(int p_exit_code) = &_default_quit;
 	inline void (*destroy)() = &_default_destroy;
 
 	template <typename Impl> inline void bind()
@@ -1784,6 +1790,7 @@ namespace MainLoop
 		process = &Impl::process;
 		finalize = &Impl::finalize_tree;
 		notification = &Impl::notification;
+		quit = &Impl::quit;
 		destroy = &Impl::finalize;
 		_active = true;
 	}

@@ -6349,17 +6349,12 @@ AABB RenderGeometryInstance::get_aabb() {
 	return data ? data->aabb : AABB();
 }
 
-#include "servers/display/display_server.hh"
 
 #ifdef DEBUG_ENABLED
 #endif
-#include "servers/display/display_server.hh"
 
 #ifdef DEBUG_ENABLED
 #endif
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh" // IWYU pragma: keep // Needed to bind RSE enums.
-#include "servers/display/display_server.hh"
 
 void RendererCameraAttributes::initialize()
 {

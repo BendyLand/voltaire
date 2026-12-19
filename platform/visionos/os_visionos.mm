@@ -166,7 +166,6 @@ static void register_visionos_display_driver() {
 // GDTViewVisionOS
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 @interface GDTViewVisionOS : GDTView
 
@@ -228,7 +227,6 @@ GDTView *GDTViewCreate() {
 
 #include "core/os/os.hh"
 #import "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #import <UIKit/UIKit.h>
 

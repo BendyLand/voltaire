@@ -3805,12 +3805,8 @@ ShaderGLES3::~ShaderGLES3()
 #endif
 #endif
 
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
 
 #if defined(EGL_ENABLED) || defined(ANDROID_ENABLED)
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
 #endif
 
 #if defined(GLAD_ENABLED) || defined(EGL_ENABLED) || defined(ANDROID_ENABLED)

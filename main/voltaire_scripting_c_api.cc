@@ -53,26 +53,14 @@
 #include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 #include "scene/main/scene_tree.hh"
 #include "main/main_runtime.hh"
-#include "main/editor_system.hh"
+#include "main/gameplay_runtime.hh"
 
 #if defined(UNIX_ENABLED) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <dlfcn.h>
+#include <sys/stat.h>
 #endif
-
-namespace VoltaireCApi
-{
-uint64_t register_node(Node* p_node);
-Node* resolve_node(uint64_t p_handle);
-void on_node_destroyed(Node* p_node);
-void reset_session();
-} // namespace VoltaireCApi
 
 // GameModule
 // ---------------------------------------------------------------------------
@@ -89,8 +77,6 @@ extern "C" int voltaire_engine_exports_symbols()
 {
 	return 1;
 }
-
-#include "core/voltaire_c.h"
 
 namespace GameModule
 {
@@ -3228,7 +3214,6 @@ void on_node_destroyed(Node*) {}
 // VoltaireCApi
 // ---------------------------------------------------------------------------
 
-#include "core/voltaire_c.h"
 
 namespace VoltaireCApi
 {
@@ -4616,3 +4601,1144 @@ VLTR_API VltrProc vltr_get_proc_address(const char* proc_name)
 }
 
 } // extern "C"
+
+// ---------------------------------------------------------------------------
+// GameModule: SDK Header Cache, Compiler Detection & Project Builder
+// ---------------------------------------------------------------------------
+
+namespace GameModule
+{
+
+String detect_engine_root()
+{
+	String env_root = OS::get_environment("VOLTAIRE_ROOT").strip_edges();
+	if (!env_root.is_empty() && DirAccess::dir_exists_absolute(env_root)) {
+		return env_root.simplify_path();
+	}
+
+	auto probe_upwards = [](const String& p_start) -> String {
+		if (p_start.is_empty()) {
+			return String();
+		}
+		String cur = p_start.simplify_path();
+		for (int depth = 0; depth < 7 && !cur.is_empty(); depth++) {
+			if (FileAccess::exists(cur.path_join("build/voltaire.ninja")) ||
+				FileAccess::exists(cur.path_join("premake5.lua")) ||
+				FileAccess::exists(cur.path_join("scene/main/scene_tree.hh"))) {
+				return cur;
+			}
+			String parent = cur.get_base_dir();
+			if (parent.is_empty() || parent == cur) {
+				break;
+			}
+			cur = parent;
+		}
+		return String();
+	};
+
+	String found = probe_upwards(OS::get_executable_path().get_base_dir());
+	if (!found.is_empty()) {
+		return found;
+	}
+	found = probe_upwards(Main::get_initial_launch_cwd());
+	if (!found.is_empty()) {
+		return found;
+	}
+	return probe_upwards(OS::get_cwd());
+}
+
+static void _collect_game_cpp_sources_dir(const String& p_dir, bool p_recurse, Vector<String>& r_out)
+{
+	if (!DirAccess::dir_exists_absolute(p_dir)) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	Vector<String> files;
+	Vector<String> subdirs;
+	da->list_dir_begin();
+	String item = da->get_next();
+	while (!item.is_empty()) {
+		if (item != "." && item != "..") {
+			if (da->current_is_dir()) {
+				if (p_recurse && !item.begins_with(".")) {
+					subdirs.push_back(p_dir.path_join(item));
+				}
+			} else if (item.to_lower().ends_with(".cc") || item.to_lower().ends_with(".cpp") ||
+					   item.to_lower().ends_with(".cxx") || item.to_lower().ends_with(".c")) {
+				files.push_back(p_dir.path_join(item));
+			}
+		}
+		item = da->get_next();
+	}
+	da->list_dir_end();
+	files.sort();
+	subdirs.sort();
+	for (int i = 0; i < files.size(); i++) {
+		r_out.push_back(files[i]);
+	}
+	for (int i = 0; i < subdirs.size(); i++) {
+		_collect_game_cpp_sources_dir(subdirs[i], true, r_out);
+	}
+}
+
+static void _split_ninja_shell_flags(const String& p_line, Vector<String>& r_tokens)
+{
+	String cur;
+	bool in_single = false;
+	bool in_double = false;
+	const int len = p_line.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = p_line[i];
+		if (c == '\\' && !in_single && i + 1 < len) {
+			const char32_t nxt = p_line[i + 1];
+			if (in_double && (nxt == '"' || nxt == '\\' || nxt == '$' || nxt == '`')) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+			if (!in_double) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+		}
+		if (c == '\'' && !in_double) {
+			in_single = !in_single;
+			continue;
+		}
+		if (c == '"' && !in_single) {
+			in_double = !in_double;
+			continue;
+		}
+		if (!in_single && !in_double && (c == ' ' || c == '\t' || c == '\r' || c == '\n')) {
+			if (!cur.is_empty()) {
+				r_tokens.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		r_tokens.push_back(cur);
+	}
+}
+
+static uint64_t _fnv1a_mix_str(uint64_t p_hash, const String& p_str)
+{
+	CharString utf8 = p_str.utf8();
+	const uint8_t* ptr = reinterpret_cast<const uint8_t*>(utf8.get_data());
+	const int n = utf8.length();
+	for (int i = 0; i < n; i++) {
+		p_hash ^= uint64_t(ptr[i]);
+		p_hash *= 1099511628211ULL;
+	}
+	p_hash ^= 0xFFu;
+	p_hash *= 1099511628211ULL;
+	return p_hash;
+}
+
+static uint64_t _fnv1a_mix_u64(uint64_t p_hash, uint64_t p_val)
+{
+	for (int b = 0; b < 8; b++) {
+		p_hash ^= (p_val >> (b * 8)) & 0xFFULL;
+		p_hash *= 1099511628211ULL;
+	}
+	return p_hash;
+}
+
+uint64_t file_mtime_ns(const String& p_path)
+{
+#if defined(UNIX_ENABLED)
+	CharString utf8 = p_path.utf8();
+	struct stat st;
+	if (::stat(utf8.get_data(), &st) == 0) {
+#if defined(__APPLE__)
+		return uint64_t(st.st_mtimespec.tv_sec) * 1000000000ULL + uint64_t(st.st_mtimespec.tv_nsec);
+#else
+		return uint64_t(st.st_mtim.tv_sec) * 1000000000ULL + uint64_t(st.st_mtim.tv_nsec);
+#endif
+	}
+	return 0;
+#else
+	return FileAccess::exists(p_path) ? FileAccess::get_modified_time(p_path) * 1000000000ULL : 0;
+#endif
+}
+
+static bool _depfile_inputs_up_to_date(const String& p_dep_path, uint64_t p_obj_mtime_ns)
+{
+	if (!FileAccess::exists(p_dep_path)) {
+		return false;
+	}
+	String txt = FileAccess::get_file_as_string(p_dep_path);
+	int colon = txt.find(":");
+	if (colon < 0) {
+		return false;
+	}
+	String rhs = txt.substr(colon + 1).replace("\\\r\n", " ").replace("\\\n", " ");
+	Vector<String> deps;
+	String cur;
+	const int len = rhs.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = rhs[i];
+		if (c == '\\' && i + 1 < len && rhs[i + 1] == ' ') {
+			cur += " ";
+			i++;
+			continue;
+		}
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			if (!cur.is_empty()) {
+				deps.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		deps.push_back(cur);
+	}
+	if (deps.is_empty()) {
+		return false;
+	}
+	for (int i = 0; i < deps.size(); i++) {
+		const String& dep = deps[i];
+		if (dep.ends_with(".gch")) {
+			continue;
+		}
+		uint64_t dep_mt = file_mtime_ns(dep);
+		if (dep_mt == 0 || dep_mt > p_obj_mtime_ns) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool host_supports_cpp_builds()
+{
+#if defined(WEB_ENABLED) || defined(ANDROID_ENABLED) || defined(IOS_ENABLED) || defined(VISIONOS_ENABLED)
+	return false;
+#else
+	return true;
+#endif
+}
+
+const char* primary_game_module_relpath()
+{
+#if defined(WINDOWS_ENABLED)
+	return "bin/game.dll";
+#elif defined(MACOS_ENABLED)
+	return "bin/libgame.dylib";
+#elif defined(WEB_ENABLED)
+	return "bin/libgame.wasm";
+#elif defined(IOS_ENABLED) || defined(VISIONOS_ENABLED)
+	return "Frameworks/libgame.framework";
+#else
+	return "bin/libgame.so";
+#endif
+}
+
+const char* primary_build_script_name()
+{
+#if defined(WINDOWS_ENABLED)
+	return "build_game.bat";
+#else
+	return "build_game.sh";
+#endif
+}
+
+static String _voltaire_sdk_cache_base_dir(const String& p_fallback_dir)
+{
+	const char* env_keys[] = { "TMPDIR", "TEMP", "TMP" };
+	for (size_t i = 0; i < sizeof(env_keys) / sizeof(env_keys[0]); i++) {
+		String v = OS::get_environment(env_keys[i]).strip_edges();
+		if (!v.is_empty() && DirAccess::dir_exists_absolute(v)) {
+			return v.simplify_path();
+		}
+	}
+	String cp = OS::get_cache_path().strip_edges();
+	if (!cp.is_empty() && DirAccess::dir_exists_absolute(cp)) {
+		return cp.simplify_path();
+	}
+#if defined(UNIX_ENABLED)
+	if (DirAccess::dir_exists_absolute("/tmp")) {
+		return "/tmp";
+	}
+#endif
+	return p_fallback_dir;
+}
+
+// Compiler Detection & Foreign C-ABI Builders
+
+String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl)
+{
+	String env_cc = OS::get_environment("VOLTAIRE_CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+	if (p_use_msvc_cl) {
+		return p_cxx_bin;
+	}
+	if (p_cxx_bin.ends_with("clang++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 2);
+	}
+	if (p_cxx_bin.ends_with("g++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "gcc";
+	}
+	if (p_cxx_bin.ends_with("c++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "cc";
+	}
+	env_cc = OS::get_environment("CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+#if defined(MACOS_ENABLED)
+	return "clang";
+#else
+	return "gcc";
+#endif
+}
+
+void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
+	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
+	const String& p_dep_path, List<String>& r_args)
+{
+	if (p_use_msvc_cl) {
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("/std:c++") || f.begins_with("/EH") || f.begins_with("/GR")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("/TC");
+		r_args.push_back("/I" + p_clean_dir);
+		r_args.push_back("/c");
+		r_args.push_back(p_src);
+		r_args.push_back("/Fo" + p_obj_path);
+	} else {
+		r_args.push_back("-std=gnu11");
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("-std=") || f == "-fno-rtti" || f == "-frtti" ||
+				f == "-fno-exceptions" || f == "-fexceptions" ||
+				f.begins_with("-Wsuggest-override") || f.begins_with("-Wno-suggest-override") ||
+				f.begins_with("-Wnon-virtual-dtor") || f.begins_with("-Wno-non-virtual-dtor") ||
+				f.begins_with("-Woverloaded-virtual") || f.begins_with("-Wno-overloaded-virtual")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("-I" + p_clean_dir);
+		r_args.push_back("-MMD");
+		r_args.push_back("-MF");
+		r_args.push_back(p_dep_path);
+		r_args.push_back("-c");
+		r_args.push_back(p_src);
+		r_args.push_back("-o");
+		r_args.push_back(p_obj_path);
+	}
+}
+
+static bool _copy_file_atomic(const String& p_src, const String& p_dst)
+{
+	if (!FileAccess::exists(p_src)) {
+		return false;
+	}
+	Error err = OK;
+	Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_src, &err);
+	if (err != OK || bytes.is_empty()) {
+		return false;
+	}
+	String tmp = p_dst + ".tmp_" + itos(OS::get_process_id());
+	{
+		Ref<FileAccess> fa = FileAccess::open(tmp, FileAccess::WRITE);
+		if (fa.is_null()) {
+			return false;
+		}
+		fa->store_buffer(bytes.ptr(), (uint64_t)bytes.size());
+		fa->close();
+	}
+#if defined(WINDOWS_ENABLED)
+	std::remove(p_dst.utf8().get_data());
+#endif
+	if (std::rename(tmp.utf8().get_data(), p_dst.utf8().get_data()) != 0) {
+		std::remove(tmp.utf8().get_data());
+		return false;
+	}
+	return true;
+}
+
+static String _resolve_user_tool_binary(const char* p_env_var, const char* p_bin_name, const char* p_home_rel)
+{
+	if (p_env_var && p_env_var[0] != '\0') {
+		String ev = OS::get_environment(p_env_var).strip_edges();
+		if (!ev.is_empty()) {
+			return ev;
+		}
+	}
+	String home = OS::get_environment("HOME").strip_edges();
+	if (home.is_empty()) {
+		home = OS::get_environment("USERPROFILE").strip_edges();
+	}
+	if (!home.is_empty() && p_home_rel && p_home_rel[0] != '\0') {
+		String cand = home.path_join(p_home_rel);
+#if defined(WINDOWS_ENABLED)
+		if (!cand.to_lower().ends_with(".exe") && FileAccess::exists(cand + ".exe")) {
+			return cand + ".exe";
+		}
+#endif
+		if (FileAccess::exists(cand)) {
+			return cand;
+		}
+	}
+	return String::utf8(p_bin_name);
+}
+
+bool try_build_foreign_c_abi_project(
+	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted)
+{
+	r_attempted = false;
+	DirAccess::make_dir_recursive_absolute(p_out_so.get_base_dir());
+
+	// 1. Odin (*.odin in root)
+	bool has_odin = false;
+	if (Ref<DirAccess> da = DirAccess::open(p_clean_dir)) {
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir() && it.to_lower().ends_with(".odin")) {
+				has_odin = true;
+				break;
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+	if (has_odin) {
+		r_attempted = true;
+		String odin_bin = _resolve_user_tool_binary("ODIN", "odin", ".local/bin/odin");
+		OS::print("Building Odin C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		List<String> args;
+		args.push_back("build");
+		args.push_back(p_clean_dir);
+		args.push_back("-build-mode:dll");
+		args.push_back("-out:" + p_out_so);
+		String out;
+		int rc = 0;
+		Error err = OS::execute(odin_bin, args, &out, &rc, true);
+		if (!out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+	}
+
+	// 2. Zig (game.zig / src/game.zig / src/root.zig)
+	const char* zig_cands[] = { "game.zig", "src/game.zig", "src/root.zig" };
+	for (size_t i = 0; i < sizeof(zig_cands) / sizeof(zig_cands[0]); i++) {
+		String zpath = p_clean_dir.path_join(zig_cands[i]);
+		if (FileAccess::exists(zpath)) {
+			r_attempted = true;
+			String zig_bin = _resolve_user_tool_binary("ZIG", "zig", ".local/bin/zig");
+			OS::print("Building Zig C-ABI module (%s) -> %s ...\n",
+				zig_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("build-lib");
+			args.push_back(zpath);
+			args.push_back("-dynamic");
+			args.push_back("-O");
+			args.push_back("ReleaseFast");
+			args.push_back("-lc");
+			args.push_back("-I" + p_engine_root);
+			args.push_back("-femit-bin=" + p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute(zig_bin, args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 3. Rust (Cargo.toml or standalone game.rs / src/lib.rs)
+	String cargo_toml = p_clean_dir.path_join("Cargo.toml");
+	if (FileAccess::exists(cargo_toml)) {
+		r_attempted = true;
+		String cargo_bin = _resolve_user_tool_binary("CARGO", "cargo", ".cargo/bin/cargo");
+		String target_dir = p_clean_dir.path_join("bin/.cargo_target");
+		OS::print("Building Rust cdylib C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		String out;
+		int rc = 0;
+		Error err = FAILED;
+		for (int attempt = 0; attempt < 2; attempt++) {
+			List<String> args;
+			args.push_back("build");
+			args.push_back("--release");
+			if (attempt == 0) {
+				args.push_back("--offline");
+			}
+			args.push_back("--target-dir");
+			args.push_back(target_dir);
+			args.push_back("--manifest-path");
+			args.push_back(cargo_toml);
+			out = String();
+			rc = 0;
+			err = OS::execute(cargo_bin, args, &out, &rc, true);
+			if (err == OK && rc == 0) {
+				break;
+			}
+		}
+		if (!out.strip_edges().is_empty() && (err != OK || rc != 0)) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		if (err == OK && rc == 0) {
+			String rel_dir = target_dir.path_join("release");
+			String ext = p_out_so.get_extension().to_lower();
+			if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
+				da->list_dir_begin();
+				String it = da->get_next();
+				while (!it.is_empty()) {
+					if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
+						da->list_dir_end();
+						return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
+					}
+					it = da->get_next();
+				}
+				da->list_dir_end();
+			}
+		}
+		return false;
+	}
+	const char* rs_cands[] = { "game.rs", "src/game.rs", "src/lib.rs" };
+	for (size_t i = 0; i < sizeof(rs_cands) / sizeof(rs_cands[0]); i++) {
+		String rpath = p_clean_dir.path_join(rs_cands[i]);
+		if (FileAccess::exists(rpath)) {
+			r_attempted = true;
+			String rustc_bin = _resolve_user_tool_binary("RUSTC", "rustc", ".cargo/bin/rustc");
+			OS::print("Building Rust C-ABI module (%s) -> %s ...\n",
+				rs_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("--edition");
+			args.push_back("2021");
+			args.push_back("--crate-type");
+			args.push_back("cdylib");
+			args.push_back("-C");
+			args.push_back("opt-level=2");
+			args.push_back(rpath);
+			args.push_back("-o");
+			args.push_back(p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute(rustc_bin, args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 4. Nim (game.nim / src/game.nim)
+	const char* nim_cands[] = { "game.nim", "src/game.nim" };
+	for (size_t i = 0; i < sizeof(nim_cands) / sizeof(nim_cands[0]); i++) {
+		String npath = p_clean_dir.path_join(nim_cands[i]);
+		if (FileAccess::exists(npath)) {
+			r_attempted = true;
+			OS::print("Building Nim C-ABI module (%s) -> %s ...\n",
+				nim_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("c");
+			args.push_back("--app:lib");
+			args.push_back("--passC:-I" + p_engine_root);
+			args.push_back("-o:" + p_out_so);
+			args.push_back(npath);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("nim", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 5. C3 (game.c3 / src/game.c3)
+	const char* c3_cands[] = { "game.c3", "src/game.c3" };
+	for (size_t i = 0; i < sizeof(c3_cands) / sizeof(c3_cands[0]); i++) {
+		String cpath = p_clean_dir.path_join(c3_cands[i]);
+		if (FileAccess::exists(cpath)) {
+			r_attempted = true;
+			OS::print("Building C3 C-ABI module (%s) -> %s ...\n",
+				c3_cands[i], p_out_so.utf8().get_data());
+			String out_stem = p_out_so.get_basename();
+			List<String> args;
+			args.push_back("dynamic-lib");
+			args.push_back(cpath);
+			args.push_back("-o");
+			args.push_back(out_stem);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("c3c", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	return false;
+}
+
+// SDK Precompiled Header Cache & C/C++ Project Builder
+
+bool build_project(const String& p_project_dir, const String& p_project_name)
+{
+	if (!host_supports_cpp_builds()) {
+		OS::printerr("GameModule::build_project: On-device C++ compilation is not available on this platform.\n");
+		return false;
+	}
+	String base_cwd = Main::get_initial_launch_cwd().is_empty() ? OS::get_cwd() : Main::get_initial_launch_cwd();
+	String target_dir = p_project_dir.strip_edges();
+	if (target_dir.is_empty()) {
+		target_dir = base_cwd;
+	} else if (target_dir.is_relative_path()) {
+		target_dir = base_cwd.path_join(target_dir);
+	}
+	String clean_dir = target_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir)) {
+		OS::printerr("GameModule::build_project: Project directory does not exist: %s\n",
+			clean_dir.utf8().get_data());
+		return false;
+	}
+
+	String vltr_path = clean_dir.path_join("project.vltr");
+	if (!FileAccess::exists(vltr_path)) {
+		VoltaireProjectFile pf;
+		String title = p_project_name.strip_edges();
+		if (title.is_empty()) {
+			title = clean_dir.get_file();
+		}
+		vltr_project_init(&pf, title.utf8().get_data(), "res://main.vscn");
+		pf.header.flags |= PROJECT_FLAG_USE_3D;
+		Ref<FileAccess> vfa = FileAccess::open(vltr_path, FileAccess::WRITE);
+		if (vfa.is_valid()) {
+			vfa->store_buffer(reinterpret_cast<const uint8_t*>(&pf), sizeof(VoltaireProjectFile));
+			vfa->close();
+			OS::print("Wrote %s\n", vltr_path.utf8().get_data());
+		}
+	}
+
+	String engine_root = detect_engine_root();
+	if (engine_root.is_empty()) {
+		OS::printerr("GameModule::build_project: Could not locate Voltaire engine root. Set VOLTAIRE_ROOT.\n");
+		return false;
+	}
+	String out_dir = clean_dir.path_join("bin");
+#if defined(WINDOWS_ENABLED)
+	String out_so = out_dir.path_join("game.dll");
+#elif defined(MACOS_ENABLED)
+	String out_so = out_dir.path_join("libgame.dylib");
+#else
+	String out_so = out_dir.path_join("libgame.so");
+#endif
+
+	Vector<String> sources;
+	_collect_game_cpp_sources_dir(clean_dir, false, sources);
+	_collect_game_cpp_sources_dir(clean_dir.path_join("src"), true, sources);
+	if (sources.is_empty()) {
+		bool foreign_attempted = false;
+		bool foreign_ok = try_build_foreign_c_abi_project(clean_dir, engine_root, out_so, foreign_attempted);
+		if (foreign_attempted) {
+			if (foreign_ok) {
+				OS::print("Built %s\n", out_so.utf8().get_data());
+			}
+			return foreign_ok;
+		}
+		OS::print("No C/C++ or C-ABI module sources found in %s; nothing to compile yet.\n",
+			clean_dir.utf8().get_data());
+		return true;
+	}
+	bool any_cpp = false;
+	for (int i = 0; i < sources.size(); i++) {
+		if (!sources[i].to_lower().ends_with(".c")) {
+			any_cpp = true;
+			break;
+		}
+	}
+
+	String raw_cxxflags;
+	String ninja_cxx;
+	String ninja_path = engine_root.path_join("build/voltaire.ninja");
+	if (FileAccess::exists(ninja_path)) {
+		Ref<FileAccess> nfa = FileAccess::open(ninja_path, FileAccess::READ);
+		if (nfa.is_valid()) {
+			while (!nfa->eof_reached()) {
+				String ln = nfa->get_line().strip_edges();
+				if (raw_cxxflags.is_empty() &&
+					(ln.begins_with("cxxflags_voltaire_editor_") ||
+						ln.begins_with("cxxflags_voltaire_debug_") ||
+						ln.begins_with("cxxflags_voltaire_template_debug_"))) {
+					int eq = ln.find("=");
+					if (eq >= 0) {
+						raw_cxxflags = ln.substr(eq + 1).strip_edges();
+					}
+				} else if (ninja_cxx.is_empty() && ln.begins_with("command = ") &&
+						   (ln.contains("$cxxflags ") || ln.contains("$cxxflags_voltaire_"))) {
+					String cmd_rhs = ln.substr(10).strip_edges();
+					int sp = cmd_rhs.find(" ");
+					if (sp > 0) {
+						String cand_cc = cmd_rhs.substr(0, sp).strip_edges();
+						if (!cand_cc.begins_with("$")) {
+							ninja_cxx = cand_cc;
+						}
+					}
+				}
+				if (!raw_cxxflags.is_empty() && !ninja_cxx.is_empty()) {
+					break;
+				}
+			}
+		}
+	}
+
+	String cxx_bin = OS::get_environment("VOLTAIRE_CXX").strip_edges();
+	if (cxx_bin.is_empty() && !ninja_cxx.is_empty()) {
+		cxx_bin = ninja_cxx;
+	}
+	if (cxx_bin.is_empty()) {
+		cxx_bin = OS::get_environment("CXX").strip_edges();
+	}
+
+	bool use_msvc_cl = false;
+#if defined(WINDOWS_ENABLED)
+	{
+		String low_cc = cxx_bin.to_lower();
+		if (low_cc == "cl" || low_cc == "cl.exe" || low_cc.ends_with("/cl.exe") ||
+			low_cc.ends_with("\\cl.exe") || (cxx_bin.is_empty() && raw_cxxflags.begins_with("/"))) {
+			use_msvc_cl = true;
+		}
+	}
+#endif
+	if (cxx_bin.is_empty()) {
+		if (use_msvc_cl) {
+			cxx_bin = "cl";
+		} else {
+#if defined(MACOS_ENABLED)
+			cxx_bin = "clang++";
+#else
+			cxx_bin = "g++";
+#endif
+		}
+	}
+#if defined(UNIX_ENABLED) && !defined(MACOS_ENABLED)
+	if (cxx_bin == "g++") {
+		List<String> ver_args;
+		ver_args.push_back("--version");
+		String ver_out;
+		int vrc = 0;
+		if (OS::execute("g++", ver_args, &ver_out, &vrc, false) != OK || vrc != 0) {
+			cxx_bin = "clang++";
+		}
+	}
+#endif
+	const bool is_clang = !use_msvc_cl && cxx_bin.to_lower().contains("clang");
+
+	Vector<String> sdk_flags;
+	if (!raw_cxxflags.is_empty()) {
+		Vector<String> parsed_tokens;
+		_split_ninja_shell_flags(raw_cxxflags, parsed_tokens);
+		for (int i = 0; i < parsed_tokens.size(); i++) {
+			const String& tok = parsed_tokens[i];
+			if (use_msvc_cl) {
+				if (tok.begins_with("/I") || tok.begins_with("-I") || tok == "/Zi" ||
+					tok == "/Z7" || tok.begins_with("/Fd")) {
+					continue;
+				}
+			} else {
+				if (tok.begins_with("-I") || tok == "-g" || tok == "-gdwarf-4" || tok == "-g2") {
+					continue;
+				}
+			}
+			sdk_flags.push_back(tok);
+		}
+	} else if (use_msvc_cl) {
+		sdk_flags.push_back("/nologo");
+		sdk_flags.push_back("/std:c++17");
+		sdk_flags.push_back("/O2");
+		sdk_flags.push_back("/w");
+		sdk_flags.push_back("/EHsc-");
+		sdk_flags.push_back("/GR");
+		sdk_flags.push_back("/MD");
+		sdk_flags.push_back("/DVOLTAIRE_BUILD");
+		sdk_flags.push_back("/DNDEBUG");
+		sdk_flags.push_back("/DTHREADS_ENABLED");
+		sdk_flags.push_back("/DTOOLS_ENABLED");
+		sdk_flags.push_back("/DDEBUG_ENABLED");
+		sdk_flags.push_back("/DWINDOWS_ENABLED");
+#if defined(REAL_T_IS_DOUBLE)
+		sdk_flags.push_back("/DREAL_T_IS_DOUBLE");
+#endif
+	} else {
+		sdk_flags.push_back("-std=gnu++17");
+		sdk_flags.push_back("-O2");
+		sdk_flags.push_back("-w");
+		sdk_flags.push_back("-fno-exceptions");
+		sdk_flags.push_back("-DVOLTAIRE_BUILD");
+		sdk_flags.push_back("-DNDEBUG");
+		sdk_flags.push_back("-DTHREADS_ENABLED");
+		sdk_flags.push_back("-DTOOLS_ENABLED");
+		sdk_flags.push_back("-DDEBUG_ENABLED");
+#if defined(MACOS_ENABLED)
+		sdk_flags.push_back("-DMACOS_ENABLED");
+		sdk_flags.push_back("-DUNIX_ENABLED");
+#elif defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-DWINDOWS_ENABLED");
+#else
+		sdk_flags.push_back("-DLINUXBSD_ENABLED");
+		sdk_flags.push_back("-DUNIX_ENABLED");
+#endif
+#if defined(REAL_T_IS_DOUBLE)
+		sdk_flags.push_back("-DREAL_T_IS_DOUBLE");
+#endif
+	}
+
+	if (use_msvc_cl) {
+		sdk_flags.push_back("/DVOLTAIRE_GAME_MODULE");
+		sdk_flags.push_back("/I" + engine_root);
+		sdk_flags.push_back("/I" + engine_root.path_join("thirdparty/zlib"));
+		sdk_flags.push_back("/I" + engine_root.path_join("platform/windows"));
+	} else {
+		sdk_flags.push_back("-g0");
+#if !defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-fPIC");
+#endif
+#if defined(MACOS_ENABLED)
+		if (!sdk_flags.has("-arch")) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+			sdk_flags.push_back("-arch");
+			sdk_flags.push_back("arm64");
+#elif defined(__x86_64__) || defined(_M_X64)
+			sdk_flags.push_back("-arch");
+			sdk_flags.push_back("x86_64");
+#endif
+		}
+#endif
+		sdk_flags.push_back("-DVOLTAIRE_GAME_MODULE");
+		sdk_flags.push_back("-I" + engine_root);
+		sdk_flags.push_back("-I" + engine_root.path_join("thirdparty/zlib"));
+#if defined(LINUXBSD_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/linuxbsd"));
+#elif defined(MACOS_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/macos"));
+#elif defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/windows"));
+#endif
+	}
+
+	uint64_t h = 14695981039346656037ULL;
+	h = _fnv1a_mix_str(h, cxx_bin);
+	for (int i = 0; i < sdk_flags.size(); i++) {
+		h = _fnv1a_mix_str(h, sdk_flags[i]);
+	}
+	static const char* const k_sdk_headers[] = {
+		"core/voltaire_c.h",
+		"core/voltaire_game.hh",
+		"core/typedefs.hh",
+		"core/os/memory.hh",
+		"core/os/mutex.hh",
+		"core/os/condition_variable.hh",
+		"core/templates/list.hh",
+		"core/templates/rb_set.hh",
+		"core/math/vector2.hh",
+		"core/string/ustring.hh",
+		"core/math/math_3d.hh",
+		"core/templates/hash_map.hh",
+		"core/io/resource.hh",
+		"core/math/geometry.hh",
+		"core/io/ip.hh",
+		"core/io/file_access.hh",
+		"core/io/net_socket.hh",
+		"core/io/packet_peer_udp.hh",
+		"core/io/packet_peer_dtls.hh",
+		"core/os/os.hh",
+		"servers/display/display_text_server.hh",
+		"servers/audio_server_enums.hh",
+		"servers/rendering/rendering_server_types.hh",
+		"servers/rendering/rendering_storage_types.hh",
+		"servers/rendering/rendering_scene_cull.hh",
+		"servers/rendering/rendering_shader_canvas.hh",
+		"servers/rendering/rendering_rd_storage.hh",
+		"servers/rendering/rendering_rd_scene.hh",
+		"servers/rendering/rendering_forward_rd.hh",
+		"servers/xr_camera_physics_servers.hh",
+		"servers/physics_backends_2d_3d.hh",
+		"servers/resources_2d_3d.hh",
+		"servers/resources_meshes_shapes_nav.hh",
+		"servers/display/display_server.hh",
+		"scene/resources/scene_world_animation_resources.hh",
+		"scene/main/scene_node_core.hh",
+		"scene/main/scene_viewport_control_base.hh",
+		"scene/main/scene_nodes_2d.hh",
+		"scene/main/scene_nodes_3d.hh",
+		"scene/main/scene_3d_ik_csg_animation.hh",
+		"scene/main/scene_gui_widgets.hh",
+		"scene/main/scene_gui_editors.hh",
+		"scene/main/scene_tree.hh",
+	};
+	for (size_t i = 0; i < sizeof(k_sdk_headers) / sizeof(k_sdk_headers[0]); i++) {
+		String hp = engine_root.path_join(k_sdk_headers[i]);
+		uint64_t mt = file_mtime_ns(hp);
+		h = _fnv1a_mix_str(h, k_sdk_headers[i]);
+		h = _fnv1a_mix_u64(h, mt);
+	}
+	String sdk_hash_hex = String::num_uint64(h, 16);
+
+	String obj_dir = out_dir.path_join(".obj_" + sdk_hash_hex);
+	DirAccess::make_dir_recursive_absolute(obj_dir);
+
+	String sdk_src_hdr = engine_root.path_join("core/voltaire_game.hh");
+	String cache_base = _voltaire_sdk_cache_base_dir(out_dir);
+	String pch_dir = cache_base.path_join("voltaire_game_sdk_" + sdk_hash_hex);
+	String pch_hdr = pch_dir.path_join("core/voltaire_game.hh");
+	String pch_gch = pch_hdr + (is_clang ? ".pch" : ".gch");
+	bool has_pch = any_cpp && !use_msvc_cl && FileAccess::exists(pch_gch);
+	if (any_cpp && !use_msvc_cl && !has_pch && FileAccess::exists(sdk_src_hdr)) {
+		DirAccess::make_dir_recursive_absolute(pch_dir.path_join("core"));
+		String hdr_contents = FileAccess::get_file_as_string(sdk_src_hdr);
+		{
+			Ref<FileAccess> pfa = FileAccess::open(pch_hdr, FileAccess::WRITE);
+			if (pfa.is_valid()) {
+				pfa->store_string(hdr_contents);
+				pfa->close();
+			}
+		}
+		OS::print("Caching Voltaire Game SDK precompiled header (%s) ...\n",
+			sdk_hash_hex.utf8().get_data());
+		String tmp_gch = pch_gch + ".tmp_" + itos(OS::get_process_id());
+		List<String> pch_args;
+		pch_args.push_back("-x");
+		pch_args.push_back("c++-header");
+		for (int i = 0; i < sdk_flags.size(); i++) {
+			pch_args.push_back(sdk_flags[i]);
+		}
+		pch_args.push_back(pch_hdr);
+		pch_args.push_back("-o");
+		pch_args.push_back(tmp_gch);
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute(cxx_bin, pch_args, &pipe_out, &rc, true);
+		if (err == OK && rc == 0 && FileAccess::exists(tmp_gch)) {
+#if defined(WINDOWS_ENABLED)
+			std::remove(pch_gch.utf8().get_data());
+#endif
+			if (std::rename(tmp_gch.utf8().get_data(), pch_gch.utf8().get_data()) == 0) {
+				has_pch = true;
+			} else {
+				std::remove(tmp_gch.utf8().get_data());
+				has_pch = FileAccess::exists(pch_gch);
+			}
+		} else {
+			std::remove(tmp_gch.utf8().get_data());
+			if (!pipe_out.is_empty()) {
+				OS::printerr("%s\n", pipe_out.utf8().get_data());
+			}
+		}
+	}
+
+	uint64_t pch_mtime = has_pch ? file_mtime_ns(pch_gch) : 0;
+	const char* obj_ext = use_msvc_cl ? ".obj" : ".o";
+
+	Vector<String> obj_paths;
+	Vector<int> dirty_indices;
+	uint64_t max_obj_mtime = 0;
+	String norm_clean = clean_dir.replace("\\", "/");
+	for (int i = 0; i < sources.size(); i++) {
+		const String& src = sources[i];
+		String norm_src = src.replace("\\", "/");
+		String rel = norm_src.begins_with(norm_clean + "/")
+						 ? norm_src.substr(norm_clean.length() + 1)
+						 : norm_src.get_file();
+		String safe_name = rel.replace("/", "__").replace("\\", "__") + obj_ext;
+		String obj_path = obj_dir.path_join(safe_name);
+		String dep_path = obj_path + ".d";
+		obj_paths.push_back(obj_path);
+
+		bool up_to_date = false;
+		uint64_t obj_mt = file_mtime_ns(obj_path);
+		if (obj_mt > 0) {
+			uint64_t src_mt = file_mtime_ns(src);
+			if (obj_mt >= src_mt && (pch_mtime == 0 || obj_mt >= pch_mtime) &&
+				(use_msvc_cl || _depfile_inputs_up_to_date(dep_path, obj_mt))) {
+				up_to_date = true;
+				if (obj_mt > max_obj_mtime) {
+					max_obj_mtime = obj_mt;
+				}
+			}
+		}
+		if (!up_to_date) {
+			dirty_indices.push_back(i);
+		}
+	}
+
+	uint64_t out_so_mt = file_mtime_ns(out_so);
+	if (dirty_indices.is_empty() && out_so_mt > 0 && out_so_mt >= max_obj_mtime) {
+		OS::print("Up to date: %s\n", out_so.utf8().get_data());
+		return true;
+	}
+
+	OS::print("Building %s (%d/%d source file(s) changed) ...\n",
+		out_so.utf8().get_data(), dirty_indices.size(), sources.size());
+
+	const String cc_bin = derive_c_compiler(cxx_bin, use_msvc_cl);
+	for (int d = 0; d < dirty_indices.size(); d++) {
+		int idx = dirty_indices[d];
+		const String& src = sources[idx];
+		const String& obj_path = obj_paths[idx];
+		String dep_path = obj_path + ".d";
+		const bool is_c_src = src.to_lower().ends_with(".c");
+
+		List<String> c_args;
+		if (is_c_src) {
+			build_c_compile_args(sdk_flags, use_msvc_cl, clean_dir, src, obj_path, dep_path, c_args);
+		} else if (use_msvc_cl) {
+			for (int i = 0; i < sdk_flags.size(); i++) {
+				c_args.push_back(sdk_flags[i]);
+			}
+			c_args.push_back("/I" + clean_dir);
+			c_args.push_back("/c");
+			c_args.push_back(src);
+			c_args.push_back("/Fo" + obj_path);
+		} else {
+			if (has_pch) {
+				if (is_clang) {
+					c_args.push_back("-include-pch");
+					c_args.push_back(pch_gch);
+				} else {
+					c_args.push_back("-I" + pch_dir);
+					c_args.push_back("-include");
+					c_args.push_back("core/voltaire_game.hh");
+				}
+			}
+			for (int i = 0; i < sdk_flags.size(); i++) {
+				c_args.push_back(sdk_flags[i]);
+			}
+			c_args.push_back("-I" + clean_dir);
+			c_args.push_back("-MMD");
+			c_args.push_back("-MF");
+			c_args.push_back(dep_path);
+			c_args.push_back("-c");
+			c_args.push_back(src);
+			c_args.push_back("-o");
+			c_args.push_back(obj_path);
+		}
+
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute(is_c_src ? cc_bin : cxx_bin, c_args, &pipe_out, &rc, true);
+		if (!pipe_out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", pipe_out.utf8().get_data());
+		}
+		if (err != OK || rc != 0) {
+			std::remove(obj_path.utf8().get_data());
+			return false;
+		}
+	}
+
+	String tmp_so = out_so + ".tmp_" + itos(OS::get_process_id());
+	List<String> link_args;
+	if (use_msvc_cl) {
+		link_args.push_back("/nologo");
+		link_args.push_back("/LD");
+		for (int i = 0; i < obj_paths.size(); i++) {
+			link_args.push_back(obj_paths[i]);
+		}
+		String implib = OS::get_executable_path().get_base_dir().path_join("voltaire.lib");
+		if (FileAccess::exists(implib)) {
+			link_args.push_back(implib);
+		}
+		link_args.push_back("/Fe" + tmp_so);
+	} else {
+#if defined(MACOS_ENABLED)
+		link_args.push_back("-dynamiclib");
+		link_args.push_back("-Wl,-undefined,dynamic_lookup");
+#if defined(__aarch64__) || defined(_M_ARM64)
+		link_args.push_back("-arch");
+		link_args.push_back("arm64");
+#elif defined(__x86_64__) || defined(_M_X64)
+		link_args.push_back("-arch");
+		link_args.push_back("x86_64");
+#endif
+#elif defined(WINDOWS_ENABLED)
+		link_args.push_back("-shared");
+#else
+		link_args.push_back("-shared");
+		link_args.push_back("-fPIC");
+#endif
+		for (int i = 0; i < obj_paths.size(); i++) {
+			link_args.push_back(obj_paths[i]);
+		}
+#if defined(WINDOWS_ENABLED)
+		String mingw_implib =
+			OS::get_executable_path().get_base_dir().path_join("libvoltaire.dll.a");
+		if (FileAccess::exists(mingw_implib)) {
+			link_args.push_back(mingw_implib);
+		}
+#endif
+		link_args.push_back("-o");
+		link_args.push_back(tmp_so);
+	}
+
+	String link_out;
+	int link_rc = 0;
+	Error link_err = OS::execute(any_cpp ? cxx_bin : cc_bin, link_args, &link_out, &link_rc, true);
+	if (!link_out.strip_edges().is_empty()) {
+		OS::printerr("%s\n", link_out.utf8().get_data());
+	}
+	if (link_err != OK || link_rc != 0 || !FileAccess::exists(tmp_so)) {
+		std::remove(tmp_so.utf8().get_data());
+		return false;
+	}
+#if defined(WINDOWS_ENABLED)
+	std::remove(out_so.utf8().get_data());
+#endif
+	if (std::rename(tmp_so.utf8().get_data(), out_so.utf8().get_data()) != 0) {
+		std::remove(tmp_so.utf8().get_data());
+		OS::printerr("GameModule::build_project: Failed to move %s into place.\n",
+			out_so.utf8().get_data());
+		return false;
+	}
+
+	OS::print("Built %s\n", out_so.utf8().get_data());
+	return true;
+}
+} // namespace GameModule
+
+// ---------------------------------------------------------------------------
+// GameplayRuntime: SceneTree Lifecycle Hook Wiring
+// ---------------------------------------------------------------------------
+
+namespace GameplayRuntime
+{
+static void _on_scene_node_destroyed(Node* p_node)
+{
+	LuaScripting::on_node_destroyed(p_node);
+	VoltaireCApi::on_node_destroyed(p_node);
+}
+
+static void _on_scene_clear_runtime()
+{
+	LuaScripting::stop_all();
+	VoltaireCApi::reset_session();
+}
+
+void install_scene_hooks()
+{
+	Node::set_runtime_script_hooks(
+		&_on_scene_node_destroyed,
+		&LuaScripting::is_lua_node_script,
+		&LuaScripting::notify_node);
+	SceneTree::set_clear_runtime_hook(&_on_scene_clear_runtime);
+}
+} // namespace GameplayRuntime

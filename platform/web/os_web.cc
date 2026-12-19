@@ -38,7 +38,6 @@
 #include <sys/socket.h>
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 #include <dlfcn.h>
 #include <emscripten.h>
@@ -444,7 +443,6 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 // AudioDriverWeb
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 #include <cstdint>
 
 #ifdef __cplusplus
@@ -499,9 +497,6 @@ extern void godot_audio_script_start(float *p_in_buf, int p_in_size, float *p_ou
 }
 #endif
 
-#include "core/os/os.hh"
-#include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
 
 #include <emscripten.h>
 
@@ -966,7 +961,6 @@ void AudioDriverWeb::finish_driver() {
 // MIDIDriverWebMidi
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 #include <cstdint>
 
 #ifdef __cplusplus
@@ -1061,7 +1055,6 @@ void MIDIDriverWebMidi::_on_midi_message(int p_device_index, int p_status, const
 // HTTPClientWeb
 // ---------------------------------------------------------------------------
 
-#include "core/io/net_socket.hh"
 
 #ifdef __cplusplus
 extern "C" {
@@ -1136,7 +1129,6 @@ public:
 
 
 #ifdef DEBUG_ENABLED
-#include "core/os/os.hh"
 #endif
 
 void HTTPClientWeb::_parse_headers(int p_len, const char **p_headers, void *p_ref) {
@@ -1393,7 +1385,6 @@ HTTPClientWeb::~HTTPClientWeb() {
 // JavaScriptBridge
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 #include <emscripten.h>
@@ -1777,23 +1768,12 @@ void JavaScriptBridge::force_fs_sync() {
 }
 
 void register_web_api() {}
+void unregister_web_api() {}
 
 
 // ---------------------------------------------------------------------------
 // Web Main & Runtime Entry Points
 // ---------------------------------------------------------------------------
-
-#include "servers/display/display_server.hh"
-
-#include "core/os/os.hh"
-#include "core/io/net_socket.hh"
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
-
-#ifdef TOOLS_ENABLED
-#include "core/io/file_access.hh"
-#include "scene/main/scene_tree.hh"
-#endif
 
 #include <emscripten/emscripten.h>
 
@@ -1939,19 +1919,14 @@ int main(int argc, char *argv[]) {
 // DisplayServerWeb
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #include "platform/web/dom_keys.inc"
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef PROXY_TO_PTHREAD_ENABLED
 #endif
 
 #ifdef GLES3_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 #include <emscripten.h>

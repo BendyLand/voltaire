@@ -55,8 +55,6 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // TileMap
@@ -333,7 +331,6 @@ void TileMap::_bind_compatibility_methods() {}
 #endif // DISABLE_DEPRECATED
 
 #ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_2D_DISABLED
 
 #define TILEMAP_CALL_FOR_LAYER(layer, function, ...)                                               \
@@ -911,18 +908,11 @@ void TileMap::_set_tile_map_data_using_compatibility_format(int, TileMapDataForm
 // TileMapLayer
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 #ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
 RID TileMapLayer::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_2D_DISABLED
 
@@ -2710,9 +2700,7 @@ TerrainConstraint::TerrainConstraint(Ref<TileSet> p_tile_set, const Vector2i& p_
 	terrain = p_terrain;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Joint2D
@@ -2814,7 +2802,6 @@ public:
 	RID get_rid() const { return joint; }
 };
 
-#include "servers/display/display_server.hh"
 
 Joint2D::Joint2D(JointType p_type) :
 		joint_type(p_type) {
@@ -3097,7 +3084,6 @@ PackedStringArray Joint2D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // PhysicsBody2D
@@ -3646,7 +3632,6 @@ PackedStringArray PhysicsBody2D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionState2D
@@ -4135,10 +4120,7 @@ uint32_t CollisionState2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Area2D
@@ -4325,9 +4307,7 @@ PackedStringArray Area2D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionShape2D
@@ -4487,7 +4467,6 @@ PackedStringArray CollisionShape2D::get_configuration_warnings() const {
 	return PackedStringArray();
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionPolygon2D
@@ -4547,8 +4526,6 @@ public:
 	CollisionPolygon2D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void CollisionPolygon2D::_build_polygon() {
 	if (!collision_state) {
@@ -4728,7 +4705,6 @@ PackedStringArray CollisionPolygon2D::get_configuration_warnings() const {
 	return PackedStringArray();
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RayCast2D
@@ -4800,7 +4776,6 @@ public:
 	RayCast2D();
 };
 
-#include "servers/display/display_server.hh"
 
 Vector2 RayCast2D::get_target_position() const { return target_position; }
 
@@ -4921,8 +4896,6 @@ RayCast2D::RayCast2D() { set_hide_clip_children(true); }
 
 void RayCast2D::_update_raycast_state() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ShapeCast2D
@@ -5136,10 +5109,6 @@ ShapeCast2D::ShapeCast2D() { set_hide_clip_children(true); }
 
 void ShapeCast2D::_update_shapecast_state() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // TouchScreenButton
@@ -5315,11 +5284,7 @@ TouchScreenButton::TouchScreenButton()
 
 void TouchScreenButton::input(const InputEvent& p_event) {}
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Shape2D
@@ -5956,11 +5921,7 @@ Shape2D::~Shape2D()
 }
 
 #if !defined(NAVIGATION_2D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // NavigationAgent2D
@@ -7562,8 +7523,6 @@ NavigationRegion2D::~NavigationRegion2D()
 }
 
 #include <thirdparty/misc/polypartition.h>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // NavigationPolygon
@@ -8041,7 +8000,6 @@ bool NavigationPolygon::_edit_is_selected_on_click(Vector2 const&, double) const
 // NavigationMeshSourceGeometryData2D
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 void NavigationMeshSourceGeometryData2D::clear()
 {
@@ -8275,7 +8233,6 @@ Rect2 NavigationMeshSourceGeometryData2D::get_bounds()
 // PolygonPathFinder
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 class PolygonPathFinder : public Resource {
 

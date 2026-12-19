@@ -573,8 +573,7 @@ void DisplayServerMacOS::send_window_event(const WindowData &wd, DisplayServerEn
 	_THREAD_SAFE_METHOD_
 
 	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST && !wd.is_popup) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 	}
 }
 
@@ -4162,8 +4161,6 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 #import "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 @implementation GodotContentLayerDelegate
 
@@ -5055,7 +5052,6 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 #import "servers/display/display_server.hh"
 
 
-#include "servers/display/display_server.hh"
 
 @implementation GodotWindowDelegate {
 	DisplayServerEnums::WindowID window_id;

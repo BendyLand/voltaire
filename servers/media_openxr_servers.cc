@@ -339,7 +339,6 @@ RID XRVRS::make_vrs_texture(const Size2& p_target_size, const Vector<Vector2>& p
 	return vrs_texture;
 }
 
-#include "servers/display/display_server.hh"
 
 // XRPose
 
@@ -741,8 +740,6 @@ XRTracker::~XRTracker()
 // ---------------------------------------------------------------------------
 
 #if defined(MODULE_MOBILE_VR_ENABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 /**
 	The mobile interface is a native VR interface that can be used on Android and iOS phones.
@@ -1005,7 +1002,6 @@ void uninitialize_mobile_vr_module(ModuleInitializationLevel p_level)
 #endif // defined(MODULE_MOBILE_VR_ENABLED)
 
 #if defined(MODULE_WEBXR_ENABLED)
-#include "servers/display/display_server.hh"
 
 #ifdef WEB_ENABLED
 
@@ -1541,10 +1537,7 @@ void uninitialize_webxr_module(ModuleInitializationLevel p_level)
 #include "core/version_generated.gen.h"
 #ifdef MODULE_OPENXR_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include <openxr/openxr.h>
-#include "servers/display/display_server.hh"
 // A note on multithreading and thread safety in OpenXR.
 //
 // Most entry points will be called from the main thread in Godot
@@ -1568,7 +1561,6 @@ void uninitialize_webxr_module(ModuleInitializationLevel p_level)
 // As some data is setup before we start rendering, and cleaned up
 // after we've stopped, that is accessed directly from both threads.
 
-#include "servers/display/display_server.hh"
 
 // declare some default strings
 #define INTERACTION_PROFILE_NONE "/interaction_profiles/none"
@@ -1623,8 +1615,6 @@ struct XRInterface::OpenXRData
 
 #include <openxr/openxr.h>
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef VULKAN_ENABLED
 #define WANT_OPENXR_PLATFORM_INC
@@ -4344,10 +4334,8 @@ void OpenXRUtil::XrMatrix4x4f_CreateProjectionFov(
 #undef Below
 #endif
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.hh"
 
 #ifdef ANDROID_ENABLED
 #define WANT_OPENXR_PLATFORM_INC
@@ -4603,7 +4591,6 @@ static void _openxr_free_interaction_profiles(XRInterface::OpenXRData* p_data)
 	p_data->interaction_profiles.clear();
 }
 
-#include "servers/display/display_server.hh"
 
 ////////////////////////////////////////////////////////////////////////////
 // OpenXRAction
@@ -5942,11 +5929,7 @@ Ref<OpenXRActionSet> OpenXRActionMap::find_action_set(String const&) const
 	return Ref<OpenXRActionSet>();
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 ////////////////////////////////////////////////////////////////////////////
 // OpenXRExtensions
@@ -6413,9 +6396,7 @@ bool OpenXRInteractionProfileExtension::is_available(int p_subindex) const
 }
 
 #if defined(VULKAN_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 void OpenXRVulkanExtension::initialize()
 {

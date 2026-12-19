@@ -55,11 +55,7 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Control
@@ -2260,11 +2256,6 @@ void Control::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Button
@@ -4327,13 +4318,6 @@ bool ReferenceRect::get_editor_only() const { return editor_only; }
 
 #include <cmath>
 #include <thirdparty/misc/r128.h>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // NumericRange
@@ -5264,14 +5248,6 @@ void VirtualJoystick::set_visibility_mode(VisibilityMode p_mode) { visibility = 
 VirtualJoystick::VisibilityMode VirtualJoystick::get_visibility_mode() const { return visibility; }
 
 #include <climits>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // TreeItem

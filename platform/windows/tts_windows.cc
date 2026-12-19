@@ -32,12 +32,6 @@
 
 #include "servers/display/display_server.hh"
 #include "platform/android_win_web_drivers.hh"
-#include "main/main_runtime.hh"
-
-
-#ifdef WINRT_ENABLED
-#include "servers/display/display_server.hh"
-#endif
 
 bool TTS_Windows::is_speaking()
 {
@@ -130,7 +124,6 @@ void TTS_Windows::finalize()
 // SAPI & WinRT TTS Drivers
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 #include "core/typedefs.hh"
 
 #ifdef WINRT_ENABLED

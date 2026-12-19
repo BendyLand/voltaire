@@ -35,6 +35,7 @@
 
 #include "scene/main/scene_tree.hh"
 #include "main/main_runtime.hh"
+#include "main/gameplay_runtime.hh"
 
 
 #ifdef TOOLS_ENABLED
@@ -996,7 +997,263 @@ struct ResourceImporterTexture
 
 class Animation;
 class Node;
+class XMLParser;
 
-#endif // TOOLS_ENABLED
+namespace DocTools
+{
+	Error erase_classes(const String& p_dir);
+	Error load_classes(const String& p_dir);
+	Error save_classes(const String& p_default_path, const HashMap<String, String>& p_class_path,
+		bool p_use_relative_schema = true);
+	Error _load(Ref<XMLParser> parser);
+	Error load_compressed(
+		const uint8_t* p_data, int64_t p_compressed_size, int64_t p_uncompressed_size);
+	Error load_xml(const uint8_t* p_data, int64_t p_size);
+} // namespace DocTools
+
+namespace DisplayScale
+{
+	bool is_modal_open();
+	void set_modal_open(bool p_open);
+	bool handle_shortcut_key(const InputEvent& p_event, String* r_feedback = nullptr);
+	bool handle_modal_input(const InputEvent& p_event, Point2 p_logical_mouse, Size2 p_logical_win,
+		bool& r_scales_changed);
+	void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win);
+} // namespace DisplayScale
+
+struct UIContext
+{
+	RID viewport_rid;
+	RID canvas_rid;
+	RID canvas_item_rid;
+	Size2i window_size;
+	Point2 mouse_pos;
+	Ref<Font> font;
+	Input::EventDispatchFunc prev_dispatch_fn = nullptr;
+	bool owns_viewport = false;
+	bool needs_redraw = true;
+};
+
+inline UIContext make_ui_context() { return UIContext{}; }
+void ui_ctx_initialize(UIContext& r_ui, RID p_viewport_rid, Size2i p_size, Size2i p_default_size,
+	Input::EventDispatchFunc p_handler);
+void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler);
+void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler);
+bool ui_ctx_sync_window_size(UIContext& r_ui);
+RID ui_ctx_begin_draw(const UIContext& p_ui);
+Size2 ui_ctx_logical_size(const UIContext& p_ui);
+InputEvent ui_ctx_scale_event(const InputEvent& p_event);
+
+struct UIButton
+{
+	String label;
+	Rect2 rect;
+	void (*on_click)() = nullptr;
+	bool (*is_enabled)() = nullptr;
+	bool hovered = false;
+	bool pressed = false;
+	bool primary = false;
+	bool active_tab = false;
+};
+using UIButtonGroup = LocalVector<UIButton>;
+
+void ui_buttons_clear_rects(UIButtonGroup& r_group);
+void ui_buttons_add(UIButtonGroup& r_group, const String& p_label, void (*p_on_click)(),
+	bool (*p_is_enabled)() = nullptr, bool p_primary = false, bool p_active_tab = false);
+bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse);
+bool ui_buttons_any_enabled_hovered(const UIButtonGroup& p_group);
+bool ui_buttons_hit_disabled(const UIButtonGroup& p_group, Point2 p_mouse);
+bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse);
+void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))();
+
+struct UITextField
+{
+	Rect2 rect;
+	String text;
+	String placeholder;
+	int caret = 0;
+	int anchor = 0;
+	float scroll_x = 0.0f;
+	bool mouse_selecting = false;
+	bool hovered = false;
+};
+
+inline bool ui_tf_has_point(const UITextField& p_tf, Point2 p_point) { return p_tf.rect.has_point(p_point); }
+inline void ui_tf_select_all(UITextField& r_tf)
+{
+	r_tf.anchor = 0;
+	r_tf.caret = r_tf.text.length();
+}
+inline void ui_tf_set_text(UITextField& r_tf, const String& p_text, bool p_select_all = false)
+{
+	r_tf.text = p_text;
+	r_tf.caret = p_text.length();
+	r_tf.anchor = p_select_all ? 0 : r_tf.caret;
+	r_tf.scroll_x = 0.0f;
+}
+int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x);
+bool ui_tf_handle_mouse_button(UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_mouse_motion(UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char = 0);
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f);
+
+struct UIScrollView
+{
+	Rect2 bounds;
+	float offset = 0.0f;
+	float max_scroll = 0.0f;
+};
+void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h);
+bool ui_scroll_handle_wheel(UIScrollView& r_scroll, MouseButton p_btn, float p_step);
+void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, float p_top_y,
+	float p_view_h, float p_content_h, const Color& p_accent = Color(0.0f, 0.75f, 0.95f, 1.0f));
+
+struct UISplitLayout
+{
+	Rect2 primary_rect;
+	Rect2 sidebar_rect;
+	bool show_sidebar = false;
+	Rect2 left_rect;
+	Rect2 center_rect;
+	Rect2 right_rect;
+	Rect2 bottom_rect;
+	bool show_left = false;
+	bool show_right = false;
+	bool show_bottom = false;
+};
+void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
+	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap);
+void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap);
+
+namespace UIDraw
+{
+	float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size);
+	void draw_bordered_rect(RID p_ci, const Rect2& p_rect, const Color& p_fill,
+		const Color& p_border, float p_border_w = 1.0f);
+	void draw_header_banner(RID p_ci, const Rect2& p_rect, const Color& p_bg,
+		const Color& p_accent, float p_strip_w = 4.0f);
+	void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect,
+		const String& p_title, const Color& p_dock_bg, const Color& p_hdr_bg,
+		const Color& p_title_col, float p_hdr_h = 30.0f, float p_right_reserve = 12.0f);
+	void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13);
+	bool clip_segment(const Rect2& p_bounds, Point2& r_a, Point2& r_b);
+	void draw_clipped_line(RID p_ci, const Rect2& p_clip, Point2 p_a, Point2 p_b,
+		const Color& p_col, float p_width = 1.0f);
+	bool read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
+	String read_project_name(const String& p_dir);
+} // namespace UIDraw
+
+namespace ProjectManager
+{
+	inline constexpr int DEFAULT_WINDOW_WIDTH = 1152;
+	inline constexpr int DEFAULT_WINDOW_HEIGHT = 648;
+	bool is_initialized();
+	void initialize(RID p_viewport_rid, Size2i p_size);
+	void poll();
+	void finalize();
+} // namespace ProjectManager
+
+namespace EditorUI
+{
+	struct FileEntry
+	{
+		String name;
+		String path;
+		bool is_dir = false;
+		Rect2 rect;
+		bool hovered = false;
+	};
+
+	bool is_initialized();
+	bool is_playing_live();
+	void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
+		const String& p_project_name, bool p_start_playing = false);
+	void poll(double p_delta = 0.016);
+	void stop_play();
+	void finalize();
+	void add_log(const String& p_msg);
+
+	void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
+		bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
+		const Vector<String>& p_new_lines);
+	void editor_script_set_caret(
+		const Vector<String>& p_lines, int& r_caret_line, int p_line, int p_col);
+	bool editor_script_is_dragging();
+	bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, float p_line_h,
+		Vector<String>& r_lines, int& r_scroll_line, int& r_caret_line, bool& r_dirty);
+	void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		float p_gutter_w, float p_line_h, const String& p_open_file_name,
+		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
+		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_create_lua_prototype_script(const String& p_project_path,
+		const String& p_project_name, bool p_use_3d, String& r_created_path, bool& r_is_entry_script);
+	bool editor_find_node_in_project_sources(const String& p_project_path,
+		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
+		String& r_best_file, int& r_best_line);
+
+	void editor_fs_reset();
+	void editor_fs_focus_search();
+	String editor_fs_get_current_subdir();
+	void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx);
+	void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
+		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
+		UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
+		int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
+		const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
+		const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
+		const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
+		const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files);
+	int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
+		int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path);
+	void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font);
+	int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
+		LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
+		bool& r_keep_focus, String& r_pick_file_path);
+
+	void editor_img_reset();
+	void editor_img_hide_overlays();
+	bool editor_img_is_image_file(const String& p_path);
+	bool editor_img_is_dirty();
+	String editor_img_get_open_path();
+	String editor_img_get_open_rel_name();
+	void editor_img_ensure_default_canvas(const String& p_project_path);
+	bool editor_img_open_file(const String& p_path, const String& p_project_path, String& r_log_msg);
+	bool editor_img_create_new(const String& p_project_path, const String& p_subdir, int p_w, int p_h,
+		String& r_created_path, String& r_log_msg);
+	bool editor_img_save(const String& p_project_path, const String& p_subdir, String& r_saved_path,
+		bool& r_created_new_file, String& r_log_msg);
+	void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, float p_ui_sc, float p_dock_sc,
+		bool p_can_assign_2d_entity);
+	bool editor_img_handle_mouse_button(const InputEvent& p_event, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_handle_mouse_motion(const InputEvent& p_event, Vector2 p_delta, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock);
+	bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_is_name_focused();
+	void editor_img_unfocus_name();
+} // namespace EditorUI
+
+#elif !defined(TOOLS_ENABLED)
+namespace ProjectManager
+{
+	inline bool is_initialized() { return false; }
+	inline void initialize(RID, Size2i) {}
+	inline void poll() {}
+	inline void finalize() {}
+} // namespace ProjectManager
+#endif // defined(TOOLS_ENABLED) && !defined(VOLTAIRE_GAME_MODULE)
 
 #endif // MAIN_EDITOR_SYSTEM_HH

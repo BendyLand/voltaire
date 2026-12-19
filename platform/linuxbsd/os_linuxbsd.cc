@@ -50,7 +50,6 @@
 #endif
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(VULKAN_ENABLED)
@@ -62,7 +61,6 @@
 #endif
 #endif
 #if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #include <cstdio>
@@ -2285,12 +2283,11 @@ void OS_LinuxBSD::run()
 		return;
 	}
 
-	extern bool s_quit_requested;
-	while (!s_quit_requested) {
+	while (!OS::is_quit_requested()) {
 		if (DisplayServer::is_initialized()) {
 			DisplayServer::process_events();
 		}
-		if (s_quit_requested || Main::iteration()) {
+		if (OS::is_quit_requested() || Main::iteration()) {
 			break;
 		}
 	}
@@ -2719,7 +2716,6 @@ void CrashHandler::initialize() {}
 #ifdef DBUS_ENABLED
 
 #ifdef SOWRAP_ENABLED
-#include "servers/display/display_server.hh"
 #else
 #include <dbus/dbus.h>
 #endif
@@ -3313,7 +3309,6 @@ void FreeDesktopPortalDesktop::_thread_monitor(void* p_userdata) {}
 #ifdef DBUS_ENABLED
 
 #ifdef SOWRAP_ENABLED
-#include "servers/display/display_server.hh"
 #else
 #include <dbus/dbus.h>
 #endif
@@ -3735,7 +3730,6 @@ void TTS_Linux::speech_init_thread_func(void* p_userdata) {}
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
-#include "servers/display/display_server.hh"
 
 #if defined(ASAN_ENABLED)
 #include <sys/resource.h>
@@ -3844,9 +3838,7 @@ int main(int argc, char* argv[])
 #endif // !defined(LIBGODOT_ENABLED)
 
 #if defined(LIBGODOT_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 static OS_LinuxBSD *os = nullptr;
 
@@ -4039,7 +4031,6 @@ Error OS::get_dynamic_library_symbol_handle(
 #ifdef EGL_ENABLED
 
 #ifdef GLAD_ENABLED
-#include "servers/display/display_server.hh"
 #else
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -4086,10 +4077,8 @@ int detect_egl(EGLenum p_platform_enum);
 #ifdef EGL_ENABLED
 
 #include "core/io/ip.hh"
-#include "core/string/ustring.hh"
 
 #ifdef GLAD_ENABLED
-#include "servers/display/display_server.hh"
 #else
 #include <GL/glcorearb.h>
 #endif
@@ -4800,7 +4789,6 @@ KeyLocation KeyMappingXKB::get_location(unsigned int p_code) {
 #if defined(X11_ENABLED) && defined(GLES3_ENABLED)
 
 #include <thirdparty/glad/glad/glx.h>
-#include "servers/display/display_server.hh"
 
 #ifdef SOWRAP_ENABLED
 
@@ -5118,8 +5106,7 @@ void GLManager_X11::swap_buffers()
 	XEvent close_ev;
 	if (XCheckIfEvent(_x_windisp_display, &close_ev, _glx_close_event_predicate,
 			reinterpret_cast<XPointer>(const_cast<uintptr_t*>(close_args)))) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 		return; // Do NOT call glXSwapBuffers on a closing/destroyed window!
 	}
 
@@ -5233,7 +5220,6 @@ GLManager_X11::~GLManager_X11() { release_current(); }
 
 #define glXCreateContextAttribsARB glad_glXCreateContextAttribsARB
 
-#include "servers/display/display_server.hh"
 #include <thirdparty/glad/glad/glx.h>
 #include "core/io/ip.hh"
 #include "core/io/ip.hh"

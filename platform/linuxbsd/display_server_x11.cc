@@ -51,25 +51,20 @@
 #ifdef VULKAN_ENABLED
 #endif
 
-#include "servers/display/display_server.hh"
 #endif
 
 #ifdef GLES3_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 #ifdef DBUS_ENABLED
-#include "servers/display/display_server.hh"
 
 #ifdef SOWRAP_ENABLED
-#include "servers/display/display_server.hh"
 #else
 #include <dbus/dbus.h>
 #endif
 #endif
 
 #ifdef SPEECHD_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 #include <dlfcn.h> // dlopen
@@ -6389,8 +6384,7 @@ void DisplayServerX11::_send_window_event(
 	const WindowData& wd, DisplayServerEnums::WindowEvent p_event)
 {
 	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 	}
 }
 
@@ -6575,16 +6569,14 @@ void DisplayServerX11::process_events()
 			if (s_atom_wm_protocols != None && s_atom_wm_delete != None &&
 				ev.xclient.message_type == s_atom_wm_protocols &&
 				(Atom)ev.xclient.data.l[0] == s_atom_wm_delete) {
-				extern bool s_quit_requested;
-				s_quit_requested = true;
+				OS::request_quit();
 				return;
 			}
 		} break;
 		case DestroyNotify: {
 			if (windows.has(DisplayServerEnums::MAIN_WINDOW_ID) &&
 				ev.xdestroywindow.window == windows[DisplayServerEnums::MAIN_WINDOW_ID].x11_window) {
-				extern bool s_quit_requested;
-				s_quit_requested = true;
+				OS::request_quit();
 				return;
 			}
 		} break;

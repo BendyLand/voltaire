@@ -1114,8 +1114,7 @@ void OS_MacOS::start_main() {
 							}
 #endif
 
-							extern bool s_quit_requested;
-							if (s_quit_requested || Main::iteration() || sig_received) {
+							if (OS::is_quit_requested() || Main::iteration() || sig_received) {
 								terminate();
 							}
 						} @catch (NSException *exception) {
@@ -1194,15 +1193,14 @@ void OS_MacOS::_run_headless() {
 			MainLoop::initialize();
 		}
 
-		extern bool s_quit_requested;
-		while (!s_quit_requested) {
+		while (!OS::is_quit_requested()) {
 			@autoreleasepool {
 				@try {
 					if (Input::is_initialized()) {
 						Input::flush_buffered_events();
 					}
 
-					if (s_quit_requested || Main::iteration()) {
+					if (OS::is_quit_requested() || Main::iteration()) {
 						break;
 					}
 
@@ -1256,8 +1254,7 @@ void OS_MacOS::_run_embedded() {
 			MainLoop::initialize();
 		}
 
-		extern bool s_quit_requested;
-		while (!s_quit_requested) {
+		while (!OS::is_quit_requested()) {
 			@autoreleasepool {
 				@try {
 					ds->process_events();
@@ -1267,7 +1264,7 @@ void OS_MacOS::_run_embedded() {
 						joypad_sdl->process_events();
 					}
 #endif
-					if (s_quit_requested || Main::iteration()) {
+					if (OS::is_quit_requested() || Main::iteration()) {
 						break;
 					}
 
@@ -1416,11 +1413,8 @@ void MIDIDriverCoreMidi::close() {
 
 #import "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
-#include "servers/display/display_server.hh"
 
 #include <unistd.h>
 
@@ -1661,7 +1655,6 @@ void CrashHandler::initialize() {
 
 #if defined(UNIX_ENABLED)
 
-#include "core/os/os.hh"
 
 #import <AppKit/NSWorkspace.h>
 #import <Foundation/Foundation.h>
@@ -2244,7 +2237,6 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 #import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 @implementation TTS_MacOS
 
@@ -2385,13 +2377,6 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 #import "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
-#include "core/io/file_access.hh"
-#include "core/io/net_socket.hh"
-#include "servers/display/display_server.hh"
-#include "core/os/os.hh"
-#include "core/io/net_socket.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
 #import "servers/display/display_server.hh"
@@ -2403,15 +2388,12 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 #if defined(GLES3_ENABLED)
 #if defined(ANGLE_ENABLED)
-#include "servers/display/display_server.hh"
 #import <EGL/eglext_angle.h>
 #endif
-#include "servers/display/display_server.hh"
 
 #endif
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
 
 #if defined(VULKAN_ENABLED)
 #import "servers/display/display_server.hh"
@@ -2442,7 +2424,6 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 // KeyMappingMacOS
 // ---------------------------------------------------------------------------
 
-#include "core/string/ustring.hh"
 #include "core/io/ip.hh"
 
 HashSet<unsigned int> numpad_keys;
@@ -2945,7 +2926,6 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 // NativeMenuMacOS
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 void NativeMenuMacOS::_register_system_menus(NSMenu *p_main_menu, NSMenu *p_application_menu, NSMenu *p_window_menu, NSMenu *p_help_menu, NSMenu *p_dock_menu) {
 	{
@@ -4120,7 +4100,6 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
 
-#include "core/os/os.hh"
 
 #include <dlfcn.h>
 
@@ -4683,8 +4662,7 @@ void DisplayServerMacOSEmbedded::send_input_text(const String &p_text, DisplaySe
 void DisplayServerMacOSEmbedded::send_window_event_by_id(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_id) const {
 	(void)p_id;
 	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 	}
 }
 
@@ -5117,7 +5095,6 @@ Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state,
 // EmbeddedDebugger (macOS)
 // ---------------------------------------------------------------------------
 
-#include "core/os/os.hh"
 
 void EmbeddedDebugger::initialize(DisplayServerMacOSEmbedded* p_ds)
 {
@@ -5840,7 +5817,6 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 // ---------------------------------------------------------------------------
 
 #if !defined(LIBGODOT_ENABLED)
-#include "servers/display/display_server.hh"
 
 #if defined(ASAN_ENABLED)
 #include <sys/resource.h>
@@ -5943,9 +5919,7 @@ __attribute__((visibility("default"))) int main(int argc, char **argv) {
 	return exit_code;
 }
 #else
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 static OS_MacOS *os = nullptr;
 

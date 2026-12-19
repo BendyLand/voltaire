@@ -55,9 +55,6 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Window
@@ -2250,14 +2247,10 @@ Viewport::HideReason Viewport::get_hide_reason() const
 	return HIDE_REASON_NONE;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const Ref<Font> &bold_font, const Ref<Font> &bold_italics_font, const Ref<Font> &italics_font, Ref<Texture2D> &default_icon, Ref<StyleBox> &default_style, float p_scale);
 void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPositioning p_font_subpixel = TextServer::SUBPIXEL_POSITIONING_AUTO, TextServer::Hinting p_font_hinting = TextServer::HINTING_LIGHT, TextServer::FontAntialiasing p_font_antialiased = TextServer::FONT_ANTIALIASING_GRAY, bool p_font_msdf = false, bool p_font_generate_mipmaps = false);
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ThemeDB
@@ -2590,8 +2583,6 @@ Ref<Theme> ThemeContext::get_fallback_theme() const
 
 void ThemeContext::set_themes(Vector<Ref<Theme>>&) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ThemeOwner
@@ -2742,10 +2733,7 @@ void ThemeOwner::set_owner_context(ThemeContext*, bool) {}
 
 void ThemeOwner::propagate_theme_changed(Node*, Node*, bool, bool) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include "main/splash.gen.h"
-#include "servers/display/display_server.hh"
 
 #ifdef BROTLI_ENABLED
 #include "main/splash.gen.h"
@@ -2866,14 +2854,6 @@ void fill_default_theme(Ref<Theme>& r_theme, const Ref<Font>& p_font, const Ref<
 {
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
 #endif
@@ -5009,15 +4989,7 @@ String Viewport::_get_system_menu_root_bind_compat_87452() const
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include <thirdparty/misc/ok_color_shader.h>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef MACOS_ENABLED
 #endif
@@ -6652,15 +6624,7 @@ ScrollBar::ScrollBar(Orientation p_orientation)
 
 ScrollBar::~ScrollBar() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include <cfloat>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ScrollContainer

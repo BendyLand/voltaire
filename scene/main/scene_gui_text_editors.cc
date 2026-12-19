@@ -56,7 +56,6 @@
 #include "scene/main/scene_tree.hh"
 
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RichTextLabel
@@ -2497,9 +2496,6 @@ void RichTextLabel::_push_font_bind_compat_79053(const Ref<Font>& p_font, int p_
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // TextEdit::Text

@@ -3007,8 +3007,6 @@ void RendererRD::Fog::volumetric_fog_update(
 // ---------------------------------------------------------------------------
 
 #include <thirdparty/misc/cubemap_coeffs.h>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 using namespace RendererRD;
 
@@ -4148,7 +4146,6 @@ VRS::VRS()
 	shader_version = shader.version_create();
 }
 
-#include "servers/display/display_server.hh"
 
 using namespace RendererRD;
 
@@ -4605,14 +4602,12 @@ void SSEffects::downsample_depth(
 {
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SpatialUpscaler, MetalFX, FSR2 & TAA
 // ---------------------------------------------------------------------------
 
 #ifdef METAL_ENABLED
-#include "servers/display/display_server.hh"
 
 #include <MetalFX/MetalFX.hpp>
 #endif
@@ -5482,7 +5477,6 @@ void RendererRD::TAA::resolve(RID p_dest_framebuffer, RID p_current_color, RID p
 // RendererSceneRenderRD & ClusterBuilderRD
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh" // IWYU pragma: keep. RENDER_TIMESTAMP macro uses RSG.
 
 void get_vogel_disk(float* r_kernel, int p_sample_count)
 {

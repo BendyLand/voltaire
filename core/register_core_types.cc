@@ -7741,7 +7741,11 @@ Key fix_key_label(char32_t p_char, Key p_key) {
 	return p_key;
 }
 
-bool s_quit_requested = false;
+static bool s_os_quit_requested = false;
+
+void OS::request_quit() { s_os_quit_requested = true; }
+bool OS::is_quit_requested() { return s_os_quit_requested; }
+void OS::clear_quit_request() { s_os_quit_requested = false; }
 
 void MainLoop::reset_backend()
 {
@@ -7752,6 +7756,7 @@ void MainLoop::reset_backend()
 	process = &_default_process;
 	finalize = &_default_finalize;
 	notification = &_default_notification;
+	quit = &_default_quit;
 	destroy = &_default_destroy;
 	_active = false;
 }

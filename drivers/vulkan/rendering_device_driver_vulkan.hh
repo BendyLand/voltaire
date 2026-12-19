@@ -710,8 +710,6 @@ using VKC = RenderingContextDriverVulkan;
 
 #if defined(SWAPPY_FRAME_PACING_ENABLED)
 #include <thirdparty/swappy-frame-pacing/swappyVk.h>
-#include "servers/display/display_server.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
 #endif
 
 #define ARRAY_SIZE(a) std_size(a)

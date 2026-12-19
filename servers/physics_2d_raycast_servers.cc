@@ -56,7 +56,6 @@
 
 #ifndef PHYSICS_2D_DISABLED
 
-#include "servers/display/display_server.hh"
 
 #define FLUSH_QUERY_CHECK(m_object)                                                                \
 	ERR_FAIL_COND_MSG(m_object->get_space() && flushing_queries,                                   \
@@ -1380,9 +1379,6 @@ void GodotPhysicsServer2D::flush_queries()
 	flushing_queries = false;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void uninitialize_godot_physics_2d_module(ModuleInitializationLevel p_level)
 {
@@ -1393,9 +1389,7 @@ void uninitialize_godot_physics_2d_module(ModuleInitializationLevel p_level)
 
 void initialize_godot_physics_2d_module(ModuleInitializationLevel p_level) {}
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // GodotBroadPhase2D
 
@@ -3214,8 +3208,6 @@ void PhysicsDirectBodyState2D::integrate_forces()
 	set_angular_velocity(av);
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // GodotShape2D, GodotCollisionSolver2D & GodotConstraint2D

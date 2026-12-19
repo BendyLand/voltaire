@@ -1,0 +1,74 @@
+/**************************************************************************/
+/*  gameplay_runtime.hh                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                            VOLTAIRE ENGINE                             */
+/*                https://github.com/BendyLand/Voltaire                   */
+/**************************************************************************/
+/* Copyright (c) 2026-present Bland Logic LLC.                            */
+/**************************************************************************/
+
+#pragma once
+#ifndef MAIN_GAMEPLAY_RUNTIME_HH
+#define MAIN_GAMEPLAY_RUNTIME_HH
+
+#include "core/voltaire_c.h"
+#include "scene/main/scene_tree.hh"
+#include "main/main_runtime.hh"
+
+namespace VoltaireCApi
+{
+	uint64_t register_node(Node* p_node);
+	Node* resolve_node(uint64_t p_handle);
+	void on_node_destroyed(Node* p_node);
+	void reset_session();
+} // namespace VoltaireCApi
+
+namespace GameModule
+{
+	using InitFunc = void (*)(Window* p_root);
+	using TickFunc = void (*)(double p_delta);
+	using ShutdownFunc = void (*)();
+
+	bool load(const String& p_library_path);
+	bool try_autoload_for_project(const String& p_project_dir, const String& p_explicit_lib = String());
+	bool is_loaded();
+	void initialize_root(Window* p_root);
+	void frame_tick(double p_delta);
+	void physics_tick(double p_delta);
+	void unload();
+
+	String detect_engine_root();
+	uint64_t file_mtime_ns(const String& p_path);
+	bool host_supports_cpp_builds();
+	const char* primary_game_module_relpath();
+	const char* primary_build_script_name();
+	bool build_project(const String& p_project_dir, const String& p_project_name = String());
+} // namespace GameModule
+
+namespace LuaScripting
+{
+	using LogCallback = void (*)(const String&);
+
+	void set_log_callback(LogCallback p_cb);
+	bool is_available();
+	String get_loaded_library_name();
+
+	bool project_has_entry_script(const String& p_project_dir, String* r_script_path = nullptr);
+	bool start_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
+	bool reload_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
+	void process_tick(double p_delta);
+	void physics_tick(double p_delta);
+	void stop_all();
+
+	bool is_lua_node_script(const String& p_script_path, const String& p_script_source);
+	void notify_node(Node* p_node, int p_what, double p_delta = 0.0);
+	void on_node_destroyed(Node* p_node);
+} // namespace LuaScripting
+
+namespace GameplayRuntime
+{
+	void install_scene_hooks();
+} // namespace GameplayRuntime
+
+#endif // MAIN_GAMEPLAY_RUNTIME_HH

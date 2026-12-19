@@ -4567,7 +4567,6 @@ EQ::~EQ() {
 #undef PUSH_BANDS
 #endif
 
-#include "servers/display/display_server.hh"
 
 const float Reverb::comb_tunings[MAX_COMBS] = {
 	//freeverb comb tunings
@@ -6332,7 +6331,6 @@ void AudioStreamPlayback::stop_stream(PolyphonicID p_stream_id)
 #define DR_MP3_NO_STDIO
 
 #include <thirdparty/dr_libs/dr_bridge.h>
-#include "servers/display/display_server.hh"
 #include <thirdparty/dr_libs/dr_mp3.h>
 
 void initialize_mp3_module(ModuleInitializationLevel p_level)
@@ -6444,7 +6442,6 @@ public:
 	OggPacketSequencePlayback();
 	~OggPacketSequencePlayback();
 };
-#include "servers/display/display_server.hh"
 
 void OggPacketSequence::push_page(int64_t p_granule_pos, const Vector<PackedByteArray>& p_data)
 {
@@ -6642,7 +6639,6 @@ void uninitialize_ogg_module(ModuleInitializationLevel p_level)
 
 #if defined(MODULE_VORBIS_ENABLED)
 #include <ogg/ogg.h>
-#include "servers/display/display_server.hh"
 #include <vorbis/codec.h>
 
 /**
@@ -7435,7 +7431,6 @@ void uninitialize_vorbis_module(ModuleInitializationLevel p_level) {}
 #include <theora/theoraenc.h>
 #include <vorbis/codec.h>
 #include <vorbis/vorbisenc.h>
-#include "servers/display/display_server.hh"
 
 struct MovieWriter::OGVState
 {
@@ -7478,10 +7473,7 @@ struct MovieWriter::OGVState
 };
 #endif // TOOLS_ENABLED
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #include <theora/theoradec.h>
 #include <thirdparty/misc/yuv2rgb.h>

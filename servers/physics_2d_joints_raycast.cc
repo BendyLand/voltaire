@@ -1659,7 +1659,6 @@ bool GodotCollisionSolver2D::solve(const GodotShape2D *p_shape_A, const Transfor
 	}
 }
 
-#include "servers/display/display_server.hh"
 
 // GodotBodyPair2D
 
@@ -2856,7 +2855,6 @@ GodotConstraint2D::GodotConstraint2D(const Vector2 &p_anchor_a, const Vector2 &p
 #include "core/version_generated.gen.h"
 
 #ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 void PhysicsServer2D::initialize(bool p_using_threads)
@@ -3714,7 +3712,6 @@ int PhysicsServer2D::get_process_info(PS2DE::ProcessInfo p_info) { return 0; }
 
 #endif // MODULE_GODOT_PHYSICS_2D_ENABLED
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -3790,7 +3787,6 @@ PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state() { return 
 
 #endif // !MODULE_GODOT_PHYSICS_2D_ENABLED
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -3847,7 +3843,6 @@ bool PhysicsDirectSpaceState2D::rest_info(
 // ---------------------------------------------------------------------------
 
 #if defined(MODULE_RAYCAST_ENABLED)
-#include "servers/display/display_server.hh"
 #include <embree4/rtcore.h>
 
 #ifdef __SSE2__
@@ -4805,9 +4800,7 @@ void uninitialize_raycast_module(ModuleInitializationLevel p_level)
 
 #ifndef PHYSICS_3D_DISABLED
 #if defined(MODULE_VHACD_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 #include <thirdparty/vhacd/public/VHACD.h>
 

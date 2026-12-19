@@ -1773,7 +1773,6 @@ void uninitialize_interactive_music_module(ModuleInitializationLevel p_level) {}
 			const uint32_t color_table_size,
 			const bmp_header_s &p_header);
 
-#include "servers/display/display_server.hh"
 
 static uint8_t get_mask_width(uint16_t mask) {
 	// Returns number of ones in the binary value of the parameter: mask.
@@ -2091,7 +2090,6 @@ void uninitialize_bmp_module(ModuleInitializationLevel p_level) {
 #endif // defined(MODULE_BMP_ENABLED)
 
 #if defined(MODULE_DDS_ENABLED)
-#include "servers/display/display_server.hh"
 
 #define PF_FOURCC(m_s) ((uint32_t)(((m_s)[3] << 24U) | ((m_s)[2] << 16U) | ((m_s)[1] << 8U) | ((m_s)[0])))
 
@@ -3618,7 +3616,6 @@ void uninitialize_dds_module(ModuleInitializationLevel p_level)
 
 #if defined(MODULE_HDR_ENABLED)
 
-#include "servers/display/display_server.hh"
 
 static Error _hdr_load_image(Ref<Image> p_image, Ref<FileAccess> f, uint32_t p_flags, float p_scale) {
 	String header = f->get_token();
@@ -3766,9 +3763,7 @@ void uninitialize_hdr_module(ModuleInitializationLevel p_level) {
 
 #if defined(MODULE_JPG_ENABLED)
 #include <turbojpeg.h>
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 Error jpeg_turbo_load_image_from_buffer(Image* p_image, const uint8_t* p_buffer, int p_buffer_len)
 {
@@ -4137,9 +4132,7 @@ void uninitialize_jpg_module(ModuleInitializationLevel p_level) {
 #endif
 #endif
 #include <ktx.h>
-#include "servers/display/display_server.hh"
 #include <vk_format.h>
-#include "servers/display/display_server.hh"
 
 KTX_error_code ktx_read(ktxStream* stream, void* dst, const ktx_size_t count)
 {
@@ -4812,7 +4805,6 @@ void uninitialize_ktx_module(ModuleInitializationLevel p_level)
 	static Error _tga_decode_rle(const uint8_t *p_compressed_buffer, size_t p_pixel_size, uint8_t *p_uncompressed_buffer, size_t p_output_size, size_t p_input_size);
 	static Error _tga_convert_to_image(Ref<Image> p_image, const uint8_t *p_buffer, const tga_header_s &p_header, const uint8_t *p_palette, const bool p_is_monochrome, size_t p_input_size);
 
-#include "servers/display/display_server.hh"
 
 static Error _tga_decode_rle(const uint8_t *p_compressed_buffer, size_t p_pixel_size, uint8_t *p_uncompressed_buffer, size_t p_output_size, size_t p_input_size) {
 	Error error;
@@ -5180,7 +5172,6 @@ void uninitialize_tga_module(ModuleInitializationLevel p_level) {
 Error save_exr(const String &p_path, const Ref<Image> &p_img, bool p_grayscale, bool p_color_image, float p_max_value);
 Vector<uint8_t> save_exr_buffer(const Ref<Image> &p_img, bool p_grayscale, bool p_color_image, float p_max_value);
 
-#include "servers/display/display_server.hh"
 #include <cstdlib>
 
 #include <zlib.h>
@@ -5767,7 +5758,6 @@ void uninitialize_tinyexr_module(ModuleInitializationLevel p_level) {
 
 #if defined(MODULE_WEBP_ENABLED)
 #include <webp/decode.h>
-#include "servers/display/display_server.hh"
 #include <webp/encode.h>
 
 namespace WebPCommon {
@@ -5967,7 +5957,6 @@ void _compress_astc(Image *r_img, Image::UsedChannels p_channels, Image::Compres
 
 void _decompress_astc(Image *r_img);
 
-#include "servers/display/display_server.hh"
 
 #include <astcenc.h>
 
@@ -6274,7 +6263,6 @@ void uninitialize_astcenc_module(ModuleInitializationLevel p_level) {
 #endif // defined(MODULE_ASTCENC_ENABLED)
 
 #if defined(MODULE_BASIS_UNIVERSAL_ENABLED)
-#include "servers/display/display_server.hh"
 
 enum BasisDecompressFormat
 {
@@ -6297,7 +6285,6 @@ void basis_universal_init();
 Ref<Image> basis_universal_unpacker_ptr(const uint8_t* p_data, int p_size);
 Ref<Image> basis_universal_unpacker(const Vector<uint8_t>& p_buffer);
 
-#include "servers/display/display_server.hh"
 
 VLTR_GCC_WARNING_PUSH
 VLTR_GCC_WARNING_IGNORE("-Wenum-conversion")
@@ -6646,7 +6633,6 @@ enum BCdecFormat {
 
 void image_decompress_bcdec(Image *p_image);
 
-#include "servers/display/display_server.hh"
 
 #define BCDEC_IMPLEMENTATION
 #include <thirdparty/misc/bcdec.h>
@@ -6968,7 +6954,6 @@ enum EtcpakFormat {
 
 void _decompress_etc(Image *p_image);
 
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
 
@@ -7481,8 +7466,6 @@ void uninitialize_etcpak_module(ModuleInitializationLevel p_level) {
 
 #if defined(MODULE_NOISE_ENABLED)
 #include <cfloat> // FLT_MAX
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 _FastNoiseLite::FractalType FastNoiseLite::_convert_domain_warp_fractal_type_enum(
 	DomainWarpFractalType p_domain_warp_fractal_type)

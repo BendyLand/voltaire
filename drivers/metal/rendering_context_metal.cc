@@ -76,8 +76,6 @@ typedef uint64_t MTLGPUAddress;
 // ---------------------------------------------------------------------------
 // Metal Pixel Formats
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 
 #if TARGET_OS_IPHONE || TARGET_OS_TV
@@ -1084,13 +1082,7 @@ void PixelFormats::buildDFFormatMaps() {
 // ---------------------------------------------------------------------------
 // RenderingContextDriverMetal
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 #include <objc/message.h>
 #include <os/log.h>
@@ -1559,15 +1551,7 @@ void RenderingContextDriverMetal::surface_destroy(SurfaceID p_surface) {
 // ---------------------------------------------------------------------------
 // RenderingShaderContainerMetal
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
-#include "core/io/file_access.hh"
-#include "core/io/net_socket.hh"
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 #include <thirdparty/spirv-reflect/spirv_reflect.h>
 
@@ -2396,13 +2380,7 @@ MinOsVersion::MinOsVersion(const String &p_version) {
 #ifdef UNKNOWN
 #undef UNKNOWN
 #endif
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
-#include "core/os/os.hh"
-#include "core/string/ustring.hh"
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 namespace MTL3 {
 
@@ -2730,8 +2708,6 @@ RDD::CommandBufferID RenderingDeviceDriverMetal::command_buffer_create(CommandPo
 // ---------------------------------------------------------------------------
 // Metal 3 Command Buffer & Objects
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 
 #include <algorithm>

@@ -34,20 +34,14 @@
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // _3D_DISABLED
 
 #ifndef PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_2D_DISABLED
 
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 // ---------------------------------------------------------------------------
@@ -1326,6 +1320,24 @@ bool SceneTree::is_editor_preview()
 	return s_scene_tree_editor_preview;
 }
 
+static void (*s_clear_runtime_hook)() = nullptr;
+static Node::DestroyObserverFunc s_node_destroy_observer = nullptr;
+static Node::ExternalScriptCheckFunc s_node_ext_script_check = nullptr;
+static Node::ExternalScriptNotifyFunc s_node_ext_script_notify = nullptr;
+
+void SceneTree::set_clear_runtime_hook(void (*p_hook)())
+{
+	s_clear_runtime_hook = p_hook;
+}
+
+void Node::set_runtime_script_hooks(DestroyObserverFunc p_on_destroy,
+	ExternalScriptCheckFunc p_is_external_script, ExternalScriptNotifyFunc p_on_script_notify)
+{
+	s_node_destroy_observer = p_on_destroy;
+	s_node_ext_script_check = p_is_external_script;
+	s_node_ext_script_notify = p_on_script_notify;
+}
+
 bool SceneTree::physics_process(double p_time)
 {
 	if (!data) {
@@ -1334,9 +1346,6 @@ bool SceneTree::physics_process(double p_time)
 	data->physics_process_time = p_time;
 	flush_transform_notifications();
 	if (!s_scene_tree_editor_preview) {
-		GameModule::physics_tick(p_time);
-		LuaScripting::physics_tick(p_time);
-		flush_transform_notifications();
 		_process(true);
 		_flush_ugc();
 		process_timers(p_time, true);
@@ -1348,17 +1357,24 @@ bool SceneTree::physics_process(double p_time)
 	return data->_quit;
 }
 
-bool SceneTree::process(double p_time)
+void SceneTree::begin_process_frame(double p_time)
 {
 	if (!data) {
-		return true;
+		return;
 	}
 	data->process_time = p_time;
 	flush_transform_notifications();
 	if (!s_scene_tree_editor_preview) {
 		_process(false);
-		GameModule::frame_tick(p_time);
-		LuaScripting::process_tick(p_time);
+	}
+}
+
+bool SceneTree::end_process_frame(double p_time)
+{
+	if (!data) {
+		return true;
+	}
+	if (!s_scene_tree_editor_preview) {
 		_flush_ugc();
 		process_timers(p_time, false);
 		process_tweens(p_time, false);
@@ -1369,6 +1385,15 @@ bool SceneTree::process(double p_time)
 	_call_idle_callbacks();
 	data->current_frame++;
 	return data->_quit;
+}
+
+bool SceneTree::process(double p_time)
+{
+	if (!data) {
+		return true;
+	}
+	begin_process_frame(p_time);
+	return end_process_frame(p_time);
 }
 
 bool SceneTree::is_quit_requested()
@@ -1382,14 +1407,6 @@ void SceneTree::clear_quit_request()
 		data->_quit = false;
 	}
 }
-
-namespace VoltaireCApi
-{
-uint64_t register_node(Node* p_node);
-Node* resolve_node(uint64_t p_handle);
-void on_node_destroyed(Node* p_node);
-void reset_session();
-} // namespace VoltaireCApi
 
 void SceneTree::clear_runtime_children()
 {
@@ -1412,8 +1429,9 @@ void SceneTree::clear_runtime_children()
 	data->root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
 	data->root->set_content_scale_stretch(Window::CONTENT_SCALE_STRETCH_FRACTIONAL);
 	data->root->set_content_scale_factor(1.0f);
-	LuaScripting::stop_all();
-	VoltaireCApi::reset_session();
+	if (s_clear_runtime_hook) {
+		s_clear_runtime_hook();
+	}
 }
 
 static void _draw_vscn_box_item(CanvasItem* p_item)
@@ -1620,8 +1638,6 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 
 #ifndef _3D_DISABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SceneTreeFTI
@@ -2027,7 +2043,6 @@ void SceneTreeFTI::_reset_flags(Node*) {}
 
 #endif // ndef _3D_DISABLED
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -2122,12 +2137,10 @@ int MultiplayerAPI::get_max_delta_packet_size() const { return 0; }
 
 #endif // MODULE_MULTIPLAYER_ENABLED
 
-#include "servers/display/display_server.hh"
 
 #include "core/io/file_access.hh"
 #include "core/os/mutex.hh"
 #include "core/os/memory.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // HTTPRequest
@@ -2277,7 +2290,6 @@ public:
 	HTTPRequest();
 };
 
-#include "servers/display/display_server.hh"
 
 Error HTTPRequest::_request()
 {
@@ -2880,10 +2892,6 @@ void HTTPRequest::_defer_done(int p_status, int p_code, const PackedStringArray&
 
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Node
@@ -4710,8 +4718,9 @@ Size2 Node::get_custom_draw_size() const
 Node::~Node()
 {
 	_node_vscn_extra.erase(this);
-	LuaScripting::on_node_destroyed(this);
-	VoltaireCApi::on_node_destroyed(this);
+	if (s_node_destroy_observer) {
+		s_node_destroy_observer(this);
+	}
 	if (SceneTree::data) {
 		if (data.queued_for_deletion) {
 			SceneTree::data->delete_queue.erase(this);
@@ -5509,16 +5518,16 @@ void Node::_notification(int p_what)
 	} break;
 	case NOTIFICATION_EXIT_TREE: {
 		ERR_FAIL_COND(!data.inside_tree);
-		if (!data.script_source.is_empty() &&
-			LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
-			LuaScripting::notify_node(this, NOTIFICATION_EXIT_TREE, 0.0);
+		if (!data.script_source.is_empty() && s_node_ext_script_check && s_node_ext_script_notify &&
+			s_node_ext_script_check(data.script_path, data.script_source)) {
+			s_node_ext_script_notify(this, NOTIFICATION_EXIT_TREE, 0.0);
 		}
 		_exit_tree();
 	} break;
 	case NOTIFICATION_READY: {
-		if (!data.script_source.is_empty() && is_inside_tree() &&
-			LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
-			LuaScripting::notify_node(this, NOTIFICATION_READY, 0.0);
+		if (!data.script_source.is_empty() && is_inside_tree() && s_node_ext_script_check &&
+			s_node_ext_script_notify && s_node_ext_script_check(data.script_path, data.script_source)) {
+			s_node_ext_script_notify(this, NOTIFICATION_READY, 0.0);
 		}
 	} break;
 	case NOTIFICATION_PROCESS: {
@@ -5528,8 +5537,9 @@ void Node::_notification(int p_what)
 			data.process_callback(this, dt, data.user_data);
 		}
 		if (!data.script_source.is_empty() && is_inside_tree()) {
-			if (LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
-				LuaScripting::notify_node(this, NOTIFICATION_PROCESS, dt);
+			if (s_node_ext_script_check && s_node_ext_script_notify &&
+				s_node_ext_script_check(data.script_path, data.script_source)) {
+				s_node_ext_script_notify(this, NOTIFICATION_PROCESS, dt);
 			} else {
 				Pair<double, Size2>& ex = _node_vscn_extra[this];
 				_evaluate_node_script(this, data.script_source, dt, false,
@@ -5544,8 +5554,9 @@ void Node::_notification(int p_what)
 			data.physics_process_callback(this, dt, data.user_data);
 		}
 		if (!data.script_source.is_empty() && is_inside_tree()) {
-			if (LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
-				LuaScripting::notify_node(this, NOTIFICATION_PHYSICS_PROCESS, dt);
+			if (s_node_ext_script_check && s_node_ext_script_notify &&
+				s_node_ext_script_check(data.script_path, data.script_source)) {
+				s_node_ext_script_notify(this, NOTIFICATION_PHYSICS_PROCESS, dt);
 			} else {
 				Pair<double, Size2>& ex = _node_vscn_extra[this];
 				_evaluate_node_script(this, data.script_source, dt, true,
@@ -5602,7 +5613,6 @@ void Node::_add_child_nocheck(Node* p_child, const String& p_name, InternalMode 
 	notification(NOTIFICATION_CHILD_ORDER_CHANGED);
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // InstancePlaceholder
@@ -5627,10 +5637,8 @@ Node* InstancePlaceholder::try_get_node(
 
 InstancePlaceholder::InstancePlaceholder() {}
 
-#include "servers/display/display_server.hh"
 
 #include "core/templates/rb_set.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ResourcePreloader
@@ -5701,11 +5709,7 @@ ResourcePreloader::ResourcePreloader() {}
 
 void ResourcePreloader::add_resource(String const&, Ref<Resource> const&) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Timer
@@ -5872,10 +5876,6 @@ PackedStringArray Timer::get_configuration_warnings() const
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // StatusIndicator
@@ -8488,7 +8488,6 @@ void Viewport::_gui_control_grab_focus(Control*, bool) {}
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 #ifndef XR_DISABLED
 bool Viewport::_is_using_xr_115799() { return is_using_xr(); }
@@ -8584,11 +8583,7 @@ void Viewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool
 	_set_size(p_size, p_view_count, _get_size_2d_override(), p_force);
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Scene Type Registration
@@ -8603,7 +8598,6 @@ void register_scene_types() { SceneStrings::initialize(); }
 
 void register_scene_singletons() {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // PropertyListHelper

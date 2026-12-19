@@ -69,32 +69,22 @@ extern "C" {
 // DisplayServerWindows
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
-#include "core/io/net_socket.hh"
-#include "core/os/os.hh"
 #include "core/typedefs.hh"
-#include "core/io/net_socket.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef SDL_ENABLED
-#include "core/os/os.hh"
 #endif
 
 #if defined(VULKAN_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #if defined(D3D12_ENABLED)
-#include "servers/display/display_server.hh"
 
 #include <dxgi1_6.h>
 #endif
 #if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #include <avrt.h>
@@ -4479,8 +4469,7 @@ void DisplayServerWindows::_drag_event(DisplayServerEnums::WindowID p_window, fl
 
 void DisplayServerWindows::_send_window_event(const WindowData &wd, DisplayServerEnums::WindowEvent p_event) {
 	if (p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 	}
 }
 
@@ -7923,12 +7912,9 @@ DisplayServerWindows::~DisplayServerWindows() {
 // OpenGL Context Management (GLManagerNative_Windows & WGL Detection)
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
 
-#include "core/os/os.hh"
-#include "core/typedefs.hh"
 
 #include <thirdparty/misc/nvapi_minimal.h>
 
@@ -8480,10 +8466,8 @@ GLManagerNative_Windows::~GLManagerNative_Windows() {
 
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 
 #include <windows.h>
@@ -8645,9 +8629,7 @@ WGLInfo detect_wgl() {
 
 #if defined(WINDOWS_ENABLED) && defined(VULKAN_ENABLED)
 
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 
 #include <drivers/vulkan/godot_vulkan.h>
 
@@ -8678,11 +8660,8 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 // Clipboard & Drag-and-Drop (DropTargetWindows)
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
-#include "core/io/net_socket.hh"
 #include "core/io/ip.hh"
-#include "core/os/os.hh"
 
 #include <fileapi.h>
 #include <shellapi.h>
@@ -9028,7 +9007,6 @@ Error DisplayServer::init_rendering_device() {
 // ---------------------------------------------------------------------------
 
 #if defined(ANGLE_ENABLED)
-#include "servers/display/display_server.hh"
 
 #if defined(WINDOWS_ENABLED) && defined(GLES3_ENABLED)
 

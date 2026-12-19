@@ -55,11 +55,8 @@
 
 #include "core/os/os.hh"
 #include "core/io/net_socket.hh"
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 #include <Metal/Metal.hpp>
 #include <os/log.h>
@@ -2857,8 +2854,6 @@ const RenderingShaderContainerFormat &RenderingDeviceDriverMetal::get_shader_con
 // ---------------------------------------------------------------------------
 // MetalDeviceProfile
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 Mutex MetalDeviceProfile::profiles_lock;
 HashMap<MetalDeviceProfile::ProfileKey, MetalDeviceProfile> MetalDeviceProfile::profiles;
@@ -2960,12 +2955,7 @@ const MetalDeviceProfile *MetalDeviceProfile::get_profile(Platform p_platform, G
 // ---------------------------------------------------------------------------
 // MetalDeviceProperties
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 #include <MetalFX/MetalFX.hpp>
 #include <spirv_cross.hpp>
@@ -3314,8 +3304,6 @@ const SampleCount MetalDeviceProperties::sample_count[RenderingDeviceCommons::Te
 // ---------------------------------------------------------------------------
 // Shared Metal Objects & Resource Factory
 // ---------------------------------------------------------------------------
-#include "servers/display/display_server.hh"
-#include "drivers/metal/rendering_metal.hh"
 
 
 #include <os/signpost.h>

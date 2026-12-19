@@ -55,12 +55,7 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // State Machine Declarations
@@ -3198,12 +3193,8 @@ void AnimationNodeStateMachinePlayback::_clear_path_children(
 {
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // _3D_DISABLED
 
 // ---------------------------------------------------------------------------
@@ -4581,7 +4572,6 @@ void AnimationMixer::_setup_animation_player() {}
 
 #ifndef _3D_DISABLED
 
-#include "servers/display/display_server.hh"
 
 class RootMotionView : public Node3D {
 public:
@@ -4632,8 +4622,6 @@ public:
 	~RootMotionView();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void RootMotionView::set_animation_mixer(const NodePath& p_path)
 {
@@ -4699,8 +4687,6 @@ RootMotionView::~RootMotionView() { set_base(RID()); }
 
 #endif // _3D_DISABLED
 
-#include "servers/display/display_server.hh"
-#include "core/typedefs.hh"
 
 // ---------------------------------------------------------------------------
 // Tween
@@ -5096,7 +5082,6 @@ inline real_t out_in(real_t t, real_t b, real_t c, real_t d) {
 }
 }; // namespace Spring
 
-#include "servers/display/display_server.hh"
 
 #define CHECK_VALID()                                                                              \
 	ERR_FAIL_COND_V_MSG(                                                                           \
@@ -5575,12 +5560,7 @@ Tweener::Tweener(Type p_type, double p_duration) : type(p_type), duration(p_dura
 
 Tweener::Tweener(const Ref<Tween>& p_subtween) : subtween(p_subtween), type(TWEENER_SUBTWEEN) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include <cfloat>
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // GraphEditMinimap
@@ -6902,14 +6882,8 @@ void GraphNode::_resort()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 // ---------------------------------------------------------------------------

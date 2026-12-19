@@ -57,9 +57,6 @@
 
 #ifndef _3D_DISABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Node3D
@@ -964,10 +961,6 @@ void Node3D::_notification(int p_what)
 
 void Node3D::clear_subgizmo_selection() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Camera3D
@@ -1787,7 +1780,6 @@ Camera3D::~Camera3D()
 #endif // PHYSICS_3D_DISABLED
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Marker3D
@@ -1809,8 +1801,6 @@ real_t Marker3D::get_gizmo_extents() const { return gizmo_extents; }
 
 Marker3D::Marker3D() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Path3D
@@ -2050,7 +2040,6 @@ void PathFollow3D::set_tilt_enabled(bool p_enabled)
 
 bool PathFollow3D::is_tilt_enabled() const { return tilt_enabled; }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RemoteTransform3D
@@ -2156,7 +2145,6 @@ PackedStringArray RemoteTransform3D::get_configuration_warnings() const { return
 
 void RemoteTransform3D::_update_cache() {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // VelocityTracker3D
@@ -2238,7 +2226,6 @@ VelocityTracker3D::VelocityTracker3D() {
 	position_history.resize(4); // should be configurable
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // AudioListener3D
@@ -2372,19 +2359,14 @@ AudioListener3D::~AudioListener3D() {}
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 bool AudioStreamPlayer3D::_is_autoplay_enabled_bind_compat_86907() { return is_autoplay_enabled(); }
 
 void AudioStreamPlayer3D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 // Based on "A Novel Multichannel Panning Method for Standard and Arbitrary Loudspeaker
@@ -3105,7 +3087,6 @@ AudioStreamPlayer3D::~AudioStreamPlayer3D()
 
 Area3D* AudioStreamPlayer3D::_get_overriding_area() { return nullptr; }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // WorldEnvironment
@@ -3315,11 +3296,7 @@ void WorldEnvironment::set_compositor(const Ref<Compositor>& p_compositor)
 #endif // _3D_DISABLED
 
 #if !defined(_3D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RenderInstance3D
@@ -3698,15 +3675,11 @@ RenderInstance3D::~RenderInstance3D()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_3D_DISABLED
 
 #include <cfloat> // FLT_EPSILON
@@ -3985,14 +3958,12 @@ MeshInstance3D* MeshInstance3D::create_debug_tangents_node()
 	return nullptr;
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // MultiMeshInstance3D
 // ---------------------------------------------------------------------------
 
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 
 RID MultiMeshInstance3D::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_3D_DISABLED
@@ -4048,7 +4019,6 @@ AABB MultiMeshInstance3D::get_aabb() const
 	}
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ImporterMeshInstance3D
@@ -4123,9 +4093,7 @@ ImporterMeshInstance3D::get_visibility_range_fade_mode() const
 	return visibility_range_fade_mode;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Sprite3D
@@ -4760,9 +4728,6 @@ Sprite3D::~Sprite3D()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Label3D
@@ -5203,8 +5168,6 @@ void Label3D::_queue_update() {}
 
 Ref<Font> Label3D::_get_font_or_default() const { return Ref<Font>(); }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Decal
@@ -5353,8 +5316,6 @@ Decal::~Decal()
 	Renderer::free_rid(decal);
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // FogVolume
@@ -5398,8 +5359,6 @@ public:
 	~FogVolume();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 Vector3 FogVolume::get_size() const { return size; }
 
@@ -5457,9 +5416,6 @@ FogVolume::~FogVolume()
 	Renderer::free_rid(volume);
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Occluder3D
@@ -5904,7 +5860,6 @@ void OccluderInstance3D::set_occluder(Ref<Occluder3D> const&) {}
 
 void OccluderInstance3D::_bake_node(Node*, Vector<Vector3>&, Vector<int>&) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // VisibleOnScreenNotifier3D
@@ -5961,7 +5916,6 @@ public:
 	~VisibleOnScreenNotifier3D();
 };
 
-#include "servers/display/display_server.hh"
 
 void VisibleOnScreenNotifier3D::set_aabb(const AABB& p_aabb) { aabb = p_aabb; }
 
@@ -6061,8 +6015,6 @@ VisibleOnScreenNotifier3D::~VisibleOnScreenNotifier3D()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CPUParticles3D
@@ -6331,10 +6283,6 @@ public:
 	~CPUParticles3D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 AABB CPUParticles3D::get_aabb() const { return AABB(); }
 
@@ -6933,8 +6881,6 @@ void CPUParticles3D::_particles_process(double p_delta) {}
 
 PackedStringArray CPUParticles3D::get_configuration_warnings() const { return PackedStringArray(); }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // GPUParticles3D
@@ -7130,9 +7076,6 @@ public:
 	~GPUParticles3D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 AABB GPUParticles3D::get_aabb() const { return AABB(); }
 
@@ -7474,7 +7417,6 @@ void GPUParticles3D::set_transform_align(GPUParticles3D::TransformAlign) {}
 
 void GPUParticles3D::set_draw_passes(int) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // GPUParticlesCollision3D
@@ -7610,9 +7552,6 @@ public:
 	~GPUParticlesCollision3D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 GPUParticlesCollision3D::BakeBeginFunc GPUParticlesCollision3D::bake_begin_function = nullptr;
 GPUParticlesCollision3D::BakeStepFunc GPUParticlesCollision3D::bake_step_function = nullptr;
@@ -8015,10 +7954,7 @@ GPUParticlesAttractor3D::~GPUParticlesAttractor3D()
 	}
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Light3D

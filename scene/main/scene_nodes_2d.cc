@@ -55,9 +55,6 @@
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
 
-#include "servers/display/display_server.hh"
-#include "core/io/packet_peer_udp.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
 
@@ -447,8 +444,6 @@ void Node2D::set_transform(const Transform2D& p_transform)
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Camera2D
@@ -782,8 +777,6 @@ void Camera2D::clear_current() {}
 
 Transform2D Camera2D::get_camera_transform() { return Transform2D(); }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CanvasGroup
@@ -817,7 +810,6 @@ PackedStringArray CanvasGroup::get_configuration_warnings() const { return Packe
 
 void CanvasGroup::set_fit_margin(float) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CanvasModulate
@@ -849,8 +841,6 @@ public:
 	~CanvasModulate();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void CanvasModulate::_notification(int p_what)
 {
@@ -922,7 +912,6 @@ CanvasModulate::~CanvasModulate() {}
 
 void CanvasModulate::_on_in_canvas_visibility_changed(bool) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // BackBufferCopy
@@ -961,7 +950,6 @@ public:
 	~BackBufferCopy();
 };
 
-#include "servers/display/display_server.hh"
 
 void BackBufferCopy::_update_copy_mode()
 {
@@ -1012,7 +1000,6 @@ BackBufferCopy::BackBufferCopy()
 
 BackBufferCopy::~BackBufferCopy() {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Marker2D
@@ -1101,7 +1088,6 @@ real_t Marker2D::get_gizmo_extents() const { return gizmo_extents; }
 
 Marker2D::Marker2D() { set_hide_clip_children(true); }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RemoteTransform2D
@@ -1207,9 +1193,7 @@ void RemoteTransform2D::_update_remote() {}
 
 void RemoteTransform2D::_update_cache() {}
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // VisibleOnScreenNotifier2D
@@ -1323,7 +1307,6 @@ VisibleOnScreenNotifier2D::VisibleOnScreenNotifier2D(bool p_enabler) : enabler_e
 	set_hide_clip_children(true);
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // AudioListener2D
@@ -1388,20 +1371,14 @@ AudioListener2D::AudioListener2D() { set_hide_clip_children(true); }
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 bool AudioStreamPlayer2D::_is_autoplay_enabled_bind_compat_86907() { return is_autoplay_enabled(); }
 
 void AudioStreamPlayer2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_2D_DISABLED
 
 void AudioStreamPlayer2D::_notification(int p_what)
@@ -1688,15 +1665,12 @@ String AudioStreamPlayer2D::_get_actual_bus()
 	return internal ? internal->get_bus() : SceneString(Master);
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CPUParticles2D
 // ---------------------------------------------------------------------------
 
 #ifndef DISABLE_DEPRECATED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 class RandomNumberGenerator;
 
@@ -1971,8 +1945,6 @@ void CPUParticles2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void CPUParticles2D::set_emitting(bool p_emitting)
 {
@@ -2938,7 +2910,6 @@ void CPUParticles2D::_set_do_redraw(bool p_do_redraw) {}
 
 PackedStringArray CPUParticles2D::get_configuration_warnings() const { return PackedStringArray(); }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // GPUParticles2D
@@ -3124,7 +3095,6 @@ void GPUParticles2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 void GPUParticles2D::set_emitting(bool p_emitting)
 {
@@ -3520,9 +3490,6 @@ PackedStringArray GPUParticles2D::get_configuration_warnings() const { return Pa
 
 void GPUParticles2D::set_visibility_rect(const Rect2& p_visibility_rect) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Line2D
@@ -3617,12 +3584,8 @@ bool Line2D::get_antialiased() const { return _antialiased; }
 
 void Line2D::_draw() {}
 
-#include "servers/display/display_server.hh"
 
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Path2D
@@ -3853,8 +3816,6 @@ void PathFollow2D::set_loop(bool p_loop) { loop = p_loop; }
 
 bool PathFollow2D::has_loop() const { return loop; }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Parallax2D
@@ -4071,8 +4032,6 @@ void Parallax2D::set_ignore_camera_scroll(bool p_ignore) { ignore_camera_scroll 
 
 bool Parallax2D::is_ignore_camera_scroll() { return ignore_camera_scroll; }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ParallaxLayer
@@ -4175,7 +4134,6 @@ PackedStringArray ParallaxLayer::get_configuration_warnings() const
 
 void ParallaxLayer::_update_mirroring() {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Light2D
@@ -4329,8 +4287,6 @@ public:
 	~Light2D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void Light2D::owner_changed_notify()
 {
@@ -4654,9 +4610,6 @@ Light2D::~Light2D()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // OccluderPolygon2D
@@ -4832,9 +4785,6 @@ void LightOccluder2D::set_occluder_polygon(Ref<OccluderPolygon2D> const&) {}
 
 #undef LINE_GRAB_WIDTH
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Sprite2D
@@ -5175,7 +5125,6 @@ void Sprite2D::set_hframes(int p_amount)
 	item_rect_changed();
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // AnimatedSprite2D
@@ -5264,8 +5213,6 @@ public:
 	AnimatedSprite2D();
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef DEBUG_ENABLED
 Rect2 AnimatedSprite2D::_edit_get_rect() const { return _get_rect(); }
@@ -5413,7 +5360,6 @@ AnimatedSprite2D::AnimatedSprite2D() {}
 
 void AnimatedSprite2D::_stop_internal(bool) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // MeshInstance2D
@@ -5459,7 +5405,6 @@ public:
 
 #ifndef NAVIGATION_2D_DISABLED
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_2D_DISABLED
 
 RID MeshInstance2D::_navmesh_source_geometry_parser;
@@ -5503,7 +5448,6 @@ PackedStringArray MeshInstance2D::get_configuration_warnings() const
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // MultiMeshInstance2D
@@ -5552,7 +5496,6 @@ public:
 
 #ifndef NAVIGATION_2D_DISABLED
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_2D_DISABLED
 
 RID MultiMeshInstance2D::_navmesh_source_geometry_parser;
@@ -5602,16 +5545,12 @@ Rect2 MultiMeshInstance2D::_edit_get_rect() const
 }
 #endif // DEBUG_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Polygon2D
 // ---------------------------------------------------------------------------
 
 #ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
 
 RID Polygon2D::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_2D_DISABLED
@@ -5730,11 +5669,8 @@ bool Polygon2D::_edit_is_selected_on_click(const Vector2& p_point, double p_tole
 	return false;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
-#include "servers/display/display_server.hh"
 #endif // TOOLS_ENABLED
 
 // ---------------------------------------------------------------------------
@@ -6038,12 +5974,6 @@ Skeleton2D::~Skeleton2D()
 
 void Skeleton2D::_update_bone_setup() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CanvasItem
@@ -7384,8 +7314,6 @@ void Node::_canvas_item_notification(int p_what)
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void CanvasItem::_draw_char_bind_compat_104872(const Ref<Font>& p_font, const Point2& p_pos,
 	const String& p_char, int p_font_size, const Color& p_modulate) const
@@ -7435,8 +7363,6 @@ void CanvasItem::_bind_compatibility_methods() {}
 
 #undef ERR_DRAW_GUARD
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CanvasLayer
@@ -7792,11 +7718,8 @@ void CanvasLayer::set_visible(bool) {}
 
 void CanvasLayer::set_custom_viewport(Node*) {}
 
-#include "servers/display/display_server.hh"
 
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // AudioStreamPlayer
@@ -7972,8 +7895,6 @@ void AudioStreamPlayerInternal::process() {}
 
 void AudioStreamPlayerInternal::notification(int) {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 void AudioStreamPlayerInternal::_set_process(bool p_enabled)
 {

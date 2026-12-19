@@ -54,16 +54,12 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
 #ifdef MODULE_JOLT_PHYSICS_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 void PhysicsServer3D::initialize(bool p_on_separate_thread)
@@ -1350,9 +1346,7 @@ int PhysicsServer3D::get_process_info(PS3DE::ProcessInfo p_info) { return 0; }
 
 #endif // MODULE_JOLT_PHYSICS_ENABLED
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid, int p_surface)
 {
@@ -1426,7 +1420,6 @@ void ps3d_rsh_set_aabb(PhysicsServer3DRenderingServerHandler& r_h, const AABB& p
 	Renderer::mesh_set_custom_aabb(tuple_get<0>(r_h), p_aabb);
 }
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -1504,7 +1497,6 @@ PhysicsDirectSpaceState3D* PhysicsDirectBodyState3D::get_space_state() { return 
 
 #endif // !MODULE_JOLT_PHYSICS_ENABLED
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -2501,7 +2493,6 @@ float JoltPhysicsServer3D::generic_6dof_joint_get_applied_torque(RID p_joint)
 	return joint->get_applied_torque();
 }
 
-#include "servers/display/display_server.hh"
 
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
@@ -4905,9 +4896,7 @@ void initialize_navigation_3d_module(ModuleInitializationLevel p_level)
 #endif // NAVIGATION_3D_DISABLED
 
 #if !defined(NAVIGATION_3D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh" // IWYU pragma: keep. Needed to bind `Node *` arg.
 
 ////////////////////////////////////////////////////////////////////////////
 // NavigationPathQueryParameters3D
@@ -5688,9 +5677,7 @@ void NavigationServer3D::agent_set_paused(RID p_agent, bool p_paused) {}
 // ---------------------------------------------------------------------------
 
 #if !defined(NAVIGATION_2D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh" // IWYU pragma: keep. Needed to bind `Node *` arg.
 
 ////////////////////////////////////////////////////////////////////////////
 // NavigationPathQueryParameters2D
@@ -6281,17 +6268,12 @@ void NavigationServer2D::agent_set_paused(RID p_agent, bool p_paused) {}
 
 #ifndef NAVIGATION_2D_DISABLED
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #include "thirdparty/rvo2/rvo2_2d/Obstacle2d.h"
 
 #ifdef CLIPPER2_ENABLED
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
 #include <thirdparty/misc/polypartition.h>
-#include "servers/display/display_server.hh"
 
 Mutex NavMeshGenerator2D::baking_navmesh_mutex;
 Mutex NavMeshGenerator2D::generator_task_mutex;

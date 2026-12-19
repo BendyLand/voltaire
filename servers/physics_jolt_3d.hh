@@ -62,7 +62,6 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
-#include "servers/display/display_server.hh"
 
 class JoltObject3D;
 class JoltShape3D;
@@ -356,7 +355,6 @@ public:
 	void set_motion(JPH::Vec3Arg p_motion) { motion = p_motion; }
 };
 
-#include "servers/display/display_server.hh"
 
 #include <Jolt/Jolt.h>
 
@@ -1108,9 +1106,7 @@ public:
 	void apply_central_force(const Vector3 &p_force);
 };
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // includes must stay...
 #include <Jolt/Jolt.h>
@@ -1591,9 +1587,7 @@ public:
 #endif
 };
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 
 void _jolt_joint_rebuild(JoltJoint3D *p_joint);

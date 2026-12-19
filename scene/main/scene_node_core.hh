@@ -840,6 +840,12 @@ public:
 	using ProcessCallback = void (*)(Node* p_node, double p_delta, void* p_user_data);
 	using InputCallback = void (*)(Node* p_node, const InputEvent& p_event, void* p_user_data);
 	using DrawCallback = void (*)(Node*);
+	using DestroyObserverFunc = void (*)(Node* p_node);
+	using ExternalScriptCheckFunc = bool (*)(const String& p_script_path, const String& p_script_source);
+	using ExternalScriptNotifyFunc = void (*)(Node* p_node, int p_what, double p_delta);
+
+	static void set_runtime_script_hooks(DestroyObserverFunc p_on_destroy,
+		ExternalScriptCheckFunc p_is_external_script, ExternalScriptNotifyFunc p_on_script_notify);
 
 	DrawCallback draw_callback = nullptr;
 	RID canvas_item;
@@ -3001,11 +3007,14 @@ public:
 	static Tween* create_tween();
 	static void remove_tween(const Ref<Tween>& p_tween);
 
-	// used by Main::start, don't use otherwise
+	// used by Main::start and Main::iteration
 	static void add_current_scene(Node* p_current);
+	static void begin_process_frame(double p_time);
+	static bool end_process_frame(double p_time);
 	static bool is_quit_requested();
 	static void clear_quit_request();
 	static void clear_runtime_children();
+	static void set_clear_runtime_hook(void (*p_hook)());
 	static int load_vscn_scene(const String& p_scene_path, Node* p_parent = nullptr);
 #ifndef VOLTAIRE_GAME_MODULE
 	static void set_editor_preview(bool p_enabled);
@@ -3040,22 +3049,6 @@ public:
 	static void client_physics_interpolation_remove_node_3d(SelfList<Node3D>* p_elem);
 #endif
 };
-
-namespace GameModule
-{
-using InitFunc = void (*)(Window* p_root);
-using TickFunc = void (*)(double p_delta);
-using ShutdownFunc = void (*)();
-
-bool load(const String& p_library_path);
-bool try_autoload_for_project(const String& p_project_dir, const String& p_explicit_lib = String());
-bool is_loaded();
-void initialize_root(Window* p_root);
-void frame_tick(double p_delta);
-void physics_tick(double p_delta);
-void unload();
-bool build_project(const String& p_project_dir, const String& p_project_name = String());
-} // namespace GameModule
 
 class PackedScene;
 
@@ -3158,8 +3151,14 @@ namespace DisplayScale
 		LAYER_COUNT = 6,
 	};
 
+	inline constexpr const char* k_layer_keys[LAYER_COUNT] = {
+		"ui_global", "buttons", "docks", "script", "game_2d", "game_3d"
+	};
+
+	void set_config_dir_override(const String& p_dir);
 	void ensure_loaded();
 	void save_config();
+	void fit_main_window_to_scale(bool p_force);
 	float get_scale(int p_layer);
 	void set_scale(int p_layer, float p_value, bool p_persist = true);
 	void step_scale(int p_layer, float p_delta, bool p_persist = true);
@@ -3180,36 +3179,7 @@ namespace DisplayScale
 	void apply_font_oversampling(const Ref<Font>& p_font);
 	void apply_to_game_window(Window* p_window, bool p_is_preview = false);
 	String format_toolbar_label();
-
-	bool is_modal_open();
-	void set_modal_open(bool p_open);
-	bool handle_shortcut_key(const InputEvent& p_event, String* r_feedback = nullptr);
-	bool handle_modal_input(const InputEvent& p_event, Point2 p_logical_mouse, Size2 p_logical_win,
-		bool& r_scales_changed);
-	void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win);
 } // namespace DisplayScale
-
-namespace LuaScripting
-{
-	using LogCallback = void (*)(const String&);
-
-	void set_log_callback(LogCallback p_cb);
-	bool is_available();
-	String get_loaded_library_name();
-
-	bool project_has_entry_script(const String& p_project_dir, String* r_script_path = nullptr);
-	bool start_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
-	bool reload_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
-	void process_tick(double p_delta);
-	void physics_tick(double p_delta);
-	void stop_all();
-
-	bool is_lua_node_script(const String& p_script_path, const String& p_script_source);
-	void notify_node(Node* p_node, int p_what, double p_delta = 0.0);
-	void on_node_destroyed(Node* p_node);
-} // namespace LuaScripting
-
-
 
 class MultiplayerSynchronizer final : public Node
 {

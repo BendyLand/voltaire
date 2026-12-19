@@ -95,7 +95,6 @@ extern "C" {
 #include <mbedtls/ssl_cookie.h>
 #include <mbedtls/timing.h>
 
-#include "core/io/packet_peer_dtls.hh"
 
 #if MBEDTLS_VERSION_MAJOR < 4
 int godot_mbedtls_random_compat(void* p_rng, unsigned char* r_output, size_t p_output_len);
@@ -1924,27 +1923,21 @@ void initialize_websocket_module(ModuleInitializationLevel p_level) {}
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // 2D physics and navigation.
 #ifndef NAVIGATION_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_2D_DISABLED
 #ifndef PHYSICS_2D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_2D_DISABLED
 
 // 3D physics and navigation.
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_3D_DISABLED
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 // XR
 #ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
 #endif // XR_DISABLED
 
 static bool has_server_feature_callback(const String& p_feature)
@@ -1968,17 +1961,13 @@ void register_server_types()
 	ShaderTypes::initialize();
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(VULKAN_ENABLED)
 #define Window VulkanX11Window
 #define Font VulkanX11Font
-#include "servers/display/display_server.hh"
 #undef Font
 #undef Window
 #ifdef CursorShape
@@ -2004,10 +1993,8 @@ void register_server_types()
 #endif
 #endif
 #if defined(D3D12_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #if defined(METAL_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 // ---------------------------------------------------------------------------
@@ -4760,9 +4747,7 @@ const char* AccessibilityServer::get_create_function_name(int p_index)
 	return server_create_functions[p_index].first;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 DisplayServerDriver* DisplayServerHeadless::create_func(const String& p_rendering_driver,
 	DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode,
@@ -4796,7 +4781,6 @@ DisplayServerHeadless::~DisplayServerHeadless()
 
 void DisplayServerHeadless::_dispatch_input_event(const InputEvent&) {}
 
-#include "servers/display/display_server.hh"
 
 NativeMenuDriver::NativeMenuDriver() { NativeMenu::_bind_driver(this); }
 
@@ -5534,7 +5518,6 @@ void NativeMenu::clear(const RID& p_rid)
 // ---------------------------------------------------------------------------
 
 #if defined(MODULE_GLSLANG_ENABLED)
-#include "servers/display/display_server.hh"
 
 #ifdef D3D12_ENABLED
 #endif
@@ -5673,7 +5656,6 @@ void uninitialize_glslang_module(ModuleInitializationLevel p_level)
 #include "core/version_generated.gen.h"
 
 #if defined(MODULE_SVG_ENABLED)
-#include "servers/display/display_server.hh"
 
 #include <thorvg.h>
 
@@ -6015,17 +5997,14 @@ RID CameraServer::feed_texture(int p_id, CameraServer::FeedImage p_texture)
 }
 
 #if defined(MODULE_CAMERA_ENABLED)
-#include "servers/display/display_server.hh"
 
 #if defined(LINUXBSD_ENABLED)
-#include "servers/display/display_server.hh"
 
 class CameraFeed;
 
 using StreamingBuffer = Pair<void*, size_t>;
 
 #include <linux/videodev2.h>
-#include "servers/display/display_server.hh"
 
 struct CameraFeed::PlatformData
 {
@@ -6068,7 +6047,6 @@ void set_monitoring_feeds(bool p_monitoring_feeds);
 } // namespace CameraLinux
 #endif
 #if defined(WINDOWS_ENABLED)
-#include "servers/display/display_server.hh"
 
 namespace CameraWindows
 {
@@ -6082,10 +6060,8 @@ inline void set_monitoring_feeds(bool p_monitoring_feeds)
 } // namespace CameraWindows
 #endif
 #if defined(MACOS_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #if defined(ANDROID_ENABLED)
-#include "servers/display/display_server.hh"
 
 #include <camera/NdkCameraDevice.h>
 #include <camera/NdkCameraError.h>
@@ -6365,7 +6341,6 @@ void CameraLinux::set_monitoring_feeds(bool p_monitoring_feeds)
 }
 
 #include <sys/mman.h>
-#include "servers/display/display_server.hh"
 
 void CameraFeed::PlatformData::update_buffer_thread_func(void* p_func)
 {
@@ -6592,7 +6567,6 @@ void CameraFeed::init_linux(const String& p_device_name)
 
 #if defined(WINDOWS_ENABLED)
 
-#include "servers/display/display_server.hh"
 
 ///@TODO sorry guys, I got about 80% through implementing this using DirectShow only
 // to find out Microsoft deprecated half the API and its replacement is as confusing
@@ -6624,7 +6598,6 @@ void CameraWindows::initialize() {
 
 #if defined(ANDROID_ENABLED)
 
-#include "servers/display/display_server.hh"
 
 // Scope guard to ensure AImage instances are always deleted.
 class ScopedAImage {
@@ -7667,7 +7640,6 @@ void CameraFeed::deactivate_feed()
 // ---------------------------------------------------------------------------
 
 #if defined(MODULE_REGEX_ENABLED)
-#include "servers/display/display_server.hh"
 
 extern "C"
 {
@@ -8001,7 +7973,6 @@ void uninitialize_regex_module(ModuleInitializationLevel p_level)
 #endif // defined(MODULE_REGEX_ENABLED)
 
 #if defined(MODULE_ZIP_ENABLED)
-#include "servers/display/display_server.hh"
 
 // ZIPPacker
 

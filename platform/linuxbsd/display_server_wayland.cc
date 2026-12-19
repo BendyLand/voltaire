@@ -48,7 +48,6 @@
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
 #include "platform/linuxbsd/linuxbsd_display_drivers.hh"
-#include "main/main_runtime.hh"
 
 #ifdef RD_ENABLED
 #ifdef VULKAN_ENABLED
@@ -115,8 +114,7 @@ void DisplayServerWayland::_send_window_event(
 	if (p_window_id == DisplayServerEnums::MAIN_WINDOW_ID &&
 		(p_event == DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST ||
 			p_event == DisplayServerEnums::WINDOW_EVENT_FORCE_CLOSE)) {
-		extern bool s_quit_requested;
-		s_quit_requested = true;
+		OS::request_quit();
 	}
 }
 

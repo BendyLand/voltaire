@@ -67,7 +67,6 @@ static void register_ios_display_driver();
 
 @end
 
-#include "servers/display/display_server.hh"
 
 #if defined(GLES3_ENABLED)
 #import <OpenGLES/EAGLDrawable.h>
@@ -321,7 +320,6 @@ String OS::get_name() {
 // ---------------------------------------------------------------------------
 
 #include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 #import <AudioToolbox/AudioServices.h>
 #import <GameController/GameController.h>
@@ -586,14 +584,12 @@ static void register_ios_display_driver() {
 // GDTViewIOS
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 @interface GDTViewIOS : GDTView
 
 @end
 
 
-#include "core/os/os.hh"
 #include "core/typedefs.hh"
 
 @interface GDTViewIOS ()
@@ -660,9 +656,7 @@ GDTView *GDTViewCreate() {
 // iOS Entry Point
 // ---------------------------------------------------------------------------
 
-#include "core/os/os.hh"
 #import "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #import <UIKit/UIKit.h>
 

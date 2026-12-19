@@ -32,6 +32,7 @@
 #pragma once
 
 #include "core/typedefs.hh"
+#include "core/os/memory.hh"
 
 template <typename MutexT>
 class MutexLock;
@@ -216,11 +217,9 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 // Overriding the Thread implementation is required in some proprietary platforms.
 
 #ifdef PLATFORM_THREAD_OVERRIDE
-#include "core/os/memory.hh"
 #include <pthread.h>
 #include <new>
 #elif defined(THREADS_ENABLED)
-#include "core/os/memory.hh"
 #include <new>
 #if !defined(UNIX_ENABLED)
 #ifdef MINGW_ENABLED

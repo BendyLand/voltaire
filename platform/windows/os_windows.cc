@@ -35,7 +35,6 @@
 #include "main/main_runtime.hh"
 #include "core/io/packet_peer_udp.hh"
 
-#include "servers/display/display_server.hh"
 // ---------------------------------------------------------------------------
 // Windows Locale Language Table
 // ---------------------------------------------------------------------------
@@ -200,11 +199,9 @@ static const _WinLocale _win_locales[] = {
 // OS_Windows: Core Lifecycle & Debugging
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #include "core/os/os.hh"
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.hh"
 
 #include <avrt.h>
 #include <bcrypt.h>
@@ -228,21 +225,16 @@ extern "C" {
 #endif
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(VULKAN_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #if defined(D3D12_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #if defined(GLES3_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 
 #ifdef DEBUG_ENABLED
@@ -388,8 +380,7 @@ bool OS_Windows::is_using_con_wrapper() {
 BOOL WINAPI HandlerRoutine(_In_ DWORD dwCtrlType) {
 	switch (dwCtrlType) {
 		case CTRL_C_EVENT: {
-			extern bool s_quit_requested;
-			s_quit_requested = true;
+			OS::request_quit();
 			return TRUE;
 		}
 		default:
@@ -2415,12 +2406,11 @@ void OS_Windows::run() {
 		return;
 	}
 
-	extern bool s_quit_requested;
-	while (!s_quit_requested) {
+	while (!OS::is_quit_requested()) {
 		if (DisplayServer::is_initialized()) {
 			DisplayServer::process_events(); // get rid of pending events
 		}
-		if (s_quit_requested || Main::iteration()) {
+		if (OS::is_quit_requested() || Main::iteration()) {
 			break;
 		}
 	}
@@ -3164,11 +3154,9 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 // WindowsTerminalLogger
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #ifdef WINDOWS_ENABLED
 
-#include "core/os/os.hh"
 
 #include <windows.h>
 
@@ -3181,7 +3169,6 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 // WindowsUtils (PDB & Symbol Copy Helpers)
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #ifdef WINDOWS_ENABLED
 
@@ -3432,7 +3419,6 @@ void WindowsUtils::remove_temp_pdbs(const String &p_dll_path) {
 // ---------------------------------------------------------------------------
 
 #if !defined(LIBGODOT_ENABLED)
-#include "servers/display/display_server.hh"
 
 
 #include <clocale>
@@ -3590,9 +3576,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 
 #if defined(LIBGODOT_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 static OS_Windows *os = nullptr;
 
@@ -3634,7 +3618,6 @@ void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
 // KeyMappingWindows
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #include "core/io/ip.hh"
 
@@ -4053,7 +4036,6 @@ KeyLocation KeyMappingWindows::get_location(unsigned int p_code, bool p_extended
 // NativeMenuWindows
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 
@@ -4798,9 +4780,7 @@ NativeMenuWindows::~NativeMenuWindows() {}
 
 #ifdef WASAPI_ENABLED
 
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 
 #include <functiondiscoverykeys.h>
 #include <wrl/client.h>
@@ -5828,10 +5808,7 @@ AudioDriverWASAPI::AudioDriverWASAPI() {
 // ---------------------------------------------------------------------------
 
 #ifdef XAUDIO2_ENABLED
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
-#include "core/io/ip.hh"
 
 Error AudioDriverXAudio2::init() {
 	active.clear();
@@ -5985,9 +5962,7 @@ AudioDriverXAudio2::AudioDriverXAudio2() {
 // ---------------------------------------------------------------------------
 
 #if defined(_MSC_VER)
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
 
@@ -6192,11 +6167,8 @@ void CrashHandler::disable() {
 void CrashHandler::initialize() {
 }
 #else
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 #include "core/io/file_access.hh"
-#include "core/os/os.hh"
 #include "core/string/ustring.hh"
 #include "core/typedefs.hh"
 

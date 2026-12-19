@@ -62,8 +62,6 @@
 // Editor & Runtime Translation Helpers (TTR / RTR)
 // ---------------------------------------------------------------------------
 
-extern bool s_quit_requested;
-
 #ifdef TOOLS_ENABLED
 /**
  * "Tools TRanslate". Performs string replacement for internationalization

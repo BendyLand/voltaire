@@ -30,18 +30,11 @@
 /**************************************************************************/
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
+#include "core/io/net_socket.hh"
+#include "core/os/os.hh"
 #include "servers/display/display_server.hh"
 #include "platform/android_win_web_drivers.hh"
 #include "main/main_runtime.hh"
-
-
-#ifndef TOOLS_ENABLED
-#include "servers/display/display_server.hh"
-#endif
-
-#include "core/os/os.hh"
-#include "core/io/net_socket.hh"
-#include "scene/main/scene_tree.hh"
 
 #include <dlfcn.h>
 #include <sys/system_properties.h>
@@ -347,9 +340,7 @@ bool OS_Android::main_loop_iterate(bool *r_should_swap_buffers) {
 
 void OS_Android::main_loop_end() {
 	if (MainLoop::is_active()) {
-		if (SceneTree::is_initialized()) {
-			SceneTree::quit();
-		}
+		MainLoop::quit(EXIT_SUCCESS);
 		MainLoop::finalize();
 	}
 }
@@ -359,20 +350,10 @@ void OS_Android::_on_main_screen_changed(const String &p_screen_name) {
 	if (OS_Android::is_initialized() && OS_Android::get_godot_java() != nullptr) {
 		OS_Android::get_godot_java()->on_editor_workspace_selected(p_screen_name);
 	}
-}{
-		OS_Android::get_godot_java()->on_editor_workspace_selected(p_screen_name);
-	}{
-		OS_Android::get_godot_java()->on_editor_workspace_selected(p_screen_name);
-	}
 }
 
 void OS_Android::_on_distraction_free_mode_changed(bool p_enable) {
 	if (OS_Android::is_initialized() && OS_Android::get_godot_java() != nullptr) {
-		OS_Android::get_godot_java()->on_distraction_free_mode_changed(p_enable);
-	}
-}{
-		OS_Android::get_godot_java()->on_distraction_free_mode_changed(p_enable);
-	}{
 		OS_Android::get_godot_java()->on_distraction_free_mode_changed(p_enable);
 	}
 }
@@ -1065,7 +1046,6 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 // FileAccessAndroid (APK Asset Manager)
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 #include "core/string/ustring.hh"
@@ -1263,10 +1243,8 @@ void FileAccessAndroid::terminate() {
 // FileAccessFilesystemJAndroid
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/string/ustring.hh"
 
 #include <unistd.h>
 
@@ -1670,9 +1648,7 @@ Ref<FileAccess> FileAccessFilesystemJAndroid::create() {
 // AudioDriverOpenSL
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
 
 #define MAX_NUMBER_INTERFACES 3
 #define MAX_NUMBER_OUTPUT_DEVICES 6
@@ -2008,10 +1984,8 @@ AudioDriverOpenSL::AudioDriverOpenSL() {
 // DirAccessJAndroid
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/string/ustring.hh"
 
 jobject DirAccessJAndroid::dir_access_handler = nullptr;
 jclass DirAccessJAndroid::cls = nullptr;
@@ -2390,11 +2364,8 @@ void DirAccessJAndroid::dir_close(int p_id) {
 // TTS_Android
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 bool TTS_Android::initialized = false;
 jobject TTS_Android::tts = nullptr;
@@ -2669,7 +2640,6 @@ void TTS_Android::stop() {
 // Threading & NetSocket (Android JNI)
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #include "core/os/mutex.hh"
 
@@ -2724,7 +2694,6 @@ JNIEnv *get_jni_env() {
 }
 
 
-#include "servers/display/display_server.hh"
 
 
 static jobject _android_net_utils = nullptr;
@@ -2770,7 +2739,6 @@ static void _net_socket_android_terminate() {
 // JavaClassWrapper
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 bool JavaClass::_call_method(JavaObject *p_instance, const String &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error, Variant &ret) {
@@ -4590,6 +4558,9 @@ void JavaClassWrapper::finalize() {
 	data = nullptr;
 }
 
+void register_android_api() {}
+void unregister_android_api() {}
+
 void JavaClassWrapper::initialize() {
 	if (data) {
 		return;
@@ -4729,19 +4700,12 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_hasFeature(JNIEnv
 JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureModeChanged(JNIEnv *env, jclass clazz, jboolean p_is_in_picture_in_picture_mode);
 }
 
-#include "servers/display/display_server.hh"
 
-#include "core/os/os.hh"
-#include "core/os/mutex.hh"
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef XR_DISABLED
-#include "servers/display/display_server.hh"
 #endif // XR_DISABLED
 
 #ifdef TOOLS_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 #include <android/asset_manager_jni.h>
@@ -5417,7 +5381,6 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureMod
 // GodotJavaWrapper, ViewWrapper & IOWrapper
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 // JNIEnv is only valid within the thread it belongs to, in a multi threading environment
@@ -6150,10 +6113,8 @@ void GodotJavaWrapper::set_auto_enter_pip_mode_on_background(bool p_auto_enter_o
 // GodotJavaViewWrapper
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/string/ustring.hh"
 
 GodotJavaViewWrapper::GodotJavaViewWrapper(jobject godot_view) {
 	JNIEnv *env = get_jni_env();
@@ -6243,7 +6204,6 @@ GodotJavaViewWrapper::~GodotJavaViewWrapper() {
 // GodotIOJavaWrapper
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 #include "core/io/ip.hh"
@@ -6532,7 +6492,6 @@ void GodotIOJavaWrapper::set_vk_height(int p_height) {
 // JNI Conversion Utilities
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
 // Maximum recursion depth allowed when converting variants to jobjects or vice-versa.
@@ -7106,10 +7065,8 @@ jclass jni_find_class(JNIEnv *p_env, const char *p_class_name) {
 // GodotPlugin & Callable JNI Bridges
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
 #include "core/typedefs.hh"
 
 static HashMap<String, JNISingleton *> jni_singletons;
@@ -7225,9 +7182,7 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_variant_Callable_nativeCallObj
 JNIEXPORT void JNICALL Java_org_godotengine_godot_variant_Callable_releaseNativePointer(JNIEnv *p_env, jclass clazz, jlong p_native_pointer);
 }
 
-#include "servers/display/display_server.hh"
 
-#include "core/typedefs.hh"
 
 static Callable _generate_callable(JNIEnv *p_env, jlong p_object_id, jstring p_method_name, jobjectArray p_parameters) {
 	Object *obj = ObjectDB::get_instance(ObjectID(p_object_id));
@@ -7325,22 +7280,16 @@ Java_org_godotengine_godot_variant_Callable_releaseNativePointer(JNIEnv *p_env, 
 // DisplayServerAndroid
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
-#include "servers/display/display_server.hh"
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.hh"
 
 #if defined(VULKAN_ENABLED)
-#include "servers/display/display_server.hh"
 #endif
 #endif
 
 #ifdef GLES3_ENABLED
-#include "servers/display/display_server.hh"
 
 #include <EGL/egl.h>
 #endif
@@ -8340,10 +8289,8 @@ void DisplayServerAndroid::pip_mode_set_auto_enter_on_background(bool p_auto_ent
 // Android Input Handler & Key Mapping
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 
-#include "core/os/os.hh"
 
 void AndroidInputHandler::process_joy_event(AndroidInputHandler::JoypadEvent p_event) {
 	switch (tuple_get<1>(p_event)) {
@@ -8774,7 +8721,6 @@ uint32_t AndroidInputHandler::_android_button_mask_to_godot_button_mask(int andr
 }
 
 
-#include "servers/display/display_server.hh"
 
 Key godot_code_from_android_code(unsigned int p_code) {
 	for (int i = 0; android_godot_code_pairs[i].first != AKEYCODE_MAX; i++) {
@@ -8799,7 +8745,6 @@ KeyLocation godot_location_from_android_code(unsigned int p_code) {
 // RenderingContextDriverVulkanAndroid & DialogUtils JNI
 // ---------------------------------------------------------------------------
 
-#include "servers/display/display_server.hh"
 
 #ifdef VULKAN_ENABLED
 
@@ -8834,7 +8779,6 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_utils_DialogUtils_dialogCallba
 JNIEXPORT void JNICALL Java_org_godotengine_godot_utils_DialogUtils_inputDialogCallback(JNIEnv *env, jclass clazz, jstring p_text);
 }
 
-#include "servers/display/display_server.hh"
 
 extern "C" {
 

@@ -56,12 +56,8 @@
 #include "scene/main/scene_tree.hh"
 
 #ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #if !defined(DISABLE_DEPRECATED) && !defined(PHYSICS_3D_DISABLED)
-#include "servers/display/display_server.hh"
 #endif // _DISABLE_DEPRECATED && PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // IKModifier3D
@@ -180,7 +176,6 @@ struct IKModifier3DState {
 	LocalVector<IKChainSetting *> settings;
 };
 
-#include "servers/display/display_server.hh"
 
 // JointSetting.
 Vector3 SkeletonModifier3D::_js_get_rotation_axis_vector(const JointSetting &p_js) {
@@ -1936,9 +1931,7 @@ void SkeletonModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_
 #include "core/version_generated.gen.h"
 
 #if defined(MODULE_MULTIPLAYER_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SceneReplicationConfig
@@ -2445,9 +2438,7 @@ void MultiplayerAPI::clear()
 
 Error MultiplayerAPI::poll() { return OK; }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 void initialize_multiplayer_module(ModuleInitializationLevel p_level)
 {
@@ -2460,9 +2451,7 @@ void uninitialize_multiplayer_module(ModuleInitializationLevel p_level)
 {
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // MultiplayerSynchronizer
@@ -2717,9 +2706,6 @@ void MultiplayerSynchronizer::_update_process() {}
 #endif // defined(MODULE_MULTIPLAYER_ENABLED)
 
 #if !defined(_3D_DISABLED) && !defined(XR_DISABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // XRNode3D
@@ -3102,8 +3088,6 @@ PackedStringArray XROrigin3D::get_configuration_warnings() const
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // XRBodyModifier3D
@@ -3130,8 +3114,6 @@ struct XRBodyModifier3DState {
 	Vector<Transform3D> previous_relative_transforms;
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 XRBodyModifier3DState *SkeletonModifier3D::_ensure_xr_body_state() const {
 	if (!xr_state) {
@@ -3681,8 +3663,6 @@ void SkeletonModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 	_ensure_xr_body_state()->has_stored_previous_transforms = true;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // XRFaceModifier3D
@@ -4159,18 +4139,14 @@ MeshInstance3D* XRFaceModifier3D::get_mesh_instance() const { return nullptr; }
 #include "core/version_generated.gen.h"
 
 #if defined(MODULE_CSG_ENABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh" // Only used for debug collision shapes.
 #endif											// PHYSICS_3D_DISABLED
 
 #ifdef DEV_ENABLED
 #endif // DEV_ENABLED
 
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 #endif // NAVIGATION_3D_DISABLED
 
 #include <cfloat> // FLT_EPSILON
@@ -5656,18 +5632,11 @@ void uninitialize_csg_module(ModuleInitializationLevel p_level)
 #endif // defined(MODULE_CSG_ENABLED)
 
 #if defined(MODULE_GRIDMAP_ENABLED)
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #endif // PHYSICS_3D_DISABLED
 
 #ifndef NAVIGATION_3D_DISABLED
-#include "servers/display/display_server.hh"
 
 RID GridMap::_navmesh_source_geometry_parser;
 #endif // NAVIGATION_3D_DISABLED
@@ -6479,9 +6448,7 @@ void uninitialize_gridmap_module(ModuleInitializationLevel p_level)
 #endif // defined(MODULE_GRIDMAP_ENABLED)
 
 #if defined(MODULE_MESHOPTIMIZER_ENABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 #include <thirdparty/meshoptimizer/meshoptimizer.h>
 

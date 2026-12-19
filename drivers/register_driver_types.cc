@@ -64,12 +64,6 @@ static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img);
 #ifdef ACCESSKIT_ENABLED
 
 #include <accesskit.h>
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 
 /* AccessKit accessibility server state. */
 struct AccessibilityServer::AccessibilityKitState
@@ -328,12 +322,6 @@ void unregister_driver_types() {
 
 #ifdef ACCESSKIT_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 
 _FORCE_INLINE_ accesskit_role AccessibilityServer::AccessibilityKitState::_accessibility_role(
 	AccessibilityServerEnums::AccessibilityRole p_role) const
@@ -2345,12 +2333,6 @@ void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Col
 #ifdef EGL_ENABLED
 
 #ifdef WINDOWS_ENABLED
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 #endif
 
 #if defined(EGL_STATIC)
@@ -5225,12 +5207,6 @@ void _ip_windows_make_default()
 
 #ifdef WINDOWS_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 
 #include <mswsock.h>
 #include <winsock2.h>
@@ -5829,12 +5805,6 @@ Error NetSocket::leave_multicast_group(const IPAddress &p_multi_address, const S
 
 #ifdef WINDOWS_ENABLED
 
-#include "servers/display/display_server.hh"
-#include "drivers/gles3/gles3_rasterizer.hh"
-#include "drivers/d3d12/rendering_d3d12.hh"
-#include "drivers/metal/rendering_metal.hh"
-#include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
 
 #include <windows.h>
 

@@ -929,7 +929,6 @@ Thread::~Thread() {
 
 #import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 #define BitMap AppleQuickDrawBitMap
 #import <AVFoundation/AVFoundation.h>

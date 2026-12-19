@@ -56,12 +56,8 @@
 #include "scene/main/scene_tree.hh"
 
 #ifndef _3D_DISABLED
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 #if !defined(DISABLE_DEPRECATED) && !defined(PHYSICS_3D_DISABLED)
-#include "servers/display/display_server.hh"
 #endif // _DISABLE_DEPRECATED && PHYSICS_3D_DISABLED
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SkinReference
@@ -94,7 +90,6 @@ SkinReference::~SkinReference()
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 void Skeleton3D::_add_bone_bind_compat_88791(const String& p_name) { add_bone(p_name); }
 
@@ -836,7 +831,6 @@ void Skeleton3D::remove_child_notify(Node* p_child) {}
 
 void Skeleton3D::move_child_notify(Node* p_child) {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SkeletonModifier3D
@@ -1474,7 +1468,6 @@ int SkeletonModifier3D::get_bone() const
 
 #ifndef DISABLE_DEPRECATED
 
-#include "servers/display/display_server.hh"
 
 void BoneAttachment3D::_on_bone_pose_update_bind_compat_90575(int p_bone_index)
 {
@@ -1484,7 +1477,6 @@ void BoneAttachment3D::_on_bone_pose_update_bind_compat_90575(int p_bone_index)
 void BoneAttachment3D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-#include "servers/display/display_server.hh"
 
 void BoneAttachment3D::_transform_changed()
 {
@@ -1624,7 +1616,6 @@ PackedStringArray BoneAttachment3D::get_configuration_warnings() const
 	return PackedStringArray();
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // LookAtModifier3D
@@ -1683,7 +1674,6 @@ struct LookAtModifier3DState
 	float time_step = 1.0f;
 };
 
-#include "servers/display/display_server.hh"
 
 LookAtModifier3DState* SkeletonModifier3D::_ensure_look_at_state() const
 {
@@ -2094,7 +2084,6 @@ void SkeletonModifier3D::init_transition()
 
 void SkeletonModifier3D::_la_process_modification(double p_delta) { (void)p_delta; }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RetargetModifier3D (flattened into SkeletonModifier3D)
@@ -2195,8 +2184,6 @@ void SkeletonModifier3D::_rt_skeleton_changed(Skeleton3D* p_old_skeleton, Skelet
 	(void)p_new_skeleton;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SpringBoneSimulator3D (flattened into SkeletonModifier3D)
@@ -2795,7 +2782,6 @@ void SkeletonModifier3D::_sb_skeleton_changed(
 
 void SkeletonModifier3D::_sb_process_modification(double p_delta) { (void)p_delta; }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SpringBoneCollision3D
@@ -3059,8 +3045,6 @@ PackedStringArray SpringBoneCollision3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // BoneConstraint3D

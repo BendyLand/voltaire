@@ -56,9 +56,7 @@
 #include "scene/main/scene_tree.hh"
 
 #if !defined(_3D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 namespace {
 
@@ -1124,11 +1122,8 @@ PackedStringArray PhysicsBody3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // PhysicalBoneSimulator3D (flattened into SkeletonModifier3D)
@@ -1174,10 +1169,7 @@ void SkeletonModifier3D::_pbs_skeleton_changed(Skeleton3D *p_old_skeleton, Skele
 	(void)p_new_skeleton;
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionState3D
@@ -1656,9 +1648,7 @@ uint32_t CollisionState3D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Area3D
@@ -1923,7 +1913,6 @@ PackedStringArray Area3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionShape3D
@@ -2068,7 +2057,6 @@ PackedStringArray CollisionShape3D::get_configuration_warnings() const {
 	return PackedStringArray();
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // CollisionPolygon3D
@@ -2113,7 +2101,6 @@ public:
 	CollisionPolygon3D();
 };
 
-#include "servers/display/display_server.hh"
 
 void CollisionPolygon3D::_update_in_shape_owner(bool p_xform_only) {
 	if (!collision_state) {
@@ -2208,8 +2195,6 @@ PackedStringArray CollisionPolygon3D::get_configuration_warnings() const {
 	return PackedStringArray();
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // RayCast3D
@@ -2308,8 +2293,6 @@ public:
 	RayCast3D() = default;
 };
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 Vector3 RayCast3D::get_target_position() const { return target_position; }
 
@@ -2508,10 +2491,6 @@ void RayCast3D::_clear_debug_shape()
 
 void RayCast3D::_update_raycast_state() {}
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ShapeCast3D
@@ -2892,8 +2871,6 @@ void ShapeCast3D::_clear_debug_shape()
 	}
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SpringArm3D
@@ -2974,7 +2951,6 @@ real_t SpringArm3D::get_hit_length() { return current_spring_length; }
 
 void SpringArm3D::process_spring() {}
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Joint3D
@@ -3515,9 +3491,6 @@ PackedStringArray Joint3D::get_configuration_warnings() const {
 	return warnings;
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // SoftBody3D
@@ -4087,11 +4060,9 @@ void SoftBody3D::_add_pinned_point(int, NodePath const&, int) {}
 
 void SoftBody3D::add_collision_exception_with(Node*) {}
 
-#include "servers/display/display_server.hh"
 
 #include <cfloat> // FLT_MAX
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // Shape3D
@@ -4776,10 +4747,7 @@ Ref<ArrayMesh> Shape3D::get_debug_mesh()
 }
 #endif // !defined(_3D_DISABLED)
 #if !defined(_3D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 class CameraAttributes;
 class Light3D;
@@ -5214,14 +5182,9 @@ public:
 };
 
 #include "core/version_generated.gen.h" // IWYU pragma: keep. For lightmapper_rd.
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 #ifdef MODULE_LIGHTMAPPER_RD_ENABLED
-#include "servers/display/display_server.hh"
 #endif
 
 #if defined(ANDROID_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
@@ -5787,7 +5750,6 @@ void LightmapGI::_clear_lightmaps() {}
 
 void LightmapGI::_assign_lightmaps() {}
 
-#include "servers/display/display_server.hh"
 
 #include "core/version_generated.gen.h"
 
@@ -5902,7 +5864,6 @@ Vector<Color> Lightmapper::get_bake_probe_sh(int p_probe) const { return Vector<
 
 #endif // MODULE_LIGHTMAPPER_RD_ENABLED
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // ReflectionProbe
@@ -6007,7 +5968,6 @@ public:
 	~ReflectionProbe();
 };
 
-#include "servers/display/display_server.hh"
 
 void ReflectionProbe::set_intensity(float p_intensity)
 {
@@ -6139,9 +6099,6 @@ ReflectionProbe::~ReflectionProbe()
 	Renderer::free_rid(probe);
 }
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 class CameraAttributes;
 class Mesh;
@@ -6509,11 +6466,7 @@ void VoxelGI::bake(Node*, bool) {}
 #endif // !defined(_3D_DISABLED)
 
 #if !defined(_3D_DISABLED) && !defined(NAVIGATION_3D_DISABLED)
-#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // NavigationAgent3D
@@ -8053,7 +8006,6 @@ NavigationRegion3D::~NavigationRegion3D()
 #endif // DEBUG_ENABLED
 }
 
-#include "servers/display/display_server.hh"
 
 // ---------------------------------------------------------------------------
 // NavigationMeshSourceGeometryData3D
