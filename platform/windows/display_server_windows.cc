@@ -129,80 +129,6 @@ extern "C" {
 
 #define WM_INDICATOR_CALLBACK_MESSAGE (WM_USER + 1)
 
-static FILE *s_wine_trace_fp = nullptr;
-static int s_wine_trace_lines = 0;
-static constexpr int WINE_TRACE_MAX_LINES = 350;
-
-static bool _wine_dir_exists_w(const WCHAR *p_path) {
-	DWORD attr = GetFileAttributesW(p_path);
-	return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
-}
-
-static void _wine_trace_init(bool p_is_wine) {
-	if (!p_is_wine || s_wine_trace_fp != nullptr) {
-		return;
-	}
-	WCHAR exe_buf[MAX_PATH * 2] = {};
-	DWORD n = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH * 2 - 1);
-	if (n == 0) {
-		return;
-	}
-	WCHAR *last_sep = nullptr;
-	for (DWORD i = 0; i < n; i++) {
-		if (exe_buf[i] == L'\\' || exe_buf[i] == L'/') {
-			last_sep = &exe_buf[i];
-		}
-	}
-	if (last_sep) {
-		*last_sep = L'\0';
-	}
-
-	WCHAR cwd_buf[MAX_PATH * 2] = {};
-	GetCurrentDirectoryW(MAX_PATH * 2 - 1, cwd_buf);
-
-	WCHAR candidates[3][MAX_PATH * 2] = {};
-	_snwprintf(candidates[0], MAX_PATH * 2 - 1, L"%ls\\..\\build\\releases", exe_buf);
-	_snwprintf(candidates[1], MAX_PATH * 2 - 1, L"%ls\\..\\..\\..\\build\\releases", exe_buf);
-	_snwprintf(candidates[2], MAX_PATH * 2 - 1, L"%ls\\build\\releases", cwd_buf);
-
-	for (int i = 0; i < 3; i++) {
-		if (_wine_dir_exists_w(candidates[i])) {
-			WCHAR out_path[MAX_PATH * 2] = {};
-			_snwprintf(out_path, MAX_PATH * 2 - 1, L"%ls\\win_input_trace.txt", candidates[i]);
-			s_wine_trace_fp = _wfopen(out_path, L"wb");
-			if (s_wine_trace_fp) {
-				fprintf(s_wine_trace_fp, "=== Voltaire Wine Input Trace ===\n");
-				fflush(s_wine_trace_fp);
-				s_wine_trace_lines = 1;
-			}
-			break;
-		}
-	}
-}
-
-static void _wine_trace_printf(const char *p_fmt, ...) {
-	if (!s_wine_trace_fp || s_wine_trace_lines >= WINE_TRACE_MAX_LINES) {
-		return;
-	}
-	s_wine_trace_lines++;
-	fprintf(s_wine_trace_fp, "[%6llu ms] ", (unsigned long long)OS::get_ticks_msec());
-	va_list ap;
-	va_start(ap, p_fmt);
-	vfprintf(s_wine_trace_fp, p_fmt, ap);
-	va_end(ap);
-	fputc('\n', s_wine_trace_fp);
-	if (s_wine_trace_lines == WINE_TRACE_MAX_LINES) {
-		fprintf(s_wine_trace_fp, "=== Trace line cap reached ===\n");
-	}
-	fflush(s_wine_trace_fp);
-}
-
-extern "C" void voltaire_win_input_trace_log(const char *p_msg) {
-	if (p_msg && s_wine_trace_fp) {
-		_wine_trace_printf("%s", p_msg);
-	}
-}
-
 static String format_ds_error_message(DWORD id) {
 	LPWSTR messageBuffer = nullptr;
 	size_t size = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -487,11 +413,9 @@ Point2i DisplayServerWindows::_wine_resolve_client_mouse_pos(DisplayServerEnums:
 	}
 
 	POINT c0 = { 0, 0 };
-	POINT gp = { 0, 0 };
 	ClientToScreen(p_hwnd, &c0);
-	if (!GetCursorPos(&gp)) {
-		return fallback;
-	}
+	DWORD msg_pos = GetMessagePos();
+	POINT mp = { GET_X_LPARAM(msg_pos), GET_Y_LPARAM(msg_pos) };
 
 	int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
 	int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -501,39 +425,56 @@ Point2i DisplayServerWindows::_wine_resolve_client_mouse_pos(DisplayServerEnums:
 		return fallback;
 	}
 
-	const bool gp_unclamped_x = (gp.x > vx && gp.x < vx + vw - 1);
-	const bool gp_unclamped_y = (gp.y > vy && gp.y < vy + vh - 1);
-	const bool clamped_right = (gp.x >= vx + vw - 1) && (c0.x + cw > vx + vw);
-	const bool clamped_left = (gp.x <= vx) && (c0.x < vx);
-	const bool clamped_bottom = (gp.y >= vy + vh - 1) && (c0.y + ch > vy + vh);
-	const bool clamped_top = (gp.y <= vy) && (c0.y < vy);
+	const bool mp_unclamped_x = (mp.x > vx && mp.x < vx + vw - 1);
+	const bool mp_unclamped_y = (mp.y > vy && mp.y < vy + vh - 1);
+	const bool clamped_right = (mp.x >= vx + vw - 1) && (c0.x + cw > vx + vw);
+	const bool clamped_left = (mp.x <= vx) && (c0.x < vx);
+	const bool clamped_bottom = (mp.y >= vy + vh - 1) && (c0.y + ch > vy + vh);
+	const bool clamped_top = (mp.y <= vy) && (c0.y < vy);
 
-	const bool y_jump_missed = p_is_enter && gp_unclamped_y && (!wine_raw_pos_valid || Math::abs(wine_raw_pos_y - (double)gp.y) > 6.0);
+	// Detect an XWayland wl_pointer::enter jump (where POINTER_NORAW skipped WM_INPUT deltas),
+	// including right-edge exits where Wine fails to emit WM_MOUSELEAVE because clamped X stays inside wrect.
+	uint64_t now_ms = OS::get_ticks_msec();
+	if (wine_last_raw_input_ms > 0 && (now_ms - wine_last_raw_input_ms) >= 50) {
+		wine_raw_input_gap_detected = true;
+	}
+	const bool enter_jump_y = mp_unclamped_y && (p_is_enter || wine_raw_input_gap_detected) &&
+			(!wine_track_raw_y_valid || Math::abs(wine_track_raw_y - (double)mp.y) > 2.5);
+	wine_raw_input_gap_detected = false;
 
-	if (gp_unclamped_x) {
-		wine_raw_pos_x = (double)gp.x;
+	if (mp_unclamped_x) {
+		wine_raw_pos_x = (double)mp.x;
+		wine_raw_pos_valid = true;
+		wine_x_calibrated = true;
+	}
+	if (mp_unclamped_y) {
+		wine_raw_pos_y = (double)mp.y;
+		wine_track_raw_y = (double)mp.y;
+		wine_track_raw_y_valid = true;
 		wine_raw_pos_valid = true;
 	}
-	if (gp_unclamped_y) {
-		wine_raw_pos_y = (double)gp.y;
-		wine_raw_pos_valid = true;
-	}
+
+	const bool had_prior_motion = wine_had_first_motion;
+	wine_had_first_motion = true;
 
 	Point2i resolved = fallback;
 	if (clamped_right) {
-		if (!wine_raw_pos_valid || y_jump_missed) {
-			int local_y = gp.y - c0.y;
-			bool spawned_long_ago = (OS::get_ticks_msec() - wine_show_window_ms) > 250;
-			if (spawned_long_ago && local_y >= 28 && local_y < ch - 28) {
+		int local_y = mp.y - c0.y;
+		bool spawned_long_ago = had_prior_motion && (now_ms - wine_show_window_ms) > 600;
+		bool interior_edge_y = spawned_long_ago && local_y >= 20 && local_y < ch - 20;
+		if (!wine_x_calibrated || p_is_enter || enter_jump_y) {
+			if (interior_edge_y && (p_is_enter || !wine_x_calibrated || wine_last_raw_dx <= 0)) {
+				// Entered across the right border (only window edge with X >= vx+vw-1 and interior Y).
 				wine_raw_pos_x = (double)(c0.x + cw - 1);
-			} else if (wine_have_leave_pos && wine_raw_pos_x >= (double)(vx + vw - 1) && wine_raw_pos_x <= (double)(c0.x + cw - 1)) {
-				// Preserve last X across brief top/bottom excursion (e.g. window titlebar).
-			} else if (wine_raw_pos_x < (double)(vx + vw - 1) || wine_raw_pos_x > (double)(c0.x + cw - 1)) {
-				int lo = MAX(c0.x, vx + vw - 1);
-				int hi = c0.x + cw - 1;
+			} else if (!enter_jump_y && wine_have_leave_pos && wine_raw_pos_x > (double)(vx + vw - 1) && wine_raw_pos_x <= (double)(c0.x + cw - 1)) {
+				// Preserve tracked X across brief excursion onto the window's own X11 titlebar.
+			} else if (!wine_x_calibrated || enter_jump_y) {
+				int lo = MAX((int)c0.x, vx + vw - 1);
+				int hi = (int)c0.x + cw - 1;
 				wine_raw_pos_x = (double)((lo + hi) / 2);
 			}
 			wine_raw_pos_valid = true;
+			wine_x_calibrated = true;
 		}
 		if (wine_raw_pos_x < (double)(vx + vw - 1)) {
 			wine_raw_pos_x = (double)(vx + vw - 1);
@@ -549,15 +490,17 @@ Point2i DisplayServerWindows::_wine_resolve_client_mouse_pos(DisplayServerEnums:
 			*r_used_unclamped = true;
 		}
 	} else if (clamped_left) {
-		if (!wine_raw_pos_valid || y_jump_missed) {
-			int local_y = gp.y - c0.y;
-			bool spawned_long_ago = (OS::get_ticks_msec() - wine_show_window_ms) > 250;
-			if (spawned_long_ago && local_y >= 28 && local_y < ch - 28) {
+		int local_y = mp.y - c0.y;
+		bool spawned_long_ago = had_prior_motion && (now_ms - wine_show_window_ms) > 600;
+		bool interior_edge_y = spawned_long_ago && local_y >= 20 && local_y < ch - 20;
+		if (!wine_x_calibrated || p_is_enter || enter_jump_y) {
+			if (interior_edge_y && (p_is_enter || !wine_x_calibrated || wine_last_raw_dx >= 0)) {
 				wine_raw_pos_x = (double)c0.x;
-			} else if (wine_raw_pos_x > (double)vx || wine_raw_pos_x < (double)c0.x) {
-				wine_raw_pos_x = (double)((c0.x + MIN(c0.x + cw - 1, vx)) / 2);
+			} else if (!wine_x_calibrated || enter_jump_y) {
+				wine_raw_pos_x = (double)(((int)c0.x + MIN((int)c0.x + cw - 1, vx)) / 2);
 			}
 			wine_raw_pos_valid = true;
+			wine_x_calibrated = true;
 		}
 		if (wine_raw_pos_x > (double)vx) {
 			wine_raw_pos_x = (double)vx;
@@ -767,16 +710,23 @@ void DisplayServerWindows::warp_mouse(const Point2i &p_position) {
 Point2i DisplayServerWindows::mouse_get_position() const {
 	POINT p;
 	GetCursorPos(&p);
-	if (is_wine && wine_raw_pos_valid) {
-		int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-		int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-		int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-		int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-		if (vw > 0 && ((p.x >= vx + vw - 1 && wine_raw_pos_x > (double)p.x) || (p.x <= vx && wine_raw_pos_x < (double)p.x))) {
-			p.x = (LONG)Math::round(wine_raw_pos_x);
-		}
-		if (vh > 0 && ((p.y >= vy + vh - 1 && wine_raw_pos_y > (double)p.y) || (p.y <= vy && wine_raw_pos_y < (double)p.y))) {
-			p.y = (LONG)Math::round(wine_raw_pos_y);
+	if (is_wine && wine_x_calibrated && wine_raw_pos_valid) {
+		DisplayServerEnums::WindowID wid = window_mouseover_id != DisplayServerEnums::INVALID_WINDOW_ID ? window_mouseover_id : DisplayServerEnums::MAIN_WINDOW_ID;
+		if (windows.has(wid) && windows[wid].hWnd != nullptr) {
+			POINT c0 = { 0, 0 };
+			ClientToScreen(windows[wid].hWnd, &c0);
+			int cw = windows[wid].width;
+			int ch = windows[wid].height;
+			int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+			int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+			int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+			int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+			if (vw > 0 && ((p.x >= vx + vw - 1 && c0.x + cw > vx + vw && wine_raw_pos_x > (double)p.x) || (p.x <= vx && c0.x < vx && wine_raw_pos_x < (double)p.x))) {
+				p.x = (LONG)Math::round(wine_raw_pos_x);
+			}
+			if (vh > 0 && ((p.y >= vy + vh - 1 && c0.y + ch > vy + vh && wine_raw_pos_y > (double)p.y) || (p.y <= vy && c0.y < vy && wine_raw_pos_y < (double)p.y))) {
+				p.y = (LONG)Math::round(wine_raw_pos_y);
+			}
 		}
 	}
 	return Point2i(p.x, p.y) - _get_screens_origin();
@@ -1736,37 +1686,8 @@ void DisplayServerWindows::show_window(DisplayServerEnums::WindowID p_id) {
 	}
 	if (is_wine && p_id == DisplayServerEnums::MAIN_WINDOW_ID) {
 		wine_show_window_ms = OS::get_ticks_msec();
+		wine_had_first_motion = false;
 		_register_raw_input_devices(DisplayServerEnums::INVALID_WINDOW_ID);
-		if (!wine_mouse_entered && !drop_events && mouse_mode != DisplayServerEnums::MOUSE_MODE_CAPTURED) {
-			int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-			int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-			int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-			int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-			if (vw > 200 && vh > 200) {
-				SetCursorPos(vx + 100, vy + 100);
-				MSG msg = {};
-				while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-					TranslateMessage(&msg);
-					DispatchMessageW(&msg);
-				}
-				if (!wine_mouse_entered) {
-					wine_raw_pos_x = (double)(vx + 100);
-					wine_raw_pos_y = (double)(vy + 100);
-					wine_raw_pos_valid = true;
-				}
-			}
-		}
-	}
-	if (s_wine_trace_fp) {
-		RECT wr = {}, cr = {};
-		POINT c0 = { 0, 0 };
-		GetWindowRect(wd.hWnd, &wr);
-		GetClientRect(wd.hWnd, &cr);
-		ClientToScreen(wd.hWnd, &c0);
-		_wine_trace_printf("SHOW_WINDOW id=%d wrect=(%ld,%ld,%ld,%ld) crect=(%ld,%ld,%ld,%ld) c0=(%ld,%ld) wd=(%d,%d) fs=%d max=%d foc=%d fg=%d act=%d",
-				(int)p_id, wr.left, wr.top, wr.right, wr.bottom, cr.left, cr.top, cr.right, cr.bottom, c0.x, c0.y,
-				wd.width, wd.height, (int)wd.fullscreen, (int)wd.maximized, (int)wd.window_focused,
-				(int)(GetForegroundWindow() == wd.hWnd), (int)(GetActiveWindow() == wd.hWnd));
 	}
 }
 
@@ -2077,15 +1998,19 @@ void DisplayServerWindows::_update_real_mouse_position(DisplayServerEnums::Windo
 
 	POINT mouse_pos;
 	if (GetCursorPos(&mouse_pos)) {
-		if (is_wine && wine_raw_pos_valid) {
+		if (is_wine && wine_x_calibrated && wine_raw_pos_valid) {
+			POINT c0 = { 0, 0 };
+			ClientToScreen(windows[p_window].hWnd, &c0);
+			int cw = windows[p_window].width;
+			int ch = windows[p_window].height;
 			int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
 			int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
 			int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
 			int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-			if (vw > 0 && ((mouse_pos.x >= vx + vw - 1 && wine_raw_pos_x > (double)mouse_pos.x) || (mouse_pos.x <= vx && wine_raw_pos_x < (double)mouse_pos.x))) {
+			if (vw > 0 && ((mouse_pos.x >= vx + vw - 1 && c0.x + cw > vx + vw && wine_raw_pos_x > (double)mouse_pos.x) || (mouse_pos.x <= vx && c0.x < vx && wine_raw_pos_x < (double)mouse_pos.x))) {
 				mouse_pos.x = (LONG)Math::round(wine_raw_pos_x);
 			}
-			if (vh > 0 && ((mouse_pos.y >= vy + vh - 1 && wine_raw_pos_y > (double)mouse_pos.y) || (mouse_pos.y <= vy && wine_raw_pos_y < (double)mouse_pos.y))) {
+			if (vh > 0 && ((mouse_pos.y >= vy + vh - 1 && c0.y + ch > vy + vh && wine_raw_pos_y > (double)mouse_pos.y) || (mouse_pos.y <= vy && c0.y < vy && wine_raw_pos_y < (double)mouse_pos.y))) {
 				mouse_pos.y = (LONG)Math::round(wine_raw_pos_y);
 			}
 		}
@@ -4829,28 +4754,6 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			if (windows[window_id].mpass) {
 				return HTTRANSPARENT;
 			}
-			if (s_wine_trace_fp) {
-				LRESULT ht = DefWindowProcW(hWnd, uMsg, wParam, lParam);
-				static LRESULT s_last_ht = -9999;
-				if (ht != s_last_ht) {
-					s_last_ht = ht;
-					RECT wr = {};
-					POINT c0 = { 0, 0 };
-					GetWindowRect(hWnd, &wr);
-					ClientToScreen(hWnd, &c0);
-					_wine_trace_printf("WM_NCHITTEST pt=(%d,%d) ht=%lld wrect=(%ld,%ld,%ld,%ld) c0=(%ld,%ld)",
-							GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), (long long)ht,
-							wr.left, wr.top, wr.right, wr.bottom, c0.x, c0.y);
-				}
-				return ht;
-			}
-		} break;
-		case WM_NCLBUTTONDOWN:
-		case WM_NCLBUTTONUP: {
-			if (s_wine_trace_fp) {
-				_wine_trace_printf("WM_NCLBUTTON msg=0x%x ht=%llu pt=(%d,%d)",
-						(unsigned)uMsg, (unsigned long long)wParam, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-			}
 		} break;
 		case WM_MOUSEACTIVATE: {
 			if (windows[window_id].no_focus || windows[window_id].is_popup) {
@@ -4869,13 +4772,17 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				break;
 			}
 			app_focused = new_app_focused;
-			if (!app_focused && is_wine && window_mouseover_id != DisplayServerEnums::INVALID_WINDOW_ID) {
-				wine_have_leave_pos = wine_raw_pos_valid;
-				if (windows.has(window_mouseover_id)) {
-					_send_window_event(windows[window_mouseover_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+			if (!app_focused && is_wine) {
+				wine_x_calibrated = false;
+				wine_track_raw_y_valid = false;
+				if (window_mouseover_id != DisplayServerEnums::INVALID_WINDOW_ID) {
+					wine_have_leave_pos = wine_raw_pos_valid;
+					if (windows.has(window_mouseover_id)) {
+						_send_window_event(windows[window_mouseover_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+					}
+					old_invalid = true;
+					window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 				}
-				old_invalid = true;
-				window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 			}
 			if (MainLoop::is_active()) {
 				MainLoop::notification(app_focused ? MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN : MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
@@ -5015,18 +4922,24 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			return 0;
 		}
 		case WM_MOUSELEAVE: {
-			if (is_wine && wine_raw_pos_valid && windows.has(window_id)) {
-				wine_have_leave_pos = true;
-				POINT c0 = { 0, 0 }, gp = { 0, 0 };
+			if (is_wine && windows.has(window_id)) {
+				wine_have_leave_pos = wine_raw_pos_valid;
+				POINT c0 = { 0, 0 };
+				RECT wr_leave = {};
 				ClientToScreen(hWnd, &c0);
-				if (GetCursorPos(&gp)) {
-					int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-					int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-					int cw = windows[window_id].width;
-					int ch = windows[window_id].height;
-					if (vw > 0 && gp.x >= vx + vw - 1 && c0.x + cw > vx + vw && gp.y >= c0.y + 16 && gp.y < c0.y + ch - 16 && wine_last_raw_dx > 0) {
-						wine_raw_pos_x = (double)(c0.x + cw);
-					}
+				GetWindowRect(hWnd, &wr_leave);
+				DWORD msg_pos = GetMessagePos();
+				POINT gp = { GET_X_LPARAM(msg_pos), GET_Y_LPARAM(msg_pos) };
+				int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+				int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+				int cw = windows[window_id].width;
+				int ch = windows[window_id].height;
+				if (wine_raw_pos_valid && vw > 0 && gp.x >= vx + vw - 1 && c0.x + cw > vx + vw && gp.y >= c0.y + 16 && gp.y < c0.y + ch - 16 && wine_last_raw_dx > 0) {
+					wine_raw_pos_x = (double)(c0.x + cw);
+				}
+				if (gp.y < wr_leave.top || gp.y >= wr_leave.bottom || gp.x < wr_leave.left) {
+					wine_x_calibrated = false;
+					wine_track_raw_y_valid = false;
 				}
 			}
 			if (window_mouseover_id == window_id) {
@@ -5155,27 +5068,38 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						}
 						wine_raw_pos_x = abs_x;
 						wine_raw_pos_y = abs_y;
+						wine_track_raw_y = abs_y;
+						wine_track_raw_y_valid = true;
 						wine_raw_pos_valid = true;
+						wine_x_calibrated = true;
 					}
 				} else {
 					dx = (int)raw->data.mouse.lLastX;
 					dy = (int)raw->data.mouse.lLastY;
 					if (!wine_raw_pos_valid) {
-						POINT gp_init = { 0, 0 };
-						if (GetCursorPos(&gp_init)) {
-							int vx_i = GetSystemMetrics(SM_XVIRTUALSCREEN);
-							int vw_i = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-							wine_raw_pos_x = (double)gp_init.x;
-							wine_raw_pos_y = (double)gp_init.y;
-							if (vw_i <= 0 || (gp_init.x > vx_i && gp_init.x < vx_i + vw_i - 1)) {
-								wine_raw_pos_valid = true;
-							}
+						DWORD msg_pos_i = GetMessagePos();
+						POINT gp_init = { GET_X_LPARAM(msg_pos_i), GET_Y_LPARAM(msg_pos_i) };
+						int vx_i = GetSystemMetrics(SM_XVIRTUALSCREEN);
+						int vw_i = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+						wine_raw_pos_x = (double)gp_init.x;
+						wine_raw_pos_y = (double)gp_init.y;
+						if (window_mouseover_id != DisplayServerEnums::INVALID_WINDOW_ID && (vw_i <= 0 || (gp_init.x > vx_i && gp_init.x < vx_i + vw_i - 1))) {
+							wine_raw_pos_valid = true;
+							wine_x_calibrated = true;
 						}
 					}
 					wine_raw_pos_x += (double)dx;
 					wine_raw_pos_y += (double)dy;
+					if (wine_track_raw_y_valid) {
+						wine_track_raw_y += (double)dy;
+					}
 				}
 				if (dx != 0 || dy != 0) {
+					uint64_t raw_now_ms = OS::get_ticks_msec();
+					if (wine_last_raw_input_ms > 0 && (raw_now_ms - wine_last_raw_input_ms) >= 50) {
+						wine_raw_input_gap_detected = true;
+					}
+					wine_last_raw_input_ms = raw_now_ms;
 					wine_last_raw_dx = dx;
 					wine_last_raw_dy = dy;
 				}
@@ -5186,9 +5110,10 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				}
 				if ((dx != 0 || dy != 0) && windows.has(target_wid) && windows[target_wid].hWnd != nullptr && !windows[target_wid].block_mm) {
 					WindowData &twd = windows[target_wid];
-					POINT c0 = { 0, 0 }, gp = { 0, 0 };
+					POINT c0 = { 0, 0 };
 					ClientToScreen(twd.hWnd, &c0);
-					GetCursorPos(&gp);
+					DWORD msg_pos = GetMessagePos();
+					POINT gp = { GET_X_LPARAM(msg_pos), GET_Y_LPARAM(msg_pos) };
 					int cw = twd.width;
 					int ch = twd.height;
 					int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -5198,19 +5123,8 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					const bool clamped_x = (vw > 0) && ((gp.x >= vx + vw - 1 && c0.x + cw > vx + vw) || (gp.x <= vx && c0.x < vx));
 					const bool clamped_y = (vh > 0) && ((gp.y >= vy + vh - 1 && c0.y + ch > vy + vh) || (gp.y <= vy && c0.y < vy));
 
-					if (s_wine_trace_fp) {
-						static uint64_t s_last_raw_trace = 0;
-						uint64_t now_ms = OS::get_ticks_msec();
-						if (now_ms - s_last_raw_trace >= 250) {
-							s_last_raw_trace = now_ms;
-							_wine_trace_printf("WM_INPUT flags=0x%x delta=(%d,%d) raw=(%.1f,%.1f) gp=(%ld,%ld) c0=(%ld,%ld) clamped=(%d,%d)",
-									(unsigned)raw->data.mouse.usFlags, dx, dy, wine_raw_pos_x, wine_raw_pos_y,
-									gp.x, gp.y, c0.x, c0.y, (int)clamped_x, (int)clamped_y);
-						}
-					}
-
-					if ((clamped_x || clamped_y) && (twd.window_focused || window_mouseover_id == target_wid || twd.is_popup)) {
-						if (dy == 0 && vh > 0 && gp.y > vy && gp.y < vy + vh - 1) {
+					if (wine_x_calibrated && (clamped_x || clamped_y) && (twd.window_focused || window_mouseover_id == target_wid || twd.is_popup)) {
+						if (dy == 0 && vh > 0 && gp.y > vy && gp.y < vy + vh - 1 && (!wine_track_raw_y_valid || Math::abs(wine_track_raw_y - (double)gp.y) <= 3.5)) {
 							wine_raw_pos_y = (double)gp.y;
 						}
 						if (dx == 0 && vw > 0 && gp.x > vx && gp.x < vx + vw - 1) {
@@ -5806,24 +5720,6 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				mm.mouse_motion.global_position = mm.mouse_motion.position;
 			}
 
-			if (s_wine_trace_fp) {
-				static uint64_t s_last_mm_trace = 0;
-				uint64_t now_ms = OS::get_ticks_msec();
-				if (now_ms - s_last_mm_trace >= 250) {
-					s_last_mm_trace = now_ms;
-					POINT gp = { 0, 0 }, s2c = { 0, 0 };
-					GetCursorPos(&gp);
-					s2c = gp;
-					ScreenToClient(hWnd, &s2c);
-					_wine_trace_printf("WM_MOUSEMOVE lParam=(%d,%d) resolved=(%d,%d) raw=(%.1f,%.1f) unclamped=%d cursor=(%ld,%ld) s2c=(%ld,%ld) wd=(%d,%d) fs=%d max=%d foc=%d pressrc=%d over=%d",
-							GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), resolved_pos.x, resolved_pos.y,
-							wine_raw_pos_x, wine_raw_pos_y, (int)used_unclamped, gp.x, gp.y, s2c.x, s2c.y,
-							windows[window_id].width, windows[window_id].height,
-							(int)windows[window_id].fullscreen, (int)windows[window_id].maximized,
-							(int)windows[window_id].window_focused, pressrc, (int)over_id);
-				}
-			}
-
 			if (!used_unclamped || mm.mouse_motion.relative != Vector2()) {
 				Input::parse_input_event(mm);
 			}
@@ -6004,25 +5900,6 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				last_mouse_button_down_window = DisplayServerEnums::INVALID_WINDOW_ID;
 			}
 
-			if (s_wine_trace_fp && uMsg != WM_MOUSEWHEEL && uMsg != WM_MOUSEHWHEEL) {
-				POINT gp = { 0, 0 }, s2c = { 0, 0 }, c0 = { 0, 0 };
-				RECT wr = {}, cr = {};
-				GetCursorPos(&gp);
-				s2c = gp;
-				ScreenToClient(hWnd, &s2c);
-				GetWindowRect(hWnd, &wr);
-				GetClientRect(hWnd, &cr);
-				ClientToScreen(hWnd, &c0);
-				HWND wfp = WindowFromPoint(gp);
-				_wine_trace_printf("WM_BUTTON msg=0x%x btn=%d pressed=%d lParam=(%d,%d) resolved=(%d,%d) raw=(%.1f,%.1f) unclamped=%d cursor=(%ld,%ld) s2c=(%ld,%ld) c0=(%ld,%ld) wrect=(%ld,%ld,%ld,%ld) crect=(%ld,%ld) wfp_self=%d wd=(%d,%d) fs=%d foc=%d pressrc=%d",
-						(unsigned)uMsg, (int)mb.mouse_button.button_index, (int)mb.pressed,
-						GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), resolved_btn_pos.x, resolved_btn_pos.y,
-						wine_raw_pos_x, wine_raw_pos_y, (int)used_unclamped_btn, gp.x, gp.y, s2c.x, s2c.y, c0.x, c0.y,
-						wr.left, wr.top, wr.right, wr.bottom, cr.right - cr.left, cr.bottom - cr.top,
-						(int)(wfp == hWnd), windows[window_id].width, windows[window_id].height,
-						(int)windows[window_id].fullscreen, (int)windows[window_id].window_focused, pressrc);
-			}
-
 			Input::parse_input_event(mb);
 			if (mb.pressed && mb.mouse_button.button_index >= MouseButton::WHEEL_UP && mb.mouse_button.button_index <= MouseButton::WHEEL_RIGHT) {
 				// Send release for mouse wheel.
@@ -6043,8 +5920,6 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			WindowData &window = windows[window_id];
 			const bool was_fullscreen = window.fullscreen;
 			const bool was_maximized = window.maximized;
-			const Point2 old_last_pos = window.last_pos;
-			const int old_width = window.width;
 
 			Vector2i off = (window.multiwindow_fs || (!window.fullscreen && window.borderless && window.maximized)) ? _get_screen_expand_offset(window_get_current_screen(window_id)) : Vector2i();
 			Rect2i window_client_rect;
@@ -6108,25 +5983,11 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				}
 
 				if (is_wine && (was_fullscreen != window.fullscreen || was_maximized != window.maximized)) {
-					int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-					int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-					int new_cx = window_client_rect.position.x + _get_screens_origin().x;
-					int new_cw = window_client_rect.size.width;
-					int old_cx = (int)old_last_pos.x + _get_screens_origin().x;
-					if ((was_maximized || was_fullscreen) && !window.maximized && !window.fullscreen &&
-							vw > 0 && new_cx + new_cw > vx + vw && old_width > 0 && old_cx + old_width <= vx + vw) {
-						POINT gp_cur = { 0, 0 };
-						if (GetCursorPos(&gp_cur)) {
-							int dist_from_right = MAX(0, (old_cx + old_width) - (int)gp_cur.x);
-							wine_raw_pos_x = (double)CLAMP(new_cx + new_cw - dist_from_right, new_cx, new_cx + new_cw - 1);
-							wine_raw_pos_y = (double)gp_cur.y;
-							wine_raw_pos_valid = true;
-							wine_have_leave_pos = true;
-						}
-					} else {
-						wine_raw_pos_valid = false;
-						wine_have_leave_pos = false;
-					}
+					wine_x_calibrated = false;
+					wine_had_first_motion = false;
+					wine_track_raw_y_valid = false;
+					wine_raw_pos_valid = false;
+					wine_have_leave_pos = false;
 				}
 
 				if (!window.minimized) {
@@ -6199,17 +6060,6 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						SendMessage(window.hWnd, WM_CLOSE, 0, 0);
 					}
 				}
-			}
-
-			if (rect_changed && s_wine_trace_fp) {
-				POINT c0 = { 0, 0 };
-				ClientToScreen(hWnd, &c0);
-				_wine_trace_printf("WM_WINDOWPOSCHANGED flags=0x%x wrect=(%d,%d,%d,%d) crect=(%d,%d,%d,%d) c0=(%ld,%ld) wd=(%d,%d) fs=%d max=%d min=%d",
-						(unsigned)window_pos_params->flags,
-						window_rect.position.x, window_rect.position.y, window_rect.size.width, window_rect.size.height,
-						window_client_rect.position.x, window_client_rect.position.y, window_client_rect.size.width, window_client_rect.size.height,
-						c0.x, c0.y, window.width, window.height,
-						(int)window.fullscreen, (int)window.maximized, (int)window.minimized);
 			}
 
 			// Update HDR capabilities and reference luminance when window moves to different screen.
@@ -6945,12 +6795,10 @@ Error DisplayServerWindows::_create_window(DisplayServerEnums::WindowID p_window
 
 		wd.create_completed = true;
 		if (is_wine && id == DisplayServerEnums::MAIN_WINDOW_ID) {
-			POINT gp_init = { 0, 0 };
-			if (GetCursorPos(&gp_init)) {
-				wine_raw_pos_x = (double)gp_init.x;
-				wine_raw_pos_y = (double)gp_init.y;
-				wine_raw_pos_valid = true;
-			}
+			wine_raw_pos_valid = false;
+			wine_x_calibrated = false;
+			wine_had_first_motion = false;
+			wine_track_raw_y_valid = false;
 			_register_raw_input_devices(DisplayServerEnums::INVALID_WINDOW_ID);
 		}
 		// Set size of maximized borderless window (by default it covers the entire screen).
@@ -7346,12 +7194,10 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 
 	HMODULE nt_lib = LoadLibraryW(L"ntdll.dll");
 	is_wine = false;
-	const char *wine_ver_str = nullptr;
 	if (nt_lib) {
 		WineGetVersionPtr wine_get_version = (WineGetVersionPtr)(void *)GetProcAddress(nt_lib, "wine_get_version"); // Do not read Windows build number under Wine, it can be set to arbitrary value.
 		if (wine_get_version) {
 			is_wine = true;
-			wine_ver_str = wine_get_version();
 		} else {
 			RtlGetVersionPtr RtlGetVersion = (RtlGetVersionPtr)(void *)GetProcAddress(nt_lib, "RtlGetVersion");
 			if (RtlGetVersion) {
@@ -7359,13 +7205,6 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 			}
 		}
 		FreeLibrary(nt_lib);
-	}
-	_wine_trace_init(is_wine);
-	if (s_wine_trace_fp) {
-		_wine_trace_printf("INIT wine=%s driver=%s res=(%d,%d) screen_arg=%d",
-				wine_ver_str ? wine_ver_str : "yes",
-				rendering_driver.utf8().get_data(),
-				p_resolution.x, p_resolution.y, p_screen);
 	}
 
 	// Load UXTheme.
@@ -7563,24 +7402,6 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 		}
 		Rect2i scr_rect = screen_get_usable_rect(p_screen);
 		window_position = scr_rect.position + (scr_rect.size - p_resolution) / 2;
-	}
-	if (s_wine_trace_fp) {
-		Point2i orig = _get_screens_origin();
-		POINT cur_gp = { 0, 0 };
-		GetCursorPos(&cur_gp);
-		int scnt = get_screen_count();
-		_wine_trace_printf("SCREENS count=%d origin=(%d,%d) vscreen=(%d,%d,%d,%d) cursor=(%ld,%ld) chosen_scr=%d win_pos=(%d,%d)",
-				scnt, orig.x, orig.y,
-				GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
-				GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN),
-				cur_gp.x, cur_gp.y, p_screen, window_position.x, window_position.y);
-		for (int si = 0; si < scnt; si++) {
-			Point2i sp = screen_get_position(si);
-			Size2i ss = screen_get_size(si);
-			Rect2i su = screen_get_usable_rect(si);
-			_wine_trace_printf("  SCREEN[%d] pos=(%d,%d) size=(%d,%d) usable=(%d,%d,%d,%d) dpi=%d",
-					si, sp.x, sp.y, ss.x, ss.y, su.position.x, su.position.y, su.size.x, su.size.y, screen_get_dpi(si));
-		}
 	}
 
 	HWND parent_hwnd = nullptr;

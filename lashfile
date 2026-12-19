@@ -1,3 +1,13 @@
+unpack-windows:
+	tar -xf dist/releases/voltaire-v0.0.1-dev-windows-x86_64.tar.gz
+
+clean-windows:
+	rm -rf voltaire-v*
+
+release:
+	rm -rf dist/releases/voltaire-v* dist/releases/SHA256SUMS.txt
+	./scripts/build_releases.sh
+
 build:
 	ninja -C build -j 5
 
@@ -30,6 +40,18 @@ testv:
 		./bin/x86_64/debug/voltaire --display-driver wayland --rendering-driver vulkan --accurate-breadcrumbs
 	else
 		echo "Binary not built."
+	fi
+
+testw:
+	if [[ -f ./voltaire-v0.0.1-dev-windows-x86_64/voltaire.exe ]]; then
+		win-engine ./voltaire-v0.0.1-dev-windows-x86_64/voltaire.exe
+	else
+		if [[ -f ./dist/releases/voltaire-v0.0.1-dev-windows-x86_64.tar.gz ]]; then
+			lash unpack-windows
+			lash testw
+		else
+			echo "Windows release bundle not built."
+		fi
 	fi
 
 test:

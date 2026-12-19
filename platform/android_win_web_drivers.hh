@@ -1966,13 +1966,19 @@ class DisplayServerWindows : public DisplayServerDriver {
 	bool in_dispatch_input_event = false;
 	bool is_wine = false;
 	bool wine_raw_pos_valid = false;
+	bool wine_x_calibrated = false;
+	bool wine_had_first_motion = false;
+	bool wine_track_raw_y_valid = false;
+	bool wine_raw_input_gap_detected = false;
 	bool wine_mouse_entered = false;
 	bool wine_have_leave_pos = false;
 	double wine_raw_pos_x = 0.0;
 	double wine_raw_pos_y = 0.0;
+	double wine_track_raw_y = 0.0;
 	int wine_last_raw_dx = 0;
 	int wine_last_raw_dy = 0;
 	uint64_t wine_show_window_ms = 0;
+	uint64_t wine_last_raw_input_ms = 0;
 	Point2i _wine_resolve_client_mouse_pos(DisplayServerEnums::WindowID p_window_id, HWND p_hwnd, LPARAM p_lparam, bool p_lparam_is_screen, bool p_is_enter, bool *r_used_unclamped = nullptr);
 
 	WNDCLASSEXW wc;

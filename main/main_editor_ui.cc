@@ -73,10 +73,6 @@ bool _host_supports_cpp_builds();
 const char* _primary_game_module_relpath();
 const char* _primary_build_script_name();
 
-#ifdef WINDOWS_ENABLED
-extern "C" void voltaire_win_input_trace_log(const char* p_msg);
-#endif
-
 #ifdef TOOLS_ENABLED
 #include "main/splash.gen.h"
 
@@ -1975,42 +1971,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			DisplayServer::cursor_set_shape(desired_cursor);
 		}
 
-#ifdef WINDOWS_ENABLED
-		{
-			uint32_t bh_mask = 0;
-			for (uint32_t i = 0; i < data->buttons.size(); i++) {
-				if (data->buttons[i].hovered) {
-					bh_mask |= (1u << i);
-				}
-			}
-			uint32_t sh_mask = 0;
-			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-				if (data->sidebar_buttons[i].hovered) {
-					sh_mask |= (1u << i);
-				}
-			}
-			static uint64_t s_last_pm_mm = 0;
-			static uint32_t s_last_bh = 0xFFFFFFFFu;
-			static uint32_t s_last_sh = 0xFFFFFFFFu;
-			static int s_last_cur = -1;
-			uint64_t now_ms = OS::get_ticks_msec();
-			if (changed || bh_mask != s_last_bh || sh_mask != s_last_sh ||
-				(int)desired_cursor != s_last_cur || (now_ms - s_last_pm_mm >= 300)) {
-				s_last_pm_mm = now_ms;
-				s_last_bh = bh_mask;
-				s_last_sh = sh_mask;
-				s_last_cur = (int)desired_cursor;
-				String tmsg = vformat(
-					"PM_MOTION raw=(%.1f,%.1f) pos=(%.1f,%.1f) search_hov=%d bh=0x%x sh=0x%x cur=%d modal=%d",
-					p_raw_event.mouse_motion.position.x, p_raw_event.mouse_motion.position.y,
-					data->ui.mouse_pos.x, data->ui.mouse_pos.y,
-					(int)data->search_field.hovered, bh_mask, sh_mask,
-					(int)desired_cursor, (int)data->modal_mode);
-				voltaire_win_input_trace_log(tmsg.utf8().get_data());
-			}
-		}
-#endif
-
 		if (changed) {
 			data->ui.needs_redraw = true;
 		}
@@ -2081,26 +2041,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			bool hit_side_group = ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
 			bool hit_ui = hit_btn_group || hit_side_group;
 
-#ifdef WINDOWS_ENABLED
-			{
-				const Rect2 b0 = data->buttons.is_empty() ? Rect2() : data->buttons[0].rect;
-				const Rect2 q0 = data->sidebar_buttons.is_empty()
-					? Rect2()
-					: data->sidebar_buttons[data->sidebar_buttons.size() - 1].rect;
-				String tmsg = vformat(
-					"PM_LMB_DOWN raw=(%.1f,%.1f) pos=(%.1f,%.1f) hit_btn=%d hit_side=%d search_hit=%d btn0=(%.1f,%.1f,%.1f,%.1f) quit=(%.1f,%.1f,%.1f,%.1f) search=(%.1f,%.1f,%.1f,%.1f)",
-					p_raw_event.mouse_button.position.x, p_raw_event.mouse_button.position.y,
-					data->ui.mouse_pos.x, data->ui.mouse_pos.y,
-					(int)hit_btn_group, (int)hit_side_group,
-					(int)data->search_field.rect.has_point(data->ui.mouse_pos),
-					b0.position.x, b0.position.y, b0.size.x, b0.size.y,
-					q0.position.x, q0.position.y, q0.size.x, q0.size.y,
-					data->search_field.rect.position.x, data->search_field.rect.position.y,
-					data->search_field.rect.size.x, data->search_field.rect.size.y);
-				voltaire_win_input_trace_log(tmsg.utf8().get_data());
-			}
-#endif
-
 			if (!data->search_field.text.is_empty() &&
 				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
 				data->search_field.text = String();
@@ -2121,20 +2061,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 				if (ui_buttons_hit_disabled(data->sidebar_buttons, data->ui.mouse_pos)) {
 					data->status_text = "No project selected -- use '+ New Project', 'Import', or 'Scan' first.";
 				}
-#ifdef WINDOWS_ENABLED
-				else if (!data->buttons.is_empty()) {
-					const Rect2 b0 = data->buttons[0].rect;
-					const Point2i wpos = DisplayServer::is_initialized()
-						? DisplayServer::window_get_position(DisplayServerEnums::MAIN_WINDOW_ID)
-						: Point2i();
-					data->status_text = vformat(
-						"Click (%.0f, %.0f) | btn0=(%.0f,%.0f,%.0fx%.0f) | win=%dx%d @ (%d,%d)",
-						data->ui.mouse_pos.x, data->ui.mouse_pos.y,
-						b0.position.x, b0.position.y, b0.size.x, b0.size.y,
-						data->ui.window_size.x, data->ui.window_size.y,
-						wpos.x, wpos.y);
-				}
-#endif
 			}
 
 			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
@@ -2170,16 +2096,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
 			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
 			void (*to_invoke)() = c1 ? c1 : c0;
-#ifdef WINDOWS_ENABLED
-			{
-				String tmsg = vformat(
-					"PM_LMB_UP raw=(%.1f,%.1f) pos=(%.1f,%.1f) invoke=%d",
-					p_raw_event.mouse_button.position.x, p_raw_event.mouse_button.position.y,
-					data->ui.mouse_pos.x, data->ui.mouse_pos.y,
-					to_invoke != nullptr ? 1 : 0);
-				voltaire_win_input_trace_log(tmsg.utf8().get_data());
-			}
-#endif
 			data->ui.needs_redraw = true;
 			if (to_invoke) {
 				to_invoke();
@@ -2721,41 +2637,6 @@ void process_and_draw()
 	}
 
 	DisplayScale::draw_modal(ci, font, Size2(W, H));
-
-#ifdef WINDOWS_ENABLED
-	{
-		static Size2i s_last_win;
-		static Rect2 s_last_b0;
-		const Rect2 b0 = data->buttons.is_empty() ? Rect2() : data->buttons[0].rect;
-		if (data->ui.window_size != s_last_win || b0 != s_last_b0) {
-			s_last_win = data->ui.window_size;
-			s_last_b0 = b0;
-			const Rect2 b4 = data->buttons.size() >= 5 ? data->buttons[4].rect : Rect2();
-			const Rect2 q0 = data->sidebar_buttons.is_empty()
-				? Rect2()
-				: data->sidebar_buttons[data->sidebar_buttons.size() - 1].rect;
-			const Size2i ds_sz = DisplayServer::is_initialized()
-				? DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID)
-				: Size2i();
-			const Point2i ds_pos = DisplayServer::is_initialized()
-				? DisplayServer::window_get_position(DisplayServerEnums::MAIN_WINDOW_ID)
-				: Point2i();
-			const int rd_w = RD::data ? RD::screen_get_width(DisplayServerEnums::MAIN_WINDOW_ID) : -1;
-			const int rd_h = RD::data ? RD::screen_get_height(DisplayServerEnums::MAIN_WINDOW_ID) : -1;
-			String tmsg = vformat(
-				"PM_DRAW ui_win=(%d,%d) ds_win=(%d,%d) ds_pos=(%d,%d) rd_scr=(%d,%d) logical=(%.1f,%.1f) scale=(%.2f,%.2f) btn0=(%.1f,%.1f,%.1f,%.1f) btn4=(%.1f,%.1f,%.1f,%.1f) quit=(%.1f,%.1f,%.1f,%.1f) search=(%.1f,%.1f,%.1f,%.1f)",
-				data->ui.window_size.x, data->ui.window_size.y,
-				ds_sz.x, ds_sz.y, ds_pos.x, ds_pos.y, rd_w, rd_h,
-				W, H, DisplayScale::get_ui_scale(), btn_sc,
-				b0.position.x, b0.position.y, b0.size.x, b0.size.y,
-				b4.position.x, b4.position.y, b4.size.x, b4.size.y,
-				q0.position.x, q0.position.y, q0.size.x, q0.size.y,
-				data->search_field.rect.position.x, data->search_field.rect.position.y,
-				data->search_field.rect.size.x, data->search_field.rect.size.y);
-			voltaire_win_input_trace_log(tmsg.utf8().get_data());
-		}
-	}
-#endif
 }
 
 void finalize()
