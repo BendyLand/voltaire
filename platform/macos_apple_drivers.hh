@@ -469,7 +469,7 @@ extern "C" NSString *const kCAContextCIFilterBehavior;
 @class GodotProgressView;
 
 struct InputEvent;
-class NativeMenuMacOS;
+struct NativeMenuMacOS;
 
 #ifdef GLES3_ENABLED
 class GLManagerLegacy_MacOS;
@@ -1361,7 +1361,20 @@ namespace KeyMappingMacOS
 	unsigned int keycode_get_native_mask(Key p_keycode);
 } // namespace KeyMappingMacOS
 
-class NativeMenuMacOS : public NativeMenuDriver {
+struct NativeMenuMacOS {
+	using Feature = NativeMenuEnums::Feature;
+	using SystemMenus = NativeMenuEnums::SystemMenus;
+	static constexpr Feature FEATURE_GLOBAL_MENU = NativeMenuEnums::FEATURE_GLOBAL_MENU;
+	static constexpr Feature FEATURE_POPUP_MENU = NativeMenuEnums::FEATURE_POPUP_MENU;
+	static constexpr Feature FEATURE_OPEN_CLOSE_CALLBACK = NativeMenuEnums::FEATURE_OPEN_CLOSE_CALLBACK;
+	static constexpr Feature FEATURE_HOVER_CALLBACK = NativeMenuEnums::FEATURE_HOVER_CALLBACK;
+	static constexpr Feature FEATURE_KEY_CALLBACK = NativeMenuEnums::FEATURE_KEY_CALLBACK;
+	static constexpr SystemMenus INVALID_MENU_ID = NativeMenuEnums::INVALID_MENU_ID;
+	static constexpr SystemMenus MAIN_MENU_ID = NativeMenuEnums::MAIN_MENU_ID;
+	static constexpr SystemMenus APPLICATION_MENU_ID = NativeMenuEnums::APPLICATION_MENU_ID;
+	static constexpr SystemMenus WINDOW_MENU_ID = NativeMenuEnums::WINDOW_MENU_ID;
+	static constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
+	static constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
 
 	struct MenuData {
 		NSMenu *menu = nullptr;
@@ -1392,7 +1405,6 @@ class NativeMenuMacOS : public NativeMenuDriver {
 	bool _is_menu_opened(NSMenu *p_menu) const;
 	NSMenuItem *_menu_add_item(NSMenu *p_menu, const String &p_label, Key p_accel, int p_index, int *r_out);
 
-public:
 	void _register_system_menus(NSMenu *p_main_menu, NSMenu *p_application_menu, NSMenu *p_window_menu, NSMenu *p_help_menu, NSMenu *p_dock_menu);
 	NSMenu *_get_dock_menu();
 
@@ -1400,70 +1412,70 @@ public:
 	void _menu_open(NSMenu *p_menu);
 	void _menu_close(NSMenu *p_menu);
 
-	virtual bool has_feature(Feature p_feature) const override;
+	bool has_feature(Feature p_feature) const;
 
-	virtual bool has_system_menu(SystemMenus p_menu_id) const override;
-	virtual RID get_system_menu(SystemMenus p_menu_id) const override;
+	bool has_system_menu(SystemMenus p_menu_id) const;
+	RID get_system_menu(SystemMenus p_menu_id) const;
 
-	virtual RID create_menu() override;
-	virtual bool has_menu(const RID &p_rid) const override;
-	virtual void free_menu(const RID &p_rid) override;
+	RID create_menu();
+	bool has_menu(const RID &p_rid) const;
+	void free_menu(const RID &p_rid);
 
 	NSMenu *get_native_menu_handle(const RID &p_rid);
 
-	virtual String get_system_menu_text(SystemMenus p_menu_id) const override;
-	virtual void set_system_menu_text(SystemMenus p_menu_id, const String &p_name) override;
+	String get_system_menu_text(SystemMenus p_menu_id) const;
+	void set_system_menu_text(SystemMenus p_menu_id, const String &p_name);
 
-	virtual Size2 get_size(const RID &p_rid) const override;
-	virtual void popup(const RID &p_rid, const Vector2i &p_position) override;
+	Size2 get_size(const RID &p_rid) const;
+	void popup(const RID &p_rid, const Vector2i &p_position);
 
-	virtual void set_interface_direction(const RID &p_rid, bool p_is_rtl) override;
-	virtual void set_minimum_width(const RID &p_rid, float p_width) override;
-	virtual float get_minimum_width(const RID &p_rid) const override;
+	void set_interface_direction(const RID &p_rid, bool p_is_rtl);
+	void set_minimum_width(const RID &p_rid, float p_width);
+	float get_minimum_width(const RID &p_rid) const;
 
-	virtual bool is_opened(const RID &p_rid) const override;
+	bool is_opened(const RID &p_rid) const;
 
-	virtual int add_separator(const RID &p_rid, int p_index = -1) override;
+	int add_separator(const RID &p_rid, int p_index = -1);
 
-	virtual int find_item_index_with_text(const RID &p_rid, const String &p_text) const override;
-	virtual int find_item_index_with_submenu(const RID &p_rid, const RID &p_submenu_rid) const override;
+	int find_item_index_with_text(const RID &p_rid, const String &p_text) const;
+	int find_item_index_with_submenu(const RID &p_rid, const RID &p_submenu_rid) const;
 
-	virtual bool is_item_checked(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_indeterminate(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_checkable(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_radio_checkable(const RID &p_rid, int p_idx) const override;
-	virtual String get_item_text(const RID &p_rid, int p_idx) const override;
-	virtual RID get_item_submenu(const RID &p_rid, int p_idx) const override;
-	virtual Key get_item_accelerator(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_disabled(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_hidden(const RID &p_rid, int p_idx) const override;
-	virtual String get_item_tooltip(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_state(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_max_states(const RID &p_rid, int p_idx) const override;
-	virtual Ref<Texture2D> get_item_icon(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_indentation_level(const RID &p_rid, int p_idx) const override;
+	bool is_item_checked(const RID &p_rid, int p_idx) const;
+	bool is_item_indeterminate(const RID &p_rid, int p_idx) const;
+	bool is_item_checkable(const RID &p_rid, int p_idx) const;
+	bool is_item_radio_checkable(const RID &p_rid, int p_idx) const;
+	String get_item_text(const RID &p_rid, int p_idx) const;
+	RID get_item_submenu(const RID &p_rid, int p_idx) const;
+	Key get_item_accelerator(const RID &p_rid, int p_idx) const;
+	bool is_item_disabled(const RID &p_rid, int p_idx) const;
+	bool is_item_hidden(const RID &p_rid, int p_idx) const;
+	String get_item_tooltip(const RID &p_rid, int p_idx) const;
+	int get_item_state(const RID &p_rid, int p_idx) const;
+	int get_item_max_states(const RID &p_rid, int p_idx) const;
+	Ref<Texture2D> get_item_icon(const RID &p_rid, int p_idx) const;
+	int get_item_indentation_level(const RID &p_rid, int p_idx) const;
 
-	virtual void set_item_checked(const RID &p_rid, int p_idx, bool p_checked) override;
-	virtual void set_item_indeterminate(const RID &p_rid, int p_idx, bool p_indeterminate) override;
-	virtual void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_text(const RID &p_rid, int p_idx, const String &p_text) override;
-	virtual void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid) override;
-	virtual void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode) override;
-	virtual void set_item_disabled(const RID &p_rid, int p_idx, bool p_disabled) override;
-	virtual void set_item_hidden(const RID &p_rid, int p_idx, bool p_hidden) override;
-	virtual void set_item_tooltip(const RID &p_rid, int p_idx, const String &p_tooltip) override;
-	virtual void set_item_state(const RID &p_rid, int p_idx, int p_state) override;
-	virtual void set_item_max_states(const RID &p_rid, int p_idx, int p_max_states) override;
-	virtual void set_item_icon(const RID &p_rid, int p_idx, const Ref<Texture2D> &p_icon) override;
-	virtual void set_item_indentation_level(const RID &p_rid, int p_idx, int p_level) override;
-	virtual int set_item_index(const RID &p_rid, int p_idx, int p_target_idx) override;
+	void set_item_checked(const RID &p_rid, int p_idx, bool p_checked);
+	void set_item_indeterminate(const RID &p_rid, int p_idx, bool p_indeterminate);
+	void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable);
+	void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable);
+	void set_item_text(const RID &p_rid, int p_idx, const String &p_text);
+	void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid);
+	void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode);
+	void set_item_disabled(const RID &p_rid, int p_idx, bool p_disabled);
+	void set_item_hidden(const RID &p_rid, int p_idx, bool p_hidden);
+	void set_item_tooltip(const RID &p_rid, int p_idx, const String &p_tooltip);
+	void set_item_state(const RID &p_rid, int p_idx, int p_state);
+	void set_item_max_states(const RID &p_rid, int p_idx, int p_max_states);
+	void set_item_icon(const RID &p_rid, int p_idx, const Ref<Texture2D> &p_icon);
+	void set_item_indentation_level(const RID &p_rid, int p_idx, int p_level);
+	int set_item_index(const RID &p_rid, int p_idx, int p_target_idx);
 
-	virtual int get_item_count(const RID &p_rid) const override;
-	virtual bool is_system_menu(const RID &p_rid) const override;
+	int get_item_count(const RID &p_rid) const;
+	bool is_system_menu(const RID &p_rid) const;
 
-	virtual void remove_item(const RID &p_rid, int p_idx) override;
-	virtual void clear(const RID &p_rid) override;
+	void remove_item(const RID &p_rid, int p_idx);
+	void clear(const RID &p_rid);
 
 	NativeMenuMacOS();
 	~NativeMenuMacOS();
@@ -1559,7 +1571,6 @@ namespace OS_AppleEmbedded
 		JoypadSDL* joypad_sdl = nullptr;
 #endif
 		bool is_focused = false;
-		String remote_fs_dir;
 	};
 
 	inline Data* data = nullptr;
@@ -1613,8 +1624,6 @@ namespace OS_AppleEmbedded
 	String get_processor_name();
 	void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
 	bool _check_internal_feature_support(const String& p_feature);
-	Error setup_remote_filesystem(const String& p_server_host, int p_port,
-		const String& p_password, String& r_project_path);
 
 	void on_focus_out();
 	void on_focus_in();

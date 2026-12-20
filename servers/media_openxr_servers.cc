@@ -60,25 +60,6 @@
 // XRServer, XRVRS, XRPose & XRTracker
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-void XRServer::_add_tracker_bind_compat_90645(const Ref<XRTracker>& p_tracker)
-{
-	add_tracker(p_tracker);
-}
-
-void XRServer::_remove_tracker_bind_compat_90645(const Ref<XRTracker>& p_tracker)
-{
-	remove_tracker(p_tracker);
-}
-
-Ref<XRTracker> XRServer::_get_tracker_bind_compat_90645(const String& p_name)
-{
-	return get_tracker(p_name);
-}
-
-void XRServer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 
 

@@ -687,16 +687,6 @@ public:
 protected:
 	virtual Ref<Resource> _duplicate(bool p_subresources = false) const override;
 
-#ifndef DISABLE_DEPRECATED
-	Error _compress_bind_compat_115003(
-		CompressMode p_mode, CompressSource p_source, ASTCFormat p_format);
-	Error _compress_from_channels_bind_compat_115003(
-		CompressMode p_mode, UsedChannels p_channels, ASTCFormat p_format);
-	Vector<uint8_t> _save_exr_to_buffer_bind_compat_117800(bool p_grayscale = false) const;
-	Error _save_exr_bind_compat_117800(const String& p_path, bool p_grayscale = false) const;
-
-	static void _bind_compatibility_methods();
-#endif
 
 private:
 	Format format = FORMAT_L8;
@@ -1566,7 +1556,7 @@ static inline double decode_double(const uint8_t* p_arr)
 Vector<float> vector3_to_float32_array(const Vector3* p_vecs, size_t p_count);
 
 // ---------------------------------------------------------------------------
-// ConfigFile, PList, JSON & XMLParser
+// ConfigFile, JSON & XMLParser
 // ---------------------------------------------------------------------------
 
 class ConfigFile
@@ -1601,94 +1591,6 @@ public:
 
 	Error save_encrypted(const String& p_path, const Vector<uint8_t>& p_key);
 	Error save_encrypted_pass(const String& p_path, const String& p_pass);
-};
-
-// Property list file format (application/x-plist) parser, property list ASN-1 serialization.
-
-class PListNode;
-
-class PList
-{
-	VOLTAIRE_REFCOUNT_BODY(PList)
-
-	friend class PListNode;
-
-public:
-	enum PLNodeType
-	{
-		PL_NODE_TYPE_NIL,
-		PL_NODE_TYPE_STRING,
-		PL_NODE_TYPE_ARRAY,
-		PL_NODE_TYPE_DICT,
-		PL_NODE_TYPE_BOOLEAN,
-		PL_NODE_TYPE_INTEGER,
-		PL_NODE_TYPE_REAL,
-		PL_NODE_TYPE_DATA,
-		PL_NODE_TYPE_DATE,
-	};
-
-private:
-	uint8_t trailer_offset_size = 0;
-	uint8_t trailer_ref_size = 0;
-	uint64_t trailer_object_num = 0;
-	uint64_t trailer_root_offset_idx = 0;
-	uint64_t trailer_offset_table_start = 0;
-	Ref<PListNode> root;
-
-	uint64_t read_bplist_var_size_int(Ref<FileAccess> p_file, uint8_t p_size);
-	Ref<PListNode> read_bplist_obj(Ref<FileAccess> p_file, uint64_t p_offset_idx);
-
-public:
-	PList();
-	PList(const String& p_string);
-
-	bool load_file(const String& p_filename);
-	bool load_string(const String& p_string, String& r_err_out);
-
-	Vector<uint8_t> save_asn1() const;
-	String save_text() const;
-
-	Ref<PListNode> get_root();
-};
-
-class PListNode
-{
-	VOLTAIRE_REFCOUNT_BODY(PListNode)
-
-	static int _asn1_size_len(uint8_t p_len_octets);
-
-public:
-	PList::PLNodeType data_type = PList::PLNodeType::PL_NODE_TYPE_NIL;
-
-	CharString data_string;
-	Vector<Ref<PListNode>> data_array;
-	HashMap<String, Ref<PListNode>> data_dict;
-
-	union
-	{
-		int64_t data_int;
-		bool data_bool;
-		double data_real;
-	};
-
-	PList::PLNodeType get_type() const;
-
-	static Ref<PListNode> new_array();
-	static Ref<PListNode> new_dict();
-	static Ref<PListNode> new_string(const String& p_string);
-	static Ref<PListNode> new_data(const String& p_string);
-	static Ref<PListNode> new_date(const String& p_string);
-	static Ref<PListNode> new_bool(bool p_bool);
-	static Ref<PListNode> new_int(int64_t p_int);
-	static Ref<PListNode> new_real(double p_real);
-
-	bool push_subnode(const Ref<PListNode>& p_node, const String& p_key = "");
-
-	size_t get_asn1_size(uint8_t p_len_octets) const;
-
-	void store_asn1_size(Vector<uint8_t>& p_stream, uint8_t p_len_octets) const;
-	bool store_asn1(Vector<uint8_t>& p_stream, uint8_t p_len_octets) const;
-	void store_text(String& p_stream, uint8_t p_indent) const;
 };
 
 class JSON : public Resource

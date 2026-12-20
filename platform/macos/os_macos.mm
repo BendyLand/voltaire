@@ -1034,7 +1034,7 @@ OS_MacOS::OS_MacOS(RunMode p_run_mode, const char *p_execpath, int p_argc, char 
 	OS::_set_logger(memnew(Logger(loggers)));
 
 #ifdef COREAUDIO_ENABLED
-	AudioDriverManager::add_driver(&audio_driver);
+	AudioDriverManager::add_driver(&audio_driver.base);
 #endif
 
 	DisplayServerMacOS::register_macos_driver();
@@ -2199,7 +2199,7 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 - (NSMenu *)applicationDockMenu:(NSApplication *)sender {
 	if (NativeMenu::is_initialized()) {
-		NativeMenuMacOS *nmenu = NativeMenu::driver_as<NativeMenuMacOS>();
+		NativeMenuMacOS *nmenu = static_cast<NativeMenuMacOS *>(NativeMenu::get_driver_data());
 		return nmenu->_get_dock_menu();
 	} else {
 		return nullptr;
@@ -2847,21 +2847,21 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 
 - (void)menuWillOpen:(NSMenu *)menu {
 	if (NativeMenu::is_initialized()) {
-		NativeMenuMacOS *nmenu = NativeMenu::driver_as<NativeMenuMacOS>();
+		NativeMenuMacOS *nmenu = static_cast<NativeMenuMacOS *>(NativeMenu::get_driver_data());
 		nmenu->_menu_open(menu);
 	}
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
 	if (NativeMenu::is_initialized()) {
-		NativeMenuMacOS *nmenu = NativeMenu::driver_as<NativeMenuMacOS>();
+		NativeMenuMacOS *nmenu = static_cast<NativeMenuMacOS *>(NativeMenu::get_driver_data());
 		nmenu->_menu_need_update(menu);
 	}
 }
 
 - (void)menuDidClose:(NSMenu *)menu {
 	if (NativeMenu::is_initialized()) {
-		NativeMenuMacOS *nmenu = NativeMenu::driver_as<NativeMenuMacOS>();
+		NativeMenuMacOS *nmenu = static_cast<NativeMenuMacOS *>(NativeMenu::get_driver_data());
 		nmenu->_menu_close(menu);
 	}
 }
@@ -3998,9 +3998,29 @@ void NativeMenuMacOS::clear(const RID &p_rid) {
 	}
 }
 
-NativeMenuMacOS::NativeMenuMacOS() {}
+static const NativeMenuOps k_native_menu_macos_ops = {
+	[](void *p_ud) { memdelete(static_cast<NativeMenuMacOS *>(p_ud)); },
+	[](void *p_ud, NativeMenuEnums::Feature p_feature) { return static_cast<NativeMenuMacOS *>(p_ud)->has_feature(p_feature); },
+	[](void *p_ud, NativeMenuEnums::SystemMenus p_id) { return static_cast<NativeMenuMacOS *>(p_ud)->has_system_menu(p_id); },
+	[](void *p_ud, NativeMenuEnums::SystemMenus p_id) { return static_cast<NativeMenuMacOS *>(p_ud)->get_system_menu(p_id); },
+	[](void *p_ud) { return static_cast<NativeMenuMacOS *>(p_ud)->create_menu(); },
+	[](void *p_ud, const RID &p_rid) { return static_cast<NativeMenuMacOS *>(p_ud)->has_menu(p_rid); },
+	[](void *p_ud, const RID &p_rid) { static_cast<NativeMenuMacOS *>(p_ud)->free_menu(p_rid); },
+	[](void *p_ud, const RID &p_rid, const Vector2i &p_pos) { static_cast<NativeMenuMacOS *>(p_ud)->popup(p_rid, p_pos); },
+	[](void *p_ud, const RID &p_rid, float p_w) { static_cast<NativeMenuMacOS *>(p_ud)->set_minimum_width(p_rid, p_w); },
+	[](void *p_ud, const RID &p_rid, const RID &p_sub) { return static_cast<NativeMenuMacOS *>(p_ud)->find_item_index_with_submenu(p_rid, p_sub); },
+	[](void *p_ud, const RID &p_rid, int p_idx, Key p_key) { static_cast<NativeMenuMacOS *>(p_ud)->set_item_accelerator(p_rid, p_idx, p_key); },
+	[](void *p_ud, const RID &p_rid, int p_idx, bool p_dis) { static_cast<NativeMenuMacOS *>(p_ud)->set_item_disabled(p_rid, p_idx, p_dis); },
+	[](void *p_ud, const RID &p_rid, int p_idx) { static_cast<NativeMenuMacOS *>(p_ud)->remove_item(p_rid, p_idx); },
+	[](void *p_ud, const RID &p_rid) { static_cast<NativeMenuMacOS *>(p_ud)->clear(p_rid); },
+};
+
+NativeMenuMacOS::NativeMenuMacOS() {
+	NativeMenu::bind_driver(&k_native_menu_macos_ops, this);
+}
 
 NativeMenuMacOS::~NativeMenuMacOS() {
+	NativeMenu::unbind_driver(this);
 	if (main_menu.is_valid()) {
 		MenuData *md = menus.get_or_null(main_menu);
 		if (md) {
@@ -5814,10 +5834,8 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 #endif
 
 // ---------------------------------------------------------------------------
-// macOS Main & LibGodot Entry Points
+// macOS Main Entry Point
 // ---------------------------------------------------------------------------
-
-#if !defined(LIBGODOT_ENABLED)
 
 #if defined(ASAN_ENABLED)
 #include <sys/resource.h>
@@ -5919,44 +5937,3 @@ __attribute__((visibility("default"))) int main(int argc, char **argv) {
 
 	return exit_code;
 }
-#else
-
-
-static OS_MacOS *os = nullptr;
-
-static GodotInstance *instance = nullptr;
-
-GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func) {
-	ERR_FAIL_COND_V_MSG(instance != nullptr, nullptr, "Only one Godot Instance may be created.");
-
-	uint32_t remaining_args = p_argc - 1;
-	os = new OS_MacOS(OS_MacOS::RUN_MODE_NSAPP, p_argv[0], remaining_args, remaining_args > 0 ? &p_argv[1] : nullptr);
-
-	@autoreleasepool {
-		Error err = Main::setup(p_argv[0], remaining_args, remaining_args > 0 ? &p_argv[1] : nullptr, false);
-		if (err != OK) {
-			return nullptr;
-		}
-
-		instance = memnew(GodotInstance);
-		if (!instance->initialize(p_init_func)) {
-			memdelete(instance);
-			instance = nullptr;
-			return nullptr;
-		}
-
-		return (GDExtensionObjectPtr)instance;
-	}
-}
-
-void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
-	GodotInstance *godot_instance = (GodotInstance *)p_godot_instance;
-	if (instance == godot_instance) {
-		godot_instance->stop();
-		memdelete(godot_instance);
-		// Note: When Godot Engine supports reinitialization, clear the instance pointer here.
-		//instance = nullptr;
-		Main::cleanup();
-	}
-}
-#endif // !defined(LIBGODOT_ENABLED)

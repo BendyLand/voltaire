@@ -1006,16 +1006,23 @@ void OS::initialize()
 	_initialized = true;
 }
 
+#ifdef X11_ENABLED
+extern void register_x11_display_server_driver();
+#endif
+#ifdef WAYLAND_ENABLED
+extern void register_wayland_display_server_driver();
+#endif
+
 void OS_LinuxBSD::initialize()
 {
 	OS_Unix::initialize();
 
 #ifdef PULSEAUDIO_ENABLED
-	AudioDriverManager::add_driver(&driver_pulseaudio);
+	AudioDriverManager::add_driver(&driver_pulseaudio.base);
 #endif
 
 #ifdef ALSA_ENABLED
-	AudioDriverManager::add_driver(&driver_alsa);
+	AudioDriverManager::add_driver(&driver_alsa.base);
 #endif
 
 #ifdef ALSAMIDI_ENABLED
@@ -1024,12 +1031,10 @@ void OS_LinuxBSD::initialize()
 #endif
 
 #ifdef X11_ENABLED
-	extern void register_x11_display_server_driver();
 	register_x11_display_server_driver();
 #endif
 
 #ifdef WAYLAND_ENABLED
-	extern void register_wayland_display_server_driver();
 	register_wayland_display_server_driver();
 #endif
 
@@ -1083,7 +1088,7 @@ void OS_LinuxBSD::initialize_core()
 
 	OS_Unix::initialize_core();
 
-	system_dir_desktop_cache = get_system_dir(OS::SYSTEM_DIR_DESKTOP);
+	system_dir_desktop_cache = OS_LinuxBSD::get_system_dir(OS::SYSTEM_DIR_DESKTOP);
 }
 
 void OS_LinuxBSD::initialize_joypads()
@@ -3742,10 +3747,9 @@ void TTS_Linux::finalize()
 void TTS_Linux::speech_init_thread_func(void* p_userdata) {}
 
 // ---------------------------------------------------------------------------
-// LinuxBSD Main & LibGodot Entry Points
+// LinuxBSD Main Entry Point
 // ---------------------------------------------------------------------------
 
-#if !defined(LIBGODOT_ENABLED)
 #include <clocale>
 #include <cstdio>
 #include <cstdlib>
@@ -3855,46 +3859,6 @@ int main(int argc, char* argv[])
 	free(cwd);
 	return OS::get_exit_code();
 }
-#endif // !defined(LIBGODOT_ENABLED)
-
-#if defined(LIBGODOT_ENABLED)
-
-
-static OS_LinuxBSD *os = nullptr;
-
-static GodotInstance *instance = nullptr;
-
-GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func) {
-	ERR_FAIL_COND_V_MSG(instance != nullptr, nullptr, "Only one Godot Instance may be created.");
-
-	os = new OS_LinuxBSD();
-
-	Error err = Main::setup(p_argv[0], p_argc - 1, &p_argv[1], false);
-	if (err != OK) {
-		return nullptr;
-	}
-
-	instance = memnew(GodotInstance);
-	if (!instance->initialize(p_init_func)) {
-		memdelete(instance);
-		// Note: When Godot Engine supports reinitialization, clear the instance pointer here.
-		//instance = nullptr;
-		return nullptr;
-	}
-
-	return (GDExtensionObjectPtr)instance;
-}
-
-void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
-	GodotInstance *godot_instance = (GodotInstance *)p_godot_instance;
-	if (instance == godot_instance) {
-		godot_instance->stop();
-		memdelete(godot_instance);
-		instance = nullptr;
-		Main::cleanup();
-	}
-}
-#endif // defined(LIBGODOT_ENABLED)
 
 // ---------------------------------------------------------------------------
 // Vulkan Surface Context (RenderingContextDriverVulkan)

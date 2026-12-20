@@ -941,48 +941,6 @@ private:
 	void _convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
 	void _convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
 
-#ifndef DISABLE_DEPRECATED
-	void _draw_string_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-		const String& p_text, HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT,
-		float p_width = -1, int p_font_size = DEFAULT_FONT_SIZE,
-		const Color& p_modulate = Color(1.0, 1.0, 1.0),
-		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
-							   TextServer::JUSTIFICATION_WORD_BOUND,
-		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
-		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
-	void _draw_multiline_string_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-		const String& p_text, HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT,
-		float p_width = -1, int p_font_size = DEFAULT_FONT_SIZE, int p_max_lines = -1,
-		const Color& p_modulate = Color(1.0, 1.0, 1.0),
-		uint32_t p_brk_flags = TextServer::BREAK_MANDATORY | TextServer::BREAK_WORD_BOUND,
-		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
-							   TextServer::JUSTIFICATION_WORD_BOUND,
-		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
-		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
-	void _draw_string_outline_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-		const String& p_text, HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT,
-		float p_width = -1, int p_font_size = DEFAULT_FONT_SIZE, int p_size = 1,
-		const Color& p_modulate = Color(1.0, 1.0, 1.0),
-		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
-							   TextServer::JUSTIFICATION_WORD_BOUND,
-		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
-		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
-	void _draw_multiline_string_outline_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-		const String& p_text, HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT,
-		float p_width = -1, int p_font_size = DEFAULT_FONT_SIZE, int p_max_lines = -1,
-		int p_size = 1, const Color& p_modulate = Color(1.0, 1.0, 1.0),
-		uint32_t p_brk_flags = TextServer::BREAK_MANDATORY | TextServer::BREAK_WORD_BOUND,
-		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
-							   TextServer::JUSTIFICATION_WORD_BOUND,
-		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
-		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
-	real_t _draw_char_bind_compat_104872(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
-		int p_font_size = DEFAULT_FONT_SIZE, const Color& p_modulate = Color(1.0, 1.0, 1.0)) const;
-	real_t _draw_char_outline_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-		char32_t p_char, int p_font_size = DEFAULT_FONT_SIZE, int p_size = 1,
-		const Color& p_modulate = Color(1.0, 1.0, 1.0)) const;
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	static constexpr int DEFAULT_FONT_SIZE = 16;
@@ -1251,13 +1209,6 @@ private:
 	Vector<float> tab_stops;
 
 protected:
-#ifndef DISABLE_DEPRECATED
-	void _draw_bind_compat_104872(
-		RID p_canvas, const Vector2& p_pos, const Color& p_color = Color(1, 1, 1)) const;
-	void _draw_outline_bind_compat_104872(RID p_canvas, const Vector2& p_pos,
-		int p_outline_size = 1, const Color& p_color = Color(1, 1, 1)) const;
-	static void _bind_compatibility_methods();
-#endif
 
 	void _shape() const;
 
@@ -1354,23 +1305,6 @@ private:
 	Vector<float> tab_stops;
 
 protected:
-#ifndef DISABLE_DEPRECATED
-	void _draw_bind_compat_104872(RID p_canvas, const Vector2& p_pos,
-		const Color& p_color = Color(1, 1, 1), const Color& p_dc_color = Color(1, 1, 1)) const;
-	void _draw_outline_bind_compat_104872(RID p_canvas, const Vector2& p_pos,
-		int p_outline_size = 1, const Color& p_color = Color(1, 1, 1),
-		const Color& p_dc_color = Color(1, 1, 1)) const;
-	void _draw_line_bind_compat_104872(RID p_canvas, const Vector2& p_pos, int p_line,
-		const Color& p_color = Color(1, 1, 1)) const;
-	void _draw_line_outline_bind_compat_104872(RID p_canvas, const Vector2& p_pos, int p_line,
-		int p_outline_size = 1, const Color& p_color = Color(1, 1, 1)) const;
-	void _draw_dropcap_bind_compat_104872(
-		RID p_canvas, const Vector2& p_pos, const Color& p_color = Color(1, 1, 1)) const;
-	void _draw_dropcap_outline_bind_compat_104872(RID p_canvas, const Vector2& p_pos,
-		int p_outline_size = 1, const Color& p_color = Color(1, 1, 1)) const;
-
-	static void _bind_compatibility_methods();
-#endif
 
 	void _shape_lines() const;
 
@@ -1918,13 +1852,6 @@ private:
 	virtual void _update_shader() const; // used for visual shader
 
 protected:
-#ifndef DISABLE_DEPRECATED
-	void _set_default_texture_parameter_bind_compat_95126(
-		const String& p_name, const Ref<Texture2D>& p_texture, int p_index = 0);
-	Ref<Texture2D> _get_default_texture_parameter_bind_compat_95126(
-		const String& p_name, int p_index = 0) const;
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	virtual Mode get_mode() const;

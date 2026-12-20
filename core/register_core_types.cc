@@ -217,10 +217,6 @@ const Vector<String> ProjectSettings::_get_supported_features()
 {
 	Vector<String> features = get_required_features();
 
-#ifdef LIBGODOT_ENABLED
-	features.append("LibGodot");
-#endif
-
 #ifdef MODULE_MONO_ENABLED
 	features.append("C#");
 #endif
@@ -1667,16 +1663,6 @@ Vector2 lerp(const Vector2 &p_a, const Vector2 &p_b, float p_fraction) {
 // Input
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-void Input::_vibrate_handheld_bind_compat_91143(int p_duration_ms)
-{
-	vibrate_handheld(p_duration_ms, -1.0);
-}
-
-void Input::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 #include <thirdparty/gamepadmotionhelpers/GamepadMotion.hpp>
 
@@ -4220,16 +4206,6 @@ void Input::finalize()
 // InputMap
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-void InputMap::_add_action_bind_compat_97281(const String& p_action, float p_deadzone)
-{
-	add_action(p_action, p_deadzone);
-}
-
-void InputMap::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 void InputMap::initialize()
 {
@@ -7180,12 +7156,6 @@ void OS::add_frame_delay(bool p_can_draw, bool p_wake_for_events)
 		target_ticks =
 			MIN(MAX(target_ticks, current_ticks - dynamic_delay), current_ticks + dynamic_delay);
 	}
-}
-
-Error OS::setup_remote_filesystem(
-	const String& p_server_host, int p_port, const String& p_password, String& r_project_path)
-{
-	return default_rfs.synchronize_with_server(p_server_host, p_port, p_password, r_project_path);
 }
 
 OS::PreferredTextureFormat OS::get_preferred_texture_format()

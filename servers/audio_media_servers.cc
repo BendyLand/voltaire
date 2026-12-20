@@ -434,27 +434,69 @@ int AudioDriver::get_total_channels_by_speaker_mode(AudioDriver::SpeakerMode p_m
 	ERR_FAIL_V(2);
 }
 
+const char* AudioDriver::get_name() const
+{
+	return (ops && ops->get_name) ? ops->get_name(userdata) : "Dummy";
+}
+
 PackedStringArray AudioDriver::get_output_device_list()
 {
+	if (ops && ops->get_output_device_list) {
+		return ops->get_output_device_list(userdata);
+	}
 	PackedStringArray list;
-
 	list.push_back("Default");
-
 	return list;
 }
 
-String AudioDriver::get_output_device() { return "Default"; }
+String AudioDriver::get_output_device()
+{
+	return (ops && ops->get_output_device) ? ops->get_output_device(userdata) : String("Default");
+}
+
+void AudioDriver::set_output_device(const String& p_name)
+{
+	if (ops && ops->set_output_device) {
+		ops->set_output_device(userdata, p_name);
+	}
+}
+
+Error AudioDriver::input_start()
+{
+	return (ops && ops->input_start) ? ops->input_start(userdata) : FAILED;
+}
+
+Error AudioDriver::input_stop()
+{
+	return (ops && ops->input_stop) ? ops->input_stop(userdata) : FAILED;
+}
 
 PackedStringArray AudioDriver::get_input_device_list()
 {
+	if (ops && ops->get_input_device_list) {
+		return ops->get_input_device_list(userdata);
+	}
 	PackedStringArray list;
-
 	list.push_back("Default");
-
 	return list;
 }
 
+String AudioDriver::get_input_device()
+{
+	return (ops && ops->get_input_device) ? ops->get_input_device(userdata) : String("Default");
+}
+
+void AudioDriver::set_input_device(const String& p_name)
+{
+	if (ops && ops->set_input_device) {
+		ops->set_input_device(userdata, p_name);
+	}
+}
+
 Error AudioDriver::init() {
+	if (ops && ops->init) {
+		return ops->init(userdata);
+	}
 	_dummy_active.clear();
 	_dummy_exit_thread.clear();
 	_dummy_samples_in = nullptr;
@@ -494,22 +536,42 @@ void AudioDriver::_dummy_thread_func(void *p_udata) {
 }
 
 void AudioDriver::start() {
+	if (ops && ops->start) {
+		ops->start(userdata);
+		return;
+	}
 	_dummy_active.set();
 }
 
 int AudioDriver::get_mix_rate() const {
-	return _dummy_mix_rate;
+	return (ops && ops->get_mix_rate) ? ops->get_mix_rate(userdata) : _dummy_mix_rate;
+}
+
+int AudioDriver::get_input_mix_rate() const {
+	return (ops && ops->get_input_mix_rate) ? ops->get_input_mix_rate(userdata) : get_mix_rate();
 }
 
 AudioDriver::SpeakerMode AudioDriver::get_speaker_mode() const {
-	return SpeakerMode(_dummy_speaker_mode);
+	return (ops && ops->get_speaker_mode) ? ops->get_speaker_mode(userdata) : SpeakerMode(_dummy_speaker_mode);
+}
+
+float AudioDriver::get_latency() {
+	return (ops && ops->get_latency) ? ops->get_latency(userdata) : 0.0f;
 }
 
 void AudioDriver::lock() {
+	if (ops && ops->lock) {
+		ops->lock(userdata);
+		return;
+	}
 	_dummy_mutex.lock();
 }
 
 void AudioDriver::unlock() {
+	if (ops && ops->unlock) {
+		ops->unlock(userdata);
+		return;
+	}
 	_dummy_mutex.unlock();
 }
 
@@ -553,6 +615,10 @@ void AudioDriver::mix_audio(int p_frames, int32_t *p_buffer) {
 }
 
 void AudioDriver::finish() {
+	if (ops && ops->finish) {
+		ops->finish(userdata);
+		return;
+	}
 	if (_dummy_use_threads) {
 		_dummy_exit_thread.set();
 		if (_dummy_thread.is_started()) {
@@ -562,6 +628,59 @@ void AudioDriver::finish() {
 
 	if (_dummy_samples_in) {
 		memdelete_arr(_dummy_samples_in);
+		_dummy_samples_in = nullptr;
+	}
+}
+
+bool AudioDriver::is_stream_registered_as_sample(const Ref<AudioStream>& p_stream) const {
+	return (ops && ops->is_stream_registered_as_sample) ? ops->is_stream_registered_as_sample(userdata, p_stream) : false;
+}
+
+void AudioDriver::register_sample(const Ref<AudioSample>& p_sample) {
+	if (ops && ops->register_sample) {
+		ops->register_sample(userdata, p_sample);
+	}
+}
+
+void AudioDriver::unregister_sample(const Ref<AudioSample>& p_sample) {
+	if (ops && ops->unregister_sample) {
+		ops->unregister_sample(userdata, p_sample);
+	}
+}
+
+void AudioDriver::start_sample_playback(const Ref<AudioSamplePlayback>& p_playback) {
+	if (ops && ops->start_sample_playback) {
+		ops->start_sample_playback(userdata, p_playback);
+	}
+}
+
+void AudioDriver::stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback) {
+	if (ops && ops->stop_sample_playback) {
+		ops->stop_sample_playback(userdata, p_playback);
+	}
+}
+
+void AudioDriver::set_sample_playback_pause(const Ref<AudioSamplePlayback>& p_playback, bool p_paused) {
+	if (ops && ops->set_sample_playback_pause) {
+		ops->set_sample_playback_pause(userdata, p_playback, p_paused);
+	}
+}
+
+double AudioDriver::get_sample_playback_position(const Ref<AudioSamplePlayback>& p_playback) {
+	return (ops && ops->get_sample_playback_position) ? ops->get_sample_playback_position(userdata, p_playback) : 0.0;
+}
+
+void AudioDriver::update_sample_playback_pitch_scale(const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale) {
+	if (ops && ops->update_sample_playback_pitch_scale) {
+		ops->update_sample_playback_pitch_scale(userdata, p_playback, p_pitch_scale);
+	}
+}
+
+void AudioDriver::set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback>& p_playback,
+	const HashMap<String, Vector<AudioFrame>>& p_bus_volumes)
+{
+	if (ops && ops->set_sample_playback_bus_volumes_linear) {
+		ops->set_sample_playback_bus_volumes_linear(userdata, p_playback, p_bus_volumes);
 	}
 }
 

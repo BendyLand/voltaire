@@ -541,8 +541,21 @@ class AudioStream;
 class AudioStreamPlayback;
 class AudioSamplePlayback;
 
-class AudioDriver
+struct AudioDriverOps;
+
+struct AudioDriver
 {
+	enum SpeakerMode
+	{
+		SPEAKER_MODE_STEREO,
+		SPEAKER_SURROUND_31,
+		SPEAKER_SURROUND_51,
+		SPEAKER_SURROUND_71,
+	};
+
+	const AudioDriverOps* ops = nullptr;
+	void* userdata = nullptr;
+
 	uint64_t _last_mix_time = 0;
 	uint64_t _last_mix_frames = 0;
 
@@ -563,7 +576,6 @@ class AudioDriver
 	SafeNumeric<uint64_t> prof_time;
 #endif
 
-protected:
 	Vector<int32_t> input_buffer;
 	unsigned int input_position = 0;
 	unsigned int input_size = 0;
@@ -580,39 +592,22 @@ protected:
 	void stop_counting_ticks();
 #else
 	_FORCE_INLINE_ void start_counting_ticks() {}
-
 	_FORCE_INLINE_ void stop_counting_ticks() {}
 #endif
 
-public:
 	double get_time_since_last_mix(); // useful for video -> audio sync
 	double get_time_to_next_mix();
 
-	enum SpeakerMode
-	{
-		SPEAKER_MODE_STEREO,
-		SPEAKER_SURROUND_31,
-		SPEAKER_SURROUND_51,
-		SPEAKER_SURROUND_71,
-	};
-
-	// Virtual API to implement (defaults provide the Dummy driver implementation).
-
-	virtual const char* get_name() const { return "Dummy"; }
-
-	virtual Error init();
-	virtual void start();
-	virtual int get_mix_rate() const;
-
-	virtual int get_input_mix_rate() const { return get_mix_rate(); }
-
-	virtual SpeakerMode get_speaker_mode() const;
-
-	virtual float get_latency() { return 0; }
-
-	virtual void lock();
-	virtual void unlock();
-	virtual void finish();
+	const char* get_name() const;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	int get_input_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
+	float get_latency();
+	void lock();
+	void unlock();
+	void finish();
 
 	void set_use_threads(bool p_use_threads);
 	void set_speaker_mode(SpeakerMode p_mode);
@@ -620,97 +615,95 @@ public:
 	uint32_t get_channels() const;
 	void mix_audio(int p_frames, int32_t* p_buffer);
 
-	virtual PackedStringArray get_output_device_list();
-	virtual String get_output_device();
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String& p_name);
 
-	virtual void set_output_device(const String& p_name) {}
+	Error input_start();
+	Error input_stop();
 
-	virtual Error input_start() { return FAILED; }
-
-	virtual Error input_stop() { return FAILED; }
-
-	virtual PackedStringArray get_input_device_list();
-
-	virtual String get_input_device() { return "Default"; }
-
-	virtual void set_input_device(const String& p_name) {}
-
-	//
+	PackedStringArray get_input_device_list();
+	String get_input_device();
+	void set_input_device(const String& p_name);
 
 	SpeakerMode get_speaker_mode_by_total_channels(int p_channels) const;
-	int get_total_channels_by_speaker_mode(SpeakerMode) const;
+	int get_total_channels_by_speaker_mode(SpeakerMode p_mode) const;
 
 	Vector<int32_t> get_input_buffer() { return input_buffer; }
-
 	unsigned int get_input_position() { return input_position; }
-
 	unsigned int get_input_size() { return input_size; }
 
 #ifdef DEBUG_ENABLED
 	uint64_t get_profiling_time() const { return prof_time.get(); }
-
 	void reset_profiling_time() { prof_time.set(0); }
 #endif
 
-	// Samples handling.
-	virtual bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream) const
-	{
-		return false;
-	}
-
-	virtual void register_sample(const Ref<AudioSample>& p_sample) {}
-
-	virtual void unregister_sample(const Ref<AudioSample>& p_sample) {}
-
-	virtual void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback) {}
-
-	virtual void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback) {}
-
-	virtual void set_sample_playback_pause(
-		const Ref<AudioSamplePlayback>& p_playback, bool p_paused)
-	{
-	}
-
-	virtual bool is_sample_playback_active(const Ref<AudioSamplePlayback>& p_playback)
-	{
-		return false;
-	}
-
-	virtual double get_sample_playback_position(const Ref<AudioSamplePlayback>& p_playback)
-	{
-		return false;
-	}
-
-	virtual void update_sample_playback_pitch_scale(
-		const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale = 0.0f)
-	{
-	}
-
-	virtual void set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback>& p_playback,
-		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes)
-	{
-	}
-
-	virtual void set_sample_bus_count(int p_count) {}
-
-	virtual void remove_sample_bus(int p_bus) {}
-
-	virtual void add_sample_bus(int p_at_pos = -1) {}
-
-	virtual void move_sample_bus(int p_bus, int p_to_pos) {}
-
-	virtual void set_sample_bus_send(int p_bus, const String& p_send) {}
-
-	virtual void set_sample_bus_volume_db(int p_bus, float p_volume_db) {}
-
-	virtual void set_sample_bus_solo(int p_bus, bool p_enable) {}
-
-	virtual void set_sample_bus_mute(int p_bus, bool p_enable) {}
-
-	AudioDriver() {}
-
-	virtual ~AudioDriver() {}
+	bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream) const;
+	void register_sample(const Ref<AudioSample>& p_sample);
+	void unregister_sample(const Ref<AudioSample>& p_sample);
+	void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void set_sample_playback_pause(const Ref<AudioSamplePlayback>& p_playback, bool p_paused);
+	double get_sample_playback_position(const Ref<AudioSamplePlayback>& p_playback);
+	void update_sample_playback_pitch_scale(
+		const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale = 0.0f);
+	void set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback>& p_playback,
+		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes);
 };
+
+struct AudioDriverOps
+{
+	const char* (*get_name)(void* p_ud) = nullptr;
+	Error (*init)(void* p_ud) = nullptr;
+	void (*start)(void* p_ud) = nullptr;
+	int (*get_mix_rate)(void* p_ud) = nullptr;
+	int (*get_input_mix_rate)(void* p_ud) = nullptr;
+	AudioDriver::SpeakerMode (*get_speaker_mode)(void* p_ud) = nullptr;
+	float (*get_latency)(void* p_ud) = nullptr;
+	void (*lock)(void* p_ud) = nullptr;
+	void (*unlock)(void* p_ud) = nullptr;
+	void (*finish)(void* p_ud) = nullptr;
+	PackedStringArray (*get_output_device_list)(void* p_ud) = nullptr;
+	String (*get_output_device)(void* p_ud) = nullptr;
+	void (*set_output_device)(void* p_ud, const String& p_name) = nullptr;
+	Error (*input_start)(void* p_ud) = nullptr;
+	Error (*input_stop)(void* p_ud) = nullptr;
+	PackedStringArray (*get_input_device_list)(void* p_ud) = nullptr;
+	String (*get_input_device)(void* p_ud) = nullptr;
+	void (*set_input_device)(void* p_ud, const String& p_name) = nullptr;
+	bool (*is_stream_registered_as_sample)(void* p_ud, const Ref<AudioStream>& p_stream) = nullptr;
+	void (*register_sample)(void* p_ud, const Ref<AudioSample>& p_sample) = nullptr;
+	void (*unregister_sample)(void* p_ud, const Ref<AudioSample>& p_sample) = nullptr;
+	void (*start_sample_playback)(void* p_ud, const Ref<AudioSamplePlayback>& p_playback) = nullptr;
+	void (*stop_sample_playback)(void* p_ud, const Ref<AudioSamplePlayback>& p_playback) = nullptr;
+	void (*set_sample_playback_pause)(
+		void* p_ud, const Ref<AudioSamplePlayback>& p_playback, bool p_paused) = nullptr;
+	double (*get_sample_playback_position)(
+		void* p_ud, const Ref<AudioSamplePlayback>& p_playback) = nullptr;
+	void (*update_sample_playback_pitch_scale)(
+		void* p_ud, const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale) = nullptr;
+	void (*set_sample_playback_bus_volumes_linear)(void* p_ud,
+		const Ref<AudioSamplePlayback>& p_playback,
+		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes) = nullptr;
+};
+
+#define VOLTAIRE_AUDIO_DRIVER_EMBED_BASE \
+	AudioDriver base; \
+	using SpeakerMode = AudioDriver::SpeakerMode; \
+	static constexpr SpeakerMode SPEAKER_MODE_STEREO = AudioDriver::SPEAKER_MODE_STEREO; \
+	static constexpr SpeakerMode SPEAKER_SURROUND_31 = AudioDriver::SPEAKER_SURROUND_31; \
+	static constexpr SpeakerMode SPEAKER_SURROUND_51 = AudioDriver::SPEAKER_SURROUND_51; \
+	static constexpr SpeakerMode SPEAKER_SURROUND_71 = AudioDriver::SPEAKER_SURROUND_71; \
+	_FORCE_INLINE_ void audio_server_process(int p_frames, int32_t* p_buffer, bool p_update_mix_time = true) { base.audio_server_process(p_frames, p_buffer, p_update_mix_time); } \
+	_FORCE_INLINE_ void update_mix_time(int p_frames) { base.update_mix_time(p_frames); } \
+	_FORCE_INLINE_ void input_buffer_init(int p_frames) { base.input_buffer_init(p_frames); } \
+	_FORCE_INLINE_ void input_buffer_write(int32_t p_sample) { base.input_buffer_write(p_sample); } \
+	_FORCE_INLINE_ int _get_configured_mix_rate() { return base._get_configured_mix_rate(); } \
+	_FORCE_INLINE_ void start_counting_ticks() { base.start_counting_ticks(); } \
+	_FORCE_INLINE_ void stop_counting_ticks() { base.stop_counting_ticks(); } \
+	_FORCE_INLINE_ SpeakerMode get_speaker_mode_by_total_channels(int p_channels) const { return base.get_speaker_mode_by_total_channels(p_channels); } \
+	_FORCE_INLINE_ int get_total_channels_by_speaker_mode(SpeakerMode p_mode) const { return base.get_total_channels_by_speaker_mode(p_mode); } \
+	_FORCE_INLINE_ Vector<int32_t>& get_input_buffer() { return base.input_buffer; }
 
 namespace AudioDriverManager
 {
@@ -733,9 +726,8 @@ _FORCE_INLINE_ AudioDriver* get_dummy_driver() { return &dummy_driver; }
 } // namespace AudioDriverManager
 
 
-class AudioServer final
+namespace AudioServer
 {
-public:
 	// re-expose this here, as AudioDriver is not exposed to script
 	enum SpeakerMode
 	{
@@ -763,7 +755,6 @@ public:
 
 	typedef void (*AudioCallback)(void* p_userdata);
 
-private:
 
 	// Stereo channel buffer and effect instance state for an AudioServer mix bus.
 	struct BusChannel
@@ -893,31 +884,30 @@ private:
 		LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-	static void _delete_stream_playback(Ref<AudioStreamPlayback> p_playback);
-	static void _delete_stream_playback_list_node(AudioStreamPlaybackListNode* p_node);
+	void _delete_stream_playback(Ref<AudioStreamPlayback> p_playback);
+	void _delete_stream_playback_list_node(AudioStreamPlaybackListNode* p_node);
 
-	static void _cleanup_lists();
-	static void _update_bus_effects(int p_bus);
-	static void init_channels_and_buffers();
+	void _cleanup_lists();
+	void _update_bus_effects(int p_bus);
+	void init_channels_and_buffers();
 
-	static void _mix_step();
-	static void _mix_step_for_channel(AudioFrame* p_out_buf, AudioFrame* p_source_buf,
+	void _mix_step();
+	void _mix_step_for_channel(AudioFrame* p_out_buf, AudioFrame* p_source_buf,
 		AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz,
 		float p_highshelf_gain, AudioFilterSW::Processor* p_processor_l,
 		AudioFilterSW::Processor* p_processor_r);
 
 	// Should only be called on the main thread.
-	static AudioStreamPlaybackListNode* _find_playback_list_node(Ref<AudioStreamPlayback> p_playback);
+	AudioStreamPlaybackListNode* _find_playback_list_node(Ref<AudioStreamPlayback> p_playback);
 
-	friend class AudioDriver;
-	static void _driver_process(int p_frames, int32_t* p_buffer);
+	void _driver_process(int p_frames, int32_t* p_buffer);
 
-protected:
 
-public:
-	static _FORCE_INLINE_ int get_channel_count()
+	SpeakerMode get_speaker_mode();
+
+	_FORCE_INLINE_ int get_channel_count()
 	{
 		switch (get_speaker_mode()) {
 		case SPEAKER_MODE_STEREO:
@@ -933,171 +923,167 @@ public:
 	}
 
 	// Do not use from outside audio thread.
-	static bool thread_has_channel_mix_buffer(int p_bus, int p_buffer);
-	static AudioFrame* thread_get_channel_mix_buffer(int p_bus, int p_buffer);
-	static int thread_get_mix_buffer_size();
-	static int thread_find_bus_index(const String& p_name);
+	bool thread_has_channel_mix_buffer(int p_bus, int p_buffer);
+	AudioFrame* thread_get_channel_mix_buffer(int p_bus, int p_buffer);
+	int thread_get_mix_buffer_size();
+	int thread_find_bus_index(const String& p_name);
 
 #ifdef DEBUG_ENABLED
-	static void set_debug_mute(bool p_mute);
-	static bool get_debug_mute();
+	void set_debug_mute(bool p_mute);
+	bool get_debug_mute();
 #endif // DEBUG_ENABLED
 
-	static void set_bus_count(int p_count);
-	static int get_bus_count();
+	void set_bus_count(int p_count);
+	int get_bus_count();
 
-	static void remove_bus(int p_index);
-	static void add_bus(int p_at_pos = -1);
+	void remove_bus(int p_index);
+	void add_bus(int p_at_pos = -1);
 
-	static void move_bus(int p_bus, int p_to_pos);
+	void move_bus(int p_bus, int p_to_pos);
 
-	static void set_bus_name(int p_bus, const String& p_name);
-	static String get_bus_name(int p_bus);
-	static int get_bus_index(const String& p_bus_name);
+	void set_bus_name(int p_bus, const String& p_name);
+	String get_bus_name(int p_bus);
+	int get_bus_index(const String& p_bus_name);
 
-	static int get_bus_channels(int p_bus);
+	int get_bus_channels(int p_bus);
 
-	static void set_bus_volume_db(int p_bus, float p_volume_db);
-	static float get_bus_volume_db(int p_bus);
+	void set_bus_volume_db(int p_bus, float p_volume_db);
+	float get_bus_volume_db(int p_bus);
 
-	static void set_bus_volume_linear(int p_bus, float p_volume_linear);
-	static float get_bus_volume_linear(int p_bus);
+	void set_bus_volume_linear(int p_bus, float p_volume_linear);
+	float get_bus_volume_linear(int p_bus);
 
-	static void set_bus_send(int p_bus, const String& p_send);
-	static String get_bus_send(int p_bus);
+	void set_bus_send(int p_bus, const String& p_send);
+	String get_bus_send(int p_bus);
 
-	static void set_bus_solo(int p_bus, bool p_enable);
-	static bool is_bus_solo(int p_bus);
+	void set_bus_solo(int p_bus, bool p_enable);
+	bool is_bus_solo(int p_bus);
 
-	static void set_bus_mute(int p_bus, bool p_enable);
-	static bool is_bus_mute(int p_bus);
+	void set_bus_mute(int p_bus, bool p_enable);
+	bool is_bus_mute(int p_bus);
 
-	static void set_bus_bypass_effects(int p_bus, bool p_enable);
-	static bool is_bus_bypassing_effects(int p_bus);
+	void set_bus_bypass_effects(int p_bus, bool p_enable);
+	bool is_bus_bypassing_effects(int p_bus);
 
-	static void add_bus_effect(int p_bus, const Ref<AudioEffect>& p_effect, int p_at_pos = -1);
-	static void remove_bus_effect(int p_bus, int p_effect);
+	void add_bus_effect(int p_bus, const Ref<AudioEffect>& p_effect, int p_at_pos = -1);
+	void remove_bus_effect(int p_bus, int p_effect);
 
-	static int get_bus_effect_count(int p_bus);
-	static Ref<AudioEffect> get_bus_effect(int p_bus, int p_effect);
-	static Ref<AudioEffectInstance> get_bus_effect_instance(int p_bus, int p_effect, int p_channel = 0);
+	int get_bus_effect_count(int p_bus);
+	Ref<AudioEffect> get_bus_effect(int p_bus, int p_effect);
+	Ref<AudioEffectInstance> get_bus_effect_instance(int p_bus, int p_effect, int p_channel = 0);
 
-	static void swap_bus_effects(int p_bus, int p_effect, int p_by_effect);
+	void swap_bus_effects(int p_bus, int p_effect, int p_by_effect);
 
-	static void set_bus_effect_enabled(int p_bus, int p_effect, bool p_enabled);
-	static bool is_bus_effect_enabled(int p_bus, int p_effect);
+	void set_bus_effect_enabled(int p_bus, int p_effect, bool p_enabled);
+	bool is_bus_effect_enabled(int p_bus, int p_effect);
 
-	static float get_bus_peak_volume_left_db(int p_bus, int p_channel);
-	static float get_bus_peak_volume_right_db(int p_bus, int p_channel);
+	float get_bus_peak_volume_left_db(int p_bus, int p_channel);
+	float get_bus_peak_volume_right_db(int p_bus, int p_channel);
 
-	static bool is_bus_channel_active(int p_bus, int p_channel);
+	bool is_bus_channel_active(int p_bus, int p_channel);
 
-	static void set_playback_speed_scale(float p_scale);
-	static float get_playback_speed_scale();
+	void set_playback_speed_scale(float p_scale);
+	float get_playback_speed_scale();
 
 	// Convenience method.
-	static void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const String& p_bus,
+	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const String& p_bus,
 		Vector<AudioFrame> p_volume_db_vector, float p_start_time = 0, float p_pitch_scale = 1);
 	// Expose all parameters.
-	static void start_playback_stream(Ref<AudioStreamPlayback> p_playback,
+	void start_playback_stream(Ref<AudioStreamPlayback> p_playback,
 		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes, float p_start_time = 0,
 		float p_pitch_scale = 1, float p_highshelf_gain = 0, float p_attenuation_cutoff_hz = 0);
-	static void stop_playback_stream(Ref<AudioStreamPlayback> p_playback);
+	void stop_playback_stream(Ref<AudioStreamPlayback> p_playback);
 
-	static void set_playback_bus_exclusive(
+	void set_playback_bus_exclusive(
 		Ref<AudioStreamPlayback> p_playback, const String& p_bus, Vector<AudioFrame> p_volumes);
-	static void set_playback_bus_volumes_linear(Ref<AudioStreamPlayback> p_playback,
+	void set_playback_bus_volumes_linear(Ref<AudioStreamPlayback> p_playback,
 		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes);
-	static void set_playback_all_bus_volumes_linear(
+	void set_playback_all_bus_volumes_linear(
 		Ref<AudioStreamPlayback> p_playback, Vector<AudioFrame> p_volumes);
-	static void set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, float p_pitch_scale);
-	static void set_playback_paused(Ref<AudioStreamPlayback> p_playback, bool p_paused);
-	static void set_playback_highshelf_params(
+	void set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, float p_pitch_scale);
+	void set_playback_paused(Ref<AudioStreamPlayback> p_playback, bool p_paused);
+	void set_playback_highshelf_params(
 		Ref<AudioStreamPlayback> p_playback, float p_gain, float p_attenuation_cutoff_hz);
 
-	static bool is_playback_active(Ref<AudioStreamPlayback> p_playback);
-	static float get_playback_position(Ref<AudioStreamPlayback> p_playback);
-	static bool is_playback_paused(Ref<AudioStreamPlayback> p_playback);
+	bool is_playback_active(Ref<AudioStreamPlayback> p_playback);
+	float get_playback_position(Ref<AudioStreamPlayback> p_playback);
+	bool is_playback_paused(Ref<AudioStreamPlayback> p_playback);
 
-	static uint64_t get_mix_count();
-	static uint64_t get_mixed_frames();
+	uint64_t get_mix_count();
+	uint64_t get_mixed_frames();
 
-	static String get_driver_name();
+	String get_driver_name();
 
-	static void notify_listener_changed();
+	void notify_listener_changed();
 
-	static void init();
-	static void finish();
-	static void update();
-	static void load_default_bus_layout();
+	void init();
+	void finish();
+	void update();
+	void load_default_bus_layout();
 
 	/* MISC config */
 
-	static void lock();
-	static void unlock();
+	void lock();
+	void unlock();
 
-	static SpeakerMode get_speaker_mode();
-	static float get_mix_rate();
-	static float get_input_mix_rate();
+	SpeakerMode get_speaker_mode();
+	float get_mix_rate();
+	float get_input_mix_rate();
 
-	static float read_output_peak_db();
+	float read_output_peak_db();
 
-	static double get_output_latency();
-	static double get_time_to_next_mix();
-	static double get_time_since_last_mix();
+	double get_output_latency();
+	double get_time_to_next_mix();
+	double get_time_since_last_mix();
 
-	static void add_listener_changed_callback(AudioCallback p_callback, void* p_userdata);
-	static void remove_listener_changed_callback(AudioCallback p_callback, void* p_userdata);
+	void add_listener_changed_callback(AudioCallback p_callback, void* p_userdata);
+	void remove_listener_changed_callback(AudioCallback p_callback, void* p_userdata);
 
-	static void add_update_callback(AudioCallback p_callback, void* p_userdata);
-	static void remove_update_callback(AudioCallback p_callback, void* p_userdata);
+	void add_update_callback(AudioCallback p_callback, void* p_userdata);
+	void remove_update_callback(AudioCallback p_callback, void* p_userdata);
 
-	static void add_mix_callback(AudioCallback p_callback, void* p_userdata);
-	static void remove_mix_callback(AudioCallback p_callback, void* p_userdata);
+	void add_mix_callback(AudioCallback p_callback, void* p_userdata);
+	void remove_mix_callback(AudioCallback p_callback, void* p_userdata);
 
-	static PackedStringArray get_output_device_list();
-	static String get_output_device();
-	static void set_output_device(const String& p_name);
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String& p_name);
 
-	static PackedStringArray get_input_device_list();
-	static String get_input_device();
-	static void set_input_device(const String& p_name);
-	static Error set_input_device_active(bool p_is_active);
-	static int get_input_frames_available();
-	static int get_input_buffer_length_frames();
-	static PackedVector2Array get_input_frames(int p_frames);
+	PackedStringArray get_input_device_list();
+	String get_input_device();
+	void set_input_device(const String& p_name);
+	Error set_input_device_active(bool p_is_active);
+	int get_input_frames_available();
+	int get_input_buffer_length_frames();
+	PackedVector2Array get_input_frames(int p_frames);
 
-	static void set_enable_tagging_used_audio_streams(bool p_enable);
+	void set_enable_tagging_used_audio_streams(bool p_enable);
 
 #ifdef TOOLS_ENABLED
-	static void get_argument_options(
+	void get_argument_options(
 		const String& p_function, int p_idx, List<String>* r_options);
 #endif
 
-	static PlaybackType get_default_playback_type();
+	PlaybackType get_default_playback_type();
 
-	static bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream);
-	static void register_stream_as_sample(const Ref<AudioStream>& p_stream);
-	static void unregister_stream_as_sample(const Ref<AudioStream>& p_stream);
-	static void register_sample(const Ref<AudioSample>& p_sample);
-	static void unregister_sample(const Ref<AudioSample>& p_sample);
-	static void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
-	static void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
-	static void set_sample_playback_pause(const Ref<AudioSamplePlayback>& p_playback, bool p_paused);
-	static bool is_sample_playback_active(const Ref<AudioSamplePlayback>& p_playback);
-	static double get_sample_playback_position(const Ref<AudioSamplePlayback>& p_playback);
-	static void update_sample_playback_pitch_scale(
+	bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream);
+	void register_stream_as_sample(const Ref<AudioStream>& p_stream);
+	void unregister_stream_as_sample(const Ref<AudioStream>& p_stream);
+	void register_sample(const Ref<AudioSample>& p_sample);
+	void unregister_sample(const Ref<AudioSample>& p_sample);
+	void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void set_sample_playback_pause(const Ref<AudioSamplePlayback>& p_playback, bool p_paused);
+	bool is_sample_playback_active(const Ref<AudioSamplePlayback>& p_playback);
+	double get_sample_playback_position(const Ref<AudioSamplePlayback>& p_playback);
+	void update_sample_playback_pitch_scale(
 		const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale = 0.0f);
 
-	static void initialize();
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	AudioServer() = delete;
-	AudioServer(const AudioServer&) = delete;
-	AudioServer& operator=(const AudioServer&) = delete;
-	~AudioServer() = delete;
-};
+} // namespace AudioServer
 
 
 

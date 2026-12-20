@@ -87,14 +87,6 @@ SkinReference::~SkinReference()
 // Skeleton3D
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-
-void Skeleton3D::_add_bone_bind_compat_88791(const String& p_name) { add_bone(p_name); }
-
-void Skeleton3D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 void Skeleton3D::_make_dirty() {}
 
@@ -1465,17 +1457,6 @@ int SkeletonModifier3D::get_bone() const
 // BoneAttachment3D
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-
-void BoneAttachment3D::_on_bone_pose_update_bind_compat_90575(int p_bone_index)
-{
-	return on_skeleton_update();
-}
-
-void BoneAttachment3D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 void BoneAttachment3D::_transform_changed()
 {

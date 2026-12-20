@@ -2356,14 +2356,6 @@ AudioListener3D::~AudioListener3D() {}
 // AudioStreamPlayer3D
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-
-bool AudioStreamPlayer3D::_is_autoplay_enabled_bind_compat_86907() { return is_autoplay_enabled(); }
-
-void AudioStreamPlayer3D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 #ifndef PHYSICS_3D_DISABLED
 #endif // PHYSICS_3D_DISABLED

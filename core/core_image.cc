@@ -75,30 +75,6 @@ static Image::CompressProfile _astc_format_to_compress_profile(Image::ASTCFormat
 	}
 }
 
-Error Image::_compress_bind_compat_115003(
-	CompressMode p_mode, CompressSource p_source, ASTCFormat p_format)
-{
-	return compress(p_mode, p_source, _astc_format_to_compress_profile(p_format));
-}
-
-Error Image::_compress_from_channels_bind_compat_115003(
-	CompressMode p_mode, UsedChannels p_channels, ASTCFormat p_format)
-{
-	return compress_from_channels(p_mode, p_channels, _astc_format_to_compress_profile(p_format));
-}
-
-Vector<uint8_t> Image::_save_exr_to_buffer_bind_compat_117800(bool p_grayscale) const
-{
-	return save_exr_to_buffer(p_grayscale);
-}
-
-Error Image::_save_exr_bind_compat_117800(const String& p_path, bool p_grayscale) const
-{
-	return save_exr(p_path, p_grayscale);
-}
-
-void Image::_bind_compatibility_methods() {}
-
 #endif // DISABLE_DEPRECATED
 
 const char* Image::format_names[Image::FORMAT_MAX] = {

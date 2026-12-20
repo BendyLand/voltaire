@@ -175,15 +175,6 @@ void TextServerManager::set_primary_interface(TextServer* p_interface)
 	data->primary = p_interface;
 }
 
-#ifndef DISABLE_DEPRECATED
-RID DisplayServer::_accessibility_create_sub_text_edit_elements_bind_compat_113459(
-	const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos)
-{
-	return accessibility_create_sub_text_edit_elements(
-		p_parent_rid, p_shaped_text, p_min_height, p_insert_pos, false);
-}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // TextServer::AdvancedState (ICU / HarfBuzz / FreeType)
@@ -7242,35 +7233,6 @@ SVG_RendererHooks *get_tvg_svg_in_ot_hooks() {
 // TextServer
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-void TextServer::_font_draw_glyph_bind_compat_104872(const RID& p_font, const RID& p_canvas,
-	int64_t p_size, const Vector2& p_pos, int64_t p_index, const Color& p_color) const
-{
-	font_draw_glyph(p_font, p_canvas, p_size, p_pos, p_index, p_color, 0.0);
-}
-
-void TextServer::_font_draw_glyph_outline_bind_compat_104872(const RID& p_font, const RID& p_canvas,
-	int64_t p_size, int64_t p_outline_size, const Vector2& p_pos, int64_t p_index,
-	const Color& p_color) const
-{
-	font_draw_glyph_outline(p_font, p_canvas, p_size, p_outline_size, p_pos, p_index, p_color, 0.0);
-}
-
-void TextServer::_shaped_text_draw_bind_compat_104872(const RID& p_shaped, const RID& p_canvas,
-	const Vector2& p_pos, double p_clip_l, double p_clip_r, const Color& p_color) const
-{
-	shaped_text_draw(p_shaped, p_canvas, p_pos, p_clip_l, p_clip_r, p_color, 0.0);
-}
-
-void TextServer::_shaped_text_draw_outline_bind_compat_104872(const RID& p_shaped,
-	const RID& p_canvas, const Vector2& p_pos, double p_clip_l, double p_clip_r,
-	int64_t p_outline_size, const Color& p_color) const
-{
-	shaped_text_draw_outline(
-		p_shaped, p_canvas, p_pos, p_clip_l, p_clip_r, p_outline_size, p_color, 0.0);
-}
-
-#endif // DISABLE_DEPRECATED
 
 Vector2 TextServer::get_hex_code_box_size(int64_t p_size, int64_t p_index) const
 {

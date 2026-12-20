@@ -321,36 +321,6 @@ struct Logger
 	~Logger();
 };
 
-class RemoteFilesystemClient
-{
-	String cache_path;
-	HashSet<String> validated_directories;
-
-protected:
-	String _get_cache_path() { return cache_path; }
-
-	using FileCache = Pair<String, Pair<uint64_t, uint64_t>>;
-
-	virtual bool _is_configured() { return !cache_path.is_empty(); }
-
-	// Can be re-implemented per platform. If so, feel free to ignore get_cache_path()
-	virtual Vector<FileCache> _load_cache_file();
-	virtual Error _store_file(
-		const String& p_path, const LocalVector<uint8_t>& p_file, uint64_t& r_modified_time);
-	virtual Error _remove_file(const String& p_path);
-	virtual Error _store_cache_file(const Vector<FileCache>& p_cache);
-	virtual Error _synchronize_with_server(
-		const String& p_host, int p_port, const String& p_password, String& r_cache_path);
-
-	virtual void _update_cache_path(String& r_cache_path);
-
-public:
-	Error synchronize_with_server(
-		const String& p_host, int p_port, const String& p_password, String& r_cache_path);
-
-	virtual ~RemoteFilesystemClient() {}
-};
-
 // ---------------------------------------------------------------------------
 // OS
 // ---------------------------------------------------------------------------
@@ -386,13 +356,8 @@ enum Weekday : uint8_t
 	WEEKDAY_SATURDAY,
 };
 
-class OS final
+namespace OS
 {
-public:
-	OS() = delete;
-	~OS() = delete;
-	OS(const OS&) = delete;
-	OS& operator=(const OS&) = delete;
 
 	typedef void (*ImeCallback)(void* p_inp, const String& p_text, Point2 p_selection);
 	typedef bool (*HasServerFeatureCallback)(const String& p_feature);
@@ -462,352 +427,345 @@ public:
 
 	using GDExtensionData = Pair<Pair<bool, String*>, Pair<bool, Vector<String>*>>;
 
-public:
-	static inline uint64_t target_ticks = 0;
-	static inline String _execpath;
-	static inline List<String> _cmdline;
-	static inline List<String> _user_args;
-	static inline bool _keep_screen_on = true;
-	static inline bool low_processor_usage_mode = false;
-	static inline int low_processor_usage_mode_sleep_usec = 10000;
-	static inline bool _delta_smoothing_enabled = false;
-	static inline bool _verbose_stdout = false;
-	static inline bool _debug_stdout = false;
-	static inline String _local_clipboard;
-	static inline int _exit_code = EXIT_SUCCESS;
-	static inline bool _allow_hidpi = false;
-	static inline bool _allow_layered = false;
-	static inline bool _stdout_enabled = true;
-	static inline bool _stderr_enabled = true;
-	static inline bool _writing_movie = false;
-	static inline bool _in_editor = false;
-	static inline bool _embedded_in_editor = false;
-	static inline bool _cmdline_tool = false;
+	inline uint64_t target_ticks = 0;
+	inline String _execpath;
+	inline List<String> _cmdline;
+	inline List<String> _user_args;
+	inline bool _keep_screen_on = true;
+	inline bool low_processor_usage_mode = false;
+	inline int low_processor_usage_mode_sleep_usec = 10000;
+	inline bool _delta_smoothing_enabled = false;
+	inline bool _verbose_stdout = false;
+	inline bool _debug_stdout = false;
+	inline String _local_clipboard;
+	inline int _exit_code = EXIT_SUCCESS;
+	inline bool _allow_hidpi = false;
+	inline bool _allow_layered = false;
+	inline bool _stdout_enabled = true;
+	inline bool _stderr_enabled = true;
+	inline bool _writing_movie = false;
+	inline bool _in_editor = false;
+	inline bool _embedded_in_editor = false;
+	inline bool _cmdline_tool = false;
 
-	static inline bool restart_on_exit = false;
-	static inline String _initial_launch_cwd;
+	inline bool restart_on_exit = false;
+	inline String _initial_launch_cwd;
 
-	static inline bool (*_main_loop_iterate_cb)() = nullptr;
-	static inline void (*_main_loop_force_redraw_cb)() = nullptr;
-	static inline bool (*_main_loop_is_iterating_cb)() = nullptr;
+	inline bool (*_main_loop_iterate_cb)() = nullptr;
+	inline void (*_main_loop_force_redraw_cb)() = nullptr;
+	inline bool (*_main_loop_is_iterating_cb)() = nullptr;
 
-	static void set_main_loop_callbacks(
+	inline void set_main_loop_callbacks(
 		bool (*p_iterate)(), void (*p_force_redraw)(), bool (*p_is_iterating)())
 	{
 		_main_loop_iterate_cb = p_iterate;
 		_main_loop_force_redraw_cb = p_force_redraw;
 		_main_loop_is_iterating_cb = p_is_iterating;
 	}
-	static bool iterate_main_loop()
+	inline bool iterate_main_loop()
 	{
 		return _main_loop_iterate_cb ? _main_loop_iterate_cb() : true;
 	}
-	static void request_main_loop_redraw()
+	inline void request_main_loop_redraw()
 	{
 		if (_main_loop_force_redraw_cb) {
 			_main_loop_force_redraw_cb();
 		}
 	}
-	static bool is_main_loop_iterating()
+	inline bool is_main_loop_iterating()
 	{
 		return _main_loop_is_iterating_cb ? _main_loop_is_iterating_cb() : false;
 	}
-	static inline List<String> restart_commandline;
+	inline List<String> restart_commandline;
 
-	static inline String _current_rendering_driver_name = "";
-	static inline RenderingSource _current_rendering_driver_name_source = RENDERING_SOURCE_DEFAULT;
-	static inline String _current_rendering_method;
-	static inline RenderingSource _current_rendering_method_source = RENDERING_SOURCE_DEFAULT;
-	static inline bool _is_gles_over_gl = false;
-
-	static inline RemoteFilesystemClient default_rfs;
+	inline String _current_rendering_driver_name = "";
+	inline RenderingSource _current_rendering_driver_name_source = RENDERING_SOURCE_DEFAULT;
+	inline String _current_rendering_method;
+	inline RenderingSource _current_rendering_method_source = RENDERING_SOURCE_DEFAULT;
+	inline bool _is_gles_over_gl = false;
 
 	// Benchmark data tracking
-	static inline bool use_benchmark = false;
-	static inline String benchmark_file;
-	static inline HashMap<Pair<String, String>, uint64_t> benchmark_marks_from;
-	static inline HashMap<Pair<String, String>, double> benchmark_marks_final;
+	inline bool use_benchmark = false;
+	inline String benchmark_file;
+	inline HashMap<Pair<String, String>, uint64_t> benchmark_marks_from;
+	inline HashMap<Pair<String, String>, double> benchmark_marks_final;
 
-	static inline HasServerFeatureCallback has_server_feature_callback = nullptr;
-	static inline bool _separate_thread_render = false;
-	static inline bool _silent_crash_handler = false;
+	inline HasServerFeatureCallback has_server_feature_callback = nullptr;
+	inline bool _separate_thread_render = false;
+	inline bool _silent_crash_handler = false;
 
-	static bool _check_internal_feature_support(const String& p_feature);
+	bool _check_internal_feature_support(const String& p_feature);
 
-	friend int test_main(int p_argc, char* p_argv[]);
-	static void _set_logger(Logger* p_logger);
-	static inline bool _initialized = false;
-	static inline Logger* _logger = nullptr;
+	void _set_logger(Logger* p_logger);
+	inline bool _initialized = false;
+	inline Logger* _logger = nullptr;
 
 	// Lifecycle
-	static void initialize();
-	static bool is_initialized();
-	static void initialize_core();
-	static void initialize_joypads();
-	static void finalize();
-	static void finalize_core();
+	void initialize();
+	bool is_initialized();
+	void initialize_core();
+	void initialize_joypads();
+	void finalize();
+	void finalize_core();
 
-	static void set_cmdline(
+	void set_cmdline(
 		const char* p_execpath, const List<String>& p_args, const List<String>& p_user_args);
-	static void delete_main_loop();
+	void delete_main_loop();
 
-	static bool prefer_meta_over_ctrl();
+	bool prefer_meta_over_ctrl();
 
 	// Rendering Driver & Settings
-	static void set_current_rendering_driver_name(
+	inline void set_current_rendering_driver_name(
 		const String& p_driver_name, RenderingSource p_source)
 	{
 		_current_rendering_driver_name = p_driver_name;
 		_current_rendering_driver_name_source = p_source;
 	}
 
-	static void set_current_rendering_method(const String& p_name, RenderingSource p_source)
+	inline void set_current_rendering_method(const String& p_name, RenderingSource p_source)
 	{
 		_current_rendering_method = p_name;
 		_current_rendering_method_source = p_source;
 	}
 
-	static void set_gles_over_gl(bool p_enabled) { _is_gles_over_gl = p_enabled; }
+	inline void set_gles_over_gl(bool p_enabled) { _is_gles_over_gl = p_enabled; }
 
-	static String get_current_rendering_driver_name() { return _current_rendering_driver_name; }
+	inline String get_current_rendering_driver_name() { return _current_rendering_driver_name; }
 
-	static String get_current_rendering_method() { return _current_rendering_method; }
+	inline String get_current_rendering_method() { return _current_rendering_method; }
 
-	static RenderingSource get_current_rendering_driver_name_source()
+	inline RenderingSource get_current_rendering_driver_name_source()
 	{
 		return _current_rendering_driver_name_source;
 	}
 
-	static RenderingSource get_current_rendering_method_source()
+	inline RenderingSource get_current_rendering_method_source()
 	{
 		return _current_rendering_method_source;
 	}
 
-	static bool get_gles_over_gl() { return _is_gles_over_gl; }
+	inline bool get_gles_over_gl() { return _is_gles_over_gl; }
 
-	static Vector<String> get_video_adapter_driver_info();
-	static bool get_user_prefers_integrated_gpu();
+	Vector<String> get_video_adapter_driver_info();
+	bool get_user_prefers_integrated_gpu();
 
 	// Output & Logging
-	static void print(const char* p_format, ...);
-	static void print_rich(const char* p_format, ...);
-	static void printerr(const char* p_format, ...);
+	void print(const char* p_format, ...);
+	void print_rich(const char* p_format, ...);
+	void printerr(const char* p_format, ...);
 
-	static String get_stdin_string(int64_t p_buffer_size = 1024);
-	static Vector<uint8_t> get_stdin_buffer(int64_t p_buffer_size = 1024);
+	String get_stdin_string(int64_t p_buffer_size = 1024);
+	Vector<uint8_t> get_stdin_buffer(int64_t p_buffer_size = 1024);
 
-	static StdHandleType get_stdin_type();
-	static StdHandleType get_stdout_type();
-	static StdHandleType get_stderr_type();
+	StdHandleType get_stdin_type();
+	StdHandleType get_stdout_type();
+	StdHandleType get_stderr_type();
 
-	static Error get_entropy(uint8_t* r_buffer, int p_bytes);
-	static String get_system_ca_certificates();
+	Error get_entropy(uint8_t* r_buffer, int p_bytes);
+	String get_system_ca_certificates();
 
-	static Vector<String> get_connected_midi_inputs();
-	static void open_midi_inputs();
-	static void close_midi_inputs();
+	Vector<String> get_connected_midi_inputs();
+	void open_midi_inputs();
+	void close_midi_inputs();
 
-	static Rect2 calculate_boot_screen_rect(
+	Rect2 calculate_boot_screen_rect(
 		const Size2& p_window_size, const Size2& p_imgrect_size);
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
 	// Dynamic Libraries / GDExtension
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, GDExtensionData* p_data = nullptr);
-	static Error close_dynamic_library(void* p_library_handle);
-	static Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
+	Error close_dynamic_library(void* p_library_handle);
+	Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
 		void*& p_symbol_handle, bool p_optional = false);
 
 	// CPU / Power Management
-	static void set_low_processor_usage_mode(bool p_enabled);
-	static bool is_in_low_processor_usage_mode();
-	static void set_low_processor_usage_mode_sleep_usec(int p_usec);
-	static int get_low_processor_usage_mode_sleep_usec();
+	void set_low_processor_usage_mode(bool p_enabled);
+	bool is_in_low_processor_usage_mode();
+	void set_low_processor_usage_mode_sleep_usec(int p_usec);
+	int get_low_processor_usage_mode_sleep_usec();
 
-	static void set_delta_smoothing(bool p_enabled);
-	static bool is_delta_smoothing_enabled();
+	void set_delta_smoothing(bool p_enabled);
+	bool is_delta_smoothing_enabled();
 
 	// System Fonts
-	static Vector<String> get_system_fonts();
-	static String get_system_font_path(
+	Vector<String> get_system_fonts();
+	String get_system_font_path(
 		const String& p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false);
-	static Vector<String> get_system_font_path_for_text(const String& p_font_name,
+	Vector<String> get_system_font_path_for_text(const String& p_font_name,
 		const String& p_text, const String& p_locale = String(), const String& p_script = String(),
 		int p_weight = 400, int p_stretch = 100, bool p_italic = false);
 
 	// Process & Execution
-	static String get_executable_path();
-	static Error execute(const String& p_path, const List<String>& p_arguments,
+	String get_executable_path();
+	Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool p_read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Error create_process(const String& p_path, const List<String>& p_arguments,
+	Error create_process(const String& p_path, const List<String>& p_arguments,
 		ProcessID* r_child_id = nullptr, bool p_open_console = false);
 
-	static Error create_instance(const List<String>& p_arguments, ProcessID* r_child_id = nullptr)
+	inline Error create_instance(const List<String>& p_arguments, ProcessID* r_child_id = nullptr)
 	{
 		return create_process(get_executable_path(), p_arguments, r_child_id);
 	}
 
-	static Error open_with_program(const String& p_program_path, const List<String>& p_paths)
+	inline Error open_with_program(const String& p_program_path, const List<String>& p_paths)
 	{
 		return create_process(p_program_path, p_paths);
 	}
 
-	static Error kill(const ProcessID& p_pid);
-	static int get_process_id();
-	static bool is_process_running(const ProcessID& p_pid);
-	static int get_process_exit_code(const ProcessID& p_pid);
+	Error kill(const ProcessID& p_pid);
+	int get_process_id();
+	bool is_process_running(const ProcessID& p_pid);
+	int get_process_exit_code(const ProcessID& p_pid);
 
-	static void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
+	void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
 
-	static Error shell_open(const String& p_uri);
-	static Error shell_show_in_file_manager(String p_path, bool p_open_folder = true);
-	static Error set_cwd(const String& p_cwd);
-	static String get_cwd();
+	Error shell_open(const String& p_uri);
+	Error shell_show_in_file_manager(String p_path, bool p_open_folder = true);
+	Error set_cwd(const String& p_cwd);
+	String get_cwd();
 
 	// Environment
-	static bool has_environment(const String& p_var);
-	static String get_environment(const String& p_var);
-	static void set_environment(const String& p_var, const String& p_value);
-	static void unset_environment(const String& p_var);
-	static void load_shell_environment();
+	bool has_environment(const String& p_var);
+	String get_environment(const String& p_var);
+	void set_environment(const String& p_var, const String& p_value);
+	void unset_environment(const String& p_var);
+	void load_shell_environment();
 
 	// Platform Metadata
-	static String get_name();
-	static String get_identifier();
-	static String get_distribution_name();
-	static String get_version();
+	String get_name();
+	String get_identifier();
+	String get_distribution_name();
+	String get_version();
 
-	static String get_version_alias() { return get_version(); }
+	inline String get_version_alias() { return get_version(); }
 
-	static List<String> get_cmdline_args() { return List<String>(_cmdline); }
+	inline List<String> get_cmdline_args() { return List<String>(_cmdline); }
 
-	static List<String> get_cmdline_user_args() { return List<String>(_user_args); }
+	inline List<String> get_cmdline_user_args() { return List<String>(_user_args); }
 
-	static List<String> get_cmdline_platform_args();
+	List<String> get_cmdline_platform_args();
 
-	static String get_model_name();
+	String get_model_name();
 
-	static bool is_layered_allowed() { return _allow_layered; }
+	inline bool is_layered_allowed() { return _allow_layered; }
 
-	static bool is_hidpi_allowed() { return _allow_hidpi; }
+	inline bool is_hidpi_allowed() { return _allow_hidpi; }
 
-	static void ensure_user_data_dir();
-	static void yield();
+	void ensure_user_data_dir();
+	void yield();
 
 	// Time & Timing
-	static DateTime get_datetime(bool p_utc = false);
-	static TimeZoneInfo get_time_zone_info();
-	static double get_unix_time();
+	DateTime get_datetime(bool p_utc = false);
+	TimeZoneInfo get_time_zone_info();
+	double get_unix_time();
 
-	static void delay_usec(uint32_t p_usec);
-	static void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
-	static uint64_t get_frame_delay(bool p_can_draw);
+	void delay_usec(uint32_t p_usec);
+	void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
+	uint64_t get_frame_delay(bool p_can_draw);
 
-	static uint64_t get_ticks_usec();
-	static uint64_t get_ticks_msec();
+	uint64_t get_ticks_usec();
+	uint64_t get_ticks_msec();
 
-	static bool is_userfs_persistent() { return true; }
+	inline bool is_userfs_persistent() { return true; }
 
 	// Diagnostics & Capabilities
-	static bool is_stdout_verbose();
-	static bool is_stdout_debug_enabled();
-	static bool is_stdout_enabled();
-	static bool is_stderr_enabled();
-	static void set_stdout_enabled(bool p_enabled);
-	static void set_stderr_enabled(bool p_enabled);
+	bool is_stdout_verbose();
+	bool is_stdout_debug_enabled();
+	bool is_stdout_enabled();
+	bool is_stderr_enabled();
+	void set_stdout_enabled(bool p_enabled);
+	void set_stderr_enabled(bool p_enabled);
 
-	static void set_crash_handler_silent() { _silent_crash_handler = true; }
+	inline void set_crash_handler_silent() { _silent_crash_handler = true; }
 
-	static bool is_crash_handler_silent() { return _silent_crash_handler; }
+	inline bool is_crash_handler_silent() { return _silent_crash_handler; }
 
-	static String multibyte_to_string(const String& p_encoding, const Vector<uint8_t>& p_array);
-	static Vector<uint8_t> string_to_multibyte(const String& p_encoding, const String& p_string);
+	String multibyte_to_string(const String& p_encoding, const Vector<uint8_t>& p_array);
+	Vector<uint8_t> string_to_multibyte(const String& p_encoding, const String& p_string);
 
-	static void disable_crash_handler();
-	static bool is_disable_crash_handler();
-	static void initialize_debugging();
+	void disable_crash_handler();
+	bool is_disable_crash_handler();
+	void initialize_debugging();
 
-	static uint64_t get_static_memory_usage();
-	static uint64_t get_static_memory_peak_usage();
+	uint64_t get_static_memory_usage();
+	uint64_t get_static_memory_peak_usage();
 
-	static bool is_separate_thread_rendering_enabled() { return _separate_thread_render; }
+	inline bool is_separate_thread_rendering_enabled() { return _separate_thread_render; }
 
 	// Localization & Paths
-	static String get_locale();
+	String get_locale();
 
-	static Vector<String> get_preferred_locales() { return Vector<String>{get_locale()}; }
+	inline Vector<String> get_preferred_locales() { return Vector<String>{get_locale()}; }
 
-	static String get_locale_language();
+	String get_locale_language();
 
-	static uint64_t get_embedded_pck_offset();
-	static String get_safe_dir_name(const String& p_dir_name, bool p_allow_paths = false);
-	static String get_godot_dir_name();
+	uint64_t get_embedded_pck_offset();
+	String get_safe_dir_name(const String& p_dir_name, bool p_allow_paths = false);
+	String get_godot_dir_name();
 
-	static String get_data_path();
-	static String get_config_path();
-	static String get_cache_path();
-	static String get_temp_path();
-	static String get_bundle_resource_dir();
-	static String get_bundle_icon_path();
-	static String get_bundle_icon_name();
+	String get_data_path();
+	String get_config_path();
+	String get_cache_path();
+	String get_temp_path();
+	String get_bundle_resource_dir();
+	String get_bundle_icon_path();
+	String get_bundle_icon_name();
 
-	static String get_user_data_dir(const String& p_user_dir);
-	static String get_user_data_dir();
-	static String get_resource_dir();
+	String get_user_data_dir(const String& p_user_dir);
+	String get_user_data_dir();
+	String get_resource_dir();
 
-	static String get_system_dir(SystemDir p_dir, bool p_shared_storage = true);
-	static String expand_path(const String& p_path);
+	String get_system_dir(SystemDir p_dir, bool p_shared_storage = true);
+	String expand_path(const String& p_path);
 
-	static Error move_to_trash(const String& p_path);
+	Error move_to_trash(const String& p_path);
 
-	static void create_lock_file();
-	static void remove_lock_file();
+	void create_lock_file();
+	void remove_lock_file();
 
-	static int get_exit_code();
-	static void set_exit_code(int p_code);
-	static void request_quit();
-	static bool is_quit_requested();
-	static void clear_quit_request();
+	int get_exit_code();
+	void set_exit_code(int p_code);
+	void request_quit();
+	bool is_quit_requested();
+	void clear_quit_request();
 
-	static int get_processor_count();
-	static String get_processor_name();
+	int get_processor_count();
+	String get_processor_name();
 
-	static int get_default_thread_pool_size() { return get_processor_count(); }
+	inline int get_default_thread_pool_size() { return get_processor_count(); }
 
-	static String get_unique_id();
-	static bool has_feature(const String& p_feature);
-	static bool is_sandboxed();
+	String get_unique_id();
+	bool has_feature(const String& p_feature);
+	bool is_sandboxed();
 
-	static void set_has_server_feature_callback(HasServerFeatureCallback p_callback);
+	void set_has_server_feature_callback(HasServerFeatureCallback p_callback);
 
-	static void set_restart_on_exit(bool p_restart, const List<String>& p_restart_arguments);
-	static bool is_restart_on_exit_set();
-	static List<String> get_restart_on_exit_arguments();
+	void set_restart_on_exit(bool p_restart, const List<String>& p_restart_arguments);
+	bool is_restart_on_exit_set();
+	List<String> get_restart_on_exit_arguments();
 
-	static bool request_permission(const String& p_name);
-	static bool request_permissions();
-	static Vector<String> get_granted_permissions();
-	static void revoke_granted_permissions();
+	bool request_permission(const String& p_name);
+	bool request_permissions();
+	Vector<String> get_granted_permissions();
+	void revoke_granted_permissions();
 
 	// Benchmark
-	static void set_use_benchmark(bool p_use_benchmark);
-	static bool is_use_benchmark_set();
-	static void set_benchmark_file(const String& p_benchmark_file);
-	static String get_benchmark_file();
-	static void benchmark_begin_measure(const String& p_context, const String& p_what);
-	static void benchmark_end_measure(const String& p_context, const String& p_what);
-	static void benchmark_dump();
+	void set_use_benchmark(bool p_use_benchmark);
+	bool is_use_benchmark_set();
+	void set_benchmark_file(const String& p_benchmark_file);
+	String get_benchmark_file();
+	void benchmark_begin_measure(const String& p_context, const String& p_what);
+	void benchmark_end_measure(const String& p_context, const String& p_what);
+	void benchmark_dump();
 
-	static Error setup_remote_filesystem(
-		const String& p_server_host, int p_port, const String& p_password, String& r_project_path);
+	void add_logger(Logger* p_logger);
 
-	static void add_logger(Logger* p_logger);
+	PreferredTextureFormat get_preferred_texture_format();
+	void load_platform_gdextensions();
 
-	static PreferredTextureFormat get_preferred_texture_format();
-	static void load_platform_gdextensions();
-
-	static String get_platform_string(PlatformString p_platform_string)
+	inline String get_platform_string(PlatformString p_platform_string)
 	{
 		switch (p_platform_string) {
 		case PlatformString::PLATFORM_STRING_FILE_MANAGER_OPEN:
@@ -820,10 +778,10 @@ public:
 	}
 
 #ifdef TOOLS_ENABLED
-	static bool _test_create_rendering_device_and_gl(const String& p_display_driver);
-	static bool _test_create_rendering_device(const String& p_display_driver);
+	bool _test_create_rendering_device_and_gl(const String& p_display_driver);
+	bool _test_create_rendering_device(const String& p_display_driver);
 #endif
-};
+} // namespace OS
 
 // ---------------------------------------------------------------------------
 // Input Enums, Keycodes & BitField
@@ -1882,20 +1840,19 @@ enum CursorShape : int
 
 class JoypadSDL;
 
-class Input final
+namespace Input
 {
-	static inline Mutex _thread_safe_;
+	inline Mutex _thread_safe_;
 
-	static constexpr uint64_t MAX_EVENT = 32;
+	inline constexpr uint64_t MAX_EVENT = 32;
 
-public:
 	// TODO: When we migrate to C++20, replace these with "using enum" and skip prefixing MouseMode
 	// and CursorShape in other files.
 	using MouseMode = InputClassEnums::MouseMode;
 	using CursorShape = InputClassEnums::CursorShape;
-	static Vector<uint32_t> get_joy_touchpad_fingers(int p_device, int p_touchpad);
+	Vector<uint32_t> get_joy_touchpad_fingers(int p_device, int p_touchpad);
 
-	static constexpr int32_t JOYPADS_MAX = 16;
+	inline constexpr int32_t JOYPADS_MAX = 16;
 
 	typedef void (*EventDispatchFunc)(const InputEvent& p_event);
 
@@ -1923,7 +1880,7 @@ public:
 		float cache_strength = 0.0f;
 		float cache_raw_strength = 0.0f;
 	};
-	static inline ActionState make_action_state()
+	inline ActionState make_action_state()
 	{
 		return ActionState{};
 	}
@@ -1963,9 +1920,9 @@ public:
 		float min_ref_frame = 0.1f;
 		float max_ref_frame = 3.0f;
 	};
-	static VelocityTrack make_velocity_track();
-	static void velocity_track_update(VelocityTrack& r_track, const Vector2& p_delta_p, const Vector2& p_screen_delta_p);
-	static void velocity_track_reset(VelocityTrack& r_track);
+	VelocityTrack make_velocity_track();
+	void velocity_track_update(VelocityTrack& r_track, const Vector2& p_delta_p, const Vector2& p_screen_delta_p);
+	void velocity_track_reset(VelocityTrack& r_track);
 
 	/* Connected joypad device state, button/axis history, mapping index, and driver features handle. */
 	struct Joypad
@@ -1983,7 +1940,7 @@ public:
 		bool has_vibration = false;
 		void* features = nullptr;
 	};
-	static inline Joypad make_joypad()
+	inline Joypad make_joypad()
 	{
 		return Joypad{};
 	}
@@ -2088,205 +2045,192 @@ public:
 		EventDispatchFunc event_dispatch_function = nullptr;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-private:
-	static void _set_joypad_mapping(Joypad& p_js, int p_map_index);
+	void _set_joypad_mapping(Joypad& p_js, int p_map_index);
 
-	static JoyEvent _get_mapped_button_event(const JoyDeviceMapping& p_mapping, JoyButton p_button);
-	static JoyEvent _get_mapped_axis_event(
+	JoyEvent _get_mapped_button_event(const JoyDeviceMapping& p_mapping, JoyButton p_button);
+	JoyEvent _get_mapped_axis_event(
 		const JoyDeviceMapping& p_mapping, JoyAxis p_axis, float p_value, JoyAxisRange& r_range);
-	static void _get_mapped_hat_events(
+	void _get_mapped_hat_events(
 		const JoyDeviceMapping& p_mapping, HatDir p_hat, JoyEvent r_events[(size_t)HatDir::MAX]);
-	static JoyButton _get_output_button(const String& p_output);
-	static JoyAxis _get_output_axis(const String& p_output);
-	static void _button_event(int p_device, JoyButton p_index, bool p_pressed);
-	static void _axis_event(int p_device, JoyAxis p_axis, float p_value);
-	static void _update_action_cache(const String& p_action_name, ActionState& r_action_state);
-	static void _update_joypad_features(int p_device);
+	JoyButton _get_output_button(const String& p_output);
+	JoyAxis _get_output_axis(const String& p_output);
+	void _button_event(int p_device, JoyButton p_index, bool p_pressed);
+	void _axis_event(int p_device, JoyAxis p_axis, float p_value);
+	void _update_action_cache(const String& p_action_name, ActionState& r_action_state);
+	void _update_joypad_features(int p_device);
 
-	static void _parse_input_event_impl(const InputEvent& p_event, bool p_is_emulated);
+	void _parse_input_event_impl(const InputEvent& p_event, bool p_is_emulated);
 
-	friend class DisplayServer;
-	friend class SceneTree;
-	friend class SceneDebugger;
 
-	static void (*set_mouse_mode_func)(MouseMode);
-	static MouseMode (*get_mouse_mode_func)();
-	static void (*set_mouse_mode_override_func)(MouseMode);
-	static MouseMode (*get_mouse_mode_override_func)();
-	static void (*set_mouse_mode_override_enabled_func)(bool);
-	static bool (*is_mouse_mode_override_enabled_func)();
-	static void (*warp_mouse_func)(const Vector2& p_position);
+	extern void (*set_mouse_mode_func)(MouseMode);
+	extern MouseMode (*get_mouse_mode_func)();
+	extern void (*set_mouse_mode_override_func)(MouseMode);
+	extern MouseMode (*get_mouse_mode_override_func)();
+	extern void (*set_mouse_mode_override_enabled_func)(bool);
+	extern bool (*is_mouse_mode_override_enabled_func)();
+	extern void (*warp_mouse_func)(const Vector2& p_position);
 
-	static CursorShape (*get_current_cursor_shape_func)();
-	static void (*set_custom_mouse_cursor_func)(const Ref<Resource>&, CursorShape, const Vector2&);
+	extern CursorShape (*get_current_cursor_shape_func)();
+	extern void (*set_custom_mouse_cursor_func)(const Ref<Resource>&, CursorShape, const Vector2&);
 
-	static bool _should_ignore_joypad_events();
+	bool _should_ignore_joypad_events();
 
-#ifndef DISABLE_DEPRECATED
-	static void _vibrate_handheld_bind_compat_91143(int p_duration_ms = 500);
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
-public:
-	static void initialize();
-	static void finalize();
+	void initialize();
+	void finalize();
 
-	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	static void set_mouse_mode(MouseMode p_mode);
-	static MouseMode get_mouse_mode();
-	static void set_mouse_mode_override(MouseMode p_mode);
-	static MouseMode get_mouse_mode_override();
-	static void set_mouse_mode_override_enabled(bool p_override_enabled);
-	static bool is_mouse_mode_override_enabled();
+	void set_mouse_mode(MouseMode p_mode);
+	MouseMode get_mouse_mode();
+	void set_mouse_mode_override(MouseMode p_mode);
+	MouseMode get_mouse_mode_override();
+	void set_mouse_mode_override_enabled(bool p_override_enabled);
+	bool is_mouse_mode_override_enabled();
 
-	static bool is_anything_pressed();
-	static bool is_any_key_pressed();
-	static bool is_key_pressed(Key p_keycode);
-	static bool is_physical_key_pressed(Key p_keycode);
-	static bool is_key_label_pressed(Key p_keycode);
-	static bool is_mouse_button_pressed(MouseButton p_button);
-	static bool is_joy_button_pressed(int p_device, JoyButton p_button);
-	static bool is_action_pressed(const String& p_action, bool p_exact = false);
-	static bool is_action_just_pressed(const String& p_action, bool p_exact = false);
-	static bool is_action_just_released(const String& p_action, bool p_exact = false);
-	static bool is_action_just_pressed_by_event(
+	bool is_anything_pressed();
+	bool is_any_key_pressed();
+	bool is_key_pressed(Key p_keycode);
+	bool is_physical_key_pressed(Key p_keycode);
+	bool is_key_label_pressed(Key p_keycode);
+	bool is_mouse_button_pressed(MouseButton p_button);
+	bool is_joy_button_pressed(int p_device, JoyButton p_button);
+	bool is_action_pressed(const String& p_action, bool p_exact = false);
+	bool is_action_just_pressed(const String& p_action, bool p_exact = false);
+	bool is_action_just_released(const String& p_action, bool p_exact = false);
+	bool is_action_just_pressed_by_event(
 		const String& p_action, const InputEvent& p_event, bool p_exact = false);
-	static bool is_action_just_released_by_event(
+	bool is_action_just_released_by_event(
 		const String& p_action, const InputEvent& p_event, bool p_exact = false);
-	static float get_action_strength(const String& p_action, bool p_exact = false);
-	static float get_action_raw_strength(const String& p_action, bool p_exact = false);
+	float get_action_strength(const String& p_action, bool p_exact = false);
+	float get_action_raw_strength(const String& p_action, bool p_exact = false);
 
-	static float get_axis(const String& p_negative_action, const String& p_positive_action);
-	static Vector2 get_vector(const String& p_negative_x, const String& p_positive_x,
+	float get_axis(const String& p_negative_action, const String& p_positive_action);
+	Vector2 get_vector(const String& p_negative_x, const String& p_positive_x,
 		const String& p_negative_y, const String& p_positive_y, float p_deadzone = -1.0f);
 
-	static float get_joy_axis(int p_device, JoyAxis p_axis);
-	static String get_joy_name(int p_idx);
-	static Vector2 get_joy_vibration_strength(int p_device);
-	static float get_joy_vibration_duration(int p_device);
-	static float get_joy_vibration_remaining_duration(int p_device);
-	static uint64_t get_joy_vibration_timestamp(int p_device);
-	static bool is_joy_vibrating(int p_device);
-	static bool has_joy_vibration(int p_device);
+	float get_joy_axis(int p_device, JoyAxis p_axis);
+	String get_joy_name(int p_idx);
+	Vector2 get_joy_vibration_strength(int p_device);
+	float get_joy_vibration_duration(int p_device);
+	float get_joy_vibration_remaining_duration(int p_device);
+	uint64_t get_joy_vibration_timestamp(int p_device);
+	bool is_joy_vibrating(int p_device);
+	bool has_joy_vibration(int p_device);
 
-	static Vector3 get_gravity();
-	static Vector3 get_accelerometer();
-	static Vector3 get_magnetometer();
-	static Vector3 get_gyroscope();
+	Vector3 get_gravity();
+	Vector3 get_accelerometer();
+	Vector3 get_magnetometer();
+	Vector3 get_gyroscope();
 
-	static int get_joy_num_touchpads(int p_device);
+	int get_joy_num_touchpads(int p_device);
 
-	static Point2 get_mouse_position();
-	static Vector2 get_last_mouse_velocity();
-	static Vector2 get_last_mouse_screen_velocity();
-	static uint32_t get_mouse_button_mask();
+	Point2 get_mouse_position();
+	Vector2 get_last_mouse_velocity();
+	Vector2 get_last_mouse_screen_velocity();
+	uint32_t get_mouse_button_mask();
 
-	static void warp_mouse(const Vector2& p_position);
-	static Point2 warp_mouse_motion(const InputEvent& p_motion, const Rect2& p_rect);
+	void warp_mouse(const Vector2& p_position);
+	Point2 warp_mouse_motion(const InputEvent& p_motion, const Rect2& p_rect);
 
-	static void parse_input_event(const InputEvent& p_event);
+	void parse_input_event(const InputEvent& p_event);
 
-	static void set_gravity(const Vector3& p_gravity);
-	static void set_accelerometer(const Vector3& p_accel);
-	static void set_magnetometer(const Vector3& p_magnetometer);
-	static void set_gyroscope(const Vector3& p_gyroscope);
-	static void set_joy_axis(int p_device, JoyAxis p_axis, float p_value);
+	void set_gravity(const Vector3& p_gravity);
+	void set_accelerometer(const Vector3& p_accel);
+	void set_magnetometer(const Vector3& p_magnetometer);
+	void set_gyroscope(const Vector3& p_gyroscope);
+	void set_joy_axis(int p_device, JoyAxis p_axis, float p_value);
 
-	static void set_joy_features(int p_device, void* p_features);
+	void set_joy_features(int p_device, void* p_features);
 
-	static void set_joy_light(int p_device, const Color& p_color);
-	static bool has_joy_light(int p_device);
+	void set_joy_light(int p_device, const Color& p_color);
+	bool has_joy_light(int p_device);
 
-	static Vector3 get_joy_accelerometer(int p_device);
-	static Vector3 get_joy_gravity(int p_device);
-	static Vector3 get_joy_gyroscope(int p_device);
+	Vector3 get_joy_accelerometer(int p_device);
+	Vector3 get_joy_gravity(int p_device);
+	Vector3 get_joy_gyroscope(int p_device);
 
-	static void set_joy_motion_sensors_enabled(int p_device, bool p_enable);
-	static bool is_joy_motion_sensors_enabled(int p_device);
+	void set_joy_motion_sensors_enabled(int p_device, bool p_enable);
+	bool is_joy_motion_sensors_enabled(int p_device);
 
-	static bool has_joy_motion_sensors(int p_device);
-	static float get_joy_motion_sensors_rate(int p_device);
+	bool has_joy_motion_sensors(int p_device);
+	float get_joy_motion_sensors_rate(int p_device);
 
-	static void start_joy_motion_sensors_calibration(int p_device);
-	static void stop_joy_motion_sensors_calibration(int p_device);
-	static void clear_joy_motion_sensors_calibration(int p_device);
+	void start_joy_motion_sensors_calibration(int p_device);
+	void stop_joy_motion_sensors_calibration(int p_device);
+	void clear_joy_motion_sensors_calibration(int p_device);
 
-	static bool is_joy_motion_sensors_calibrating(int p_device);
-	static bool is_joy_motion_sensors_calibrated(int p_device);
+	bool is_joy_motion_sensors_calibrating(int p_device);
+	bool is_joy_motion_sensors_calibrated(int p_device);
 
-	static void set_joy_motion_sensors_rate(int p_device, float p_rate);
+	void set_joy_motion_sensors_rate(int p_device, float p_rate);
 
-	static Vector2 get_joy_touchpad_finger_position(int p_device, int p_finger, int p_touchpad = 0);
-	static float get_joy_touchpad_finger_pressure(int p_device, int p_finger, int p_touchpad = 0);
+	Vector2 get_joy_touchpad_finger_position(int p_device, int p_finger, int p_touchpad = 0);
+	float get_joy_touchpad_finger_pressure(int p_device, int p_finger, int p_touchpad = 0);
 
-	static void start_joy_vibration(
+	void start_joy_vibration(
 		int p_device, float p_weak_magnitude, float p_strong_magnitude, float p_duration = 0);
-	static void stop_joy_vibration(int p_device);
-	static void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
+	void stop_joy_vibration(int p_device);
+	void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
 
-	static void set_ignore_joypad_on_unfocused_application(bool p_ignore);
-	static bool is_ignoring_joypad_on_unfocused_application();
-	static void set_application_focused(bool p_focused);
+	void set_ignore_joypad_on_unfocused_application(bool p_ignore);
+	bool is_ignoring_joypad_on_unfocused_application();
+	void set_application_focused(bool p_focused);
 
-	static void set_mouse_position(const Point2& p_posf);
+	void set_mouse_position(const Point2& p_posf);
 
-	static void action_press(const String& p_action, float p_strength = 1.f);
-	static void action_release(const String& p_action);
+	void action_press(const String& p_action, float p_strength = 1.f);
+	void action_release(const String& p_action);
 
-	static void set_emulate_touch_from_mouse(bool p_emulate);
-	static bool is_emulating_touch_from_mouse();
-	static void ensure_touch_mouse_raised();
+	void set_emulate_touch_from_mouse(bool p_emulate);
+	bool is_emulating_touch_from_mouse();
+	void ensure_touch_mouse_raised();
 
-	static void set_emulate_mouse_from_touch(bool p_emulate);
-	static bool is_emulating_mouse_from_touch();
+	void set_emulate_mouse_from_touch(bool p_emulate);
+	bool is_emulating_mouse_from_touch();
 
-	static CursorShape get_default_cursor_shape();
-	static void set_default_cursor_shape(CursorShape p_shape);
-	static CursorShape get_current_cursor_shape();
-	static void set_custom_mouse_cursor(const Ref<Resource>& p_cursor,
+	CursorShape get_default_cursor_shape();
+	void set_default_cursor_shape(CursorShape p_shape);
+	CursorShape get_current_cursor_shape();
+	void set_custom_mouse_cursor(const Ref<Resource>& p_cursor,
 		CursorShape p_shape = Input::CursorShape::CURSOR_ARROW,
 		const Vector2& p_hotspot = Vector2());
 
-	static void parse_mapping(const String& p_mapping);
-	static void joy_button(int p_device, JoyButton p_button, bool p_pressed);
-	static void joy_axis(int p_device, JoyAxis p_axis, float p_value);
-	static void joy_hat(int p_device, uint32_t p_val);
-	static void joy_motion_sensors(
+	void parse_mapping(const String& p_mapping);
+	void joy_button(int p_device, JoyButton p_button, bool p_pressed);
+	void joy_axis(int p_device, JoyAxis p_axis, float p_value);
+	void joy_hat(int p_device, uint32_t p_val);
+	void joy_motion_sensors(
 		int p_device, const Vector3& p_accelerometer, const Vector3& p_gyroscope);
-	static void joy_touchpad(int p_device, int p_touchpad, int p_finger, const Vector2& p_position,
+	void joy_touchpad(int p_device, int p_touchpad, int p_finger, const Vector2& p_position,
 		float p_pressure, bool p_pressed);
 
-	static void add_joy_mapping(const String& p_mapping, bool p_update_existing = false);
-	static void remove_joy_mapping(const String& p_guid);
+	void add_joy_mapping(const String& p_mapping, bool p_update_existing = false);
+	void remove_joy_mapping(const String& p_guid);
 
-	static int get_unused_joy_id();
+	int get_unused_joy_id();
 
-	static bool is_joy_known(int p_device);
-	static String get_joy_guid(int p_device);
-	static bool should_ignore_device(int p_vendor_id, int p_product_id);
-	static void set_fallback_mapping(const String& p_guid);
+	bool is_joy_known(int p_device);
+	String get_joy_guid(int p_device);
+	bool should_ignore_device(int p_vendor_id, int p_product_id);
+	void set_fallback_mapping(const String& p_guid);
 
-	static void flush_buffered_events();
-	static bool is_agile_input_event_flushing();
-	static void set_agile_input_event_flushing(bool p_enable);
-	static void set_use_accumulated_input(bool p_enable);
-	static bool is_using_accumulated_input();
+	void flush_buffered_events();
+	bool is_agile_input_event_flushing();
+	void set_agile_input_event_flushing(bool p_enable);
+	void set_use_accumulated_input(bool p_enable);
+	bool is_using_accumulated_input();
 
-	static void release_pressed_events();
+	void release_pressed_events();
 
-	static void set_event_dispatch_function(EventDispatchFunc p_function);
+	void set_event_dispatch_function(EventDispatchFunc p_function);
 
-	static void set_disable_input(bool p_disable);
-	static bool is_input_disabled();
+	void set_disable_input(bool p_disable);
+	bool is_input_disabled();
 
-	Input() = delete;
-	Input(const Input&) = delete;
-	Input& operator=(const Input&) = delete;
-	~Input() = delete;
-};
+} // namespace Input
 
 namespace DefaultControllerMappings
 {
@@ -2384,10 +2328,6 @@ namespace InputMap
 		bool p_exact_match = false, bool* r_pressed = nullptr, float* r_strength = nullptr,
 		float* r_raw_strength = nullptr, int* r_event_index = nullptr);
 
-#ifndef DISABLE_DEPRECATED
-	void _add_action_bind_compat_97281(const String& p_action, float p_deadzone = 0.5);
-	void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 	void initialize();
 	void finalize();
@@ -2932,10 +2872,6 @@ namespace TranslationServer
 	inline HashMap<String, Ref<TranslationDomain>> custom_domains;
 	inline HashMap<String, int> locale_compare_cache;
 
-#ifndef DISABLE_DEPRECATED
-	String _standardize_locale_bind_compat_98972(const String& p_locale);
-	void _bind_compatibility_methods();
-#endif
 
 	using LocaleScriptInfo = Pair<Pair<String, String>, Pair<String, HashSet<String>>>;
 
@@ -3262,11 +3198,6 @@ class RegEx final
 		uint32_t p_flags, String& r_output) const;
 
 protected:
-#ifndef DISABLE_DEPRECATED
-	static Ref<RegEx> _create_from_string_bind_compat_95212(const String& p_pattern);
-	Error _compile_bind_compat_95212(const String& p_pattern);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	static Ref<RegEx> create_from_string(const String& p_pattern, bool p_show_error = true);

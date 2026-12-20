@@ -2473,6 +2473,22 @@ void GodotCollisionObject2D::_set_space(GodotSpace2D *p_space) {
 	}
 }
 
+void GodotCollisionObject2D::_shapes_changed() {
+	if (type == TYPE_AREA) {
+		static_cast<GodotArea2D*>(this)->_shapes_changed();
+	} else {
+		static_cast<GodotBody2D*>(this)->_shapes_changed();
+	}
+}
+
+void GodotCollisionObject2D::set_space(GodotSpace2D* p_space) {
+	if (type == TYPE_AREA) {
+		static_cast<GodotArea2D*>(this)->set_space(p_space);
+	} else {
+		static_cast<GodotBody2D*>(this)->set_space(p_space);
+	}
+}
+
 void GodotCollisionObject2D::_shape_changed() {
 	_update_shapes();
 	_shapes_changed();

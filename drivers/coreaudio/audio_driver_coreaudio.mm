@@ -685,8 +685,8 @@ void AudioDriverCoreAudio::_set_device(const String &output_device, bool input) 
 
 		if (input) {
 			// Reset audio input to keep synchronization.
-			input_position = 0;
-			input_size = 0;
+			base.input_position = 0;
+			base.input_size = 0;
 		}
 	}
 }
@@ -723,7 +723,38 @@ void AudioDriverCoreAudio::set_input_device(const String &p_name) {
 
 #endif
 
+static const AudioDriverOps k_audio_driver_coreaudio_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverCoreAudio *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_mix_rate(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_input_mix_rate(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_speaker_mode(); },
+	nullptr,
+	[](void *p_ud) { static_cast<AudioDriverCoreAudio *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverCoreAudio *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverCoreAudio *>(p_ud)->finish(); },
+#ifdef MACOS_ENABLED
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_output_device_list(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_output_device(); },
+	[](void *p_ud, const String &p_name) { static_cast<AudioDriverCoreAudio *>(p_ud)->set_output_device(p_name); },
+#else
+	nullptr,
+	nullptr,
+	nullptr,
+#endif
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->input_start(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->input_stop(); },
+#ifdef MACOS_ENABLED
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_input_device_list(); },
+	[](void *p_ud) { return static_cast<AudioDriverCoreAudio *>(p_ud)->get_input_device(); },
+	[](void *p_ud, const String &p_name) { static_cast<AudioDriverCoreAudio *>(p_ud)->set_input_device(p_name); },
+#endif
+};
+
 AudioDriverCoreAudio::AudioDriverCoreAudio() {
+	base.ops = &k_audio_driver_coreaudio_ops;
+	base.userdata = this;
 	samples_in.clear();
 }
 

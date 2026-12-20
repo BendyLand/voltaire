@@ -5800,18 +5800,7 @@ void TileData::add_custom_data_layer(int p_index) {}
 
 #ifndef DISABLE_DEPRECATED
 #ifndef NAVIGATION_2D_DISABLED
-Ref<NavigationPolygon> TileData::_get_navigation_polygon_bind_compat_84660(int p_layer_id) const
-{
-	return get_navigation_polygon(p_layer_id, false, false, false);
-}
 #endif // NAVIGATION_2D_DISABLED
-
-Ref<OccluderPolygon2D> TileData::_get_occluder_bind_compat_84660(int p_layer_id) const
-{
-	return get_occluder_polygon(p_layer_id, 0, false, false, false);
-}
-
-void TileData::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 

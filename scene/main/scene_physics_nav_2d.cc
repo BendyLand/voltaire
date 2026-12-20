@@ -127,15 +127,9 @@ protected:
 	VOLTAIRE_NOTIFICATION(TileMap, Node2D)
 
 #ifndef DISABLE_DEPRECATED
-	Rect2i _get_used_rect_bind_compat_78328();
-	void _set_quadrant_size_bind_compat_81070(int p_quadrant_size);
-	int _get_quadrant_size_bind_compat_81070() const;
-	VisibilityMode _get_collision_visibility_mode_bind_compat_87115();
 #ifndef NAVIGATION_2D_DISABLED
-	VisibilityMode _get_navigation_visibility_mode_bind_compat_87115();
 #endif // NAVIGATION_2D_DISABLED
 
-	static void _bind_compatibility_methods();
 #endif // DISABLE_DEPRECATED
 
 public:
@@ -304,28 +298,8 @@ public:
 
 #ifndef DISABLE_DEPRECATED
 
-Rect2i TileMap::_get_used_rect_bind_compat_78328() { return get_used_rect(); }
-
-void TileMap::_set_quadrant_size_bind_compat_81070(int p_quadrant_size)
-{
-	set_rendering_quadrant_size(p_quadrant_size);
-}
-
-int TileMap::_get_quadrant_size_bind_compat_81070() const { return get_rendering_quadrant_size(); }
-
-TileMap::VisibilityMode TileMap::_get_collision_visibility_mode_bind_compat_87115()
-{
-	return get_collision_visibility_mode();
-}
-
 #ifndef NAVIGATION_2D_DISABLED
-TileMap::VisibilityMode TileMap::_get_navigation_visibility_mode_bind_compat_87115()
-{
-	return get_navigation_visibility_mode();
-}
 #endif // NAVIGATION_2D_DISABLED
-
-void TileMap::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 

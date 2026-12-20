@@ -2615,35 +2615,6 @@ void Animation::compress(uint32_t p_page_size, uint32_t p_fps, float p_split_tol
 
 real_t Animation::track_get_key_transition(int p_track, int p_key_idx) const { return 0.0; }
 
-#ifndef DISABLE_DEPRECATED
-Vector3 Animation::_position_track_interpolate_bind_compat_86629(int p_track, double p_time) const
-{
-	return position_track_interpolate(p_track, p_time, false);
-}
-
-Quaternion Animation::_rotation_track_interpolate_bind_compat_86629(
-	int p_track, double p_time) const
-{
-	return rotation_track_interpolate(p_track, p_time, false);
-}
-
-Vector3 Animation::_scale_track_interpolate_bind_compat_86629(int p_track, double p_time) const
-{
-	return scale_track_interpolate(p_track, p_time, false);
-}
-
-float Animation::_blend_shape_track_interpolate_bind_compat_86629(int p_track, double p_time) const
-{
-	return blend_shape_track_interpolate(p_track, p_time, false);
-}
-
-int Animation::_track_find_key_bind_compat_92861(
-	int p_track, double p_time, FindMode p_find_mode) const
-{
-	return track_find_key(p_track, p_time, p_find_mode, false, false);
-}
-
-#endif // DISABLE_DEPRECATED
 
 #ifdef print_animc
 #undef print_animc

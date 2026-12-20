@@ -457,7 +457,7 @@ protected:
 
 	void _set_static(bool p_static);
 
-	virtual void _shapes_changed() = 0;
+	void _shapes_changed();
 	void _set_space(GodotSpace2D* p_space);
 
 	GodotCollisionObject2D(Type p_type);
@@ -571,7 +571,7 @@ public:
 	void remove_shape(GodotShape2D* p_shape);
 	void remove_shape(int p_index);
 
-	virtual void set_space(GodotSpace2D* p_space) = 0;
+	void set_space(GodotSpace2D* p_space);
 
 	_FORCE_INLINE_ bool is_static() const { return _static; }
 
@@ -590,11 +590,12 @@ public:
 			   p_other->collision_layer & collision_mask;
 	}
 
-	virtual ~GodotCollisionObject2D() {}
+	~GodotCollisionObject2D() = default;
 };
 
 class GodotArea2D final : public GodotCollisionObject2D
 {
+	friend class GodotCollisionObject2D;
 	PS2DE::AreaSpaceOverrideMode gravity_override_mode = PS2DE::AREA_SPACE_OVERRIDE_DISABLED;
 	PS2DE::AreaSpaceOverrideMode linear_damping_override_mode = PS2DE::AREA_SPACE_OVERRIDE_DISABLED;
 	PS2DE::AreaSpaceOverrideMode angular_damping_override_mode =
@@ -621,7 +622,7 @@ class GodotArea2D final : public GodotCollisionObject2D
 
 	HashSet<GodotConstraint2D*> constraints;
 
-	virtual void _shapes_changed() override;
+	void _shapes_changed();
 	void _queue_monitor_update();
 
 	void _set_space_override_mode(
@@ -695,7 +696,7 @@ public:
 
 	void set_transform(const Transform2D& p_transform);
 
-	void set_space(GodotSpace2D* p_space) override;
+	void set_space(GodotSpace2D* p_space);
 
 	void call_queries();
 
@@ -747,6 +748,7 @@ void GodotArea2D::remove_area_from_query(
 
 class GodotBody2D final : public GodotCollisionObject2D
 {
+	friend class GodotCollisionObject2D;
 	PS2DE::BodyMode mode = PS2DE::BODY_MODE_RIGID;
 
 	Vector2 biased_linear_velocity;
@@ -808,7 +810,7 @@ class GodotBody2D final : public GodotCollisionObject2D
 	bool can_sleep = true;
 	bool first_time_kinematic = false;
 	void _mass_properties_changed();
-	virtual void _shapes_changed() override;
+	void _shapes_changed();
 	Transform2D new_transform;
 
 	List<Pair<GodotConstraint2D*, int>> constraint_list;
@@ -1004,7 +1006,7 @@ public:
 		return continuous_cd_mode;
 	}
 
-	void set_space(GodotSpace2D* p_space) override;
+	void set_space(GodotSpace2D* p_space);
 
 	void update_mass_properties();
 	void reset_mass_properties();

@@ -75,7 +75,7 @@ void OS_Web::initialize() {
 		tuple_get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_SCRIPT_PROCESSOR)));
 	}
 	for (AudioDriverWeb *audio_driver : tuple_get<0>(*data)) {
-		AudioDriverManager::add_driver(audio_driver);
+		AudioDriverManager::add_driver(&audio_driver->base);
 	}
 
 	IP::reset_backend();
@@ -662,7 +662,7 @@ Error AudioDriverWeb::input_start() {
 Error AudioDriverWeb::input_stop() {
 	godot_audio_input_stop();
 	lock();
-	input_buffer.clear();
+	base.input_buffer.clear();
 	unlock();
 	return OK;
 }
@@ -889,19 +889,54 @@ void AudioDriverWeb::_audio_thread_func(void *p_data) {
 #else // No threads.
 
 void AudioDriverWeb::_worklet_process_callback(int p_pos, int p_samples) {
-	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver());
+	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver()->userdata);
 	driver->_audio_driver_process(p_pos, p_samples);
 }
 
 void AudioDriverWeb::_worklet_capture_callback(int p_pos, int p_samples) {
-	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver());
+	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver()->userdata);
 	driver->_audio_driver_capture(p_pos, p_samples);
 }
 
 #endif // THREADS_ENABLED
 
+static const AudioDriverOps k_audio_driver_web_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverWeb *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->get_speaker_mode(); },
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->get_latency(); },
+	[](void *p_ud) { static_cast<AudioDriverWeb *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverWeb *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverWeb *>(p_ud)->finish(); },
+	nullptr,
+	nullptr,
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->input_start(); },
+	[](void *p_ud) { return static_cast<AudioDriverWeb *>(p_ud)->input_stop(); },
+	nullptr,
+	nullptr,
+	nullptr,
+	[](void *p_ud, const Ref<AudioStream> &p_s) { return static_cast<AudioDriverWeb *>(p_ud)->is_stream_registered_as_sample(p_s); },
+	[](void *p_ud, const Ref<AudioSample> &p_s) { static_cast<AudioDriverWeb *>(p_ud)->register_sample(p_s); },
+	[](void *p_ud, const Ref<AudioSample> &p_s) { static_cast<AudioDriverWeb *>(p_ud)->unregister_sample(p_s); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p) { static_cast<AudioDriverWeb *>(p_ud)->start_sample_playback(p_p); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p) { static_cast<AudioDriverWeb *>(p_ud)->stop_sample_playback(p_p); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p, bool p_paused) { static_cast<AudioDriverWeb *>(p_ud)->set_sample_playback_pause(p_p, p_paused); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p) { return static_cast<AudioDriverWeb *>(p_ud)->get_sample_playback_position(p_p); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p, float p_pitch) { static_cast<AudioDriverWeb *>(p_ud)->update_sample_playback_pitch_scale(p_p, p_pitch); },
+	[](void *p_ud, const Ref<AudioSamplePlayback> &p_p, const HashMap<String, Vector<AudioFrame>> &p_v) { static_cast<AudioDriverWeb *>(p_ud)->set_sample_playback_bus_volumes_linear(p_p, p_v); },
+};
+
+AudioDriverWeb::AudioDriverWeb(Mode p_mode) : mode(p_mode) {
+	base.ops = &k_audio_driver_web_ops;
+	base.userdata = this;
+}
+
 void AudioDriverWeb::_script_process_callback() {
-	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver());
+	AudioDriverWeb *driver = static_cast<AudioDriverWeb *>(AudioDriverManager::get_active_driver()->userdata);
 	driver->_audio_driver_capture();
 	driver->_audio_driver_process();
 }
@@ -1080,66 +1115,14 @@ extern int godot_js_fetch_is_chunked(int p_id);
 }
 #endif
 
-class HTTPClientWeb : public HTTPClient {
-
-private:
-	int js_id = 0;
-	Status status = STATUS_DISCONNECTED;
-
-	// 64 KiB by default (favors fast download speeds at the cost of memory usage).
-	int read_limit = 65536;
-
-	String host;
-	int port = -1;
-	bool use_tls = false;
-
-	int polled_response_code = 0;
-	Vector<String> response_headers;
-	Vector<uint8_t> response_buffer;
-
-#ifdef DEBUG_ENABLED
-	uint64_t last_polling_frame = 0;
-#endif
-
-	static void _parse_headers(int p_len, const char **p_headers, void *p_ref);
-
-public:
-	static HTTPClient *_create_func(bool p_notify_postinitialize);
-
-	Error request(Method p_method, const String &p_url, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_size) override;
-
-	Error connect_to_host(const String &p_host, int p_port = -1, Ref<TLSOptions> p_tls_options = Ref<TLSOptions>()) override;
-	void set_connection(const Ref<StreamPeer> &p_connection) override;
-	Ref<StreamPeer> get_connection() const override;
-	void close() override;
-	Status get_status() const override;
-	bool has_response() const override;
-	bool is_response_chunked() const override;
-	int get_response_code() const override;
-	Error get_response_headers(List<String> *r_response) override;
-	int64_t get_response_body_length() const override;
-	PackedByteArray read_response_body_chunk() override;
-	void set_blocking_mode(bool p_enable) override;
-	bool is_blocking_mode_enabled() const override;
-	void set_read_chunk_size(int p_size) override;
-	int get_read_chunk_size() const override;
-	Error poll() override;
-	HTTPClientWeb();
-	~HTTPClientWeb();
-};
-
-
-#ifdef DEBUG_ENABLED
-#endif
-
-void HTTPClientWeb::_parse_headers(int p_len, const char **p_headers, void *p_ref) {
-	HTTPClientWeb *client = static_cast<HTTPClientWeb *>(p_ref);
+void HTTPClient::_parse_headers(int p_len, const char **p_headers, void *p_ref) {
+	HTTPClient *client = static_cast<HTTPClient *>(p_ref);
 	for (int i = 0; i < p_len; i++) {
 		client->response_headers.push_back(String::utf8(p_headers[i]));
 	}
 }
 
-Error HTTPClientWeb::connect_to_host(const String &p_host, int p_port, Ref<TLSOptions> p_tls_options) {
+Error HTTPClient::connect_to_host(const String &p_host, int p_port, Ref<TLSOptions> p_tls_options) {
 	ERR_FAIL_COND_V(p_tls_options.is_valid() && p_tls_options->is_server(), ERR_INVALID_PARAMETER);
 
 	close();
@@ -1173,15 +1156,15 @@ Error HTTPClientWeb::connect_to_host(const String &p_host, int p_port, Ref<TLSOp
 	return OK;
 }
 
-void HTTPClientWeb::set_connection(const Ref<StreamPeer> &p_connection) {
-	ERR_FAIL_MSG("Accessing an HTTPClientWeb's StreamPeer is not supported for the Web platform.");
+void HTTPClient::set_connection(const Ref<StreamPeer> &p_connection) {
+	ERR_FAIL_MSG("Accessing an HTTPClient's StreamPeer is not supported for the Web platform.");
 }
 
-Ref<StreamPeer> HTTPClientWeb::get_connection() const {
-	ERR_FAIL_V_MSG(Ref<StreamPeer>(), "Accessing an HTTPClientWeb's StreamPeer is not supported for the Web platform.");
+Ref<StreamPeer> HTTPClient::get_connection() const {
+	ERR_FAIL_V_MSG(Ref<StreamPeer>(), "Accessing an HTTPClient's StreamPeer is not supported for the Web platform.");
 }
 
-Error HTTPClientWeb::request(Method p_method, const String &p_url, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_len) {
+Error HTTPClient::request(Method p_method, const String &p_url, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_len) {
 	ERR_FAIL_INDEX_V(p_method, METHOD_MAX, ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V_MSG(p_method == METHOD_TRACE || p_method == METHOD_CONNECT, ERR_UNAVAILABLE, "HTTP methods TRACE and CONNECT are not supported for the Web platform.");
 	ERR_FAIL_COND_V(status != STATUS_CONNECTED, ERR_INVALID_PARAMETER);
@@ -1209,7 +1192,7 @@ Error HTTPClientWeb::request(Method p_method, const String &p_url, const Vector<
 	return OK;
 }
 
-void HTTPClientWeb::close() {
+void HTTPClient::close() {
 	host = "";
 	port = -1;
 	use_tls = false;
@@ -1223,23 +1206,23 @@ void HTTPClientWeb::close() {
 	}
 }
 
-HTTPClientWeb::Status HTTPClientWeb::get_status() const {
+HTTPClient::Status HTTPClient::get_status() const {
 	return status;
 }
 
-bool HTTPClientWeb::has_response() const {
+bool HTTPClient::has_response() const {
 	return response_headers.size() > 0;
 }
 
-bool HTTPClientWeb::is_response_chunked() const {
+bool HTTPClient::is_response_chunked() const {
 	return godot_js_fetch_is_chunked(js_id);
 }
 
-int HTTPClientWeb::get_response_code() const {
+int HTTPClient::get_response_code() const {
 	return polled_response_code;
 }
 
-Error HTTPClientWeb::get_response_headers(List<String> *r_response) {
+Error HTTPClient::get_response_headers(List<String> *r_response) {
 	if (!response_headers.size()) {
 		return ERR_INVALID_PARAMETER;
 	}
@@ -1250,19 +1233,11 @@ Error HTTPClientWeb::get_response_headers(List<String> *r_response) {
 	return OK;
 }
 
-int64_t HTTPClientWeb::get_response_body_length() const {
-	// Body length cannot be consistently retrieved from the web.
-	// Reading the "content-length" value will return a meaningless value when the response is compressed,
-	// as reading will return uncompressed chunks in any case, resulting in a mismatch between the detected
-	// body size and the actual size returned by repeatedly calling read_response_body_chunk.
-	// Additionally, while "content-length" is considered a safe CORS header, "content-encoding" is not,
-	// so using the "content-encoding" to decide if "content-length" is meaningful is not an option either.
-	// We simply must accept the fact that browsers are awful when it comes to networking APIs.
-	// See GH-47597, and GH-79327.
+int64_t HTTPClient::get_response_body_length() const {
 	return -1;
 }
 
-PackedByteArray HTTPClientWeb::read_response_body_chunk() {
+PackedByteArray HTTPClient::read_response_body_chunk() {
 	ERR_FAIL_COND_V(status != STATUS_BODY, PackedByteArray());
 
 	if (response_buffer.size() != read_limit) {
@@ -1287,23 +1262,23 @@ PackedByteArray HTTPClientWeb::read_response_body_chunk() {
 	return chunk;
 }
 
-void HTTPClientWeb::set_blocking_mode(bool p_enable) {
-	ERR_FAIL_COND_MSG(p_enable, "HTTPClientWeb blocking mode is not supported for the Web platform.");
+void HTTPClient::set_blocking_mode(bool p_enable) {
+	ERR_FAIL_COND_MSG(p_enable, "HTTPClient blocking mode is not supported for the Web platform.");
 }
 
-bool HTTPClientWeb::is_blocking_mode_enabled() const {
+bool HTTPClient::is_blocking_mode_enabled() const {
 	return false;
 }
 
-void HTTPClientWeb::set_read_chunk_size(int p_size) {
+void HTTPClient::set_read_chunk_size(int p_size) {
 	read_limit = p_size;
 }
 
-int HTTPClientWeb::get_read_chunk_size() const {
+int HTTPClient::get_read_chunk_size() const {
 	return read_limit;
 }
 
-Error HTTPClientWeb::poll() {
+Error HTTPClient::poll() {
 	switch (status) {
 		case STATUS_DISCONNECTED:
 			return ERR_UNCONFIGURED;
@@ -1368,16 +1343,9 @@ Error HTTPClientWeb::poll() {
 	return OK;
 }
 
-HTTPClient *HTTPClientWeb::_create_func(bool p_notify_postinitialize) {
-	return static_cast<HTTPClient *>(ClassDB::creator<HTTPClientWeb>(p_notify_postinitialize));
-}
+HTTPClient::HTTPClient() {}
 
-HTTPClient *(*HTTPClient::_create)(bool p_notify_postinitialize) = HTTPClientWeb::_create_func;
-
-HTTPClientWeb::HTTPClientWeb() {
-}
-
-HTTPClientWeb::~HTTPClientWeb() {
+HTTPClient::~HTTPClient() {
 	close();
 }
 

@@ -1097,13 +1097,17 @@ inline void (*set_device)(ID3D12Device* p_device) = &_default_set_device;
 inline void (*set_command_queue)(ID3D12CommandQueue* p_queue) = &_default_set_command_queue;
 inline void (*cleanup_device)() = &_default_cleanup_device;
 
-template <typename Impl> inline void bind()
+inline void bind(D3D_FEATURE_LEVEL (*p_get_feature_level)(),
+	LUID (*p_get_adapter_luid)(),
+	void (*p_set_device)(ID3D12Device*),
+	void (*p_set_command_queue)(ID3D12CommandQueue*),
+	void (*p_cleanup_device)())
 {
-	get_feature_level = &Impl::get_feature_level;
-	get_adapter_luid = &Impl::get_adapter_luid;
-	set_device = &Impl::set_device;
-	set_command_queue = &Impl::set_command_queue;
-	cleanup_device = &Impl::cleanup_device;
+	get_feature_level = p_get_feature_level;
+	get_adapter_luid = p_get_adapter_luid;
+	set_device = p_set_device;
+	set_command_queue = p_set_command_queue;
+	cleanup_device = p_cleanup_device;
 	_is_bound = true;
 }
 

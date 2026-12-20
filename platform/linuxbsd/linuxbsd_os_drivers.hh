@@ -47,104 +47,97 @@ typedef struct _FcConfig FcConfig;
 typedef struct _FcObjectSet FcObjectSet;
 #endif
 
-class OS_LinuxBSD final
+namespace OS_LinuxBSD
 {
-public:
-	OS_LinuxBSD() = delete;
-	~OS_LinuxBSD() = delete;
-	OS_LinuxBSD(const OS_LinuxBSD&) = delete;
-	OS_LinuxBSD& operator=(const OS_LinuxBSD&) = delete;
 
-private:
 #ifdef FONTCONFIG_ENABLED
-	static inline bool font_config_initialized = false;
-	static inline FcConfig* config = nullptr;
-	static inline FcObjectSet* object_set = nullptr;
+	inline bool font_config_initialized = false;
+	inline FcConfig* config = nullptr;
+	inline FcObjectSet* object_set = nullptr;
 
-	static int _weight_to_fc(int p_weight);
-	static int _stretch_to_fc(int p_stretch);
+	int _weight_to_fc(int p_weight);
+	int _stretch_to_fc(int p_stretch);
 #endif
 
 #ifdef SDL_ENABLED
-	static inline JoypadSDL* joypad_sdl = nullptr;
+	inline JoypadSDL* joypad_sdl = nullptr;
 #endif
 
 #ifdef ALSA_ENABLED
-	static inline AudioDriverALSA driver_alsa;
+	inline AudioDriverALSA driver_alsa;
 #endif
 
 #ifdef PULSEAUDIO_ENABLED
-	static inline AudioDriverPulseAudio driver_pulseaudio;
+	inline AudioDriverPulseAudio driver_pulseaudio;
 #endif
 
-	static inline CrashHandler crash_handler;
+	inline CrashHandler crash_handler;
 
-	static String get_systemd_os_release_info_value(const String& key);
+	String get_systemd_os_release_info_value(const String& key);
 
-	static Vector<String> lspci_device_filter(Vector<String> vendor_device_id_mapping,
+	Vector<String> lspci_device_filter(Vector<String> vendor_device_id_mapping,
 		String class_suffix, String check_column, String whitelist);
-	static Vector<String> lspci_get_device_value(
+	Vector<String> lspci_get_device_value(
 		Vector<String> vendor_device_id_mapping, String check_column, String blacklist);
 
-	static inline String system_dir_desktop_cache;
+	inline String system_dir_desktop_cache;
 
-public:
-	static void initialize();
-	static void initialize_core();
-	static void finalize();
-	static void finalize_core();
+	void initialize();
+	void initialize_core();
+	void finalize();
+	void finalize_core();
 
-	static void initialize_joypads();
+	void initialize_joypads();
 
-	static void delete_main_loop();
+	void delete_main_loop();
 
-	static String get_identifier();
-	static String get_name();
-	static String get_distribution_name();
-	static String get_version();
+	String get_identifier();
+	String get_name();
+	String get_distribution_name();
+	String get_version();
 
-	static Vector<String> get_video_adapter_driver_info();
+	Vector<String> get_video_adapter_driver_info();
 
-	static uint64_t get_embedded_pck_offset();
+	uint64_t get_embedded_pck_offset();
 
-	static Vector<String> get_system_fonts();
-	static String get_system_font_path(const String& p_font_name, int p_weight = 400,
+	Vector<String> get_system_fonts();
+	String get_system_font_path(const String& p_font_name, int p_weight = 400,
 		int p_stretch = 100, bool p_italic = false);
-	static Vector<String> get_system_font_path_for_text(const String& p_font_name,
+	Vector<String> get_system_font_path_for_text(const String& p_font_name,
 		const String& p_text, const String& p_locale = String(), const String& p_script = String(),
 		int p_weight = 400, int p_stretch = 100, bool p_italic = false);
 
-	static String get_config_path();
-	static String get_data_path();
-	static String get_cache_path();
+	String get_config_path();
+	String get_data_path();
+	String get_cache_path();
 
-	static String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
+	String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
 
-	static Error shell_open(const String& p_uri);
+	Error shell_open(const String& p_uri);
 
-	static String get_unique_id();
-	static String get_processor_name();
+	String get_unique_id();
+	String get_processor_name();
 
-	static bool is_sandboxed();
+	bool is_sandboxed();
 
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
-	static bool _check_internal_feature_support(const String& p_feature);
+	bool _check_internal_feature_support(const String& p_feature);
 
-	static void run();
+	void run();
 
-	static void disable_crash_handler();
-	static bool is_disable_crash_handler();
+	void disable_crash_handler();
+	bool is_disable_crash_handler();
 
-	static Error move_to_trash(const String& p_path);
+	Error move_to_trash(const String& p_path);
 
-	static String get_system_ca_certificates();
+	String get_system_ca_certificates();
 
 #ifdef TOOLS_ENABLED
-	static bool _test_create_rendering_device_and_gl(const String& p_display_driver);
-	static bool _test_create_rendering_device(const String& p_display_driver);
+	bool _test_create_rendering_device_and_gl(const String& p_display_driver);
+	bool _test_create_rendering_device(const String& p_display_driver);
 #endif
-};
+} // namespace OS_LinuxBSD
 
 #ifdef DBUS_ENABLED
 

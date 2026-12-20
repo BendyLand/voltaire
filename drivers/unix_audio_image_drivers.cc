@@ -9098,6 +9098,27 @@ void AudioDriverALSA::finish() {
 	finish_output_device();
 }
 
+static const AudioDriverOps k_audio_driver_alsa_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverALSA *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->get_speaker_mode(); },
+	nullptr,
+	[](void *p_ud) { static_cast<AudioDriverALSA *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverALSA *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverALSA *>(p_ud)->finish(); },
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->get_output_device_list(); },
+	[](void *p_ud) { return static_cast<AudioDriverALSA *>(p_ud)->get_output_device(); },
+	[](void *p_ud, const String &p_name) { static_cast<AudioDriverALSA *>(p_ud)->set_output_device(p_name); },
+};
+
+AudioDriverALSA::AudioDriverALSA() {
+	base.ops = &k_audio_driver_alsa_ops;
+	base.userdata = this;
+}
+
 #endif // ALSA_ENABLED
 
 // ---------------------------------------------------------------------------

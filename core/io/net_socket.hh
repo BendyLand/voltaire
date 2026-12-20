@@ -675,10 +675,7 @@ public:
 	~StreamPeer();
 };
 
-class HTTPClient
-#ifndef WEB_ENABLED
-	final
-#endif
+struct HTTPClient
 {
 	VOLTAIRE_REFCOUNT_BODY(HTTPClient)
 
@@ -785,7 +782,6 @@ public:
 		STATUS_TLS_HANDSHAKE_ERROR,
 	};
 
-protected:
 	static const char* _methods[METHOD_MAX];
 	static const int HOST_MIN_LEN = 4;
 
@@ -801,11 +797,22 @@ protected:
 	Error _request(Method p_method, const String& p_url, const Vector<String>& p_headers,
 		const String& p_body = String());
 
-#ifdef WEB_ENABLED
-	static HTTPClient* (*_create)(bool p_notify_postinitialize);
-#else
-private:
 	Status status = STATUS_DISCONNECTED;
+	Vector<String> response_headers;
+
+#ifdef WEB_ENABLED
+	int js_id = 0;
+	int read_limit = 65536;
+	String host;
+	int port = -1;
+	bool use_tls = false;
+	int polled_response_code = 0;
+	Vector<uint8_t> response_buffer;
+#ifdef DEBUG_ENABLED
+	uint64_t last_polling_frame = 0;
+#endif
+	static void _parse_headers(int p_len, const char** p_headers, void* p_ref);
+#else
 	IP::ResolverID resolving = IP::RESOLVER_INVALID_ID;
 	int conn_port = -1; // Server to make requests to.
 	String conn_host;
@@ -836,53 +843,16 @@ private:
 	Ref<HTTPClient> proxy_client; // Negotiate with proxy server.
 
 	int response_num = 0;
-	Vector<String> response_headers;
 	// 64 KiB by default (favors fast download speeds at the cost of memory usage).
 	int read_chunk_size = 65536;
 
 	Error _get_http_data(uint8_t* p_buffer, int p_bytes, int& r_received);
 #endif
 
-public:
 	static Ref<HTTPClient> create(bool p_notify_postinitialize = true);
 
 	Error verify_headers(const Vector<String>& p_headers);
 
-#ifdef WEB_ENABLED
-	virtual Error request(Method p_method, const String& p_url, const Vector<String>& p_headers,
-		const uint8_t* p_body, int p_body_size) = 0;
-	virtual Error connect_to_host(const String& p_host, int p_port = -1,
-		Ref<TLSOptions> p_tls_options = Ref<TLSOptions>()) = 0;
-
-	virtual void set_connection(const Ref<StreamPeer>& p_connection) = 0;
-	virtual Ref<StreamPeer> get_connection() const = 0;
-
-	virtual void close() = 0;
-
-	virtual Status get_status() const = 0;
-
-	virtual bool has_response() const = 0;
-	virtual bool is_response_chunked() const = 0;
-	virtual int get_response_code() const = 0;
-	virtual Error get_response_headers(List<String>* r_response) = 0;
-	virtual int64_t get_response_body_length() const = 0;
-
-	virtual Vector<uint8_t> read_response_body_chunk() = 0;
-
-	virtual void set_blocking_mode(bool p_enable) = 0;
-	virtual bool is_blocking_mode_enabled() const = 0;
-
-	virtual void set_read_chunk_size(int p_size) = 0;
-	virtual int get_read_chunk_size() const = 0;
-
-	virtual Error poll() = 0;
-
-	// Use empty string or -1 to unset
-	virtual void set_http_proxy(const String& p_host, int p_port);
-	virtual void set_https_proxy(const String& p_host, int p_port);
-
-	virtual ~HTTPClient() {}
-#else
 	Error request(Method p_method, const String& p_url, const Vector<String>& p_headers,
 		const uint8_t* p_body, int p_body_size);
 	Error connect_to_host(const String& p_host, int p_port = -1,
@@ -916,8 +886,7 @@ public:
 	void set_https_proxy(const String& p_host, int p_port);
 
 	HTTPClient();
-	virtual ~HTTPClient();
-#endif
+	~HTTPClient();
 };
 
 class UDPServer;

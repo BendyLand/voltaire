@@ -517,10 +517,10 @@ void OS_Windows::initialize_core() {
 
 void OS_Windows::initialize() {
 #ifdef WASAPI_ENABLED
-	AudioDriverManager::add_driver(&driver_wasapi);
+	AudioDriverManager::add_driver(&driver_wasapi.base);
 #endif
 #ifdef XAUDIO2_ENABLED
-	AudioDriverManager::add_driver(&driver_xaudio2);
+	AudioDriverManager::add_driver(&driver_xaudio2.base);
 #endif
 
 	DisplayServerWindows::register_windows_driver();
@@ -3415,11 +3415,8 @@ void WindowsUtils::remove_temp_pdbs(const String &p_dll_path) {
 
 
 // ---------------------------------------------------------------------------
-// Windows Main & LibGodot Entry Points
+// Windows Main Entry Point
 // ---------------------------------------------------------------------------
-
-#if !defined(LIBGODOT_ENABLED)
-
 
 #include <clocale>
 
@@ -3572,47 +3569,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	OS_Windows::set_hinstance(godot_hinstance);
 	return main(0, nullptr);
 }
-#endif // !defined(LIBGODOT_ENABLED)
-
-
-#if defined(LIBGODOT_ENABLED)
-
-
-static OS_Windows *os = nullptr;
-
-static GodotInstance *instance = nullptr;
-
-GDExtensionObjectPtr libgodot_create_godot_instance(int p_argc, char *p_argv[], GDExtensionInitializationFunction p_init_func) {
-	ERR_FAIL_COND_V_MSG(instance != nullptr, nullptr, "Only one Godot Instance may be created at a time.");
-
-	os = new OS_Windows(GetModuleHandle(nullptr));
-
-	Error err = Main::setup(p_argv[0], p_argc - 1, &p_argv[1], false);
-	if (err != OK) {
-		return nullptr;
-	}
-
-	instance = memnew(GodotInstance);
-	if (!instance->initialize(p_init_func)) {
-		memdelete(instance);
-		instance = nullptr;
-		return nullptr;
-	}
-
-	return (GDExtensionObjectPtr)instance;
-}
-
-void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
-	GodotInstance *godot_instance = (GodotInstance *)p_godot_instance;
-	if (instance == godot_instance) {
-		godot_instance->stop();
-		memdelete(godot_instance);
-		// Note: When Godot Engine supports reinitialization, clear the instance pointer here.
-		//instance = nullptr;
-		Main::cleanup();
-	}
-}
-#endif // defined(LIBGODOT_ENABLED)
 
 // ---------------------------------------------------------------------------
 // KeyMappingWindows
@@ -4769,9 +4725,30 @@ void NativeMenuWindows::clear(const RID &p_rid) {
 	}
 }
 
-NativeMenuWindows::NativeMenuWindows() {}
+static const NativeMenuOps k_native_menu_windows_ops = {
+	[](void *p_ud) { memdelete(static_cast<NativeMenuWindows *>(p_ud)); },
+	[](void *p_ud, NativeMenuEnums::Feature p_feature) { return static_cast<NativeMenuWindows *>(p_ud)->has_feature(p_feature); },
+	[](void *p_ud, NativeMenuEnums::SystemMenus p_id) { return static_cast<NativeMenuWindows *>(p_ud)->has_system_menu(p_id); },
+	[](void *p_ud, NativeMenuEnums::SystemMenus p_id) { return static_cast<NativeMenuWindows *>(p_ud)->get_system_menu(p_id); },
+	[](void *p_ud) { return static_cast<NativeMenuWindows *>(p_ud)->create_menu(); },
+	[](void *p_ud, const RID &p_rid) { return static_cast<NativeMenuWindows *>(p_ud)->has_menu(p_rid); },
+	[](void *p_ud, const RID &p_rid) { static_cast<NativeMenuWindows *>(p_ud)->free_menu(p_rid); },
+	[](void *p_ud, const RID &p_rid, const Vector2i &p_pos) { static_cast<NativeMenuWindows *>(p_ud)->popup(p_rid, p_pos); },
+	[](void *p_ud, const RID &p_rid, float p_w) { static_cast<NativeMenuWindows *>(p_ud)->set_minimum_width(p_rid, p_w); },
+	nullptr,
+	[](void *p_ud, const RID &p_rid, int p_idx, Key p_key) { static_cast<NativeMenuWindows *>(p_ud)->set_item_accelerator(p_rid, p_idx, p_key); },
+	[](void *p_ud, const RID &p_rid, int p_idx, bool p_dis) { static_cast<NativeMenuWindows *>(p_ud)->set_item_disabled(p_rid, p_idx, p_dis); },
+	[](void *p_ud, const RID &p_rid, int p_idx) { static_cast<NativeMenuWindows *>(p_ud)->remove_item(p_rid, p_idx); },
+	[](void *p_ud, const RID &p_rid) { static_cast<NativeMenuWindows *>(p_ud)->clear(p_rid); },
+};
 
-NativeMenuWindows::~NativeMenuWindows() {}
+NativeMenuWindows::NativeMenuWindows() {
+	NativeMenu::bind_driver(&k_native_menu_windows_ops, this);
+}
+
+NativeMenuWindows::~NativeMenuWindows() {
+	NativeMenu::unbind_driver(this);
+}
 
 
 // ---------------------------------------------------------------------------
@@ -5281,8 +5258,8 @@ Error AudioDriverWASAPI::init_output_device(bool p_reinit) {
 	// Sample rate is independent of channels (ref: https://stackoverflow.com/questions/11048825/audio-sample-frequency-rely-on-channels)
 	samples_in.resize(buffer_frames * channels);
 
-	input_position = 0;
-	input_size = 0;
+	base.input_position = 0;
+	base.input_size = 0;
 
 	print_verbose("WASAPI: detected " + itos(audio_output.channels) + " channels");
 	print_verbose("WASAPI: audio buffer frames: " + itos(buffer_frames) + " calculated latency: " + itos(buffer_frames * 1000 / mix_rate) + "ms");
@@ -5797,7 +5774,30 @@ void AudioDriverWASAPI::set_input_device(const String &p_name) {
 	unlock();
 }
 
+static const AudioDriverOps k_audio_driver_wasapi_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverWASAPI *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_speaker_mode(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_latency(); },
+	[](void *p_ud) { static_cast<AudioDriverWASAPI *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverWASAPI *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverWASAPI *>(p_ud)->finish(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_output_device_list(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_output_device(); },
+	[](void *p_ud, const String &p_name) { static_cast<AudioDriverWASAPI *>(p_ud)->set_output_device(p_name); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->input_start(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->input_stop(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_input_device_list(); },
+	[](void *p_ud) { return static_cast<AudioDriverWASAPI *>(p_ud)->get_input_device(); },
+	[](void *p_ud, const String &p_name) { static_cast<AudioDriverWASAPI *>(p_ud)->set_input_device(p_name); },
+};
+
 AudioDriverWASAPI::AudioDriverWASAPI() {
+	base.ops = &k_audio_driver_wasapi_ops;
+	base.userdata = this;
 	samples_in.clear();
 }
 
@@ -5949,7 +5949,22 @@ void AudioDriverXAudio2::finish() {
 	mastering_voice->DestroyVoice();
 }
 
+static const AudioDriverOps k_audio_driver_xaudio2_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverXAudio2 *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverXAudio2 *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverXAudio2 *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverXAudio2 *>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverXAudio2 *>(p_ud)->get_speaker_mode(); },
+	[](void *p_ud) { return static_cast<AudioDriverXAudio2 *>(p_ud)->get_latency(); },
+	[](void *p_ud) { static_cast<AudioDriverXAudio2 *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverXAudio2 *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverXAudio2 *>(p_ud)->finish(); },
+};
+
 AudioDriverXAudio2::AudioDriverXAudio2() {
+	base.ops = &k_audio_driver_xaudio2_ops;
+	base.userdata = this;
 	for (int i = 0; i < AUDIO_BUFFERS; i++) {
 		xaudio_buffer[i] = {};
 		samples_out[i] = nullptr;
@@ -5972,10 +5987,8 @@ AudioDriverXAudio2::AudioDriverXAudio2() {
 
 #include <psapi.h>
 
-#include <algorithm>
 #include <cstdlib>
-#include <string>
-#include <vector>
+#include <cstring>
 
 // Some versions of imagehlp.dll lack the proper packing directives themselves
 // so we need to do it.
@@ -5983,9 +5996,9 @@ AudioDriverXAudio2::AudioDriverXAudio2() {
 #include <imagehlp.h>
 #pragma pack(pop, before_imagehlp)
 
-static void *load_all_modules(HANDLE process, std::vector<HMODULE> &module_handles) {
+static void *load_all_modules(HANDLE process, const LocalVector<HMODULE> &module_handles) {
 	void *first_base = nullptr;
-	for (size_t i = 0; i < module_handles.size(); i++) {
+	for (uint32_t i = 0; i < module_handles.size(); i++) {
 		char image_name[4096];
 		char module_name[4096];
 		MODULEINFO mi = {};
@@ -6000,20 +6013,20 @@ static void *load_all_modules(HANDLE process, std::vector<HMODULE> &module_handl
 	return first_base;
 }
 
-static std::string get_undecorated_symbol_name(HANDLE process, DWORD64 address) {
+static CharString get_undecorated_symbol_name(HANDLE process, DWORD64 address) {
 	static const int max_name_len = 1024;
-	std::vector<char> buf(sizeof(IMAGEHLP_SYMBOL64) + max_name_len, 0);
-	IMAGEHLP_SYMBOL64 *sym = reinterpret_cast<IMAGEHLP_SYMBOL64 *>(buf.data());
+	char buf[sizeof(IMAGEHLP_SYMBOL64) + max_name_len] = {};
+	IMAGEHLP_SYMBOL64 *sym = reinterpret_cast<IMAGEHLP_SYMBOL64 *>(buf);
 	sym->SizeOfStruct = sizeof(IMAGEHLP_SYMBOL64);
 	sym->MaxNameLength = max_name_len;
 	DWORD64 displacement = 0;
 	SymGetSymFromAddr64(process, address, &displacement, sym);
 	if (*sym->Name == '\0') {
-		return "<couldn't map PC to fn name>";
+		return CharString("<couldn't map PC to fn name>");
 	}
-	std::vector<char> und_name(max_name_len, 0);
-	UnDecorateSymbolName(sym->Name, und_name.data(), max_name_len, UNDNAME_COMPLETE);
-	return std::string(und_name.data(), strlen(und_name.data()));
+	char und_name[max_name_len] = {};
+	UnDecorateSymbolName(sym->Name, und_name, max_name_len, UNDNAME_COMPLETE);
+	return CharString(und_name);
 }
 
 DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
@@ -6021,8 +6034,9 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 	HANDLE hThread = GetCurrentThread();
 	DWORD offset_from_symbol = 0;
 	IMAGEHLP_LINE64 line = {};
-	DWORD cbNeeded;
-	std::vector<HMODULE> module_handles(1);
+	DWORD cbNeeded = 0;
+	LocalVector<HMODULE> module_handles;
+	module_handles.resize(1);
 
 	if (!OS::is_initialized() || OS::is_disable_crash_handler() || IsDebuggerPresent()) {
 		return EXCEPTION_CONTINUE_SEARCH;
@@ -6056,9 +6070,9 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 	}
 
 	SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_EXACT_SYMBOLS);
-	EnumProcessModules(process, &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+	EnumProcessModules(process, module_handles.ptr(), module_handles.size() * sizeof(HMODULE), &cbNeeded);
 	module_handles.resize(cbNeeded / sizeof(HMODULE));
-	EnumProcessModules(process, &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+	EnumProcessModules(process, module_handles.ptr(), module_handles.size() * sizeof(HMODULE), &cbNeeded);
 	void *base = load_all_modules(process, module_handles);
 
 	print_error(vformat("Load address: %x\n", (uint64_t)base));
@@ -6103,7 +6117,7 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 			skip_first = false;
 		} else {
 			if (frame.AddrPC.Offset != 0) {
-				std::string fnName = get_undecorated_symbol_name(process, frame.AddrPC.Offset);
+				CharString fnName = get_undecorated_symbol_name(process, frame.AddrPC.Offset);
 
 				IMAGEHLP_MODULE64 mod_info;
 				memset(&mod_info, 0, sizeof(IMAGEHLP_MODULE64));
@@ -6123,9 +6137,9 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 					}
 				}
 				if (SymGetLineFromAddr64(process, frame.AddrPC.Offset, &offset_from_symbol, &line)) {
-					print_error(vformat("[%d] %x (%s+%x) - %s (%s:%d)", n, (uint64_t)frame.AddrPC.Offset, mod_name, (uint64_t)frame.AddrPC.Offset - offset, fnName.c_str(), (char *)line.FileName, (int)line.LineNumber));
-				} else if (!fnName.empty()) {
-					print_error(vformat("[%d] %x (%s+%x) - %s", n, (uint64_t)frame.AddrPC.Offset, mod_name, (uint64_t)frame.AddrPC.Offset - offset, fnName.c_str()));
+					print_error(vformat("[%d] %x (%s+%x) - %s (%s:%d)", n, (uint64_t)frame.AddrPC.Offset, mod_name, (uint64_t)frame.AddrPC.Offset - offset, fnName.get_data(), (char *)line.FileName, (int)line.LineNumber));
+				} else if (fnName.length() > 0) {
+					print_error(vformat("[%d] %x (%s+%x) - %s", n, (uint64_t)frame.AddrPC.Offset, mod_name, (uint64_t)frame.AddrPC.Offset - offset, fnName.get_data()));
 				} else {
 					print_error(vformat("[%d] %x (%s+%x) - ???", n, (uint64_t)frame.AddrPC.Offset, mod_name, (uint64_t)frame.AddrPC.Offset - offset));
 				}
@@ -6179,10 +6193,8 @@ void CrashHandler::initialize() {
 #include <cxxabi.h>
 #include <psapi.h>
 
-#include <algorithm>
 #include <csignal>
 #include <cstdlib>
-#include <vector>
 
 // Some versions of imagehlp.dll lack the proper packing directives themselves
 // so we need to do it.
@@ -6192,9 +6204,9 @@ void CrashHandler::initialize() {
 
 using CrashHandlerData = FlatTuple<int64_t, backtrace_state *, int64_t, int64_t, uint64_t, HANDLE, bool>;
 
-static void *load_all_modules_mingw(HANDLE process, std::vector<HMODULE> &module_handles) {
+static void *load_all_modules_mingw(HANDLE process, const LocalVector<HMODULE> &module_handles) {
 	void *first_base = nullptr;
-	for (size_t i = 0; i < module_handles.size(); i++) {
+	for (uint32_t i = 0; i < module_handles.size(); i++) {
 		char image_name[4096];
 		char module_name[4096];
 		MODULEINFO mi = {};
@@ -6357,17 +6369,18 @@ extern void CrashHandlerException(int signal) {
 	int64_t image_file_base = get_image_base(exec_path);
 	tuple_get<2>(data) = image_mem_base - image_file_base;
 
-	DWORD cbNeeded;
-	std::vector<HMODULE> module_handles(1);
+	DWORD cbNeeded = 0;
+	LocalVector<HMODULE> module_handles;
+	module_handles.resize(1);
 
 	tuple_get<5>(data) = GetCurrentProcess();
 	tuple_get<6>(data) = SymInitialize(tuple_get<5>(data), nullptr, false);
 
 	if (tuple_get<6>(data)) {
 		SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_EXACT_SYMBOLS);
-		EnumProcessModules(tuple_get<5>(data), &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+		EnumProcessModules(tuple_get<5>(data), module_handles.ptr(), module_handles.size() * sizeof(HMODULE), &cbNeeded);
 		module_handles.resize(cbNeeded / sizeof(HMODULE));
-		EnumProcessModules(tuple_get<5>(data), &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+		EnumProcessModules(tuple_get<5>(data), module_handles.ptr(), module_handles.size() * sizeof(HMODULE), &cbNeeded);
 		tuple_get<3>(data) = (uint64_t)load_all_modules_mingw(tuple_get<5>(data), module_handles);
 	}
 

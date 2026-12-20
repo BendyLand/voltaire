@@ -428,19 +428,19 @@ protected:
 
 	JPH::BodyCreationSettings *jolt_settings = nullptr;
 
-	virtual JPH::BroadPhaseLayer _get_broad_phase_layer() const = 0;
-	virtual JPH::ObjectLayer _get_object_layer() const = 0;
-	virtual JPH::EMotionType _get_motion_type() const { return JPH::EMotionType::Dynamic; }
+	JPH::BroadPhaseLayer _get_broad_phase_layer() const;
+	JPH::ObjectLayer _get_object_layer() const;
+	JPH::EMotionType _get_motion_type() const;
 
-	virtual void _add_to_space() = 0;
-	virtual void _remove_from_space();
+	void _add_to_space();
+	void _remove_from_space();
 
 	void _reset_space();
 
 	void _update_object_layer();
 
-	virtual void _collision_layer_changed();
-	virtual void _collision_mask_changed();
+	void _collision_layer_changed();
+	void _collision_mask_changed();
 
 	bool _is_big() const;
 
@@ -454,14 +454,17 @@ protected:
 	void _enqueue_needs_optimization();
 	void _dequeue_needs_optimization();
 
-	virtual void _shapes_changed();
-	virtual void _shapes_committed();
-	virtual void _space_changing();
-	virtual void _space_changed() {}
+	void _shapes_changed();
+	void _base_shapes_committed();
+	void _shapes_committed();
+	void _base_space_changing();
+	void _space_changing();
+	void _base_space_changed() {}
+	void _space_changed();
 
 public:
 	explicit JoltObject3D(ObjectType p_object_type);
-	virtual ~JoltObject3D() = 0;
+	~JoltObject3D();
 
 	ObjectType get_type() const { return object_type; }
 
@@ -495,7 +498,7 @@ public:
 	uint32_t get_collision_mask() const { return collision_mask; }
 	void set_collision_mask(uint32_t p_mask);
 
-	virtual Vector3 get_velocity_at_position(const Vector3 &p_position) const = 0;
+	Vector3 get_velocity_at_position(const Vector3 &p_position) const;
 
 	bool is_pickable() const { return pickable; }
 	void set_pickable(bool p_enabled) { pickable = p_enabled; }
@@ -503,13 +506,13 @@ public:
 	bool can_collide_with(const JoltObject3D &p_other) const;
 	bool can_interact_with(const JoltObject3D &p_other) const;
 
-	virtual bool can_interact_with(const JoltBody3D &p_other) const = 0;
-	virtual bool can_interact_with(const JoltSoftBody3D &p_other) const = 0;
-	virtual bool can_interact_with(const JoltArea3D &p_other) const = 0;
+	bool can_interact_with(const JoltBody3D &p_other) const;
+	bool can_interact_with(const JoltSoftBody3D &p_other) const;
+	bool can_interact_with(const JoltArea3D &p_other) const;
 
-	virtual bool reports_contacts() const = 0;
+	bool reports_contacts() const;
 
-	virtual void pre_step(float p_step) {}
+	void pre_step(float p_step);
 
 	String to_string() const;
 
@@ -530,8 +533,8 @@ public:
 
 	AABB get_aabb() const;
 
-	virtual bool has_custom_center_of_mass() const { return false; }
-	virtual Vector3 get_center_of_mass_custom() const { return Vector3(); }
+	bool has_custom_center_of_mass() const;
+	Vector3 get_center_of_mass_custom() const;
 
 	JPH::ShapeRefC build_shapes(bool p_optimize_compound);
 
@@ -568,6 +571,7 @@ public:
 };
 
 class JoltArea3D final : public JoltObject3D {
+	friend class JoltObject3D;
 public:
 	typedef PS3DE::AreaSpaceOverrideMode OverrideMode;
 
@@ -595,14 +599,14 @@ private:
 	bool monitorable = false;
 	bool point_gravity = false;
 
-	virtual JPH::BroadPhaseLayer _get_broad_phase_layer() const override;
-	virtual JPH::ObjectLayer _get_object_layer() const override;
+	JPH::BroadPhaseLayer _get_broad_phase_layer() const;
+	JPH::ObjectLayer _get_object_layer() const;
 
-	virtual JPH::EMotionType _get_motion_type() const override {
+	JPH::EMotionType _get_motion_type() const {
 		return JPH::EMotionType::Kinematic;
 	}
 
-	virtual void _add_to_space() override;
+	void _add_to_space();
 
 	void _enqueue_call_queries();
 	void _dequeue_call_queries();
@@ -616,8 +620,8 @@ private:
 	void _update_sleeping();
 	void _update_group_filter();
 
-	virtual void _space_changing() override;
-	virtual void _space_changed() override;
+	void _space_changing();
+	void _space_changed();
 	void _events_changed();
 	void _body_monitoring_changed();
 	void _area_monitoring_changed();
@@ -635,15 +639,15 @@ public:
 	bool can_monitor(const JoltSoftBody3D &p_other) const;
 	bool can_monitor(const JoltArea3D &p_other) const;
 
-	virtual bool can_interact_with(const JoltBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltSoftBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltArea3D &p_other) const override;
+	bool can_interact_with(const JoltBody3D &p_other) const;
+	bool can_interact_with(const JoltSoftBody3D &p_other) const;
+	bool can_interact_with(const JoltArea3D &p_other) const;
 
-	virtual Vector3 get_velocity_at_position(const Vector3 &p_position) const override {
+	Vector3 get_velocity_at_position(const Vector3 &p_position) const {
 		return Vector3();
 	}
 
-	virtual bool reports_contacts() const override { return false; }
+	bool reports_contacts() const { return false; }
 
 	float get_priority() const { return priority; }
 	void set_priority(float p_priority);
@@ -734,6 +738,7 @@ inline bool JoltArea3D::apply_override(TValue &p_value, PS3DE::AreaSpaceOverride
 }
 
 class JoltBody3D final : public JoltObject3D {
+	friend class JoltObject3D;
 public:
 	typedef PS3DE::BodyDampMode DampMode;
 
@@ -797,12 +802,12 @@ private:
 	bool custom_integrator = false;
 	bool has_point_gravity = false;
 
-	virtual JPH::BroadPhaseLayer _get_broad_phase_layer() const override;
-	virtual JPH::ObjectLayer _get_object_layer() const override;
+	JPH::BroadPhaseLayer _get_broad_phase_layer() const;
+	JPH::ObjectLayer _get_object_layer() const;
 
-	virtual JPH::EMotionType _get_motion_type() const override;
+	JPH::EMotionType _get_motion_type() const;
 
-	virtual void _add_to_space() override;
+	void _add_to_space();
 
 	void _enqueue_call_queries();
 	void _dequeue_call_queries();
@@ -831,9 +836,9 @@ private:
 	void _clear_areas();
 
 	void _mode_changed();
-	virtual void _shapes_committed() override;
-	virtual void _space_changing() override;
-	virtual void _space_changed() override;
+	void _shapes_committed();
+	void _space_changing();
+	void _space_changed();
 	void _areas_changed();
 	void _joints_changed();
 	void _transform_changed();
@@ -845,7 +850,7 @@ private:
 
 public:
 	JoltBody3D();
-	virtual ~JoltBody3D() override;
+	~JoltBody3D();
 
 	void set_transform(Transform3D p_transform);
 
@@ -870,10 +875,10 @@ public:
 	void set_angular_velocity(const Vector3 &p_velocity);
 	void set_axis_velocity(const Vector3 &p_axis_velocity);
 
-	virtual Vector3 get_velocity_at_position(const Vector3 &p_position) const override;
+	Vector3 get_velocity_at_position(const Vector3 &p_position) const;
 
-	virtual bool has_custom_center_of_mass() const override { return custom_center_of_mass; }
-	virtual Vector3 get_center_of_mass_custom() const override { return center_of_mass_custom; }
+	bool has_custom_center_of_mass() const { return custom_center_of_mass; }
+	Vector3 get_center_of_mass_custom() const { return center_of_mass_custom; }
 	void set_center_of_mass_custom(const Vector3 &p_center_of_mass);
 
 	int get_max_contacts_reported() const { return contacts.size(); }
@@ -882,7 +887,7 @@ public:
 	int get_contact_count() const { return contact_count; }
 	const Contact &get_contact(int p_index) { return contacts[p_index]; }
 
-	virtual bool reports_contacts() const override { return !contacts.is_empty(); }
+	bool reports_contacts() const { return !contacts.is_empty(); }
 	bool reports_all_kinematic_contacts() const;
 
 	void add_contact(const JoltBody3D *p_collider, float p_depth, int p_shape_index, int p_collider_shape_index, const Vector3 &p_normal, const Vector3 &p_position, const Vector3 &p_collider_position, const Vector3 &p_velocity, const Vector3 &p_collider_velocity, const Vector3 &p_impulse);
@@ -925,7 +930,7 @@ public:
 
 	void call_queries();
 
-	virtual void pre_step(float p_step) override;
+	void pre_step(float p_step);
 
 	PhysicsDirectBodyState3D *get_direct_state();
 
@@ -981,12 +986,13 @@ public:
 
 	bool are_axes_locked() const { return locked_axes != 0; }
 
-	virtual bool can_interact_with(const JoltBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltSoftBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltArea3D &p_other) const override;
+	bool can_interact_with(const JoltBody3D &p_other) const;
+	bool can_interact_with(const JoltSoftBody3D &p_other) const;
+	bool can_interact_with(const JoltArea3D &p_other) const;
 };
 
 class JoltSoftBody3D final : public JoltObject3D {
+	friend class JoltObject3D;
 	RID mesh;
 
 	JPH::SoftBodyCreationSettings *jolt_soft_settings = new JPH::SoftBodyCreationSettings();
@@ -999,13 +1005,13 @@ class JoltSoftBody3D final : public JoltObject3D {
 
 	int simulation_precision = 5;
 
-	virtual JPH::BroadPhaseLayer _get_broad_phase_layer() const override;
-	virtual JPH::ObjectLayer _get_object_layer() const override;
+	JPH::BroadPhaseLayer _get_broad_phase_layer() const;
+	JPH::ObjectLayer _get_object_layer() const;
 
-	virtual void _space_changing() override;
-	virtual void _space_changed() override;
+	void _space_changing();
+	void _space_changed();
 
-	virtual void _add_to_space() override;
+	void _add_to_space();
 
 	JPH::SoftBodySharedSettings *_create_shared_settings();
 
@@ -1033,7 +1039,7 @@ class JoltSoftBody3D final : public JoltObject3D {
 
 public:
 	JoltSoftBody3D();
-	virtual ~JoltSoftBody3D() override;
+	~JoltSoftBody3D();
 
 	void add_collision_exception(const RID &p_excepted_body);
 	void remove_collision_exception(const RID &p_excepted_body);
@@ -1042,15 +1048,15 @@ public:
 	void add_area(JoltArea3D *p_area);
 	void remove_area(JoltArea3D *p_area);
 
-	virtual bool can_interact_with(const JoltBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltSoftBody3D &p_other) const override;
-	virtual bool can_interact_with(const JoltArea3D &p_other) const override;
+	bool can_interact_with(const JoltBody3D &p_other) const;
+	bool can_interact_with(const JoltSoftBody3D &p_other) const;
+	bool can_interact_with(const JoltArea3D &p_other) const;
 
-	virtual bool reports_contacts() const override { return false; }
+	bool reports_contacts() const { return false; }
 
-	virtual Vector3 get_velocity_at_position(const Vector3 &p_position) const override;
+	Vector3 get_velocity_at_position(const Vector3 &p_position) const;
 
-	virtual void pre_step(float p_step) override;
+	void pre_step(float p_step);
 
 	void set_mesh(const RID &p_mesh);
 

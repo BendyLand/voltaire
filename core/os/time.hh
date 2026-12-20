@@ -38,27 +38,21 @@
 
 // Kept separate from core/os/os.hh so X11 platform translation units can include
 // <X11/X.h> (which defines `typedef unsigned long Time;`) without symbol conflicts.
-class Time final
+namespace Time
 {
-public:
-	static String get_datetime_string_from_unix_time(
+	String get_datetime_string_from_unix_time(
 		int64_t p_unix_time_val, bool p_use_space = false);
-	static String get_date_string_from_unix_time(int64_t p_unix_time_val);
-	static String get_time_string_from_unix_time(int64_t p_unix_time_val);
-	static int64_t get_unix_time_from_datetime_string(const String& p_datetime);
-	static String get_offset_string_from_offset_minutes(int64_t p_offset_minutes);
+	String get_date_string_from_unix_time(int64_t p_unix_time_val);
+	String get_time_string_from_unix_time(int64_t p_unix_time_val);
+	int64_t get_unix_time_from_datetime_string(const String& p_datetime);
+	String get_offset_string_from_offset_minutes(int64_t p_offset_minutes);
 
-	static String get_datetime_string_from_system(bool p_utc = false, bool p_use_space = false);
-	static String get_date_string_from_system(bool p_utc = false);
-	static String get_time_string_from_system(bool p_utc = false);
-	static double get_unix_time_from_system();
-	static uint64_t get_ticks_msec();
-	static uint64_t get_ticks_usec();
-
-	Time() = delete;
-	Time(const Time&) = delete;
-	Time& operator=(const Time&) = delete;
-	~Time() = delete;
-};
+	String get_datetime_string_from_system(bool p_utc = false, bool p_use_space = false);
+	String get_date_string_from_system(bool p_utc = false);
+	String get_time_string_from_system(bool p_utc = false);
+	double get_unix_time_from_system();
+	uint64_t get_ticks_msec();
+	uint64_t get_ticks_usec();
+} // namespace Time
 
 #endif // CORE_OS_TIME_HH

@@ -386,11 +386,7 @@ String OS_Android::get_resource_dir() {
 #ifdef TOOLS_ENABLED
 	return OS_Unix::get_resource_dir();
 #else
-	if (data->remote_fs_dir.is_empty()) {
-		return "/"; // Android has its own filesystem for resources inside the APK
-	} else {
-		return data->remote_fs_dir;
-	}
+	return "/"; // Android has its own filesystem for resources inside the APK
 #endif
 }
 
@@ -864,7 +860,7 @@ void OS_Android::setup(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_god
 	loggers.push_back(memnew(Logger(Logger::BACKEND_ANDROID)));
 	OS::_set_logger(memnew(Logger(loggers)));
 
-	AudioDriverManager::add_driver(&data->audio_driver_android);
+	AudioDriverManager::add_driver(&data->audio_driver_android.base);
 
 	DisplayServerAndroid::register_android_driver();
 }
@@ -905,16 +901,6 @@ Error OS_Android::kill(const OS::ProcessID &p_pid) {
 
 String OS_Android::get_system_ca_certificates() {
 	return data->godot_java->get_ca_certificates();
-}
-
-Error OS_Android::setup_remote_filesystem(const String &p_server_host, int p_port, const String &p_password, String &r_project_path) {
-	r_project_path = OS::get_user_data_dir();
-	Error err = OS_Unix::setup_remote_filesystem(p_server_host, p_port, p_password, r_project_path);
-	if (err == OK) {
-		data->remote_fs_dir = r_project_path;
-		FileAccess::make_default<FileAccessFilesystemJAndroid>(FileAccess::ACCESS_RESOURCES);
-	}
-	return err;
 }
 
 void OS_Android::load_platform_gdextensions() {}
@@ -1977,7 +1963,27 @@ void AudioDriverOpenSL::set_pause(bool p_pause) {
 	}
 }
 
+static const AudioDriverOps k_audio_driver_opensl_ops = {
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->get_name(); },
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->init(); },
+	[](void *p_ud) { static_cast<AudioDriverOpenSL *>(p_ud)->start(); },
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->get_speaker_mode(); },
+	nullptr,
+	[](void *p_ud) { static_cast<AudioDriverOpenSL *>(p_ud)->lock(); },
+	[](void *p_ud) { static_cast<AudioDriverOpenSL *>(p_ud)->unlock(); },
+	[](void *p_ud) { static_cast<AudioDriverOpenSL *>(p_ud)->finish(); },
+	nullptr,
+	nullptr,
+	nullptr,
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->input_start(); },
+	[](void *p_ud) { return static_cast<AudioDriverOpenSL *>(p_ud)->input_stop(); },
+};
+
 AudioDriverOpenSL::AudioDriverOpenSL() {
+	base.ops = &k_audio_driver_opensl_ops;
+	base.userdata = this;
 }
 
 

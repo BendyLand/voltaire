@@ -2449,10 +2449,6 @@ protected:
 	void _notification(int p_what);
 	VOLTAIRE_NOTIFICATION(AudioStreamPlayer3D, Node3D)
 
-#ifndef DISABLE_DEPRECATED
-	bool _is_autoplay_enabled_bind_compat_86907();
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	void set_stream(Ref<AudioStream> p_stream);
@@ -2686,11 +2682,6 @@ private:
 	void _make_bone_global_pose_subtree_dirty(int p_bone) const;
 	void _update_bone_global_pose(int p_bone) const;
 
-#ifndef DISABLE_DEPRECATED
-	void _add_bone_bind_compat_88791(const String& p_name);
-
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 protected:
 	void _notification(int p_what);
@@ -3710,10 +3701,6 @@ protected:
 	void _notification(int p_what);
 	VOLTAIRE_NOTIFICATION(BoneAttachment3D, Node3D)
 
-#ifndef DISABLE_DEPRECATED
-	virtual void _on_bone_pose_update_bind_compat_90575(int p_bone_index);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	virtual PackedStringArray get_configuration_warnings() const override;

@@ -1004,29 +1004,6 @@ private:
 	void _setup_animation_player();
 	void _animation_player_changed();
 
-#ifndef DISABLE_DEPRECATED
-	void _set_process_callback_bind_compat_80813(AnimationProcessCallback p_mode);
-	AnimationProcessCallback _get_process_callback_bind_compat_80813() const;
-	void _set_method_call_mode_bind_compat_80813(AnimationMethodCallMode p_mode);
-	AnimationMethodCallMode _get_method_call_mode_bind_compat_80813() const;
-	void _set_root_bind_compat_80813(const NodePath& p_root);
-	NodePath _get_root_bind_compat_80813() const;
-	void _seek_bind_compat_80813(double p_time, bool p_update = false);
-	void _play_bind_compat_84906(const String& p_name = String(), double p_custom_blend = -1,
-		float p_custom_scale = 1.0, bool p_from_end = false);
-	void _play_backwards_bind_compat_84906(
-		const String& p_name = String(), double p_custom_blend = -1);
-	Vector<String> _get_queue_bind_compat_110767();
-	String _get_current_animation_bind_compat_110767() const;
-	void _set_current_animation_bind_compat_110767(const String& p_animation);
-	String _get_assigned_animation_bind_compat_110767() const;
-	void _set_assigned_animation_bind_compat_110767(const String& p_animation);
-	String _get_autoplay_bind_compat_110767() const;
-	void _set_autoplay_bind_compat_110767(const String& p_name);
-	void _set_tree_root_bind_compat_80813(const Ref<AnimationNode>& p_root);
-	Ref<AnimationNode> _get_tree_root_bind_compat_80813() const;
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	MixerKind get_mixer_kind() const { return mixer_kind; }
@@ -1521,11 +1498,6 @@ private:
 	Vector<int> _get_triangles() const;
 #ifndef DISABLE_DEPRECATED
 	void _retry_set_triangles(const Vector<int>& p_triangles);
-	void _add_blend_point_bind_compat_110369(
-		const Ref<AnimationNode>& p_node, float p_position, int p_at_index = -1);
-	void _add_blend_point_bind_compat_110369(
-		const Ref<AnimationNode>& p_node, const Vector2& p_position, int p_at_index = -1);
-	static void _bind_compatibility_methods();
 #endif
 	void _blend_triangle(
 		const Vector2& p_pos, const LocalVector<Vector2>& p_points, LocalVector<float>& r_weights);

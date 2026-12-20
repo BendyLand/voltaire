@@ -1679,11 +1679,54 @@ void JoltObject3D::_shapes_changed() {
 	commit_shapes(false);
 }
 
-void JoltObject3D::_shapes_committed() {
+JPH::BroadPhaseLayer JoltObject3D::_get_broad_phase_layer() const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->_get_broad_phase_layer();
+		case OBJECT_TYPE_AREA: return as_area()->_get_broad_phase_layer();
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->_get_broad_phase_layer();
+		default: ERR_FAIL_V(JoltBroadPhaseLayer::BODY_STATIC);
+	}
+}
+
+JPH::ObjectLayer JoltObject3D::_get_object_layer() const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->_get_object_layer();
+		case OBJECT_TYPE_AREA: return as_area()->_get_object_layer();
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->_get_object_layer();
+		default: ERR_FAIL_V(0);
+	}
+}
+
+JPH::EMotionType JoltObject3D::_get_motion_type() const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->_get_motion_type();
+		case OBJECT_TYPE_AREA: return as_area()->_get_motion_type();
+		default: return JPH::EMotionType::Dynamic;
+	}
+}
+
+void JoltObject3D::_add_to_space() {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: as_body()->_add_to_space(); break;
+		case OBJECT_TYPE_AREA: as_area()->_add_to_space(); break;
+		case OBJECT_TYPE_SOFT_BODY: as_soft_body()->_add_to_space(); break;
+		default: break;
+	}
+}
+
+void JoltObject3D::_base_shapes_committed() {
 	_update_object_layer();
 }
 
-void JoltObject3D::_space_changing() {
+void JoltObject3D::_shapes_committed() {
+	if (object_type == OBJECT_TYPE_BODY) {
+		as_body()->_shapes_committed();
+	} else {
+		_base_shapes_committed();
+	}
+}
+
+void JoltObject3D::_base_space_changing() {
 	if (is_shaped()) {
 		_dequeue_shapes_changed();
 		_dequeue_needs_optimization();
@@ -1694,6 +1737,80 @@ void JoltObject3D::_space_changing() {
 			jolt_settings = new JPH::BodyCreationSettings(jolt_body->GetBodyCreationSettings());
 		}
 	}
+}
+
+void JoltObject3D::_space_changing() {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: as_body()->_space_changing(); break;
+		case OBJECT_TYPE_AREA: as_area()->_space_changing(); break;
+		case OBJECT_TYPE_SOFT_BODY: as_soft_body()->_space_changing(); break;
+		default: _base_space_changing(); break;
+	}
+}
+
+void JoltObject3D::_space_changed() {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: as_body()->_space_changed(); break;
+		case OBJECT_TYPE_AREA: as_area()->_space_changed(); break;
+		case OBJECT_TYPE_SOFT_BODY: as_soft_body()->_space_changed(); break;
+		default: break;
+	}
+}
+
+Vector3 JoltObject3D::get_velocity_at_position(const Vector3 &p_position) const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->get_velocity_at_position(p_position);
+		case OBJECT_TYPE_AREA: return as_area()->get_velocity_at_position(p_position);
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->get_velocity_at_position(p_position);
+		default: return Vector3();
+	}
+}
+
+bool JoltObject3D::can_interact_with(const JoltBody3D &p_other) const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->can_interact_with(p_other);
+		case OBJECT_TYPE_AREA: return as_area()->can_interact_with(p_other);
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->can_interact_with(p_other);
+		default: return false;
+	}
+}
+
+bool JoltObject3D::can_interact_with(const JoltSoftBody3D &p_other) const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->can_interact_with(p_other);
+		case OBJECT_TYPE_AREA: return as_area()->can_interact_with(p_other);
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->can_interact_with(p_other);
+		default: return false;
+	}
+}
+
+bool JoltObject3D::can_interact_with(const JoltArea3D &p_other) const {
+	switch (object_type) {
+		case OBJECT_TYPE_BODY: return as_body()->can_interact_with(p_other);
+		case OBJECT_TYPE_AREA: return as_area()->can_interact_with(p_other);
+		case OBJECT_TYPE_SOFT_BODY: return as_soft_body()->can_interact_with(p_other);
+		default: return false;
+	}
+}
+
+bool JoltObject3D::reports_contacts() const {
+	return object_type == OBJECT_TYPE_BODY ? as_body()->reports_contacts() : false;
+}
+
+void JoltObject3D::pre_step(float p_step) {
+	if (object_type == OBJECT_TYPE_BODY) {
+		as_body()->pre_step(p_step);
+	} else if (object_type == OBJECT_TYPE_SOFT_BODY) {
+		as_soft_body()->pre_step(p_step);
+	}
+}
+
+bool JoltObject3D::has_custom_center_of_mass() const {
+	return object_type == OBJECT_TYPE_BODY ? as_body()->has_custom_center_of_mass() : false;
+}
+
+Vector3 JoltObject3D::get_center_of_mass_custom() const {
+	return object_type == OBJECT_TYPE_BODY ? as_body()->get_center_of_mass_custom() : Vector3();
 }
 
 JoltObject3D::JoltObject3D(ObjectType p_object_type) :
@@ -2148,14 +2265,14 @@ void JoltArea3D::_update_group_filter() {
 }
 
 void JoltArea3D::_space_changing() {
-	JoltObject3D::_space_changing();
+	_base_space_changing();
 
 	_remove_all_overlaps();
 	_dequeue_call_queries();
 }
 
 void JoltArea3D::_space_changed() {
-	JoltObject3D::_space_changed();
+	_base_space_changed();
 
 	_update_group_filter();
 }
@@ -2680,7 +2797,7 @@ void JoltBody3D::_mode_changed() {
 }
 
 void JoltBody3D::_shapes_committed() {
-	JoltObject3D::_shapes_committed();
+	_base_shapes_committed();
 
 	_update_mass_properties();
 	_update_joint_constraints();
@@ -2688,7 +2805,7 @@ void JoltBody3D::_shapes_committed() {
 }
 
 void JoltBody3D::_space_changing() {
-	JoltObject3D::_space_changing();
+	_base_space_changing();
 
 	sleep_initially = is_sleeping();
 
@@ -2698,7 +2815,7 @@ void JoltBody3D::_space_changing() {
 }
 
 void JoltBody3D::_space_changed() {
-	JoltObject3D::_space_changed();
+	_base_space_changed();
 
 	_update_kinematic_transform();
 	_update_group_filter();
@@ -3433,7 +3550,7 @@ JPH::ObjectLayer JoltSoftBody3D::_get_object_layer() const {
 }
 
 void JoltSoftBody3D::_space_changed() {
-	JoltObject3D::_space_changed();
+	_base_space_changed();
 
 	_update_mass();
 	_update_pressure();

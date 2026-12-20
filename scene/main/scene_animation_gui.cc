@@ -246,35 +246,6 @@ LocalVector<String> (*AnimationNode::get_editable_animation_list)() = nullptr;
 thread_local AnimationNode::ProcessState* AnimationNode::tls_process_state = nullptr;
 thread_local AnimationNodeInstance* AnimationNode::current_instance = nullptr;
 
-#ifndef DISABLE_DEPRECATED
-void AnimationNode::_add_blend_point_bind_compat_110369(
-	const Ref<AnimationNode>& p_node, float p_position, int p_at_index)
-{
-	if (!space_data) {
-		return;
-	}
-	int n = p_at_index == -1 ? space_data->blend_points_used : p_at_index;
-	while (find_blend_point_by_name(itos(n)) != -1) {
-		n++;
-	}
-	add_blend_point(p_node, p_position, p_at_index, String(itos(n)));
-}
-
-void AnimationNode::_add_blend_point_bind_compat_110369(
-	const Ref<AnimationNode>& p_node, const Vector2& p_position, int p_at_index)
-{
-	if (!space_data) {
-		return;
-	}
-	int n = p_at_index == -1 ? space_data->blend_points_used : p_at_index;
-	while (find_blend_point_by_name(itos(n)) != -1) {
-		n++;
-	}
-	add_blend_point(p_node, p_position, p_at_index, String(itos(n)));
-}
-
-void AnimationNode::_bind_compatibility_methods() {}
-#endif // DISABLE_DEPRECATED
 
 void AnimationNode::add_blend_point(const Ref<AnimationNode>& p_node,
 	float p_position, int p_at_index, const String& p_name)
@@ -291,7 +262,6 @@ void AnimationNode::add_blend_point(const Ref<AnimationNode>& p_node,
 	ERR_FAIL_COND(p_at_index < -1 || p_at_index > space_data->blend_points_used);
 #ifndef DISABLE_DEPRECATED
 	if (p_name == String()) {
-		_add_blend_point_bind_compat_110369(p_node, p_position, p_at_index);
 		WARN_PRINT_ED("AnimationNode::add_blend_point: No name provided, using safe "
 					  "index as reference. In the future, empty names will be deprecated, so "
 					  "explicitly passing a name is recommended.");
@@ -3817,72 +3787,6 @@ uint32_t AnimationMixer::_get_libraries_property_usage() const { return 0; }
 
 void AnimationMixer::_blend_post_process() {}
 
-#ifndef DISABLE_DEPRECATED
-
-void AnimationMixer::_set_process_callback_bind_compat_80813(
-	AnimationMixer::AnimationProcessCallback p_mode)
-{
-	set_callback_mode_process(
-		static_cast<AnimationMixer::AnimationCallbackModeProcess>(static_cast<int>(p_mode)));
-}
-
-AnimationMixer::AnimationProcessCallback
-AnimationMixer::_get_process_callback_bind_compat_80813() const
-{
-	return static_cast<AnimationProcessCallback>(static_cast<int>(get_callback_mode_process()));
-}
-
-AnimationMixer::AnimationMethodCallMode
-AnimationMixer::_get_method_call_mode_bind_compat_80813() const
-{
-	return static_cast<AnimationMethodCallMode>(static_cast<int>(get_callback_mode_method()));
-}
-
-void AnimationMixer::_set_root_bind_compat_80813(const NodePath& p_root) { set_root_node(p_root); }
-
-NodePath AnimationMixer::_get_root_bind_compat_80813() const { return get_root_node(); }
-
-void AnimationMixer::_seek_bind_compat_80813(double p_time, bool p_update)
-{
-	seek(p_time, p_update, false);
-}
-
-String AnimationMixer::_get_current_animation_bind_compat_110767() const
-{
-	return get_current_animation();
-}
-
-void AnimationMixer::_set_current_animation_bind_compat_110767(const String& p_animation)
-{
-	set_current_animation(p_animation);
-}
-
-String AnimationMixer::_get_assigned_animation_bind_compat_110767() const
-{
-	return get_assigned_animation();
-}
-
-void AnimationMixer::_set_assigned_animation_bind_compat_110767(const String& p_animation)
-{
-	set_assigned_animation(p_animation);
-}
-
-String AnimationMixer::_get_autoplay_bind_compat_110767() const { return get_autoplay(); }
-
-void AnimationMixer::_set_autoplay_bind_compat_110767(const String& p_name)
-{
-	set_autoplay(p_name);
-}
-
-Ref<AnimationNode> AnimationMixer::_get_tree_root_bind_compat_80813() const
-{
-	return get_root_animation_node();
-}
-
-void AnimationMixer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
 void AnimationMixer::_process_playback_data(double p_delta, float p_blend,
 	bool p_seeked, bool p_internal_seeked, bool p_started)
 {
@@ -6196,28 +6100,6 @@ Vector<String> GraphEdit::get_attached_nodes_of_frame(const String& p_graph_fram
 	return attached_nodes;
 }
 
-#ifndef DISABLE_DEPRECATED
-
-bool GraphEdit::_is_arrange_nodes_button_hidden_bind_compat_81582() const
-{
-	return !is_showing_arrange_button();
-}
-
-PackedVector2Array GraphEdit::_get_connection_line_bind_compat_86158(
-	const Vector2& p_from, const Vector2& p_to)
-{
-	return get_connection_line(p_from, p_to);
-}
-
-Error GraphEdit::_connect_node_bind_compat_97449(
-	const String& p_from, int p_from_port, const String& p_to, int p_to_port)
-{
-	return connect_node(p_from, p_from_port, p_to, p_to_port);
-}
-
-void GraphEdit::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // GraphNode
@@ -8840,10 +8722,3 @@ void LineEdit::clear_internal() {}
 
 String LineEdit::_get_accessibility_name() const { return String(); }
 
-#ifndef DISABLE_DEPRECATED
-
-void LineEdit::_edit_bind_compat_111117() { edit(false); }
-
-void LineEdit::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED

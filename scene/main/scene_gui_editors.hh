@@ -539,13 +539,6 @@ private:
 	bool _check_clickable_control(
 		Control* p_control, const Vector2& r_mouse_pos, const Vector2& p_offset);
 
-#ifndef DISABLE_DEPRECATED
-	bool _is_arrange_nodes_button_hidden_bind_compat_81582() const;
-	PackedVector2Array _get_connection_line_bind_compat_86158(
-		const Vector2& p_from, const Vector2& p_to);
-	Error _connect_node_bind_compat_97449(
-		const String& p_from, int p_from_port, const String& p_to, int p_to_port);
-#endif
 
 protected:
 	virtual void _update_theme_item_cache() override;
@@ -553,9 +546,6 @@ protected:
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
 
-#ifndef DISABLE_DEPRECATED
-	static void _bind_compatibility_methods();
-#endif
 
 	virtual bool is_in_input_hotzone(GraphNode* p_graph_node, int p_port_idx,
 		const Vector2& p_mouse_pos, const Vector2i& p_port_size);
@@ -1191,9 +1181,6 @@ protected:
 	virtual void _update_theme_item_cache() override;
 
 
-#ifndef DISABLE_DEPRECATED
-	void _push_font_bind_compat_79053(const Ref<Font>& p_font, int p_size);
-#endif
 
 private:
 	struct Item;
@@ -2043,10 +2030,6 @@ protected:
 
 	static void _bind_methods();
 
-#ifndef DISABLE_DEPRECATED
-	void _edit_bind_compat_111117();
-	static void _bind_compatibility_methods();
-#endif
 
 	virtual void unhandled_key_input(const InputEvent& p_event) override;
 	virtual String _get_accessibility_name() const override;
@@ -3298,13 +3281,6 @@ private:
 
 protected:
 
-#ifndef DISABLE_DEPRECATED
-	void _set_selection_mode_bind_compat_86978(
-		SelectionMode p_mode, int p_line = -1, int p_column = -1, int p_caret = 0);
-	Point2i _get_line_column_at_pos_bind_compat_100913(
-		const Point2i& p_pos, bool p_allow_out_of_bounds = true) const;
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 	void _draw_guidelines();
 
@@ -4095,10 +4071,6 @@ private:
 	bool _is_any_collapsed(bool p_only_visible);
 
 protected:
-#ifndef DISABLE_DEPRECATED
-	void _select_bind_compat_119367(int p_column);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	TreeItem(Tree* p_tree);

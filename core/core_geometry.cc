@@ -2570,19 +2570,6 @@ bool AStar3D::is_point_disabled(int64_t p_id) const
 
 AStar3D::~AStar3D() { clear(); }
 
-#ifndef DISABLE_DEPRECATED
-Vector<int64_t> AStar3D::_get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_id_path(p_from_id, p_to_id, false);
-}
-
-Vector<Vector3> AStar3D::_get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_point_path(p_from_id, p_to_id, false);
-}
-
-void AStar3D::_bind_compatibility_methods() {}
-#endif // DISABLE_DEPRECATED
 
 int64_t AStar2D::get_available_point_id() const { return astar.get_available_point_id(); }
 
@@ -2893,20 +2880,6 @@ bool AStar2D::_solve(
 	return found_route;
 }
 
-#ifndef DISABLE_DEPRECATED
-Vector<int64_t> AStar2D::_get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_id_path(p_from_id, p_to_id, false);
-}
-
-Vector<Vector2> AStar2D::_get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id)
-{
-	return get_point_path(p_from_id, p_to_id, false);
-}
-
-void AStar2D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 static real_t heuristic_euclidean(const Vector2i& p_from, const Vector2i& p_to)
 {
@@ -3565,23 +3538,6 @@ Vector<Vector2> AStarGrid2D::get_point_path(
 
 Vector<Vector2i> AStarGrid2D::get_id_path(Vector2i const&, Vector2i const&, bool) {}
 
-#ifndef DISABLE_DEPRECATED
-
-Vector<Vector2i> AStarGrid2D::_get_id_path_bind_compat_88047(
-	const Vector2i& p_from_id, const Vector2i& p_to_id)
-{
-	return get_id_path(p_from_id, p_to_id, false);
-}
-
-Vector<Vector2> AStarGrid2D::_get_point_path_bind_compat_88047(
-	const Vector2i& p_from_id, const Vector2i& p_to_id)
-{
-	return get_point_path(p_from_id, p_to_id, false);
-}
-
-void AStarGrid2D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // Geometry2D & Triangulate

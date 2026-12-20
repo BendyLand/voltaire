@@ -70,7 +70,6 @@ namespace OS_Android
 		String data_dir_cache;
 		String cache_dir_cache;
 		String temp_dir_cache;
-		String remote_fs_dir;
 
 		AudioDriverOpenSL audio_driver_android;
 
@@ -186,9 +185,6 @@ namespace OS_Android
 		const List<String>& p_arguments, OS::ProcessID* r_child_id = nullptr);
 	Error kill(const OS::ProcessID& p_pid);
 	String get_system_ca_certificates();
-
-	Error setup_remote_filesystem(const String& p_server_host, int p_port,
-		const String& p_password, String& r_project_path);
 
 	void benchmark_begin_measure(const String& p_context, const String& p_what);
 	void benchmark_end_measure(const String& p_context, const String& p_what);
@@ -1503,183 +1499,176 @@ jclass jni_find_class(JNIEnv *p_env, const char *p_class_name);
 #if defined(_WIN32)
 #ifdef _WIN32
 #include <windows.h>
-class OS_Windows final
+namespace OS_Windows
 {
-public:
-	OS_Windows() = delete;
-	~OS_Windows() = delete;
-	OS_Windows(const OS_Windows&) = delete;
-	OS_Windows& operator=(const OS_Windows&) = delete;
 
 	using ProcessInfo = FlatTuple<STARTUPINFOEX, PROCESS_INFORMATION, bool, int>;
-	static inline ProcessInfo make_process_info()
+	inline ProcessInfo make_process_info()
 	{
 		STARTUPINFOEX si = {};
 		PROCESS_INFORMATION pi = {};
 		return ProcessInfo(si, pi, true, -1);
 	}
 
-private:
-	static inline uint64_t target_ticks = 0;
-	static inline uint64_t ticks_start = 0;
-	static inline uint64_t ticks_per_second = 0;
-	static inline uint64_t delay_resolution = 1000;
+	inline uint64_t target_ticks = 0;
+	inline uint64_t ticks_start = 0;
+	inline uint64_t ticks_per_second = 0;
+	inline uint64_t delay_resolution = 1000;
 
-	static inline HINSTANCE hInstance = nullptr;
+	inline HINSTANCE hInstance = nullptr;
 
 #ifdef WASAPI_ENABLED
-	static inline AudioDriverWASAPI driver_wasapi;
+	inline AudioDriverWASAPI driver_wasapi;
 #endif
 #ifdef XAUDIO2_ENABLED
-	static inline AudioDriverXAudio2 driver_xaudio2;
+	inline AudioDriverXAudio2 driver_xaudio2;
 #endif
 
-	static inline CrashHandler crash_handler;
+	inline CrashHandler crash_handler;
 
 #ifdef WINDOWS_DEBUG_OUTPUT_ENABLED
-	static inline ErrorHandlerList error_handlers;
+	inline ErrorHandlerList error_handlers;
 #endif
 
-	static inline HWND main_window = nullptr;
+	inline HWND main_window = nullptr;
 
-	static inline IDWriteFactory* dwrite_factory = nullptr;
-	static inline IDWriteFactory2* dwrite_factory2 = nullptr;
-	static inline IDWriteFontCollection* font_collection = nullptr;
-	static inline IDWriteFontFallback* system_font_fallback = nullptr;
+	inline IDWriteFactory* dwrite_factory = nullptr;
+	inline IDWriteFactory2* dwrite_factory2 = nullptr;
+	inline IDWriteFontCollection* font_collection = nullptr;
+	inline IDWriteFontFallback* system_font_fallback = nullptr;
 
-	static inline bool dwrite_init = false;
-	static inline bool dwrite2_init = false;
+	inline bool dwrite_init = false;
+	inline bool dwrite2_init = false;
 
-	static inline HashMap<void*, String> temp_libraries;
+	inline HashMap<void*, String> temp_libraries;
 
-	static void _remove_temp_library(void* p_library_handle);
-	static String _get_default_fontname(const String& p_font_name);
-	static DWRITE_FONT_WEIGHT _weight_to_dw(int p_weight);
-	static DWRITE_FONT_STRETCH _stretch_to_dw(int p_stretch);
+	void _remove_temp_library(void* p_library_handle);
+	String _get_default_fontname(const String& p_font_name);
+	DWRITE_FONT_WEIGHT _weight_to_dw(int p_weight);
+	DWRITE_FONT_STRETCH _stretch_to_dw(int p_stretch);
 
-	static bool is_using_con_wrapper();
+	bool is_using_con_wrapper();
 
-	static inline HashMap<String, int> encodings;
-	static void _init_encodings();
+	inline HashMap<String, int> encodings;
+	void _init_encodings();
 
-	static Vector<String> _get_video_adapter_driver_info_reg(const String& p_name);
-	static Vector<String> _get_video_adapter_driver_info_wmi(const String& p_name);
+	Vector<String> _get_video_adapter_driver_info_reg(const String& p_name);
+	Vector<String> _get_video_adapter_driver_info_wmi(const String& p_name);
 
-	static String _quote_command_line_argument(const String& p_text);
+	String _quote_command_line_argument(const String& p_text);
 
-	static inline HashMap<ProcessID, ProcessInfo>* process_map = nullptr;
-	static inline Mutex process_map_mutex;
+	inline HashMap<ProcessID, ProcessInfo>* process_map = nullptr;
+	inline Mutex process_map_mutex;
 
-public:
-	static void initialize_core();
-	static void initialize();
-	static void delete_main_loop();
-	static void finalize();
-	static void finalize_core();
+	void initialize_core();
+	void initialize();
+	void delete_main_loop();
+	void finalize();
+	void finalize_core();
 
-	static String get_stdin_string(int64_t p_buffer_size = 1024);
-	static PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024);
-	static OS::StdHandleType get_stdin_type();
-	static OS::StdHandleType get_stdout_type();
-	static OS::StdHandleType get_stderr_type();
+	String get_stdin_string(int64_t p_buffer_size = 1024);
+	PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024);
+	OS::StdHandleType get_stdin_type();
+	OS::StdHandleType get_stdout_type();
+	OS::StdHandleType get_stderr_type();
 
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
-	static Error get_entropy(uint8_t* r_buffer, int p_bytes);
+	Error get_entropy(uint8_t* r_buffer, int p_bytes);
 
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, OS::GDExtensionData* p_data = nullptr);
-	static Error close_dynamic_library(void* p_library_handle);
-	static Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
+	Error close_dynamic_library(void* p_library_handle);
+	Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
 		void*& p_symbol_handle, bool p_optional = false);
 
-	static String get_name();
-	static String get_distribution_name();
-	static String get_version();
-	static String get_version_alias();
+	String get_name();
+	String get_distribution_name();
+	String get_version();
+	String get_version_alias();
 
-	static Vector<String> get_video_adapter_driver_info();
-	static bool get_user_prefers_integrated_gpu();
+	Vector<String> get_video_adapter_driver_info();
+	bool get_user_prefers_integrated_gpu();
 
-	static void initialize_joypads() {}
+	inline void initialize_joypads() {}
 
-	static OS::DateTime get_datetime(bool p_utc);
-	static OS::TimeZoneInfo get_time_zone_info();
-	static double get_unix_time();
+	OS::DateTime get_datetime(bool p_utc);
+	OS::TimeZoneInfo get_time_zone_info();
+	double get_unix_time();
 
-	static Error set_cwd(const String& p_cwd);
-	static String get_cwd();
+	Error set_cwd(const String& p_cwd);
+	String get_cwd();
 
-	static void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
-	static void delay_usec(uint32_t p_usec);
-	static uint64_t get_ticks_usec();
+	void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
+	void delay_usec(uint32_t p_usec);
+	uint64_t get_ticks_usec();
 
-	static Error execute(const String& p_path, const List<String>& p_arguments,
+	Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Error create_process(const String& p_path, const List<String>& p_arguments,
+	Error create_process(const String& p_path, const List<String>& p_arguments,
 		ProcessID* r_child_id = nullptr, bool p_open_console = false);
-	static Error kill(const ProcessID& p_pid);
-	static int get_process_id();
-	static bool is_process_running(const ProcessID& p_pid);
-	static int get_process_exit_code(const ProcessID& p_pid);
+	Error kill(const ProcessID& p_pid);
+	int get_process_id();
+	bool is_process_running(const ProcessID& p_pid);
+	int get_process_exit_code(const ProcessID& p_pid);
 
-	static bool has_environment(const String& p_var);
-	static String get_environment(const String& p_var);
-	static void set_environment(const String& p_var, const String& p_value);
-	static void unset_environment(const String& p_var);
+	bool has_environment(const String& p_var);
+	String get_environment(const String& p_var);
+	void set_environment(const String& p_var, const String& p_value);
+	void unset_environment(const String& p_var);
 
-	static Vector<String> get_system_fonts();
-	static String get_system_font_path(
+	Vector<String> get_system_fonts();
+	String get_system_font_path(
 		const String& p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false);
-	static Vector<String> get_system_font_path_for_text(const String& p_font_name,
+	Vector<String> get_system_font_path_for_text(const String& p_font_name,
 		const String& p_text, const String& p_locale = String(), const String& p_script = String(),
 		int p_weight = 400, int p_stretch = 100, bool p_italic = false);
 
-	static String get_executable_path();
+	String get_executable_path();
 
-	static String get_locale();
-	static Vector<String> get_preferred_locales();
+	String get_locale();
+	Vector<String> get_preferred_locales();
 
-	static String get_processor_name();
-	static String get_model_name();
+	String get_processor_name();
+	String get_model_name();
 
-	static uint64_t get_embedded_pck_offset();
+	uint64_t get_embedded_pck_offset();
 
-	static String get_config_path();
-	static String get_data_path();
-	static String get_cache_path();
-	static String get_temp_path();
-	static String get_godot_dir_name();
+	String get_config_path();
+	String get_data_path();
+	String get_cache_path();
+	String get_temp_path();
+	String get_godot_dir_name();
 
-	static String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
-	static String get_user_data_dir(const String& p_user_dir);
+	String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
+	String get_user_data_dir(const String& p_user_dir);
 
-	static String expand_path(const String& p_path);
+	String expand_path(const String& p_path);
 
-	static String get_unique_id();
+	String get_unique_id();
 
-	static Error shell_open(const String& p_uri);
-	static Error shell_show_in_file_manager(String p_path, bool p_open_folder);
+	Error shell_open(const String& p_uri);
+	Error shell_show_in_file_manager(String p_path, bool p_open_folder);
 
-	static void run();
+	void run();
 
-	static bool _check_internal_feature_support(const String& p_feature);
+	bool _check_internal_feature_support(const String& p_feature);
 
-	static String multibyte_to_string(const String& p_encoding, const PackedByteArray& p_array);
-	static PackedByteArray string_to_multibyte(const String& p_encoding, const String& p_string);
+	String multibyte_to_string(const String& p_encoding, const PackedByteArray& p_array);
+	PackedByteArray string_to_multibyte(const String& p_encoding, const String& p_string);
 
-	static void disable_crash_handler();
-	static bool is_disable_crash_handler();
-	static void initialize_debugging();
+	void disable_crash_handler();
+	bool is_disable_crash_handler();
+	void initialize_debugging();
 
-	static Error move_to_trash(const String& p_path);
+	Error move_to_trash(const String& p_path);
 
-	static String get_system_ca_certificates();
+	String get_system_ca_certificates();
 
-	static void set_main_window(HWND p_main_window) { main_window = p_main_window; }
+	inline void set_main_window(HWND p_main_window) { main_window = p_main_window; }
 
-	static String get_platform_string(OS::PlatformString p_platform_string)
+	inline String get_platform_string(OS::PlatformString p_platform_string)
 	{
 		switch (p_platform_string) {
 		case OS::PlatformString::PLATFORM_STRING_FILE_MANAGER_OPEN:
@@ -1692,14 +1681,14 @@ public:
 	}
 
 #ifdef TOOLS_ENABLED
-	static bool _test_create_rendering_device_and_gl(const String& p_display_driver);
-	static bool _test_create_rendering_device(const String& p_display_driver);
+	bool _test_create_rendering_device_and_gl(const String& p_display_driver);
+	bool _test_create_rendering_device(const String& p_display_driver);
 #endif
 
-	static void set_hinstance(HINSTANCE p_hInstance) { hInstance = p_hInstance; }
+	inline void set_hinstance(HINSTANCE p_hInstance) { hInstance = p_hInstance; }
 
-	static HINSTANCE get_hinstance() { return hInstance; }
-};
+	inline HINSTANCE get_hinstance() { return hInstance; }
+} // namespace OS_Windows
 
 #endif // _WIN32
 
@@ -1947,7 +1936,7 @@ typedef struct {
 } ICONDIR, *LPICONDIR;
 
 class DropTargetWindows;
-class NativeMenuWindows;
+struct NativeMenuWindows;
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
@@ -2536,7 +2525,20 @@ namespace KeyMappingWindows
 
 #include <windows.h>
 
-class NativeMenuWindows : public NativeMenuDriver {
+struct NativeMenuWindows {
+	using Feature = NativeMenuEnums::Feature;
+	using SystemMenus = NativeMenuEnums::SystemMenus;
+	static constexpr Feature FEATURE_GLOBAL_MENU = NativeMenuEnums::FEATURE_GLOBAL_MENU;
+	static constexpr Feature FEATURE_POPUP_MENU = NativeMenuEnums::FEATURE_POPUP_MENU;
+	static constexpr Feature FEATURE_OPEN_CLOSE_CALLBACK = NativeMenuEnums::FEATURE_OPEN_CLOSE_CALLBACK;
+	static constexpr Feature FEATURE_HOVER_CALLBACK = NativeMenuEnums::FEATURE_HOVER_CALLBACK;
+	static constexpr Feature FEATURE_KEY_CALLBACK = NativeMenuEnums::FEATURE_KEY_CALLBACK;
+	static constexpr SystemMenus INVALID_MENU_ID = NativeMenuEnums::INVALID_MENU_ID;
+	static constexpr SystemMenus MAIN_MENU_ID = NativeMenuEnums::MAIN_MENU_ID;
+	static constexpr SystemMenus APPLICATION_MENU_ID = NativeMenuEnums::APPLICATION_MENU_ID;
+	static constexpr SystemMenus WINDOW_MENU_ID = NativeMenuEnums::WINDOW_MENU_ID;
+	static constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
+	static constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
 
 	enum GlobalMenuCheckType {
 		CHECKABLE_TYPE_NONE,
@@ -2560,65 +2562,64 @@ class NativeMenuWindows : public NativeMenuDriver {
 
 	HBITMAP _make_bitmap(const Ref<Image> &p_img) const;
 
-public:
 	void _menu_activate(HMENU p_menu, int p_index) const;
 
-	virtual bool has_feature(Feature p_feature) const override;
+	bool has_feature(Feature p_feature) const;
 
-	virtual bool has_system_menu(SystemMenus p_menu_id) const override;
-	virtual RID get_system_menu(SystemMenus p_menu_id) const override;
+	bool has_system_menu(SystemMenus p_menu_id) const;
+	RID get_system_menu(SystemMenus p_menu_id) const;
 
-	virtual RID create_menu() override;
-	virtual bool has_menu(const RID &p_rid) const override;
-	virtual void free_menu(const RID &p_rid) override;
+	RID create_menu();
+	bool has_menu(const RID &p_rid) const;
+	void free_menu(const RID &p_rid);
 
-	virtual Size2 get_size(const RID &p_rid) const override;
-	virtual void popup(const RID &p_rid, const Vector2i &p_position) override;
+	Size2 get_size(const RID &p_rid) const;
+	void popup(const RID &p_rid, const Vector2i &p_position);
 
-	virtual void set_interface_direction(const RID &p_rid, bool p_is_rtl) override;
-	virtual void set_minimum_width(const RID &p_rid, float p_width) override;
-	virtual float get_minimum_width(const RID &p_rid) const override;
+	void set_interface_direction(const RID &p_rid, bool p_is_rtl);
+	void set_minimum_width(const RID &p_rid, float p_width);
+	float get_minimum_width(const RID &p_rid) const;
 
-	virtual bool is_opened(const RID &p_rid) const override;
+	bool is_opened(const RID &p_rid) const;
 
-	virtual int add_separator(const RID &p_rid, int p_index = -1) override;
+	int add_separator(const RID &p_rid, int p_index = -1);
 
-	virtual int find_item_index_with_text(const RID &p_rid, const String &p_text) const override;
+	int find_item_index_with_text(const RID &p_rid, const String &p_text) const;
 
-	virtual bool is_item_checked(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_checkable(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_radio_checkable(const RID &p_rid, int p_idx) const override;
-	virtual String get_item_text(const RID &p_rid, int p_idx) const override;
-	virtual RID get_item_submenu(const RID &p_rid, int p_idx) const override;
-	virtual Key get_item_accelerator(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_disabled(const RID &p_rid, int p_idx) const override;
-	virtual bool is_item_hidden(const RID &p_rid, int p_idx) const override;
-	virtual String get_item_tooltip(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_state(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_max_states(const RID &p_rid, int p_idx) const override;
-	virtual Ref<Texture2D> get_item_icon(const RID &p_rid, int p_idx) const override;
-	virtual int get_item_indentation_level(const RID &p_rid, int p_idx) const override;
+	bool is_item_checked(const RID &p_rid, int p_idx) const;
+	bool is_item_checkable(const RID &p_rid, int p_idx) const;
+	bool is_item_radio_checkable(const RID &p_rid, int p_idx) const;
+	String get_item_text(const RID &p_rid, int p_idx) const;
+	RID get_item_submenu(const RID &p_rid, int p_idx) const;
+	Key get_item_accelerator(const RID &p_rid, int p_idx) const;
+	bool is_item_disabled(const RID &p_rid, int p_idx) const;
+	bool is_item_hidden(const RID &p_rid, int p_idx) const;
+	String get_item_tooltip(const RID &p_rid, int p_idx) const;
+	int get_item_state(const RID &p_rid, int p_idx) const;
+	int get_item_max_states(const RID &p_rid, int p_idx) const;
+	Ref<Texture2D> get_item_icon(const RID &p_rid, int p_idx) const;
+	int get_item_indentation_level(const RID &p_rid, int p_idx) const;
 
-	virtual void set_item_checked(const RID &p_rid, int p_idx, bool p_checked) override;
-	virtual void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable) override;
-	virtual void set_item_text(const RID &p_rid, int p_idx, const String &p_text) override;
-	virtual void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid) override;
-	virtual void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode) override;
-	virtual void set_item_disabled(const RID &p_rid, int p_idx, bool p_disabled) override;
-	virtual void set_item_hidden(const RID &p_rid, int p_idx, bool p_hidden) override;
-	virtual void set_item_tooltip(const RID &p_rid, int p_idx, const String &p_tooltip) override;
-	virtual void set_item_state(const RID &p_rid, int p_idx, int p_state) override;
-	virtual void set_item_max_states(const RID &p_rid, int p_idx, int p_max_states) override;
-	virtual void set_item_icon(const RID &p_rid, int p_idx, const Ref<Texture2D> &p_icon) override;
-	virtual void set_item_indentation_level(const RID &p_rid, int p_idx, int p_level) override;
-	virtual int set_item_index(const RID &p_rid, int p_idx, int p_target_idx) override;
+	void set_item_checked(const RID &p_rid, int p_idx, bool p_checked);
+	void set_item_checkable(const RID &p_rid, int p_idx, bool p_checkable);
+	void set_item_radio_checkable(const RID &p_rid, int p_idx, bool p_checkable);
+	void set_item_text(const RID &p_rid, int p_idx, const String &p_text);
+	void set_item_submenu(const RID &p_rid, int p_idx, const RID &p_submenu_rid);
+	void set_item_accelerator(const RID &p_rid, int p_idx, Key p_keycode);
+	void set_item_disabled(const RID &p_rid, int p_idx, bool p_disabled);
+	void set_item_hidden(const RID &p_rid, int p_idx, bool p_hidden);
+	void set_item_tooltip(const RID &p_rid, int p_idx, const String &p_tooltip);
+	void set_item_state(const RID &p_rid, int p_idx, int p_state);
+	void set_item_max_states(const RID &p_rid, int p_idx, int p_max_states);
+	void set_item_icon(const RID &p_rid, int p_idx, const Ref<Texture2D> &p_icon);
+	void set_item_indentation_level(const RID &p_rid, int p_idx, int p_level);
+	int set_item_index(const RID &p_rid, int p_idx, int p_target_idx);
 
-	virtual int get_item_count(const RID &p_rid) const override;
-	virtual bool is_system_menu(const RID &p_rid) const override;
+	int get_item_count(const RID &p_rid) const;
+	bool is_system_menu(const RID &p_rid) const;
 
-	virtual void remove_item(const RID &p_rid, int p_idx) override;
-	virtual void clear(const RID &p_rid) override;
+	void remove_item(const RID &p_rid, int p_idx);
+	void clear(const RID &p_rid);
 
 	NativeMenuWindows();
 	~NativeMenuWindows();
@@ -2665,7 +2666,9 @@ using namespace winrt::Windows::Storage::Streams;
 #include <sapi.h>
 #include <winnls.h>
 #include <cwchar>
+#ifdef WINRT_ENABLED
 #include <memory>
+#endif
 
 class TTSDriver final
 {
@@ -2887,8 +2890,9 @@ extern void godot_js_display_vk_hide();
 }
 #endif
 
-class AudioDriverWeb : public AudioDriver
+struct AudioDriverWeb
 {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 public:
 	enum Mode
 	{
@@ -2949,52 +2953,52 @@ private:
 public:
 	static bool is_available();
 
-	virtual const char* get_name() const override
+	const char* get_name() const
 	{
 		return mode == MODE_WORKLET ? "AudioWorklet" : "ScriptProcessor";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual void finish() override;
-	virtual void lock() override;
-	virtual void unlock() override;
+	Error init();
+	void start();
+	void finish();
+	void lock();
+	void unlock();
 
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
-	virtual float get_latency() override;
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
+	float get_latency();
 
-	virtual Error input_start() override;
-	virtual Error input_stop() override;
+	Error input_start();
+	Error input_stop();
 
 	static void resume();
 
 	// Samples.
-	virtual bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream) const override;
-	virtual void register_sample(const Ref<AudioSample>& p_sample) override;
-	virtual void unregister_sample(const Ref<AudioSample>& p_sample) override;
-	virtual void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback) override;
-	virtual void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback) override;
-	virtual void set_sample_playback_pause(
-		const Ref<AudioSamplePlayback>& p_playback, bool p_paused) override;
-	virtual bool is_sample_playback_active(const Ref<AudioSamplePlayback>& p_playback) override;
-	virtual double get_sample_playback_position(
-		const Ref<AudioSamplePlayback>& p_playback) override;
-	virtual void update_sample_playback_pitch_scale(
-		const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale = 0.0f) override;
-	virtual void set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback>& p_playback,
-		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes) override;
+	bool is_stream_registered_as_sample(const Ref<AudioStream>& p_stream) const;
+	void register_sample(const Ref<AudioSample>& p_sample);
+	void unregister_sample(const Ref<AudioSample>& p_sample);
+	void start_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void stop_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+	void set_sample_playback_pause(
+		const Ref<AudioSamplePlayback>& p_playback, bool p_paused);
+	bool is_sample_playback_active(const Ref<AudioSamplePlayback>& p_playback);
+	double get_sample_playback_position(
+		const Ref<AudioSamplePlayback>& p_playback);
+	void update_sample_playback_pitch_scale(
+		const Ref<AudioSamplePlayback>& p_playback, float p_pitch_scale = 0.0f);
+	void set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback>& p_playback,
+		const HashMap<String, Vector<AudioFrame>>& p_bus_volumes);
 
-	virtual void set_sample_bus_count(int p_count) override;
-	virtual void remove_sample_bus(int p_index) override;
-	virtual void add_sample_bus(int p_at_pos = -1) override;
-	virtual void move_sample_bus(int p_bus, int p_to_pos) override;
-	virtual void set_sample_bus_send(int p_bus, const String& p_send) override;
-	virtual void set_sample_bus_volume_db(int p_bus, float p_volume_db) override;
-	virtual void set_sample_bus_solo(int p_bus, bool p_enable) override;
-	virtual void set_sample_bus_mute(int p_bus, bool p_enable) override;
+	void set_sample_bus_count(int p_count);
+	void remove_sample_bus(int p_index);
+	void add_sample_bus(int p_at_pos = -1);
+	void move_sample_bus(int p_bus, int p_to_pos);
+	void set_sample_bus_send(int p_bus, const String& p_send);
+	void set_sample_bus_volume_db(int p_bus, float p_volume_db);
+	void set_sample_bus_solo(int p_bus, bool p_enable);
+	void set_sample_bus_mute(int p_bus, bool p_enable);
 
-	explicit AudioDriverWeb(Mode p_mode = MODE_WORKLET) : mode(p_mode) {}
+	explicit AudioDriverWeb(Mode p_mode = MODE_WORKLET);
 };
 
 

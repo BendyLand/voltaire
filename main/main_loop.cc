@@ -107,7 +107,6 @@ static bool found_project = false;
 static bool recovery_mode = false;
 static bool auto_build_solutions = false;
 static String debug_server_uri;
-static bool wait_for_import = false;
 static bool restore_editor_window_layout = true;
 
 HashMap<Main::CLIScope, Vector<String>> forwardable_cli_arguments;
@@ -468,12 +467,6 @@ void Main::print_help(const char* p_binary)
 	print_help_option("--render-thread <mode>",
 		"Render thread mode (\"unsafe\" [deprecated], \"safe\", \"separate\").\n");
 #endif // DISABLE_DEPRECATED
-#if defined(DEBUG_ENABLED) || defined(TOOLS_ENABLED)
-	print_help_option("--remote-fs <address>", "Remote filesystem (<host/IP>[:<port>] address).\n",
-		CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
-	print_help_option("--remote-fs-password <password>", "Password for remote filesystem.\n",
-		CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
-#endif // defined(DEBUG_ENABLED) || defined (TOOLS_ENABLED)
 
 	print_help_option("--audio-driver <driver>", "Audio driver [");
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
@@ -672,33 +665,6 @@ void Main::print_help(const char* p_binary)
 		"Install the Android build template. Used in conjunction with --export-release or "
 		"--export-debug.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
-#ifndef DISABLE_DEPRECATED
-	// Commands are long; split the description to a second line.
-	print_help_option("--convert-3to4 ", "\n", CLI_OPTION_AVAILABILITY_HIDDEN);
-	print_help_option("  [max_file_kb] [max_line_size]",
-		"Converts project from Godot 3.x to Godot 4.x.\n", CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--validate-conversion-3to4 ", "\n", CLI_OPTION_AVAILABILITY_HIDDEN);
-	print_help_option("  [max_file_kb] [max_line_size]",
-		"Shows what elements will be renamed when converting project from Godot 3.x to Godot "
-		"4.x.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-#endif // DISABLE_DEPRECATED
-	print_help_option("--doctool [path]",
-		"Dump the engine API reference to the given <path> (defaults to current directory) in XML "
-		"format, merging if existing files are found.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--no-docbase", "Disallow dumping the base types (used with --doctool).\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--gdextension-docs",
-		"Rather than dumping the engine API, generate API reference from all the GDExtensions "
-		"loaded in the current project (used with --doctool).\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-#ifdef MODULE_GDSCRIPT_ENABLED
-	print_help_option("--gdscript-docs <path>",
-		"Rather than dumping the engine API, generate API reference from the inline documentation "
-		"in the GDScript files found in <path> (used with --doctool).\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-#endif
 	print_help_option("--build-solutions",
 		"Build the scripting solutions (e.g. for C# projects). Implies --editor and requires a "
 		"valid project to edit.\n",
@@ -1105,11 +1071,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 	String main_pack;
 	bool quiet_stdout = false;
 	int separate_thread_render = -1; // Tri-state: -1 = not set, 0 = false, 1 = true.
-
-#if defined(DEBUG_ENABLED) || defined(TOOLS_ENABLED)
-	String remotefs;
-	String remotefs_pass;
-#endif
 
 	Vector<String> breakpoints;
 	bool delta_smoothing_override = false;
@@ -1574,43 +1535,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 				goto error;
 			}
 		}
-		else if (arg == "--remote-fs") { // remote filesystem
-
-#if defined(DEBUG_ENABLED) || defined(TOOLS_ENABLED)
-			if (N) {
-				remotefs = N->get();
-				N = N->next();
-			}
-			else {
-				OS::print("Missing remote filesystem address, aborting.\n");
-				goto error;
-			}
-#else
-			ERR_PRINT("`--remote-fs` was specified on the command line, but this Godot binary was "
-					  "compiled without debug. Aborting.\n"
-					  "To be able to use it, use the `target=template_debug` SCons option when "
-					  "compiling Godot.\n");
-#endif // defined(DEBUG_ENABLED) || defined (TOOLS_ENABLED)
-		}
-		else if (arg == "--remote-fs-password") { // remote filesystem password
-
-#if defined(DEBUG_ENABLED) || defined(TOOLS_ENABLED)
-			if (N) {
-				remotefs_pass = N->get();
-				N = N->next();
-			}
-			else {
-				OS::print("Missing remote filesystem password, aborting.\n");
-				goto error;
-			}
-#else
-			ERR_PRINT("`--remote-fs-password` was specified on the command line, but this Godot "
-					  "binary was compiled without debug. Aborting.\n"
-					  "To be able to use it, use the `target=template_debug` SCons option when "
-					  "compiling Godot.\n");
-			goto error;
-#endif										   // defined(DEBUG_ENABLED) || defined (TOOLS_ENABLED)
-		}
 		else if (arg == "--render-thread") { // render thread mode
 
 			if (N) {
@@ -1748,7 +1672,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		else if (arg == "--import") {
 			editor = true;
 			cmdline_tool = true;
-			wait_for_import = true;
 			quit_after = 1;
 		}
 		else if (arg == "--export-release" || arg == "--export-debug" || arg == "--export-pack" ||
@@ -1756,7 +1679,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			// Actually handling is done in start().
 			editor = true;
 			cmdline_tool = true;
-			wait_for_import = true;
 			main_args.push_back(arg);
 		}
 		else if (arg == "--patches") {
@@ -1771,50 +1693,7 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 				OS::print("Missing comma-separated list of patches after --patches, aborting.\n");
 				goto error;
 			}
-#ifndef DISABLE_DEPRECATED
-		}
-		else if (arg == "--export") { // For users used to 3.x syntax.
-			OS::print(
-				"The Godot 3 --export option was changed to more explicit --export-release / "
-				"--export-debug / --export-pack options.\nSee the --help output for details.\n");
-			goto error;
-		}
-		else if (arg == "--convert-3to4" || arg == "--validate-conversion-3to4") {
-			cmdline_tool = true;
-			main_args.push_back(arg);
-#endif // DISABLE_DEPRECATED
-		}
-		else if (arg == "--doctool") {
-			// Actually handling is done in start().
-			cmdline_tool = true;
-
-			// `--doctool` implies `--headless` to avoid spawning an unnecessary window
-			// and speed up class reference generation.
-			audio_driver = NULL_AUDIO_DRIVER;
-			display_driver = NULL_DISPLAY_DRIVER;
-			main_args.push_back(arg);
-#ifdef MODULE_GDSCRIPT_ENABLED
-		}
-		else if (arg == "--gdscript-docs") {
-			if (N) {
-				project_path = N->get();
-				// Will be handled in start()
-				main_args.push_back(arg);
-				main_args.push_back(N->get());
-				N = N->next();
-				// GDScript docgen requires Autoloads, but loading those also creates a main loop.
-				// This forces main loop to quit without adding more GDScript-specific exceptions to
-				// setup.
-				quit_after = 1;
-			}
-			else {
-				OS::print("Missing relative or absolute path to project for "
-						  "--gdscript-docs, aborting.\n");
-				goto error;
-			}
-#endif // MODULE_GDSCRIPT_ENABLED
 #endif // TOOLS_ENABLED
-
 		}
 		else if (arg == "--path") { // set path of project to start or edit
 #if defined(OVERRIDE_PATH_ENABLED)
@@ -1851,9 +1730,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		}
 		else if (arg == "--quit") { // Auto quit at the end of the first main loop iteration
 			quit_after = 1;
-#ifdef TOOLS_ENABLED
-			wait_for_import = true;
-#endif
 		}
 		else if (arg == "--quit-after") { // Quit after the given number of iterations
 			if (N) {
@@ -2225,28 +2101,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		goto error;
 	}
 #endif
-
-#if defined(DEBUG_ENABLED) || defined(TOOLS_ENABLED)
-	// Network file system needs to be configured before globals, since globals are based on the
-	// 'project.vltr' file which will only be available through the network if this is enabled
-	if (!remotefs.is_empty()) {
-		int port;
-		if (remotefs.contains_char(':')) {
-			port = remotefs.get_slicec(':', 1).to_int();
-			remotefs = remotefs.get_slicec(':', 0);
-		}
-		else {
-			port = 6010;
-		}
-		Error err = OS::setup_remote_filesystem(remotefs, port, remotefs_pass, project_path);
-
-		if (err) {
-			OS::printerr(
-				"Could not connect to remotefs: %s:%i.\n", remotefs.utf8().get_data(), port);
-			goto error;
-		}
-	}
-#endif // defined(DEBUG_ENABLED) || defined (TOOLS_ENABLED)
 
 	OS::_in_editor = editor;
 	if (ProjectSettings::setup(project_path, main_pack, false, editor) == OK) {
@@ -3462,7 +3316,7 @@ Error Main::setup2(bool p_show_boot_logo)
 	// does not exist in the UID cache on startup. This prevents invalid UID errors
 	// when opening a project without a UID cache file or with an invalid cache.
 	if (editor) {
-		ResourceUID::scan_for_uid_on_startup = EditorFileSystem::scan_for_uid;
+		ResourceUID::scan_for_uid_on_startup = editor_scan_for_uid;
 	}
 
 #endif
@@ -3522,22 +3376,12 @@ int Main::start()
 	bool check_only = false;
 
 #ifdef TOOLS_ENABLED
-	String doc_tool_path;
-	bool doc_tool_implicit_cwd = false;
-	uint32_t gen_flags = {};
 	String _export_preset;
 	Vector<String> patches;
 	bool export_debug = false;
 	bool export_pack_only = false;
 	bool install_android_build_template = false;
 	bool export_patch = false;
-#ifdef MODULE_GDSCRIPT_ENABLED
-	String gdscript_docs_path;
-#endif
-#ifndef DISABLE_DEPRECATED
-	bool converting_project = false;
-	bool validating_converting_project = false;
-#endif // DISABLE_DEPRECATED
 #endif // TOOLS_ENABLED
 
 	MainTimerSync::init(OS::get_ticks_usec());
@@ -3551,21 +3395,6 @@ int Main::start()
 		if (E->get() == "--check-only") {
 			check_only = true;
 #ifdef TOOLS_ENABLED
-		}
-		else if (E->get() == "--no-docbase") {
-			gen_flags |= 1;
-		}
-		else if (E->get() == "--gdextension-docs") {
-			gen_flags |= 1;
-			gen_flags |= 2;
-#ifndef DISABLE_DEPRECATED
-		}
-		else if (E->get() == "--convert-3to4") {
-			converting_project = true;
-		}
-		else if (E->get() == "--validate-conversion-3to4") {
-			validating_converting_project = true;
-#endif // DISABLE_DEPRECATED
 		}
 		else if (E->get() == "-e" || E->get() == "--editor") {
 			editor = true;
@@ -3605,12 +3434,6 @@ int Main::start()
 			if (scene_path.ends_with(".scn") || scene_path.ends_with(".tscn") ||
 				scene_path.ends_with(".escn") || scene_path.ends_with(".res") ||
 				scene_path.ends_with(".tres")) {
-				// Only consider the positional argument to be a scene path if it ends with
-				// a file extension associated with Godot scenes. This makes it possible
-				// for projects to parse command-line arguments for custom CLI arguments
-				// or other file extensions without trouble. This can be used to implement
-				// "drag-and-drop onto executable" logic, which can prove helpful
-				// for non-game applications.
 #if defined(OVERRIDE_PATH_ENABLED)
 				game_path = scene_path;
 #else
@@ -3631,20 +3454,6 @@ int Main::start()
 			else if (E->get() == "--main-loop") {
 				main_loop_type = E->next()->get();
 #ifdef TOOLS_ENABLED
-			}
-			else if (E->get() == "--doctool") {
-				doc_tool_path = E->next()->get();
-				if (doc_tool_path.begins_with("-")) {
-					// Assuming other command line arg, so default to cwd.
-					doc_tool_path = ".";
-					doc_tool_implicit_cwd = true;
-					parsed_pair = false;
-				}
-#ifdef MODULE_GDSCRIPT_ENABLED
-			}
-			else if (E->get() == "--gdscript-docs") {
-				gdscript_docs_path = E->next()->get();
-#endif
 			}
 			else if (E->get() == "--export-release") {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE,
@@ -3689,119 +3498,7 @@ int Main::start()
 		else if (E->get().begins_with("--export-")) {
 			ERR_FAIL_V_MSG(EXIT_FAILURE, "Missing export preset name, aborting.");
 		}
-#ifdef TOOLS_ENABLED
-		// Handle case where no path is given to --doctool.
-		else if (E->get() == "--doctool") {
-			doc_tool_path = ".";
-			doc_tool_implicit_cwd = true;
-		}
-#endif
 	}
-
-#ifdef TOOLS_ENABLED
-#ifdef MODULE_GDSCRIPT_ENABLED
-	if (!doc_tool_path.is_empty() && gdscript_docs_path.is_empty()) {
-#else
-	if (!doc_tool_path.is_empty()) {
-#endif
-		// Needed to instance editor-only classes for their default values
-		Engine::set_editor_hint(true);
-
-		// Translate the class reference only when `-l LOCALE` parameter is given.
-		if (!locale.is_empty() && locale != "en") {
-			load_doc_translations(locale);
-		}
-
-		{
-			Ref<DirAccess> da = DirAccess::open(doc_tool_path);
-			ERR_FAIL_COND_V_MSG(da.is_null(), EXIT_FAILURE,
-				"Argument supplied to --doctool must be a valid directory path.");
-			// Ensure that doctool is running in the root dir, but only if
-			// user did not manually specify a path as argument.
-			if (doc_tool_implicit_cwd) {
-				ERR_FAIL_COND_V_MSG(!da->dir_exists("doc"), EXIT_FAILURE,
-					"--doctool must be run from the Godot repository's root folder, or specify a "
-					"path that points there.");
-			}
-		}
-
-		Error err;
-		HashMap<String, String> doc_data_classes;
-		HashSet<String> checked_paths;
-		__print_line("Loading docs...");
-
-		const bool gdextension_docs = (gen_flags & 2) != 0;
-
-		if (!gdextension_docs) {
-			for (int i = 0; i < _doc_data_class_path_count; i++) {
-				// Custom modules are always located by absolute path.
-				String path = _doc_data_class_paths[i].path;
-				if (path.is_relative_path()) {
-					path = doc_tool_path.path_join(path);
-				}
-				String name = _doc_data_class_paths[i].name;
-				doc_data_classes[name] = path;
-				if (!checked_paths.has(path)) {
-					checked_paths.insert(path);
-
-					// Create the module documentation directory if it doesn't exist
-					Ref<DirAccess> da = DirAccess::create_for_path(path);
-					err = da->make_dir_recursive(path);
-					ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
-						"Error: Can't create directory: " + path + ": " + itos(err));
-
-					__print_line("Loading docs from: " + path);
-					err = DocTools::load_classes(path);
-					ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
-						"Error loading docs from: " + path + ": " + itos(err));
-				}
-			}
-		}
-
-		// For GDExtension docs, use a path that is compatible with Godot modules.
-		String index_path = gdextension_docs ? doc_tool_path.path_join("doc_classes")
-											 : doc_tool_path.path_join("doc/classes");
-		// Create the main documentation directory if it doesn't exist
-		Ref<DirAccess> da = DirAccess::create_for_path(index_path);
-		err = da->make_dir_recursive(index_path);
-		ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
-			"Error: Can't create index directory: " + index_path + ": " + itos(err));
-
-		__print_line("Loading classes from: " + index_path);
-		err = DocTools::load_classes(index_path);
-		ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
-			"Error loading classes from: " + index_path + ": " + itos(err));
-		checked_paths.insert(index_path);
-
-		__print_line("Merging docs...");
-
-		for (const String& E : checked_paths) {
-			__print_line("Erasing old docs at: " + E);
-			err = DocTools::erase_classes(E);
-			ERR_FAIL_COND_V_MSG(
-				err != OK, EXIT_FAILURE, "Error erasing old docs at: " + E + ": " + itos(err));
-		}
-
-		__print_line("Generating new docs...");
-		err = DocTools::save_classes(index_path, doc_data_classes, !gdextension_docs);
-		ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE, "Error saving new docs:" + itos(err));
-
-		__print_line("Deleting docs cache...");
-		String doc_cache_path = EditorPaths::get_cache_dir().path_join("editor_doc_cache-4.5.res");
-		if (FileAccess::exists(doc_cache_path)) {
-			DirAccess::remove_file_or_error(doc_cache_path);
-		}
-
-		return EXIT_SUCCESS;
-	}
-
-#ifndef DISABLE_DEPRECATED
-	if (converting_project || validating_converting_project) {
-		return EXIT_FAILURE;
-	}
-#endif // DISABLE_DEPRECATED
-
-#endif // TOOLS_ENABLED
 
 #if !defined(OVERRIDE_PATH_ENABLED)
 	script = String();
@@ -4244,13 +3941,6 @@ bool Main::iteration()
 #endif
 		exit = true;
 	}
-
-#ifdef TOOLS_ENABLED
-	if (wait_for_import && EditorFileSystem::is_initialized() &&
-		EditorFileSystem::doing_first_scan()) {
-		exit = false;
-	}
-#endif
 
 	if (fixed_fps != -1) {
 		return exit;

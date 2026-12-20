@@ -146,7 +146,7 @@ void OS_AppleEmbedded::setup() {
 	loggers.push_back(memnew(Logger(NSBundle.mainBundle.bundleIdentifier.UTF8String)));
 	OS::_set_logger(memnew(Logger(loggers)));
 
-	AudioDriverManager::add_driver(&data->audio_driver);
+	AudioDriverManager::add_driver(&data->audio_driver.base);
 }
 
 void OS_AppleEmbedded::alert(const String &p_alert, const String &p_title) {
@@ -425,15 +425,7 @@ String OS_AppleEmbedded::get_temp_path() {
 }
 
 String OS_AppleEmbedded::get_resource_dir() {
-#ifdef TOOLS_ENABLED
 	return OS_Unix::get_resource_dir();
-#else
-	if (!data || data->remote_fs_dir.is_empty()) {
-		return OS_Unix::get_resource_dir();
-	} else {
-		return data->remote_fs_dir;
-	}
-#endif
 }
 
 String OS_AppleEmbedded::get_bundle_resource_dir() {
@@ -765,15 +757,6 @@ bool OS_AppleEmbedded::_check_internal_feature_support(const String &p_feature) 
 	}
 
 	return false;
-}
-
-Error OS_AppleEmbedded::setup_remote_filesystem(const String &p_server_host, int p_port, const String &p_password, String &r_project_path) {
-	r_project_path = OS::get_user_data_dir();
-	Error err = OS_Unix::setup_remote_filesystem(p_server_host, p_port, p_password, r_project_path);
-	if (err == OK && data) {
-		data->remote_fs_dir = r_project_path;
-	}
-	return err;
 }
 
 void OS_AppleEmbedded::on_focus_out() {

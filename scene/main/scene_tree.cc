@@ -8768,8 +8768,6 @@ void Viewport::_gui_control_grab_focus(Control*, bool) {}
 bool Viewport::_is_using_xr_115799() { return is_using_xr(); }
 #endif
 
-void Viewport::_bind_compatibility_methods() {}
-
 #endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------

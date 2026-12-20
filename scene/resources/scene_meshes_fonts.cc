@@ -617,10 +617,6 @@ class MeshDataTool : public RefCounted
 
 protected:
 
-#ifndef DISABLE_DEPRECATED
-	Error commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	void clear();
@@ -857,15 +853,6 @@ Error MeshDataTool::commit_to_surface(const Ref<ArrayMesh>& p_mesh, uint64_t p_c
 	return OK;
 }
 
-#ifndef DISABLE_DEPRECATED
-Error MeshDataTool::commit_to_surface_bind_compat_81138(const Ref<ArrayMesh>& p_mesh)
-{
-	return commit_to_surface(p_mesh, 0);
-}
-
-void MeshDataTool::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // SurfaceTool
@@ -7409,20 +7396,6 @@ RID Font::_get_rid() const
 	return file_data.rids[0];
 }
 
-#ifndef DISABLE_DEPRECATED
-real_t Font::_draw_char_bind_compat_104872(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
-	int p_font_size, const Color& p_modulate) const
-{
-	return draw_char(p_canvas_item, p_pos, p_char, p_font_size, p_modulate, 0.0);
-}
-
-real_t Font::_draw_char_outline_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
-	char32_t p_char, int p_font_size, int p_size, const Color& p_modulate) const
-{
-	return draw_char_outline(p_canvas_item, p_pos, p_char, p_font_size, p_size, p_modulate, 0.0);
-}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // TextLine
@@ -7724,22 +7697,6 @@ void TextLine::_shape() const {}
 
 TextLine::TextLine(String const&, Ref<Font> const&, int, String const&, TextServer::Direction, TextServer::Orientation) {}
 
-#ifndef DISABLE_DEPRECATED
-void TextLine::_draw_bind_compat_104872(
-	RID p_canvas, const Vector2& p_pos, const Color& p_color) const
-{
-	draw(p_canvas, p_pos, p_color, 0.0);
-}
-
-void TextLine::_draw_outline_bind_compat_104872(
-	RID p_canvas, const Vector2& p_pos, int p_outline_size, const Color& p_color) const
-{
-	draw_outline(p_canvas, p_pos, p_outline_size, p_color, 0.0);
-}
-
-void TextLine::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // NavigationMesh

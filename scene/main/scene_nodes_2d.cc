@@ -1368,14 +1368,6 @@ AudioListener2D::AudioListener2D() { set_hide_clip_children(true); }
 // AudioStreamPlayer2D
 // ---------------------------------------------------------------------------
 
-#ifndef DISABLE_DEPRECATED
-
-
-bool AudioStreamPlayer2D::_is_autoplay_enabled_bind_compat_86907() { return is_autoplay_enabled(); }
-
-void AudioStreamPlayer2D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 #ifndef PHYSICS_2D_DISABLED
 #endif // PHYSICS_2D_DISABLED
@@ -1819,11 +1811,6 @@ protected:
 	void _draw_emission_gizmo();
 #endif
 
-#ifndef DISABLE_DEPRECATED
-	void _restart_bind_compat_92089();
-	void _request_particles_process_bind_compat_109142(real_t p_time);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	void set_emitting(bool p_emitting);
@@ -1932,15 +1919,6 @@ public:
 	CPUParticles2D() = default;
 	~CPUParticles2D();
 };
-
-void CPUParticles2D::_restart_bind_compat_92089() { restart(false); }
-
-void CPUParticles2D::_request_particles_process_bind_compat_109142(real_t p_time)
-{
-	request_particles_process(p_time, 0.);
-}
-
-void CPUParticles2D::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
 
@@ -2983,11 +2961,6 @@ protected:
 #endif
 	void _update_collision_size();
 
-#ifndef DISABLE_DEPRECATED
-	void _restart_bind_compat_92089();
-	void _request_particles_process_bind_compat_109142(real_t p_time);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	void set_emitting(bool p_emitting);
@@ -3081,18 +3054,6 @@ public:
 	~GPUParticles2D();
 };
 
-#ifndef DISABLE_DEPRECATED
-
-void GPUParticles2D::_restart_bind_compat_92089() { restart(false); }
-
-void GPUParticles2D::_request_particles_process_bind_compat_109142(real_t p_time)
-{
-	request_particles_process(p_time, 0.);
-}
-
-void GPUParticles2D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 
 void GPUParticles2D::set_emitting(bool p_emitting)
@@ -7311,54 +7272,6 @@ void Node::_canvas_item_notification(int p_what)
 	}
 }
 
-#ifndef DISABLE_DEPRECATED
-
-
-void CanvasItem::_draw_char_bind_compat_104872(const Ref<Font>& p_font, const Point2& p_pos,
-	const String& p_char, int p_font_size, const Color& p_modulate) const
-{
-	draw_char(p_font.ptr(), p_pos, p_char, p_font_size, p_modulate, 0.0);
-}
-
-void CanvasItem::_draw_char_outline_bind_compat_104872(const Ref<Font>& p_font, const Point2& p_pos,
-	const String& p_char, int p_font_size, int p_size, const Color& p_modulate) const
-{
-	draw_char_outline(p_font.ptr(), p_pos, p_char, p_font_size, p_size, p_modulate, 0.0);
-}
-
-void CanvasItem::_draw_circle_bind_compat_84472(
-	const Point2& p_pos, real_t p_radius, const Color& p_color)
-{
-	draw_circle(p_pos, p_radius, p_color, true, -1.0, false);
-}
-
-void CanvasItem::_draw_rect_bind_compat_84523(
-	const Rect2& p_rect, const Color& p_color, bool p_filled, real_t p_width)
-{
-	draw_rect(p_rect, p_color, p_filled, p_width, false);
-}
-
-void CanvasItem::_draw_dashed_line_bind_compat_84523(const Point2& p_from, const Point2& p_to,
-	const Color& p_color, real_t p_width, real_t p_dash, bool p_aligned)
-{
-	draw_dashed_line(p_from, p_to, p_color, p_width, p_dash, p_aligned, false);
-}
-
-void CanvasItem::_draw_multiline_bind_compat_84523(
-	const Vector<Point2>& p_points, const Color& p_color, real_t p_width)
-{
-	draw_multiline(p_points, p_color, p_width, false);
-}
-
-void CanvasItem::_draw_multiline_colors_bind_compat_84523(
-	const Vector<Point2>& p_points, const Vector<Color>& p_colors, real_t p_width)
-{
-	draw_multiline_colors(p_points, p_colors, p_width, false);
-}
-
-void CanvasItem::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 #undef ERR_DRAW_GUARD
 

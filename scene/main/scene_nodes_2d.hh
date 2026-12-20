@@ -363,10 +363,6 @@ protected:
 	void _notification(int p_what);
 	VOLTAIRE_NOTIFICATION(AudioStreamPlayer2D, Node2D)
 
-#ifndef DISABLE_DEPRECATED
-	bool _is_autoplay_enabled_bind_compat_86907();
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	void set_stream(Ref<AudioStream> p_stream);
@@ -2284,8 +2280,6 @@ private:
 
 #endif // NAVIGATION_2D_DISABLED
 
-#ifndef DISABLE_DEPRECATED
-#endif
 
 
 

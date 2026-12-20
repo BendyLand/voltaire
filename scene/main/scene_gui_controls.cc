@@ -2245,15 +2245,6 @@ Vector<int> Control::get_allowed_size_flags_vertical() const
 	return {SIZE_FILL, SIZE_EXPAND, SIZE_SHRINK_BEGIN, SIZE_SHRINK_CENTER, SIZE_SHRINK_END};
 }
 
-#ifndef DISABLE_DEPRECATED
-
-bool Control::_has_focus_bind_compat_110250() const { return has_focus(false); }
-
-void Control::_grab_focus_bind_compat_110250() { return grab_focus(false); }
-
-void Control::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 
 // ---------------------------------------------------------------------------
@@ -6606,13 +6597,6 @@ void TreeItem::move_after(TreeItem*) {}
 
 TreeItem* TreeItem::create_child(int) {}
 
-#ifndef DISABLE_DEPRECATED
-
-void TreeItem::_select_bind_compat_119367(int p_column) { select(p_column, true); }
-
-void TreeItem::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // Tree

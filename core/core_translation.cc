@@ -6725,16 +6725,6 @@ static const NumSystemData num_system_data[] = {
 	{ nullptr, nullptr, nullptr, nullptr, nullptr }
 };
 
-#ifndef DISABLE_DEPRECATED
-
-String TranslationServer::_standardize_locale_bind_compat_98972(const String& p_locale)
-{
-	return standardize_locale(p_locale, false);
-}
-
-void TranslationServer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 void TranslationServer::init_locale_info()
 {

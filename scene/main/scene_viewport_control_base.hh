@@ -530,11 +530,6 @@ protected:
 	VOLTAIRE_NOTIFICATION(Control, Node)
 	static void _bind_methods();
 
-#ifndef DISABLE_DEPRECATED
-	bool _has_focus_bind_compat_110250() const;
-	void _grab_focus_bind_compat_110250();
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 	// Focus.
 	bool _is_focusable() const;
@@ -2225,17 +2220,6 @@ protected:
 	void _process_picking();
 #endif
 
-#ifndef DISABLE_DEPRECATED
-	void _add_shortcut_bind_compat_36493(
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void _add_icon_shortcut_bind_compat_36493(const Ref<Texture2D>& p_icon,
-		const Ref<Shortcut>& p_shortcut, int p_id = -1, bool p_global = false);
-	void _clear_bind_compat_79965();
-	void _set_system_menu_root_bind_compat_87452(const String& p_special);
-	String _get_system_menu_root_bind_compat_87452() const;
-	void _add_filter_bind_compat_111439(const String& p_filter, const String& p_description = "");
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	ViewportKind get_viewport_kind() const { return vp_kind; }

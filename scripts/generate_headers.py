@@ -2175,66 +2175,6 @@ BUILTIN_FONTS = [
     "thirdparty/fonts/Vazirmatn_Regular.woff2",
 ]
 
-DOC_CLASS_PATHS = {'EditorExportPlatformAndroid': 'platform/android/doc_classes', 'EditorExportPlatformIOS': 'platform/ios/doc_classes', 'EditorExportPlatformLinuxBSD': 'platform/linuxbsd/doc_classes', 'EditorExportPlatformMacOS': 'platform/macos/doc_classes', 'EditorExportPlatformVisionOS': 'platform/visionos/doc_classes', 'EditorExportPlatformWeb': 'platform/web/doc_classes', 'EditorExportPlatformWindows': 'platform/windows/doc_classes', 'CSGBox3D': 'modules/csg/doc_classes', 'CSGCombiner3D': 'modules/csg/doc_classes', 'CSGCylinder3D': 'modules/csg/doc_classes', 'CSGMesh3D': 'modules/csg/doc_classes', 'CSGPolygon3D': 'modules/csg/doc_classes', 'CSGPrimitive3D': 'modules/csg/doc_classes', 'CSGShape3D': 'modules/csg/doc_classes', 'CSGSphere3D': 'modules/csg/doc_classes', 'CSGTorus3D': 'modules/csg/doc_classes', 'ENetMultiplayerPeer': 'modules/enet/doc_classes', 'ENetConnection': 'modules/enet/doc_classes', 'ENetPacketPeer': 'modules/enet/doc_classes', 'EditorSceneFormatImporterFBX2GLTF': 'modules/fbx/doc_classes', 'EditorSceneFormatImporterUFBX': 'modules/fbx/doc_classes', 'FBXDocument': 'modules/fbx/doc_classes', 'FBXState': 'modules/fbx/doc_classes', 'EditorSceneFormatImporterBlend': 'modules/gltf/doc_classes', 'EditorSceneFormatImporterGLTF': 'modules/gltf/doc_classes', 'GLTFAccessor': 'modules/gltf/doc_classes', 'GLTFAnimation': 'modules/gltf/doc_classes', 'GLTFBufferView': 'modules/gltf/doc_classes', 'GLTFCamera': 'modules/gltf/doc_classes', 'GLTFDocument': 'modules/gltf/doc_classes', 'GLTFDocumentExtension': 'modules/gltf/doc_classes', 'GLTFDocumentExtensionConvertImporterMesh': 'modules/gltf/doc_classes', 'GLTFLight': 'modules/gltf/doc_classes', 'GLTFMesh': 'modules/gltf/doc_classes', 'GLTFNode': 'modules/gltf/doc_classes', 'GLTFObjectModelProperty': 'modules/gltf/doc_classes', 'GLTFPhysicsBody': 'modules/gltf/doc_classes', 'GLTFPhysicsShape': 'modules/gltf/doc_classes', 'GLTFSkeleton': 'modules/gltf/doc_classes', 'GLTFSkin': 'modules/gltf/doc_classes', 'GLTFSpecGloss': 'modules/gltf/doc_classes', 'GLTFState': 'modules/gltf/doc_classes', 'GLTFTexture': 'modules/gltf/doc_classes', 'GLTFTextureSampler': 'modules/gltf/doc_classes', 'GridMap': 'modules/gridmap/doc_classes', 'GridMapEditorPlugin': 'modules/gridmap/doc_classes', 'AudioStreamPlaylist': 'modules/interactive_music/doc_classes', 'AudioStreamPlaybackPlaylist': 'modules/interactive_music/doc_classes', 'AudioStreamInteractive': 'modules/interactive_music/doc_classes', 'AudioStreamPlaybackInteractive': 'modules/interactive_music/doc_classes', 'AudioStreamSynchronized': 'modules/interactive_music/doc_classes', 'AudioStreamPlaybackSynchronized': 'modules/interactive_music/doc_classes', 'MobileVRInterface': 'modules/mobile_vr/doc_classes', 'AudioStreamMP3': 'modules/mp3/doc_classes', 'ResourceImporterMP3': 'modules/mp3/doc_classes', 'SceneReplicationConfig': 'modules/multiplayer/doc_classes', 'SceneMultiplayer': 'modules/multiplayer/doc_classes', 'MultiplayerSpawner': 'modules/multiplayer/doc_classes', 'MultiplayerSynchronizer': 'modules/multiplayer/doc_classes', 'OfflineMultiplayerPeer': 'modules/multiplayer/doc_classes', 'FastNoiseLite': 'modules/noise/doc_classes', 'Noise': 'modules/noise/doc_classes', 'NoiseTexture2D': 'modules/noise/doc_classes', 'NoiseTexture3D': 'modules/noise/doc_classes', 'OggPacketSequence': 'modules/ogg/doc_classes', 'OggPacketSequencePlayback': 'modules/ogg/doc_classes', 'OpenXRInterface': 'modules/openxr/doc_classes', 'OpenXRAction': 'modules/openxr/doc_classes', 'OpenXRActionSet': 'modules/openxr/doc_classes', 'OpenXRActionMap': 'modules/openxr/doc_classes', 'OpenXRAPIExtension': 'modules/openxr/doc_classes', 'OpenXRExtensionWrapper': 'modules/openxr/doc_classes', 'OpenXRExtensionWrapperExtension': 'modules/openxr/doc_classes', 'OpenXRFrameSynthesisExtension': 'modules/openxr/doc_classes', 'OpenXRFutureResult': 'modules/openxr/doc_classes', 'OpenXRFutureExtension': 'modules/openxr/doc_classes', 'OpenXRInteractionProfile': 'modules/openxr/doc_classes', 'OpenXRInteractionProfileMetadata': 'modules/openxr/doc_classes', 'OpenXRIPBinding': 'modules/openxr/doc_classes', 'OpenXRHand': 'modules/openxr/doc_classes', 'OpenXRVisibilityMask': 'modules/openxr/doc_classes', 'OpenXRCompositionLayer': 'modules/openxr/doc_classes', 'OpenXRCompositionLayerQuad': 'modules/openxr/doc_classes', 'OpenXRCompositionLayerCylinder': 'modules/openxr/doc_classes', 'OpenXRCompositionLayerEquirect': 'modules/openxr/doc_classes', 'OpenXRBindingModifier': 'modules/openxr/doc_classes', 'OpenXRIPBindingModifier': 'modules/openxr/doc_classes', 'OpenXRActionBindingModifier': 'modules/openxr/doc_classes', 'OpenXRAnalogThresholdModifier': 'modules/openxr/doc_classes', 'OpenXRDpadBindingModifier': 'modules/openxr/doc_classes', 'OpenXRInteractionProfileEditorBase': 'modules/openxr/doc_classes', 'OpenXRInteractionProfileEditor': 'modules/openxr/doc_classes', 'OpenXRBindingModifierEditor': 'modules/openxr/doc_classes', 'OpenXRHapticBase': 'modules/openxr/doc_classes', 'OpenXRHapticVibration': 'modules/openxr/doc_classes', 'OpenXRRenderModelExtension': 'modules/openxr/doc_classes', 'OpenXRRenderModel': 'modules/openxr/doc_classes', 'OpenXRRenderModelManager': 'modules/openxr/doc_classes', 'OpenXRStructureBase': 'modules/openxr/doc_classes', 'OpenXRSpatialEntityExtension': 'modules/openxr/doc_classes', 'OpenXRSpatialEntityTracker': 'modules/openxr/doc_classes', 'OpenXRAnchorTracker': 'modules/openxr/doc_classes', 'OpenXRPlaneTracker': 'modules/openxr/doc_classes', 'OpenXRMarkerTracker': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationBaseHeader': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationAnchor': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationQrCode': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationMicroQrCode': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationAruco': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationAprilTag': 'modules/openxr/doc_classes', 'OpenXRSpatialContextPersistenceConfig': 'modules/openxr/doc_classes', 'OpenXRSpatialCapabilityConfigurationPlaneTracking': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentData': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentBounded2DList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentBounded3DList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentParentList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentMesh2DList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentMesh3DList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentPlaneAlignmentList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentPolygon2DList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentPlaneSemanticLabelList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentMarkerList': 'modules/openxr/doc_classes', 'OpenXRSpatialQueryResultData': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentAnchorList': 'modules/openxr/doc_classes', 'OpenXRSpatialComponentPersistenceList': 'modules/openxr/doc_classes', 'OpenXRSpatialAnchorCapability': 'modules/openxr/doc_classes', 'OpenXRSpatialPlaneTrackingCapability': 'modules/openxr/doc_classes', 'OpenXRSpatialMarkerTrackingCapability': 'modules/openxr/doc_classes', 'OpenXRAndroidThreadSettingsExtension': 'modules/openxr/doc_classes', 'OpenXRUserPresenceExtension': 'modules/openxr/doc_classes', 'RegEx': 'modules/regex/doc_classes', 'RegExMatch': 'modules/regex/doc_classes', 'TextServerAdvanced': 'modules/text_server_adv/doc_classes', 'VideoStreamTheora': 'modules/theora/doc_classes', 'UPNP': 'modules/upnp/doc_classes', 'UPNPDevice': 'modules/upnp/doc_classes', 'VisualShader': 'modules/visual_shader/doc_classes', 'VisualShaderNode': 'modules/visual_shader/doc_classes', 'VisualShaderNodeBillboard': 'modules/visual_shader/doc_classes', 'VisualShaderNodeBooleanConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeBooleanParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeClamp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeColorConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeColorFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeColorOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeColorParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeComment': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCompare': 'modules/visual_shader/doc_classes', 'VisualShaderNodeConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCubemap': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCubemapParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCurveTexture': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCurveXYZTexture': 'modules/visual_shader/doc_classes', 'VisualShaderNodeCustom': 'modules/visual_shader/doc_classes', 'VisualShaderNodeDerivativeFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeDeterminant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeDistanceFade': 'modules/visual_shader/doc_classes', 'VisualShaderNodeDotProduct': 'modules/visual_shader/doc_classes', 'VisualShaderNodeExpression': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFaceForward': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFloatConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFloatFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFloatOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFloatParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFrame': 'modules/visual_shader/doc_classes', 'VisualShaderNodeFresnel': 'modules/visual_shader/doc_classes', 'VisualShaderNodeGlobalExpression': 'modules/visual_shader/doc_classes', 'VisualShaderNodeGroupBase': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIf': 'modules/visual_shader/doc_classes', 'VisualShaderNodeInput': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIntConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIntFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIntOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIntParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeIs': 'modules/visual_shader/doc_classes', 'VisualShaderNodeLinearSceneDepth': 'modules/visual_shader/doc_classes', 'VisualShaderNodeMix': 'modules/visual_shader/doc_classes', 'VisualShaderNodeMultiplyAdd': 'modules/visual_shader/doc_classes', 'VisualShaderNodeOuterProduct': 'modules/visual_shader/doc_classes', 'VisualShaderNodeOutput': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParameterRef': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleAccelerator': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleBoxEmitter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleConeVelocity': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleEmit': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleEmitter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleMeshEmitter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleMultiplyByAxisAngle': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleOutput': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleRandomness': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleRingEmitter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeParticleSphereEmitter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeProximityFade': 'modules/visual_shader/doc_classes', 'VisualShaderNodeRandomRange': 'modules/visual_shader/doc_classes', 'VisualShaderNodeRemap': 'modules/visual_shader/doc_classes', 'VisualShaderNodeReroute': 'modules/visual_shader/doc_classes', 'VisualShaderNodeResizableBase': 'modules/visual_shader/doc_classes', 'VisualShaderNodeRotationByAxis': 'modules/visual_shader/doc_classes', 'VisualShaderNodeSample3D': 'modules/visual_shader/doc_classes', 'VisualShaderNodeScreenNormalWorldSpace': 'modules/visual_shader/doc_classes', 'VisualShaderNodeScreenUVToSDF': 'modules/visual_shader/doc_classes', 'VisualShaderNodeSDFRaymarch': 'modules/visual_shader/doc_classes', 'VisualShaderNodeSDFToScreenUV': 'modules/visual_shader/doc_classes', 'VisualShaderNodeSmoothStep': 'modules/visual_shader/doc_classes', 'VisualShaderNodeStep': 'modules/visual_shader/doc_classes', 'VisualShaderNodeSwitch': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture2DArray': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture2DArrayParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture2DParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture3D': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTexture3DParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTextureParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTextureParameterTriplanar': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTextureSDF': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTextureSDFNormal': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformCompose': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformDecompose': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeTransformVecMult': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUIntConstant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUIntFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUIntOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUIntParameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUVFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeUVPolarCoord': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVarying': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVaryingGetter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVaryingSetter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec2Constant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec2Parameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec3Constant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec3Parameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec4Constant': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVec4Parameter': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorBase': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorCompose': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorDecompose': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorDistance': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorFunc': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorLen': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorOp': 'modules/visual_shader/doc_classes', 'VisualShaderNodeVectorRefract': 'modules/visual_shader/doc_classes', 'VisualShaderNodeWorldPositionFromDepth': 'modules/visual_shader/doc_classes', 'AudioStreamOggVorbis': 'modules/vorbis/doc_classes', 'AudioStreamPlaybackOggVorbis': 'modules/vorbis/doc_classes', 'ResourceImporterOggVorbis': 'modules/vorbis/doc_classes', 'WebRTCPeerConnection': 'modules/webrtc/doc_classes', 'WebRTCDataChannel': 'modules/webrtc/doc_classes', 'WebRTCMultiplayerPeer': 'modules/webrtc/doc_classes', 'WebRTCPeerConnectionExtension': 'modules/webrtc/doc_classes', 'WebRTCDataChannelExtension': 'modules/webrtc/doc_classes', 'WebSocketClient': 'modules/websocket/doc_classes', 'WebSocketMultiplayerPeer': 'modules/websocket/doc_classes', 'WebSocketPeer': 'modules/websocket/doc_classes', 'WebSocketServer': 'modules/websocket/doc_classes', 'WebXRInterface': 'modules/webxr/doc_classes', 'ZIPReader': 'modules/zip/doc_classes', 'ZIPPacker': 'modules/zip/doc_classes'}
-
-EXTRACTABLE_SOURCES = [
-    "editor/translations/extractable/ar.po", "editor/translations/extractable/bg.po",
-    "editor/translations/extractable/ca.po", "editor/translations/extractable/cs.po",
-    "editor/translations/extractable/de.po", "editor/translations/extractable/el.po",
-    "editor/translations/extractable/es.po", "editor/translations/extractable/es_AR.po",
-    "editor/translations/extractable/et.po", "editor/translations/extractable/extractable.pot",
-    "editor/translations/extractable/fa.po", "editor/translations/extractable/fi.po",
-    "editor/translations/extractable/fr.po", "editor/translations/extractable/he.po",
-    "editor/translations/extractable/id.po", "editor/translations/extractable/it.po",
-    "editor/translations/extractable/ja.po", "editor/translations/extractable/ko.po",
-    "editor/translations/extractable/lv.po", "editor/translations/extractable/nl.po",
-    "editor/translations/extractable/pl.po", "editor/translations/extractable/pt.po",
-    "editor/translations/extractable/pt_BR.po", "editor/translations/extractable/ru.po",
-    "editor/translations/extractable/sk.po", "editor/translations/extractable/sv.po",
-    "editor/translations/extractable/th.po", "editor/translations/extractable/tr.po",
-    "editor/translations/extractable/uk.po", "editor/translations/extractable/vi.po",
-    "editor/translations/extractable/zh_Hans.po", "editor/translations/extractable/zh_Hant.po",
-]
-
-
-def _compile_extractable_entries(sources):
-    valid_sources = [src for src in sources if os.path.isfile(src)]
-    sorted_paths = sorted(
-        [os.path.abspath(src) for src in valid_sources],
-        key=lambda path: os.path.splitext(os.path.basename(path))[0],
-    )
-    xl_names = []
-    blobs = []
-    msgfmt = shutil.which("msgfmt")
-    for path in sorted_paths:
-        name = os.path.splitext(os.path.basename(path))[0]
-        if msgfmt and name != "extractable":
-            mo_path = os.path.join(tempfile.gettempdir(), uuid.uuid4().hex + ".mo")
-            try:
-                subprocess.run([msgfmt, path, "--no-hash", "-o", mo_path], stderr=subprocess.PIPE, check=False)
-                buffer = methods.get_buffer(mo_path) if os.path.exists(mo_path) else methods.get_buffer(path)
-            except OSError:
-                buffer = methods.get_buffer(path)
-            finally:
-                if os.path.exists(mo_path):
-                    try:
-                        os.remove(mo_path)
-                    except OSError:
-                        pass
-        else:
-            buffer = methods.get_buffer(path)
-            if name == "extractable":
-                name = "source"
-        decomp_size = len(buffer)
-        buffer = methods.compress_buffer(buffer)
-        blobs.append(
-            f"inline constexpr const unsigned char _extractable_translation_{name}_compressed[] = {{\n"
-            f"{methods.format_buffer(buffer, 1)}\n}};\n\n"
-        )
-        xl_names.append([name, len(buffer), decomp_size])
-    return blobs, xl_names
-
-
 def make_core_assets_header(target="core/core_assets.gen.h"):
     os.makedirs(os.path.dirname(str(target)), exist_ok=True)
     enc_hex = os.environ.get("SCRIPT_AES256_ENCRYPTION_KEY") or ("0" * 64)
@@ -2379,9 +2319,6 @@ def make_splash_and_icons(target, splash_src, icon_src):
     splash_buf = methods.get_buffer(str(splash_src))
     icon_buf = methods.get_buffer(str(icon_src))
 
-    doc_paths = dict(sorted((k, v) for k, v in DOC_CLASS_PATHS.items() if os.path.isdir(v)))
-    doc_data = "\n".join([f'\t{{"{key}", "{value}"}},' for key, value in doc_paths.items()])
-
     platforms = ["android", "ios", "visionos", "web"]
     api_reg = "\n\t".join([f"register_{p}_api();" for p in platforms])
     api_unreg = "\n\t".join([f"unregister_{p}_api();" for p in platforms])
@@ -2399,7 +2336,6 @@ def make_splash_and_icons(target, splash_src, icon_src):
     exp_platforms = ["android", "ios", "linuxbsd", "macos", "visionos", "web", "windows"]
     exp_reg = "\n\t".join([f"register_{p}_exporter();" for p in exp_platforms])
     exp_type = "\n\t".join([f"register_{p}_exporter_types();" for p in exp_platforms])
-    ext_blobs, ext_xl_names = _compile_extractable_entries(EXTRACTABLE_SOURCES)
 
     with open(str(target), "w", encoding="utf-8", newline="\n") as out:
         out.write("/* THIS FILE IS GENERATED. EDITS WILL BE LOST. */\n\n")
@@ -2426,38 +2362,7 @@ inline constexpr const unsigned char app_icon_png[] = {{
                 svg = f.read()
             out.write(f"inline constexpr const char *_{platform}_{src_name}_svg = {methods.to_raw_cstring(svg)};\n")
 
-        out.write(f"""
-struct _DocDataClassPath {{
-	const char *name;
-	const char *path;
-}};
-
-inline constexpr int _doc_data_class_path_count = {len(doc_paths)};
-inline constexpr _DocDataClassPath _doc_data_class_paths[{len(doc_paths) + 1}] = {{
-{doc_data}
-	{{nullptr, nullptr}},
-}};
-
-""")
-        out.write("""\
-#ifndef EDITOR_TRANSLATION_LIST
-#define EDITOR_TRANSLATION_LIST
-
-struct EditorTranslationList {
-	const char* lang;
-	int comp_size;
-	int uncomp_size;
-	const unsigned char* data;
-};
-
-#endif // EDITOR_TRANSLATION_LIST
-
-extern const EditorTranslationList _extractable_translations[];
-extern const EditorTranslationList _doc_translations[];
-
-#endif // MAIN_SPLASH_GEN_H
-
-""")
+        out.write("\n#endif // MAIN_SPLASH_GEN_H\n\n")
         out.write(f"""\
 #ifdef DEFINE_MAIN_GENERATED_REGISTRIES
 #ifndef MAIN_GENERATED_REGISTRIES_EMITTED
@@ -2499,22 +2404,11 @@ void register_exporter_types() {{
 	{exp_type}
 }}
 
-const EditorTranslationList _doc_translations[] = {{
-	{{ nullptr, 0, 0, nullptr }},
-}};
-
+#endif // EDITOR_EXPORTERS_AND_TRANSLATIONS_EMITTED
+#undef DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS
+#endif // DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS
 """)
-        for b in ext_blobs:
-            out.write(b)
-        out.write("const EditorTranslationList _extractable_translations[] = {\n")
-        for x in ext_xl_names:
-            out.write(f'\t{{ "{x[0]}", {x[1]}, {x[2]}, _extractable_translation_{x[0]}_compressed }},\n')
-        out.write(
-            "\t{ nullptr, 0, 0, nullptr },\n};\n\n"
-            "#endif // EDITOR_EXPORTERS_AND_TRANSLATIONS_EMITTED\n"
-            "#undef DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS\n"
-            "#endif // DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS\n"
-        )
+
 
 def generate_version_and_modules():
     version_info_builder(
@@ -2552,111 +2446,10 @@ def build_rd_header(filename: str, shader: str) -> None:
         file.write(build_rd_shader_body(shader))
 
 
-EDITOR_TRANSLATION_SOURCES = ["editor/translations/editor/ar.po", "editor/translations/editor/bg.po", "editor/translations/editor/bn.po", "editor/translations/editor/ca.po", "editor/translations/editor/cs.po", "editor/translations/editor/de.po", "editor/translations/editor/el.po", "editor/translations/editor/eo.po", "editor/translations/editor/es.po", "editor/translations/editor/es_AR.po", "editor/translations/editor/et.po", "editor/translations/editor/fa.po", "editor/translations/editor/fi.po", "editor/translations/editor/fr.po", "editor/translations/editor/ga.po", "editor/translations/editor/gl.po", "editor/translations/editor/he.po", "editor/translations/editor/hu.po", "editor/translations/editor/id.po", "editor/translations/editor/it.po", "editor/translations/editor/ja.po", "editor/translations/editor/ka.po", "editor/translations/editor/ko.po", "editor/translations/editor/nl.po", "editor/translations/editor/pl.po", "editor/translations/editor/pt.po", "editor/translations/editor/pt_BR.po", "editor/translations/editor/ro.po", "editor/translations/editor/ru.po", "editor/translations/editor/sk.po", "editor/translations/editor/sv.po", "editor/translations/editor/ta.po", "editor/translations/editor/th.po", "editor/translations/editor/tok.po", "editor/translations/editor/tr.po", "editor/translations/editor/uk.po", "editor/translations/editor/vi.po", "editor/translations/editor/zh_Hans.po", "editor/translations/editor/zh_Hant.po"]
-
-PROPERTY_TRANSLATION_SOURCES = ["editor/translations/properties/bg.po", "editor/translations/properties/ca.po", "editor/translations/properties/cs.po", "editor/translations/properties/de.po", "editor/translations/properties/es.po", "editor/translations/properties/et.po", "editor/translations/properties/fa.po", "editor/translations/properties/fr.po", "editor/translations/properties/ga.po", "editor/translations/properties/hi.po", "editor/translations/properties/id.po", "editor/translations/properties/it.po", "editor/translations/properties/ja.po", "editor/translations/properties/ka.po", "editor/translations/properties/ko.po", "editor/translations/properties/pl.po", "editor/translations/properties/pt.po", "editor/translations/properties/pt_BR.po", "editor/translations/properties/ru.po", "editor/translations/properties/sv.po", "editor/translations/properties/ta.po", "editor/translations/properties/tr.po", "editor/translations/properties/uk.po", "editor/translations/properties/vi.po", "editor/translations/properties/zh_Hans.po", "editor/translations/properties/zh_Hant.po"]
-
-
-def _compile_translation_entries(category, source):
-    valid_sources = [src for src in source if os.path.isfile(src)]
-    sorted_paths = sorted(
-        [os.path.abspath(src) for src in valid_sources],
-        key=lambda path: os.path.splitext(os.path.basename(path))[0],
-    )
-    xl_names = []
-    blobs = []
-    msgfmt = shutil.which("msgfmt")
-    if not msgfmt:
-        methods.print_warning("msgfmt not found, using .po files instead of .mo")
-
-    for path in sorted_paths:
-        name = os.path.splitext(os.path.basename(path))[0]
-        if msgfmt and name != category:
-            mo_path = os.path.join(tempfile.gettempdir(), uuid.uuid4().hex + ".mo")
-            cmd = f'{msgfmt} "{path}" --no-hash -o "{mo_path}"'
-            try:
-                subprocess.Popen(cmd, shell=True, stderr=subprocess.PIPE).communicate()
-                buffer = methods.get_buffer(mo_path)
-            except OSError as e:
-                methods.print_warning(
-                    "msgfmt execution failed, using .po file instead of .mo: path=%r; [%s] %s"
-                    % (path, e.__class__.__name__, e)
-                )
-                buffer = methods.get_buffer(path)
-            finally:
-                try:
-                    if os.path.exists(mo_path):
-                        os.remove(mo_path)
-                except OSError as e:
-                    methods.print_warning(
-                        "Could not delete temporary .mo file: path=%r; [%s] %s"
-                        % (mo_path, e.__class__.__name__, e)
-                    )
-        else:
-            buffer = methods.get_buffer(path)
-            if name == category:
-                name = "source"
-
-        decomp_size = len(buffer)
-        buffer = methods.compress_buffer(buffer)
-        blobs.append(
-            f"inline constexpr const unsigned char _{category}_translation_{name}_compressed[] = {{\n"
-            f"{methods.format_buffer(buffer, 1)}\n}};\n\n"
-        )
-        xl_names.append([name, len(buffer), decomp_size])
-
-    return blobs, xl_names
-
-
-def make_translations(target, source):
-    target_h, target_cpp = str(target[0]), str(target[1])
-    category = os.path.basename(target_cpp).split("_")[0]
-    blobs, xl_names = _compile_translation_entries(category, source)
-
-    with methods.generated_wrapper(target_cpp) as file:
-        for b in blobs:
-            file.write(b)
-        file.write(f'#include "{target_h}"\n\nconst EditorTranslationList _{category}_translations[] = {{\n')
-        for x in xl_names:
-            file.write(f'\t{{ "{x[0]}", {x[1]}, {x[2]}, _{category}_translation_{x[0]}_compressed }},\n')
-        file.write("\t{ nullptr, 0, 0, nullptr },\n};\n")
-
-    with methods.generated_wrapper(target_h) as file:
-        file.write(f"""
-#ifndef EDITOR_TRANSLATION_LIST
-#define EDITOR_TRANSLATION_LIST
-
-struct EditorTranslationList {{
-\tconst char* lang;
-\tint comp_size;
-\tint uncomp_size;
-\tconst unsigned char* data;
-}};
-
-#endif // EDITOR_TRANSLATION_LIST
-
-extern const EditorTranslationList _{category}_translations[];
-""")
-
-
-def generate_translations(idx=None):
-    if idx in (None, 0):
-        make_translations(
-            ["editor/translations/editor_translations.gen.h", "editor/translations/editor_translations.gen.cpp"],
-            EDITOR_TRANSLATION_SOURCES,
-        )
-    if idx in (None, 1):
-        make_translations(
-            ["editor/translations/property_translations.gen.h", "editor/translations/property_translations.gen.cpp"],
-            PROPERTY_TRANSLATION_SOURCES,
-        )
-
-
 def generate_all():
     generate_version_and_modules()
     make_splash_and_icons("main/splash.gen.h", "main/splash.png", "main/app_icon.png")
     make_icu_data(["thirdparty/icu4c/icudata.gen.h"], ["thirdparty/icu4c/icudt_godot.dat"])
-    generate_translations()
     generate_wayland_protocols(sowrap=True)
 
 
@@ -2668,10 +2461,6 @@ REQUIRED_GENERATED_FILES = [
     "scene/theme/default_theme_assets.gen.h",
     "main/splash.gen.h",
     "thirdparty/icu4c/icudata.gen.h",
-    "editor/translations/editor_translations.gen.h",
-    "editor/translations/editor_translations.gen.cpp",
-    "editor/translations/property_translations.gen.h",
-    "editor/translations/property_translations.gen.cpp",
 ]
 
 WAYLAND_GENERATED_FILES = [
@@ -2700,11 +2489,6 @@ if __name__ == "__main__":
         sys.exit(0)
     if "--version-only" in sys.argv:
         generate_version_and_modules()
-        sys.exit(0)
-    if "--translations-only" in sys.argv:
-        arg_idx = sys.argv.index("--translations-only")
-        which = int(sys.argv[arg_idx + 1]) if arg_idx + 1 < len(sys.argv) else None
-        generate_translations(which)
         sys.exit(0)
     generate_all()
 

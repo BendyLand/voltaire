@@ -55,103 +55,96 @@ typedef int (*PIConvClose)(gd_iconv_t);
 typedef const char* (*PIConvLocaleCharset)();
 #endif
 
-class OS_Unix
+namespace OS_Unix
 {
-public:
-	OS_Unix() = delete;
-	~OS_Unix() = delete;
-	OS_Unix(const OS_Unix&) = delete;
-	OS_Unix& operator=(const OS_Unix&) = delete;
 
 	using ProcessInfo = Pair<bool, int>;
 
-private:
-	static inline HashMap<ProcessID, ProcessInfo>* process_map = nullptr;
-	static inline Mutex process_map_mutex;
+	inline HashMap<ProcessID, ProcessInfo>* process_map = nullptr;
+	inline Mutex process_map_mutex;
 
 #if defined(__GLIBC__) || defined(WEB_ENABLED)
-	static inline bool _iconv_ok = true;
+	inline bool _iconv_ok = true;
 #else
-	static inline bool _iconv_ok = false;
-	static inline PIConvOpen gd_iconv_open = nullptr;
-	static inline PIConv gd_iconv = nullptr;
-	static inline PIConvClose gd_iconv_close = nullptr;
-	static inline PIConvLocaleCharset gd_locale_charset = nullptr;
+	inline bool _iconv_ok = false;
+	inline PIConvOpen gd_iconv_open = nullptr;
+	inline PIConv gd_iconv = nullptr;
+	inline PIConvClose gd_iconv_close = nullptr;
+	inline PIConvLocaleCharset gd_locale_charset = nullptr;
 
-	static void _load_iconv();
+	void _load_iconv();
 #endif
 
-	static int _wait_for_pid_completion(
+	int _wait_for_pid_completion(
 		const pid_t p_pid, int* r_status, int p_options, pid_t* r_pid = nullptr);
-	static bool _check_pid_is_running(const pid_t p_pid, int* r_status);
+	bool _check_pid_is_running(const pid_t p_pid, int* r_status);
 
-public:
 
-	static void initialize();
-	static void initialize_core();
-	static int unix_initialize_audio(int p_audio_driver);
-	static void finalize_core();
+	void initialize();
+	void initialize_core();
+	int unix_initialize_audio(int p_audio_driver);
+	void finalize_core();
 
-	static Vector<String> get_video_adapter_driver_info();
+	Vector<String> get_video_adapter_driver_info();
 
-	static String get_stdin_string(int64_t p_buffer_size = 1024);
-	static PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024);
-	static OS::StdHandleType get_stdin_type();
-	static OS::StdHandleType get_stdout_type();
-	static OS::StdHandleType get_stderr_type();
+	String get_stdin_string(int64_t p_buffer_size = 1024);
+	PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024);
+	OS::StdHandleType get_stdin_type();
+	OS::StdHandleType get_stdout_type();
+	OS::StdHandleType get_stderr_type();
 
-	static Error get_entropy(uint8_t* r_buffer, int p_bytes);
+	Error get_entropy(uint8_t* r_buffer, int p_bytes);
 
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, OS::GDExtensionData* p_data = nullptr);
-	static Error close_dynamic_library(void* p_library_handle);
-	static Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
+	Error close_dynamic_library(void* p_library_handle);
+	Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
 		void*& p_symbol_handle, bool p_optional = false);
 
-	static Error set_cwd(const String& p_cwd);
-	static String get_cwd();
+	Error set_cwd(const String& p_cwd);
+	String get_cwd();
 
-	static String get_name();
-	static String get_distribution_name();
-	static String get_version();
+	String get_name();
+	String get_distribution_name();
+	String get_version();
 
-	static String get_temp_path();
+	String get_temp_path();
 
-	static OS::DateTime get_datetime(bool p_utc);
-	static OS::TimeZoneInfo get_time_zone_info();
+	OS::DateTime get_datetime(bool p_utc);
+	OS::TimeZoneInfo get_time_zone_info();
 
-	static double get_unix_time();
+	double get_unix_time();
 
-	static void delay_usec(uint32_t p_usec);
-	static uint64_t get_ticks_usec();
+	void delay_usec(uint32_t p_usec);
+	uint64_t get_ticks_usec();
 
-	static String multibyte_to_string(const String& p_encoding, const PackedByteArray& p_array);
-	static PackedByteArray string_to_multibyte(const String& p_encoding, const String& p_string);
+	String multibyte_to_string(const String& p_encoding, const PackedByteArray& p_array);
+	PackedByteArray string_to_multibyte(const String& p_encoding, const String& p_string);
 
-	static Error execute(const String& p_path, const List<String>& p_arguments,
+	Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Error create_process(const String& p_path, const List<String>& p_arguments,
+	Error create_process(const String& p_path, const List<String>& p_arguments,
 		ProcessID* r_child_id = nullptr, bool p_open_console = false);
-	static Error kill(const ProcessID& p_pid);
-	static int get_process_id();
-	static bool is_process_running(const ProcessID& p_pid);
-	static int get_process_exit_code(const ProcessID& p_pid);
+	Error kill(const ProcessID& p_pid);
+	int get_process_id();
+	bool is_process_running(const ProcessID& p_pid);
+	int get_process_exit_code(const ProcessID& p_pid);
 
-	static bool has_environment(const String& p_var);
-	static String get_environment(const String& p_var);
-	static void set_environment(const String& p_var, const String& p_value);
-	static void unset_environment(const String& p_var);
+	bool has_environment(const String& p_var);
+	String get_environment(const String& p_var);
+	void set_environment(const String& p_var, const String& p_value);
+	void unset_environment(const String& p_var);
 
-	static String get_locale();
+	String get_locale();
 
-	static void initialize_debugging();
+	void initialize_debugging();
 
-	static String get_executable_path();
-	static String get_user_data_dir(const String& p_user_dir);
+	String get_executable_path();
+	String get_user_data_dir(const String& p_user_dir);
 
-	static String expand_path(const String& p_path);
-};
+	String expand_path(const String& p_path);
+} // namespace OS_Unix
 
 #endif // UNIX_ENABLED
 
@@ -321,7 +314,8 @@ struct DirAccessUnix
 #import <AVFoundation/AVFoundation.h>
 #endif
 
-class AudioDriverCoreAudio : public AudioDriver {
+struct AudioDriverCoreAudio {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	AudioComponentInstance audio_unit = nullptr;
 	AudioComponentInstance input_unit = nullptr;
 
@@ -370,32 +364,32 @@ class AudioDriverCoreAudio : public AudioDriver {
 	void finish_input_device();
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "CoreAudio";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual int get_input_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	int get_input_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
 #ifdef MACOS_ENABLED
-	virtual PackedStringArray get_output_device_list() override;
-	virtual String get_output_device() override;
-	virtual void set_output_device(const String &p_name) override;
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String &p_name);
 
-	virtual PackedStringArray get_input_device_list() override;
-	virtual String get_input_device() override;
-	virtual void set_input_device(const String &p_name) override;
+	PackedStringArray get_input_device_list();
+	String get_input_device();
+	void set_input_device(const String &p_name);
 #endif
 
-	virtual Error input_start() override;
-	virtual Error input_stop() override;
+	Error input_start();
+	Error input_stop();
 
 	bool try_lock();
 	void stop();
@@ -493,7 +487,8 @@ class JoypadSDL;
 typedef struct _snd_pcm snd_pcm_t;
 typedef unsigned long snd_pcm_uframes_t;
 
-class AudioDriverALSA : public AudioDriver {
+struct AudioDriverALSA {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	Thread thread;
 	Mutex mutex;
 
@@ -522,25 +517,25 @@ class AudioDriverALSA : public AudioDriver {
 	SafeFlag exit_thread;
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "ALSA";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
-	virtual PackedStringArray get_output_device_list() override;
-	virtual String get_output_device() override;
-	virtual void set_output_device(const String &p_name) override;
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String &p_name);
 
-	AudioDriverALSA() {}
-	~AudioDriverALSA() {}
+	AudioDriverALSA();
+	~AudioDriverALSA() = default;
 };
 
 #endif // ALSA_ENABLED
@@ -1990,7 +1985,8 @@ int initialize_pulse(int verbose);
 #include <pulse/pulseaudio.h>
 #endif
 
-class AudioDriverPulseAudio : public AudioDriver {
+struct AudioDriverPulseAudio {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	Thread thread;
 	Mutex mutex;
 
@@ -2044,30 +2040,30 @@ class AudioDriverPulseAudio : public AudioDriver {
 	static void thread_func(void *p_udata);
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "PulseAudio";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
-	virtual float get_latency() override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
+	float get_latency();
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
-	virtual PackedStringArray get_output_device_list() override;
-	virtual String get_output_device() override;
-	virtual void set_output_device(const String &p_name) override;
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String &p_name);
 
-	virtual Error input_start() override;
-	virtual Error input_stop() override;
+	Error input_start();
+	Error input_stop();
 
-	virtual PackedStringArray get_input_device_list() override;
-	virtual String get_input_device() override;
-	virtual void set_input_device(const String &p_name) override;
+	PackedStringArray get_input_device_list();
+	String get_input_device();
+	void set_input_device(const String &p_name);
 
 	AudioDriverPulseAudio();
 	~AudioDriverPulseAudio() {}
@@ -2081,7 +2077,8 @@ public:
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
 
-class AudioDriverOpenSL : public AudioDriver {
+struct AudioDriverOpenSL {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	bool active = false;
 	Mutex mutex;
 
@@ -2131,21 +2128,21 @@ class AudioDriverOpenSL : public AudioDriver {
 	Error init_input_device();
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "Android";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
-	virtual Error input_start() override;
-	virtual Error input_stop() override;
+	Error input_start();
+	Error input_stop();
 
 	void set_pause(bool p_pause);
 
@@ -2251,7 +2248,8 @@ extern DWORD CrashHandlerException(EXCEPTION_POINTERS* ep);
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 
-class AudioDriverWASAPI : public AudioDriver {
+struct AudioDriverWASAPI {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	class AudioDeviceWASAPI {
 	public:
 		IAudioClient *audio_client = nullptr;
@@ -2302,30 +2300,30 @@ class AudioDriverWASAPI : public AudioDriver {
 	PackedStringArray audio_device_get_list(bool p_input);
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "WASAPI";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
-	virtual float get_latency() override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
+	float get_latency();
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
-	virtual PackedStringArray get_output_device_list() override;
-	virtual String get_output_device() override;
-	virtual void set_output_device(const String &p_name) override;
+	PackedStringArray get_output_device_list();
+	String get_output_device();
+	void set_output_device(const String &p_name);
 
-	virtual Error input_start() override;
-	virtual Error input_stop() override;
+	Error input_start();
+	Error input_stop();
 
-	virtual PackedStringArray get_input_device_list() override;
-	virtual String get_input_device() override;
-	virtual void set_input_device(const String &p_name) override;
+	PackedStringArray get_input_device_list();
+	String get_input_device();
+	void set_input_device(const String &p_name);
 
 	AudioDriverWASAPI();
 };
@@ -2358,7 +2356,8 @@ void close();
 #include <wrl/client.h>
 #include <xaudio2.h>
 
-class AudioDriverXAudio2 : public AudioDriver {
+struct AudioDriverXAudio2 {
+	VOLTAIRE_AUDIO_DRIVER_EMBED_BASE
 	enum {
 		AUDIO_BUFFERS = 2
 	};
@@ -2369,7 +2368,7 @@ class AudioDriverXAudio2 : public AudioDriver {
 		XAudio2DriverVoiceCallback() :
 				buffer_end_event(CreateEvent(nullptr, FALSE, FALSE, nullptr)) {}
 
-		virtual ~XAudio2DriverVoiceCallback() {
+		~XAudio2DriverVoiceCallback() {
 			CloseHandle(buffer_end_event);
 		}
 
@@ -2413,19 +2412,19 @@ class AudioDriverXAudio2 : public AudioDriver {
 	XAudio2DriverVoiceCallback voice_callback;
 
 public:
-	virtual const char *get_name() const override {
+	const char *get_name() const {
 		return "XAudio2";
 	}
 
-	virtual Error init() override;
-	virtual void start() override;
-	virtual int get_mix_rate() const override;
-	virtual SpeakerMode get_speaker_mode() const override;
-	virtual float get_latency() override;
+	Error init();
+	void start();
+	int get_mix_rate() const;
+	SpeakerMode get_speaker_mode() const;
+	float get_latency();
 
-	virtual void lock() override;
-	virtual void unlock() override;
-	virtual void finish() override;
+	void lock();
+	void unlock();
+	void finish();
 
 	AudioDriverXAudio2();
 	~AudioDriverXAudio2() {}

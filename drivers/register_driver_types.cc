@@ -3106,8 +3106,8 @@ Error AudioDriverPulseAudio::init_output_device()
 	samples_out.resize(pa_buffer_size);
 
 	// Reset audio input to keep synchronization.
-	input_position = 0;
-	input_size = 0;
+	base.input_position = 0;
+	base.input_size = 0;
 
 	return OK;
 }
@@ -3388,7 +3388,7 @@ void AudioDriverPulseAudio::thread_func(void* p_udata)
 			size_t bytes = pa_stream_readable_size(ad->pa_rec_str);
 			if (bytes > 0) {
 				const void* ptr = nullptr;
-				size_t maxbytes = ad->input_buffer.size() * sizeof(int16_t);
+				size_t maxbytes = ad->base.input_buffer.size() * sizeof(int16_t);
 
 				bytes = MIN(bytes, maxbytes);
 				ret = pa_stream_peek(ad->pa_rec_str, &ptr, &bytes);
@@ -3720,8 +3720,31 @@ void AudioDriverPulseAudio::set_input_device(const String& p_name)
 	unlock();
 }
 
+static const AudioDriverOps k_audio_driver_pulse_ops = {
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_name(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->init(); },
+	[](void* p_ud) { static_cast<AudioDriverPulseAudio*>(p_ud)->start(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_mix_rate(); },
+	nullptr,
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_speaker_mode(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_latency(); },
+	[](void* p_ud) { static_cast<AudioDriverPulseAudio*>(p_ud)->lock(); },
+	[](void* p_ud) { static_cast<AudioDriverPulseAudio*>(p_ud)->unlock(); },
+	[](void* p_ud) { static_cast<AudioDriverPulseAudio*>(p_ud)->finish(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_output_device_list(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_output_device(); },
+	[](void* p_ud, const String& p_name) { static_cast<AudioDriverPulseAudio*>(p_ud)->set_output_device(p_name); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->input_start(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->input_stop(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_input_device_list(); },
+	[](void* p_ud) { return static_cast<AudioDriverPulseAudio*>(p_ud)->get_input_device(); },
+	[](void* p_ud, const String& p_name) { static_cast<AudioDriverPulseAudio*>(p_ud)->set_input_device(p_name); },
+};
+
 AudioDriverPulseAudio::AudioDriverPulseAudio()
 {
+	base.ops = &k_audio_driver_pulse_ops;
+	base.userdata = this;
 	samples_in.clear();
 	samples_out.clear();
 }

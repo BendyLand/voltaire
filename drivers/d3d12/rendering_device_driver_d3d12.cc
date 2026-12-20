@@ -7885,7 +7885,11 @@ void OpenXRD3D12Extension::initialize()
 {
 	if (data == nullptr) {
 		data = memnew(Data);
-		D3D12Hooks::bind<OpenXRD3D12Extension>();
+		D3D12Hooks::bind(&OpenXRD3D12Extension::get_feature_level,
+			&OpenXRD3D12Extension::get_adapter_luid,
+			&OpenXRD3D12Extension::set_device,
+			&OpenXRD3D12Extension::set_command_queue,
+			&OpenXRD3D12Extension::cleanup_device);
 	}
 }
 

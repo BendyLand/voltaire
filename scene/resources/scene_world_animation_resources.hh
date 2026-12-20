@@ -360,15 +360,6 @@ protected:
 	static bool inform_variant_array(
 		int& r_min, int& r_max); // Returns true if max and min are swapped.
 
-#ifndef DISABLE_DEPRECATED
-	Vector3 _position_track_interpolate_bind_compat_86629(int p_track, double p_time) const;
-	Quaternion _rotation_track_interpolate_bind_compat_86629(int p_track, double p_time) const;
-	Vector3 _scale_track_interpolate_bind_compat_86629(int p_track, double p_time) const;
-	float _blend_shape_track_interpolate_bind_compat_86629(int p_track, double p_time) const;
-	int _track_find_key_bind_compat_92861(
-		int p_track, double p_time, FindMode p_find_mode = FIND_MODE_NEAREST) const;
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	int add_track(TrackType p_type, int p_at_pos = -1);
@@ -1764,11 +1755,8 @@ private:
 
 #ifndef DISABLE_DEPRECATED
 #ifndef NAVIGATION_2D_DISABLED
-	Ref<NavigationPolygon> _get_navigation_polygon_bind_compat_84660(int p_layer_id) const;
 #endif // NAVIGATION_2D_DISABLED
-	Ref<OccluderPolygon2D> _get_occluder_bind_compat_84660(int p_layer_id) const;
 
-	static void _bind_compatibility_methods();
 #endif
 
 public:

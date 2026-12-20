@@ -3828,14 +3828,6 @@ void Viewport::deselect_all() {}
 
 void Viewport::_item_menu_id_pressed(int p_id) {}
 
-#ifndef DISABLE_DEPRECATED
-
-void Viewport::_add_filter_bind_compat_111439(const String& p_filter, const String& p_description)
-{
-	add_filter(p_filter, p_description, "");
-}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // PopupTracker & Popup
@@ -4936,53 +4928,6 @@ void Viewport::_close_or_suspend() {}
 
 void Viewport::_activate_submenu(int, bool) {}
 
-#ifndef DISABLE_DEPRECATED
-
-void Viewport::_add_shortcut_bind_compat_36493(
-	const Ref<Shortcut>& p_shortcut, int p_id, bool p_global)
-{
-}
-
-void Viewport::_add_icon_shortcut_bind_compat_36493(
-	const Ref<Texture2D>& p_icon, const Ref<Shortcut>& p_shortcut, int p_id, bool p_global)
-{
-}
-
-void Viewport::_clear_bind_compat_79965() {}
-
-void Viewport::_set_system_menu_root_bind_compat_87452(const String& p_special)
-{
-	if (p_special == "_dock") {
-		set_system_menu(NativeMenu::DOCK_MENU_ID);
-	}
-	else if (p_special == "_apple") {
-		set_system_menu(NativeMenu::APPLICATION_MENU_ID);
-	}
-	else if (p_special == "_window") {
-		set_system_menu(NativeMenu::WINDOW_MENU_ID);
-	}
-	else if (p_special == "_help") {
-		set_system_menu(NativeMenu::HELP_MENU_ID);
-	}
-}
-
-String Viewport::_get_system_menu_root_bind_compat_87452() const
-{
-	switch (get_system_menu()) {
-	case NativeMenu::APPLICATION_MENU_ID:
-		return "_apple";
-	case NativeMenu::WINDOW_MENU_ID:
-		return "_window";
-	case NativeMenu::HELP_MENU_ID:
-		return "_help";
-	case NativeMenu::DOCK_MENU_ID:
-		return "_dock";
-	default:
-		return "";
-	}
-}
-
-#endif // DISABLE_DEPRECATED
 
 #include <thirdparty/misc/ok_color_shader.h>
 
@@ -7263,13 +7208,6 @@ void SplitContainer::remove_child_notify(Node* p_child) {}
 
 void SplitContainer::move_child_notify(Node* p_child) {}
 
-#ifndef DISABLE_DEPRECATED
-
-void SplitContainer::_clamp_split_offset_bind_compat_90411() { clamp_split_offset(0); }
-
-void SplitContainer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 
 // ---------------------------------------------------------------------------
 // TabBar

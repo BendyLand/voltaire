@@ -1704,11 +1704,6 @@ protected:
 	real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
 	real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
 
-#ifndef DISABLE_DEPRECATED
-	Vector<int64_t> _get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
-	Vector<Vector3> _get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	int64_t get_available_point_id() const;
@@ -1763,11 +1758,6 @@ protected:
 	real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id);
 	real_t _compute_cost(int64_t p_from_id, int64_t p_to_id);
 
-#ifndef DISABLE_DEPRECATED
-	Vector<int64_t> _get_id_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
-	Vector<Vector2> _get_point_path_bind_compat_88047(int64_t p_from_id, int64_t p_to_id);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	int64_t get_available_point_id() const;
@@ -1940,12 +1930,6 @@ protected:
 	real_t _estimate_cost(const Vector2i& p_from_id, const Vector2i& p_end_id);
 	real_t _compute_cost(const Vector2i& p_from_id, const Vector2i& p_to_id);
 
-#ifndef DISABLE_DEPRECATED
-	Vector<Vector2i> _get_id_path_bind_compat_88047(
-		const Vector2i& p_from, const Vector2i& p_to);
-	Vector<Vector2> _get_point_path_bind_compat_88047(const Vector2i& p_from, const Vector2i& p_to);
-	static void _bind_compatibility_methods();
-#endif
 
 public:
 	void set_region(const Rect2i& p_region);

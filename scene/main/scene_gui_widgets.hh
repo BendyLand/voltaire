@@ -1238,10 +1238,6 @@ protected:
 	virtual void remove_child_notify(Node* p_child) override;
 	virtual void move_child_notify(Node* p_child) override;
 
-#ifndef DISABLE_DEPRECATED
-	void _clamp_split_offset_bind_compat_90411();
-	static void _bind_compatibility_methods();
-#endif // DISABLE_DEPRECATED
 
 public:
 	void set_split_offset(int p_offset, int p_index = 0);

@@ -646,8 +646,8 @@ else
     target_configs = { "editor", "template_debug", "template_release" }
 end
 
--- Ensure required generated headers/sources (including wayland_protocols.gen.c and
--- *.gen.cpp translation units) exist before Make/Ninja validates source inputs.
+-- Ensure required generated headers/sources (including wayland_protocols.gen.c)
+-- exist before Make/Ninja validates source inputs.
 local function has_required_generated_headers()
     return os.isfile("core/version_generated.gen.h")
         and os.isfile("core/core_assets.gen.h")
@@ -655,8 +655,6 @@ local function has_required_generated_headers()
         and os.isfile("drivers/gles3/gles3_shaders.gen.h")
         and os.isfile("scene/theme/default_theme_assets.gen.h")
         and os.isfile("main/splash.gen.h")
-        and os.isfile("editor/translations/editor_translations.gen.cpp")
-        and os.isfile("editor/translations/property_translations.gen.cpp")
         and os.isfile("platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c")
 end
 
@@ -4200,15 +4198,6 @@ project "voltaire"
             filter {}
         end
     end
-
-    -- Editor-only sources & platform exporters
-    filter "configurations:editor"
-        files {
-            "editor/project_upgrade/renames_map_3_to_4.cc",
-            "editor/translations/editor_translations.gen.cpp",
-            "editor/translations/property_translations.gen.cpp",
-        }
-    filter {}
 
     -- -------------------------------------------------------------------------
     -- Platform-Specific Engine Sources, Link Flags & System Libraries

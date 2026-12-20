@@ -469,8 +469,6 @@ verify_generated_headers() {
 		"drivers/gles3/gles3_shaders.gen.h"
 		"scene/theme/default_theme_assets.gen.h"
 		"main/splash.gen.h"
-		"editor/translations/editor_translations.gen.cpp"
-		"editor/translations/property_translations.gen.cpp"
 		"platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c"
 	)
 	for f in "${required[@]}"; do

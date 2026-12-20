@@ -35,7 +35,6 @@ HEADER_TIERS: dict[str, int] = {
     "core/voltaire_c.h": 1,
     "core/version_generated.gen.h": 1,
     "core/core_assets.gen.h": 1,
-    "core/core_bind.compat.inc": 1,
     "core/math/bvh_cull.inc": 1,
     "core/math/bvh_debug.inc": 1,
     "core/math/bvh_integrity.inc": 1,
@@ -46,7 +45,6 @@ HEADER_TIERS: dict[str, int] = {
     "core/math/bvh_refit.inc": 1,
     "core/math/bvh_split.inc": 1,
     "core/math/bvh_structs.inc": 1,
-    "servers/physics_2d/physics_server_2d.compat.inc": 1,
     "scene/theme/default_theme_assets.gen.h": 1,
     "drivers/vulkan/godot_vulkan.h": 1,
     "drivers/sdl/SDL_build_config_private.h": 1,
@@ -60,11 +58,7 @@ HEADER_TIERS: dict[str, int] = {
     "platform/web/platform_config.h": 1,
     "platform/windows/platform_config.h": 1,
     "platform/windows/windows.h": 1,
-    "editor/import/atlas_import_failed.xpm": 1,
     "editor/import/unicode_ranges.inc": 1,
-    "editor/project_upgrade/renames_map_3_to_4.hh": 1,
-    "editor/translations/editor_translations.gen.h": 1,
-    "editor/translations/property_translations.gen.h": 1,
 
     # Tier 2: Core Scalar/Error Typedefs & Generated Wayland Protocol Bindings (includes only Tier 1)
     "core/typedefs.hh": 2,

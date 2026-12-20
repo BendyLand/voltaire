@@ -203,12 +203,6 @@ namespace XRServer
 	void set_render_world_origin(const Transform3D& p_world_origin);
 	void set_render_reference_frame(const Transform3D& p_reference_frame);
 
-#ifndef DISABLE_DEPRECATED
-	void _bind_compatibility_methods();
-	void _add_tracker_bind_compat_90645(const Ref<XRTracker>& p_tracker);
-	void _remove_tracker_bind_compat_90645(const Ref<XRTracker>& p_tracker);
-	Ref<XRTracker> _get_tracker_bind_compat_90645(const String& p_name);
-#endif
 
 	void initialize();
 	void finalize();

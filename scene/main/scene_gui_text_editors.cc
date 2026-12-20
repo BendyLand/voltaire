@@ -2486,14 +2486,6 @@ Control::CursorShape RichTextLabel::get_cursor_shape(const Vector2& p_pos) const
 	return Control::CURSOR_ARROW;
 }
 
-#ifndef DISABLE_DEPRECATED
-
-void RichTextLabel::_push_font_bind_compat_79053(const Ref<Font>& p_font, int p_size)
-{
-	push_font(p_font, p_size);
-}
-
-#endif // DISABLE_DEPRECATED
 
 
 // ---------------------------------------------------------------------------
@@ -8684,21 +8676,4 @@ void TextEdit::_code_line_col_changed()
 
 void TextEdit::_code_text_changed() {}
 
-#ifndef DISABLE_DEPRECATED
-
-void TextEdit::_set_selection_mode_bind_compat_86978(
-	SelectionMode p_mode, int p_line, int p_column, int p_caret)
-{
-	set_selection_mode(p_mode);
-}
-
-Point2i TextEdit::_get_line_column_at_pos_bind_compat_100913(
-	const Point2i& p_pos, bool p_allow_out_of_bounds) const
-{
-	return get_line_column_at_pos(p_pos, p_allow_out_of_bounds, true);
-}
-
-void TextEdit::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
 

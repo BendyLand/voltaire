@@ -517,7 +517,6 @@ inline TTSUtterance make_tts_utterance()
 	return TTSUtterance();
 }
 
-class DisplayServer;
 
 class DisplayServerDriver
 {
@@ -1089,336 +1088,323 @@ public:
 	virtual int get_display_rotation() const { return 0; }
 };
 
-class DisplayServer final
+namespace DisplayServer
 {
-	friend class DisplayServerDriver;
-public:
-	static inline RenderingContextDriver* (*create_default_rendering_context)() = nullptr;
-private:
+	inline RenderingContextDriver* (*create_default_rendering_context)() = nullptr;
 
 	enum
 	{
 		MAX_SERVERS = 64
 	};
 
-public:
 	typedef DisplayServerDriver* (*CreateFunction)(const String&, DisplayServerEnums::WindowMode,
 		DisplayServerEnums::VSyncMode, uint32_t, const Point2i*, const Size2i&, int p_screen,
 		DisplayServerEnums::Context, int64_t p_parent_window, Error& r_error);
 	typedef Vector<String> (*GetRenderingDriversFunction)();
 
-private:
-	static const char* server_create_names[MAX_SERVERS];
-	static CreateFunction server_create_functions[MAX_SERVERS];
-	static GetRenderingDriversFunction server_get_drivers_functions[MAX_SERVERS];
-	static int server_create_count;
+	extern const char* server_create_names[MAX_SERVERS];
+	extern CreateFunction server_create_functions[MAX_SERVERS];
+	extern GetRenderingDriversFunction server_get_drivers_functions[MAX_SERVERS];
+	extern int server_create_count;
 
-	static bool window_early_clear_override_enabled;
-	static Color window_early_clear_override_color;
+	extern bool window_early_clear_override_enabled;
+	extern Color window_early_clear_override_color;
 
-	static void _bind_driver(DisplayServerDriver* p_driver);
-	static void _unbind_driver(DisplayServerDriver* p_driver);
+	void _bind_driver(DisplayServerDriver* p_driver);
+	void _unbind_driver(DisplayServerDriver* p_driver);
 
-	static void _input_set_mouse_mode(InputClassEnums::MouseMode p_mode);
-	static InputClassEnums::MouseMode _input_get_mouse_mode();
-	static void _input_set_mouse_mode_override(InputClassEnums::MouseMode p_mode);
-	static InputClassEnums::MouseMode _input_get_mouse_mode_override();
-	static void _input_set_mouse_mode_override_enabled(bool p_enabled);
-	static bool _input_is_mouse_mode_override_enabled();
-	static void _input_warp(const Vector2& p_to_pos);
-	static InputClassEnums::CursorShape _input_get_current_cursor_shape();
-	static void _input_set_custom_mouse_cursor_func(
+	void _input_set_mouse_mode(InputClassEnums::MouseMode p_mode);
+	InputClassEnums::MouseMode _input_get_mouse_mode();
+	void _input_set_mouse_mode_override(InputClassEnums::MouseMode p_mode);
+	InputClassEnums::MouseMode _input_get_mouse_mode_override();
+	void _input_set_mouse_mode_override_enabled(bool p_enabled);
+	bool _input_is_mouse_mode_override_enabled();
+	void _input_warp(const Vector2& p_to_pos);
+	InputClassEnums::CursorShape _input_get_current_cursor_shape();
+	void _input_set_custom_mouse_cursor_func(
 		const Ref<Resource>& p_image, InputClassEnums::CursorShape p_shape, const Vector2& p_hotspot);
 
-#ifndef DISABLE_DEPRECATED
-	static RID _accessibility_create_sub_text_edit_elements_bind_compat_113459(
-		const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height,
-		int p_insert_pos = -1);
-#endif
 
-public:
-	DisplayServer() = delete;
 
-	static constexpr float SCREEN_REFRESH_RATE_FALLBACK =
+	inline constexpr float SCREEN_REFRESH_RATE_FALLBACK =
 		DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK;
 
-	static inline DisplayServerDriver* driver = nullptr;
+	inline DisplayServerDriver* driver = nullptr;
 
-	static void register_create_function(
+	void register_create_function(
 		const char* p_name, CreateFunction p_function, GetRenderingDriversFunction p_get_drivers);
-	static int get_create_function_count();
-	static const char* get_create_function_name(int p_index);
-	static Vector<String> get_create_function_rendering_drivers(int p_index);
-	static DisplayServerDriver* create(int p_index, const String& p_rendering_driver,
+	int get_create_function_count();
+	const char* get_create_function_name(int p_index);
+	Vector<String> get_create_function_rendering_drivers(int p_index);
+	DisplayServerDriver* create(int p_index, const String& p_rendering_driver,
 		DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode,
 		uint32_t p_flags, const Vector2i* p_position, const Vector2i& p_resolution, int p_screen,
 		DisplayServerEnums::Context p_context, int64_t p_parent_window, Error& r_error);
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return driver != nullptr; }
-	_FORCE_INLINE_ static DisplayServerDriver* get_driver() { return driver; }
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return driver != nullptr; }
+	_FORCE_INLINE_ DisplayServerDriver* get_driver() { return driver; }
 	template <typename T> _FORCE_INLINE_ static T* driver_as()
 	{
 		return dynamic_cast<T*>(driver);
 	}
 
-	static Error init_rendering_device();
+	Error init_rendering_device();
 
-	static inline DisplayServerEnums::RenderingDeviceCreationStatus created_rendering_device =
+	inline DisplayServerEnums::RenderingDeviceCreationStatus created_rendering_device =
 		DisplayServerEnums::RenderingDeviceCreationStatus::UNKNOWN;
-	static bool can_create_rendering_device();
+	bool can_create_rendering_device();
 
-	static inline DisplayServerEnums::RenderingDeviceCreationStatus supported_rendering_device =
+	inline DisplayServerEnums::RenderingDeviceCreationStatus supported_rendering_device =
 		DisplayServerEnums::RenderingDeviceCreationStatus::UNKNOWN;
-	static bool is_rendering_device_supported();
+	bool is_rendering_device_supported();
 
-	static void set_early_window_clear_color_override(
+	void set_early_window_clear_color_override(
 		bool p_enabled, Color p_color = Color(0, 0, 0, 0));
 
-	static String get_name();
-	static void set_context(DisplayServerEnums::Context p_context);
-	static void set_native_icon(const String& p_filename);
-	static void set_icon(const Ref<Image>& p_icon);
-	static bool has_feature(DisplayServerEnums::Feature p_feature);
-	static void process_events();
-	static void force_process_and_drop_events();
-	static void release_rendering_thread();
-	static void swap_buffers();
-	static void beep();
-	static bool tts_is_speaking();
-	static bool tts_is_paused();
-	static PackedStringArray tts_get_voices_for_language(const String& p_language);
-	static void tts_speak(const String& p_text, const String& p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false);
-	static void tts_pause();
-	static void tts_resume();
-	static void tts_stop();
-	static void tts_post_utterance_event(DisplayServerEnums::TTSUtteranceEvent p_event, int64_t p_id, int p_pos = 0);
-	static bool is_dark_mode_supported();
-	static bool is_dark_mode();
-	static Color get_accent_color();
-	static Color get_base_color();
-	static void mouse_set_mode(DisplayServerEnums::MouseMode p_mode);
-	static DisplayServerEnums::MouseMode mouse_get_mode();
-	static void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode);
-	static DisplayServerEnums::MouseMode mouse_get_mode_override();
-	static void mouse_set_mode_override_enabled(bool p_override_enabled);
-	static bool mouse_is_mode_override_enabled();
-	static void warp_mouse(const Point2i& p_position);
-	static Point2i mouse_get_position();
-	static uint32_t mouse_get_button_state();
-	static void cursor_set_shape(DisplayServerEnums::CursorShape p_shape);
-	static DisplayServerEnums::CursorShape cursor_get_shape();
-	static void cursor_set_custom_image(const Ref<Resource>& p_cursor, DisplayServerEnums::CursorShape p_shape = DisplayServerEnums::CURSOR_ARROW, const Vector2& p_hotspot = Vector2());
-	static Point2i ime_get_selection();
-	static String ime_get_text();
-	static void virtual_keyboard_show(const String& p_existing_text, const Rect2& p_screen_rect = Rect2(), DisplayServerEnums::VirtualKeyboardType p_type = DisplayServerEnums::KEYBOARD_TYPE_DEFAULT, int p_max_length = -1, int p_cursor_start = -1, int p_cursor_end = -1);
-	static void virtual_keyboard_hide();
-	static int virtual_keyboard_get_height();
-	static bool has_hardware_keyboard();
-	static int keyboard_get_layout_count();
-	static int keyboard_get_current_layout();
-	static void keyboard_set_current_layout(int p_index);
-	static String keyboard_get_layout_language(int p_index);
-	static String keyboard_get_layout_name(int p_index);
-	static Key keyboard_get_keycode_from_physical(Key p_keycode);
-	static Key keyboard_get_label_from_physical(Key p_keycode);
-	static int tablet_get_driver_count();
-	static String tablet_get_driver_name(int p_driver);
-	static String tablet_get_current_driver();
-	static void tablet_set_current_driver(const String& p_driver);
-	static void clipboard_set(const String& p_text);
-	static String clipboard_get();
-	static Ref<Image> clipboard_get_image();
-	static bool clipboard_has();
-	static bool clipboard_has_image();
-	static void clipboard_set_primary(const String& p_text);
-	static String clipboard_get_primary();
-	static Rect2i get_display_safe_area(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static int get_screen_count();
-	static int get_primary_screen();
-	static int get_keyboard_focus_screen();
-	static int get_screen_from_rect(const Rect2& p_rect);
-	static Point2i screen_get_position(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static Size2i screen_get_size(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static Rect2i screen_get_usable_rect(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static int screen_get_dpi(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static float screen_get_scale(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static float screen_get_max_scale();
-	static float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static Color screen_get_pixel(const Point2i& p_position);
-	static Ref<Image> screen_get_image(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static Ref<Image> screen_get_image_rect(const Rect2i& p_rect);
-	static bool is_touchscreen_available();
-	static void screen_set_orientation(DisplayServerEnums::ScreenOrientation p_orientation, int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static DisplayServerEnums::ScreenOrientation screen_get_orientation(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-	static void screen_set_keep_on(bool p_enable);
-	static bool screen_is_kept_on();
-	static Vector<DisplayServerEnums::WindowID> get_window_list();
-	static DisplayServerEnums::WindowID create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i& p_rect = Rect2i(), bool p_exclusive = false, DisplayServerEnums::WindowID p_transient_parent = DisplayServerEnums::INVALID_WINDOW_ID);
-	static void show_window(DisplayServerEnums::WindowID p_id);
-	static void delete_sub_window(DisplayServerEnums::WindowID p_id);
-	static DisplayServerEnums::WindowID window_get_active_popup();
-	static void window_set_popup_safe_rect(DisplayServerEnums::WindowID p_window, const Rect2i& p_rect);
-	static Rect2i window_get_popup_safe_rect(DisplayServerEnums::WindowID p_window);
-	static int64_t window_get_native_handle(DisplayServerEnums::HandleType p_handle_type, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static DisplayServerEnums::WindowID get_window_at_screen_position(const Point2i& p_position);
-	static void window_set_title(const String& p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Size2i window_get_title_size(const String& p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_mouse_passthrough(const Vector<Vector2>& p_region, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static int window_get_current_screen(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_current_screen(int p_screen, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Point2i window_get_position(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Point2i window_get_position_with_decorations(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_position(const Point2i& p_position, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_transient(DisplayServerEnums::WindowID p_window, DisplayServerEnums::WindowID p_parent);
-	static void window_set_exclusive(DisplayServerEnums::WindowID p_window, bool p_exclusive);
-	static void window_set_max_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Size2i window_get_max_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_min_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Size2i window_get_min_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Size2i window_get_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Size2i window_get_size_with_decorations(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_scale(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static DisplayServerEnums::WindowMode window_get_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static DisplayServerEnums::VSyncMode window_get_vsync_mode(DisplayServerEnums::WindowID p_window);
-	static bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_icon(const Ref<Image>& p_icon, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static float window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_is_maximize_allowed(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_flag(DisplayServerEnums::WindowFlags p_flag, bool p_enabled, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_get_flag(DisplayServerEnums::WindowFlags p_flag, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_request_attention(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_taskbar_progress_value(float p_value, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_taskbar_progress_state(DisplayServerEnums::ProgressState p_state, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_move_to_foreground(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static DisplayServerEnums::WindowID get_focused_window();
-	static void window_set_window_buttons_offset(const Vector2i& p_offset, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static Vector3i window_get_safe_title_margins(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_can_draw(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool can_any_window_draw();
-	static void window_set_ime_active(const bool p_active, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_ime_position(const Point2i& p_pos, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static bool window_maximize_on_title_dbl_click();
-	static bool window_minimize_on_title_dbl_click();
-	static void window_start_drag(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void window_set_color(const Color& p_color);
-	static void window_start_resize(DisplayServerEnums::WindowResizeEdge p_edge, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void gl_window_make_current(DisplayServerEnums::WindowID p_window_id);
-	static bool is_window_transparency_available();
-	static void enable_for_stealing_focus(ProcessID pid);
-	static Error embed_process(DisplayServerEnums::WindowID p_window, ProcessID p_pid, const Rect2i& p_rect, bool p_visible, bool p_grab_focus);
-	static Error request_close_embedded_process(ProcessID p_pid);
-	static Error remove_embedded_process(ProcessID p_pid);
-	static ProcessID get_focused_process_id();
-	static bool get_swap_cancel_ok();
-	static void show_emoji_and_symbol_picker();
-	static void status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D>& p_icon);
-	static void status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String& p_tooltip);
-	static void status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID& p_menu_rid);
-	static Rect2 status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id);
-	static void delete_status_indicator(DisplayServerEnums::IndicatorID p_id);
-	static bool is_in_pip_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void pip_mode_enter(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void pip_mode_set_aspect_ratio(int p_numerator, int p_denominator, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static void pip_mode_set_auto_enter_on_background(bool p_auto_enter_on_background, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
-	static int accessibility_should_increase_contrast();
-	static int accessibility_should_reduce_animation();
-	static int accessibility_should_reduce_transparency();
-	static int accessibility_screen_reader_active();
+	String get_name();
+	void set_context(DisplayServerEnums::Context p_context);
+	void set_native_icon(const String& p_filename);
+	void set_icon(const Ref<Image>& p_icon);
+	bool has_feature(DisplayServerEnums::Feature p_feature);
+	void process_events();
+	void force_process_and_drop_events();
+	void release_rendering_thread();
+	void swap_buffers();
+	void beep();
+	bool tts_is_speaking();
+	bool tts_is_paused();
+	PackedStringArray tts_get_voices_for_language(const String& p_language);
+	void tts_speak(const String& p_text, const String& p_voice, int p_volume = 50, float p_pitch = 1.f, float p_rate = 1.f, int64_t p_utterance_id = 0, bool p_interrupt = false);
+	void tts_pause();
+	void tts_resume();
+	void tts_stop();
+	void tts_post_utterance_event(DisplayServerEnums::TTSUtteranceEvent p_event, int64_t p_id, int p_pos = 0);
+	bool is_dark_mode_supported();
+	bool is_dark_mode();
+	Color get_accent_color();
+	Color get_base_color();
+	void mouse_set_mode(DisplayServerEnums::MouseMode p_mode);
+	DisplayServerEnums::MouseMode mouse_get_mode();
+	void mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode);
+	DisplayServerEnums::MouseMode mouse_get_mode_override();
+	void mouse_set_mode_override_enabled(bool p_override_enabled);
+	bool mouse_is_mode_override_enabled();
+	void warp_mouse(const Point2i& p_position);
+	Point2i mouse_get_position();
+	uint32_t mouse_get_button_state();
+	void cursor_set_shape(DisplayServerEnums::CursorShape p_shape);
+	DisplayServerEnums::CursorShape cursor_get_shape();
+	void cursor_set_custom_image(const Ref<Resource>& p_cursor, DisplayServerEnums::CursorShape p_shape = DisplayServerEnums::CURSOR_ARROW, const Vector2& p_hotspot = Vector2());
+	Point2i ime_get_selection();
+	String ime_get_text();
+	void virtual_keyboard_show(const String& p_existing_text, const Rect2& p_screen_rect = Rect2(), DisplayServerEnums::VirtualKeyboardType p_type = DisplayServerEnums::KEYBOARD_TYPE_DEFAULT, int p_max_length = -1, int p_cursor_start = -1, int p_cursor_end = -1);
+	void virtual_keyboard_hide();
+	int virtual_keyboard_get_height();
+	bool has_hardware_keyboard();
+	int keyboard_get_layout_count();
+	int keyboard_get_current_layout();
+	void keyboard_set_current_layout(int p_index);
+	String keyboard_get_layout_language(int p_index);
+	String keyboard_get_layout_name(int p_index);
+	Key keyboard_get_keycode_from_physical(Key p_keycode);
+	Key keyboard_get_label_from_physical(Key p_keycode);
+	int tablet_get_driver_count();
+	String tablet_get_driver_name(int p_driver);
+	String tablet_get_current_driver();
+	void tablet_set_current_driver(const String& p_driver);
+	void clipboard_set(const String& p_text);
+	String clipboard_get();
+	Ref<Image> clipboard_get_image();
+	bool clipboard_has();
+	bool clipboard_has_image();
+	void clipboard_set_primary(const String& p_text);
+	String clipboard_get_primary();
+	Rect2i get_display_safe_area(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	int get_screen_count();
+	int get_primary_screen();
+	int get_keyboard_focus_screen();
+	int get_screen_from_rect(const Rect2& p_rect);
+	Point2i screen_get_position(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	Size2i screen_get_size(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	Rect2i screen_get_usable_rect(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	int screen_get_dpi(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	float screen_get_scale(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	float screen_get_max_scale();
+	float screen_get_refresh_rate(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	Color screen_get_pixel(const Point2i& p_position);
+	Ref<Image> screen_get_image(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	Ref<Image> screen_get_image_rect(const Rect2i& p_rect);
+	bool is_touchscreen_available();
+	void screen_set_orientation(DisplayServerEnums::ScreenOrientation p_orientation, int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	DisplayServerEnums::ScreenOrientation screen_get_orientation(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
+	void screen_set_keep_on(bool p_enable);
+	bool screen_is_kept_on();
+	Vector<DisplayServerEnums::WindowID> get_window_list();
+	DisplayServerEnums::WindowID create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i& p_rect = Rect2i(), bool p_exclusive = false, DisplayServerEnums::WindowID p_transient_parent = DisplayServerEnums::INVALID_WINDOW_ID);
+	void show_window(DisplayServerEnums::WindowID p_id);
+	void delete_sub_window(DisplayServerEnums::WindowID p_id);
+	DisplayServerEnums::WindowID window_get_active_popup();
+	void window_set_popup_safe_rect(DisplayServerEnums::WindowID p_window, const Rect2i& p_rect);
+	Rect2i window_get_popup_safe_rect(DisplayServerEnums::WindowID p_window);
+	int64_t window_get_native_handle(DisplayServerEnums::HandleType p_handle_type, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	DisplayServerEnums::WindowID get_window_at_screen_position(const Point2i& p_position);
+	void window_set_title(const String& p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i window_get_title_size(const String& p_title, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_mouse_passthrough(const Vector<Vector2>& p_region, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	int window_get_current_screen(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_current_screen(int p_screen, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Point2i window_get_position(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Point2i window_get_position_with_decorations(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_position(const Point2i& p_position, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_transient(DisplayServerEnums::WindowID p_window, DisplayServerEnums::WindowID p_parent);
+	void window_set_exclusive(DisplayServerEnums::WindowID p_window, bool p_exclusive);
+	void window_set_max_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i window_get_max_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_min_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i window_get_min_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_size(const Size2i p_size, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i window_get_size(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i window_get_size_with_decorations(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_scale(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	DisplayServerEnums::WindowMode window_get_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	DisplayServerEnums::VSyncMode window_get_vsync_mode(DisplayServerEnums::WindowID p_window);
+	bool window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_icon(const Ref<Image>& p_icon, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	float window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_is_maximize_allowed(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_flag(DisplayServerEnums::WindowFlags p_flag, bool p_enabled, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_get_flag(DisplayServerEnums::WindowFlags p_flag, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_request_attention(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_taskbar_progress_value(float p_value, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_taskbar_progress_state(DisplayServerEnums::ProgressState p_state, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_move_to_foreground(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	DisplayServerEnums::WindowID get_focused_window();
+	void window_set_window_buttons_offset(const Vector2i& p_offset, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	Vector3i window_get_safe_title_margins(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_can_draw(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool can_any_window_draw();
+	void window_set_ime_active(const bool p_active, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_ime_position(const Point2i& p_pos, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	bool window_maximize_on_title_dbl_click();
+	bool window_minimize_on_title_dbl_click();
+	void window_start_drag(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void window_set_color(const Color& p_color);
+	void window_start_resize(DisplayServerEnums::WindowResizeEdge p_edge, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void gl_window_make_current(DisplayServerEnums::WindowID p_window_id);
+	bool is_window_transparency_available();
+	void enable_for_stealing_focus(ProcessID pid);
+	Error embed_process(DisplayServerEnums::WindowID p_window, ProcessID p_pid, const Rect2i& p_rect, bool p_visible, bool p_grab_focus);
+	Error request_close_embedded_process(ProcessID p_pid);
+	Error remove_embedded_process(ProcessID p_pid);
+	ProcessID get_focused_process_id();
+	bool get_swap_cancel_ok();
+	void show_emoji_and_symbol_picker();
+	void status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D>& p_icon);
+	void status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String& p_tooltip);
+	void status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID& p_menu_rid);
+	Rect2 status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id);
+	void delete_status_indicator(DisplayServerEnums::IndicatorID p_id);
+	bool is_in_pip_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void pip_mode_enter(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void pip_mode_set_aspect_ratio(int p_numerator, int p_denominator, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	void pip_mode_set_auto_enter_on_background(bool p_auto_enter_on_background, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID);
+	int accessibility_should_increase_contrast();
+	int accessibility_should_reduce_animation();
+	int accessibility_should_reduce_transparency();
+	int accessibility_screen_reader_active();
 
 #ifndef DISABLE_DEPRECATED
-	static RID accessibility_create_element(DisplayServerEnums::WindowID p_window_id, DisplayServerEnums::AccessibilityRole p_role);
-	static RID accessibility_create_sub_element(const RID& p_parent_rid, DisplayServerEnums::AccessibilityRole p_role, int p_insert_pos = -1);
-	static RID accessibility_create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false);
-	static bool accessibility_has_element(const RID& p_id);
-	static void accessibility_free_element(const RID& p_id);
-	static void accessibility_update_set_focus(const RID& p_id);
-	static RID accessibility_get_window_root(DisplayServerEnums::WindowID p_window_id);
-	static void accessibility_set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in);
-	static void accessibility_set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused);
-	static void accessibility_window_activation_completed(DisplayServerEnums::WindowID p_window_id);
-	static void accessibility_window_deactivation_completed(DisplayServerEnums::WindowID p_window_id);
-	static void accessibility_update_set_role(const RID& p_id, DisplayServerEnums::AccessibilityRole p_role);
-	static void accessibility_update_set_name(const RID& p_id, const String& p_name);
-	static void accessibility_update_set_extra_info(const RID& p_id, const String& p_name_extra_info);
-	static void accessibility_update_set_description(const RID& p_id, const String& p_description);
-	static void accessibility_update_set_value(const RID& p_id, const String& p_value);
-	static void accessibility_update_set_tooltip(const RID& p_id, const String& p_tooltip);
-	static void accessibility_update_set_bounds(const RID& p_id, const Rect2& p_rect);
-	static void accessibility_update_set_transform(const RID& p_id, const Transform2D& p_transform);
-	static void accessibility_update_add_child(const RID& p_id, const RID& p_child_id);
-	static void accessibility_update_add_related_controls(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_add_related_details(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_add_related_described_by(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_add_related_flow_to(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_add_related_labeled_by(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_add_related_radio_group(const RID& p_id, const RID& p_related_id);
-	static void accessibility_update_set_active_descendant(const RID& p_id, const RID& p_other_id);
-	static void accessibility_update_set_next_on_line(const RID& p_id, const RID& p_other_id);
-	static void accessibility_update_set_previous_on_line(const RID& p_id, const RID& p_other_id);
-	static void accessibility_update_set_member_of(const RID& p_id, const RID& p_group_id);
-	static void accessibility_update_set_in_page_link_target(const RID& p_id, const RID& p_other_id);
-	static void accessibility_update_set_error_message(const RID& p_id, const RID& p_other_id);
-	static void accessibility_update_set_live(const RID& p_id, DisplayServerEnums::AccessibilityLiveMode p_live);
-	static void accessibility_update_add_custom_action(const RID& p_id, int p_action_id, const String& p_action_description);
-	static void accessibility_update_set_table_row_count(const RID& p_id, int p_count);
-	static void accessibility_update_set_table_column_count(const RID& p_id, int p_count);
-	static void accessibility_update_set_table_row_index(const RID& p_id, int p_index);
-	static void accessibility_update_set_table_column_index(const RID& p_id, int p_index);
-	static void accessibility_update_set_table_cell_position(const RID& p_id, int p_row_index, int p_column_index);
-	static void accessibility_update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span);
-	static void accessibility_update_set_list_item_count(const RID& p_id, int p_size);
-	static void accessibility_update_set_list_item_index(const RID& p_id, int p_index);
-	static void accessibility_update_set_list_item_level(const RID& p_id, int p_level);
-	static void accessibility_update_set_list_item_selected(const RID& p_id, bool p_selected);
-	static void accessibility_update_set_list_item_expanded(const RID& p_id, bool p_expanded);
-	static void accessibility_update_set_popup_type(const RID& p_id, DisplayServerEnums::AccessibilityPopupType p_popup);
-	static void accessibility_update_set_checked(const RID& p_id, bool p_checekd);
-	static void accessibility_update_set_num_value(const RID& p_id, double p_position);
-	static void accessibility_update_set_num_range(const RID& p_id, double p_min, double p_max);
-	static void accessibility_update_set_num_step(const RID& p_id, double p_step);
-	static void accessibility_update_set_num_jump(const RID& p_id, double p_jump);
-	static void accessibility_update_set_scroll_x(const RID& p_id, double p_position);
-	static void accessibility_update_set_scroll_x_range(const RID& p_id, double p_min, double p_max);
-	static void accessibility_update_set_scroll_y(const RID& p_id, double p_position);
-	static void accessibility_update_set_scroll_y_range(const RID& p_id, double p_min, double p_max);
-	static void accessibility_update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline);
-	static void accessibility_update_set_text_align(const RID& p_id, HorizontalAlignment p_align);
-	static void accessibility_update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char);
-	static void accessibility_update_set_flag(const RID& p_id, DisplayServerEnums::AccessibilityFlags p_flag, bool p_value);
-	static void accessibility_update_set_classname(const RID& p_id, const String& p_classname);
-	static void accessibility_update_set_placeholder(const RID& p_id, const String& p_placeholder);
-	static void accessibility_update_set_language(const RID& p_id, const String& p_language);
-	static void accessibility_update_set_text_orientation(const RID& p_id, bool p_vertical);
-	static void accessibility_update_set_list_orientation(const RID& p_id, bool p_vertical);
-	static void accessibility_update_set_shortcut(const RID& p_id, const String& p_shortcut);
-	static void accessibility_update_set_url(const RID& p_id, const String& p_url);
-	static void accessibility_update_set_role_description(const RID& p_id, const String& p_description);
-	static void accessibility_update_set_state_description(const RID& p_id, const String& p_description);
-	static void accessibility_update_set_color_value(const RID& p_id, const Color& p_color);
-	static void accessibility_update_set_background_color(const RID& p_id, const Color& p_color);
-	static void accessibility_update_set_foreground_color(const RID& p_id, const Color& p_color);
+	RID accessibility_create_element(DisplayServerEnums::WindowID p_window_id, DisplayServerEnums::AccessibilityRole p_role);
+	RID accessibility_create_sub_element(const RID& p_parent_rid, DisplayServerEnums::AccessibilityRole p_role, int p_insert_pos = -1);
+	RID accessibility_create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false);
+	bool accessibility_has_element(const RID& p_id);
+	void accessibility_free_element(const RID& p_id);
+	void accessibility_update_set_focus(const RID& p_id);
+	RID accessibility_get_window_root(DisplayServerEnums::WindowID p_window_id);
+	void accessibility_set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in);
+	void accessibility_set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused);
+	void accessibility_window_activation_completed(DisplayServerEnums::WindowID p_window_id);
+	void accessibility_window_deactivation_completed(DisplayServerEnums::WindowID p_window_id);
+	void accessibility_update_set_role(const RID& p_id, DisplayServerEnums::AccessibilityRole p_role);
+	void accessibility_update_set_name(const RID& p_id, const String& p_name);
+	void accessibility_update_set_extra_info(const RID& p_id, const String& p_name_extra_info);
+	void accessibility_update_set_description(const RID& p_id, const String& p_description);
+	void accessibility_update_set_value(const RID& p_id, const String& p_value);
+	void accessibility_update_set_tooltip(const RID& p_id, const String& p_tooltip);
+	void accessibility_update_set_bounds(const RID& p_id, const Rect2& p_rect);
+	void accessibility_update_set_transform(const RID& p_id, const Transform2D& p_transform);
+	void accessibility_update_add_child(const RID& p_id, const RID& p_child_id);
+	void accessibility_update_add_related_controls(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_add_related_details(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_add_related_described_by(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_add_related_flow_to(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_add_related_labeled_by(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_add_related_radio_group(const RID& p_id, const RID& p_related_id);
+	void accessibility_update_set_active_descendant(const RID& p_id, const RID& p_other_id);
+	void accessibility_update_set_next_on_line(const RID& p_id, const RID& p_other_id);
+	void accessibility_update_set_previous_on_line(const RID& p_id, const RID& p_other_id);
+	void accessibility_update_set_member_of(const RID& p_id, const RID& p_group_id);
+	void accessibility_update_set_in_page_link_target(const RID& p_id, const RID& p_other_id);
+	void accessibility_update_set_error_message(const RID& p_id, const RID& p_other_id);
+	void accessibility_update_set_live(const RID& p_id, DisplayServerEnums::AccessibilityLiveMode p_live);
+	void accessibility_update_add_custom_action(const RID& p_id, int p_action_id, const String& p_action_description);
+	void accessibility_update_set_table_row_count(const RID& p_id, int p_count);
+	void accessibility_update_set_table_column_count(const RID& p_id, int p_count);
+	void accessibility_update_set_table_row_index(const RID& p_id, int p_index);
+	void accessibility_update_set_table_column_index(const RID& p_id, int p_index);
+	void accessibility_update_set_table_cell_position(const RID& p_id, int p_row_index, int p_column_index);
+	void accessibility_update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span);
+	void accessibility_update_set_list_item_count(const RID& p_id, int p_size);
+	void accessibility_update_set_list_item_index(const RID& p_id, int p_index);
+	void accessibility_update_set_list_item_level(const RID& p_id, int p_level);
+	void accessibility_update_set_list_item_selected(const RID& p_id, bool p_selected);
+	void accessibility_update_set_list_item_expanded(const RID& p_id, bool p_expanded);
+	void accessibility_update_set_popup_type(const RID& p_id, DisplayServerEnums::AccessibilityPopupType p_popup);
+	void accessibility_update_set_checked(const RID& p_id, bool p_checekd);
+	void accessibility_update_set_num_value(const RID& p_id, double p_position);
+	void accessibility_update_set_num_range(const RID& p_id, double p_min, double p_max);
+	void accessibility_update_set_num_step(const RID& p_id, double p_step);
+	void accessibility_update_set_num_jump(const RID& p_id, double p_jump);
+	void accessibility_update_set_scroll_x(const RID& p_id, double p_position);
+	void accessibility_update_set_scroll_x_range(const RID& p_id, double p_min, double p_max);
+	void accessibility_update_set_scroll_y(const RID& p_id, double p_position);
+	void accessibility_update_set_scroll_y_range(const RID& p_id, double p_min, double p_max);
+	void accessibility_update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline);
+	void accessibility_update_set_text_align(const RID& p_id, HorizontalAlignment p_align);
+	void accessibility_update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char);
+	void accessibility_update_set_flag(const RID& p_id, DisplayServerEnums::AccessibilityFlags p_flag, bool p_value);
+	void accessibility_update_set_classname(const RID& p_id, const String& p_classname);
+	void accessibility_update_set_placeholder(const RID& p_id, const String& p_placeholder);
+	void accessibility_update_set_language(const RID& p_id, const String& p_language);
+	void accessibility_update_set_text_orientation(const RID& p_id, bool p_vertical);
+	void accessibility_update_set_list_orientation(const RID& p_id, bool p_vertical);
+	void accessibility_update_set_shortcut(const RID& p_id, const String& p_shortcut);
+	void accessibility_update_set_url(const RID& p_id, const String& p_url);
+	void accessibility_update_set_role_description(const RID& p_id, const String& p_description);
+	void accessibility_update_set_state_description(const RID& p_id, const String& p_description);
+	void accessibility_update_set_color_value(const RID& p_id, const Color& p_color);
+	void accessibility_update_set_background_color(const RID& p_id, const Color& p_color);
+	void accessibility_update_set_foreground_color(const RID& p_id, const Color& p_color);
 #endif // DISABLE_DEPRECATED
-};
+} // namespace DisplayServer
 
 struct InputEvent;
 
 class DisplayServerHeadless : public DisplayServerDriver
 {
-private:
-	friend class DisplayServer;
+public:
 
 	static Vector<String> get_rendering_drivers_func()
 	{
@@ -1779,100 +1765,29 @@ enum SystemMenus
 };
 } // namespace NativeMenuEnums
 
-class NativeMenuDriver
+struct NativeMenuOps
 {
-public:
-	using Feature = NativeMenuEnums::Feature;
-	using SystemMenus = NativeMenuEnums::SystemMenus;
-
-	static constexpr Feature FEATURE_GLOBAL_MENU = NativeMenuEnums::FEATURE_GLOBAL_MENU;
-	static constexpr Feature FEATURE_POPUP_MENU = NativeMenuEnums::FEATURE_POPUP_MENU;
-	static constexpr Feature FEATURE_OPEN_CLOSE_CALLBACK =
-		NativeMenuEnums::FEATURE_OPEN_CLOSE_CALLBACK;
-	static constexpr Feature FEATURE_HOVER_CALLBACK = NativeMenuEnums::FEATURE_HOVER_CALLBACK;
-	static constexpr Feature FEATURE_KEY_CALLBACK = NativeMenuEnums::FEATURE_KEY_CALLBACK;
-
-	static constexpr SystemMenus INVALID_MENU_ID = NativeMenuEnums::INVALID_MENU_ID;
-	static constexpr SystemMenus MAIN_MENU_ID = NativeMenuEnums::MAIN_MENU_ID;
-	static constexpr SystemMenus APPLICATION_MENU_ID = NativeMenuEnums::APPLICATION_MENU_ID;
-	static constexpr SystemMenus WINDOW_MENU_ID = NativeMenuEnums::WINDOW_MENU_ID;
-	static constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
-	static constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
-
-	virtual bool has_feature(Feature p_feature) const;
-
-	virtual bool has_system_menu(SystemMenus p_menu_id) const;
-	virtual RID get_system_menu(SystemMenus p_menu_id) const;
-	virtual String get_system_menu_name(SystemMenus p_menu_id) const;
-
-	virtual String get_system_menu_text(SystemMenus p_menu_id) const;
-	virtual void set_system_menu_text(SystemMenus p_menu_id, const String& p_name);
-
-	virtual RID create_menu();
-	virtual bool has_menu(const RID& p_rid) const;
-	virtual void free_menu(const RID& p_rid);
-
-	virtual Size2 get_size(const RID& p_rid) const;
-	virtual void popup(const RID& p_rid, const Vector2i& p_position);
-
-	virtual void set_interface_direction(const RID& p_rid, bool p_is_rtl);
-
-	virtual void set_minimum_width(const RID& p_rid, float p_width);
-	virtual float get_minimum_width(const RID& p_rid) const;
-
-	virtual bool is_opened(const RID& p_rid) const;
-
-	virtual int add_separator(const RID& p_rid, int p_index = -1);
-
-	virtual int find_item_index_with_text(const RID& p_rid, const String& p_text) const;
-	virtual int find_item_index_with_submenu(const RID& p_rid, const RID& p_submenu_rid) const;
-
-	virtual bool is_item_checked(const RID& p_rid, int p_idx) const;
-	virtual bool is_item_indeterminate(const RID& p_rid, int p_idx) const;
-	virtual bool is_item_checkable(const RID& p_rid, int p_idx) const;
-	virtual bool is_item_radio_checkable(const RID& p_rid, int p_idx) const;
-	virtual String get_item_text(const RID& p_rid, int p_idx) const;
-	virtual RID get_item_submenu(const RID& p_rid, int p_idx) const;
-	virtual Key get_item_accelerator(const RID& p_rid, int p_idx) const;
-	virtual bool is_item_disabled(const RID& p_rid, int p_idx) const;
-	virtual bool is_item_hidden(const RID& p_rid, int p_idx) const;
-	virtual String get_item_tooltip(const RID& p_rid, int p_idx) const;
-	virtual int get_item_state(const RID& p_rid, int p_idx) const;
-	virtual int get_item_max_states(const RID& p_rid, int p_idx) const;
-	virtual Ref<Texture2D> get_item_icon(const RID& p_rid, int p_idx) const;
-	virtual int get_item_indentation_level(const RID& p_rid, int p_idx) const;
-
-	virtual void set_item_checked(const RID& p_rid, int p_idx, bool p_checked);
-	virtual void set_item_indeterminate(const RID& p_rid, int p_idx, bool p_indeterminate);
-	virtual void set_item_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	virtual void set_item_radio_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	virtual void set_item_text(const RID& p_rid, int p_idx, const String& p_text);
-	virtual void set_item_submenu(const RID& p_rid, int p_idx, const RID& p_submenu_rid);
-	virtual void set_item_accelerator(const RID& p_rid, int p_idx, Key p_keycode);
-	virtual void set_item_disabled(const RID& p_rid, int p_idx, bool p_disabled);
-	virtual void set_item_hidden(const RID& p_rid, int p_idx, bool p_hidden);
-	virtual void set_item_tooltip(const RID& p_rid, int p_idx, const String& p_tooltip);
-	virtual void set_item_state(const RID& p_rid, int p_idx, int p_state);
-	virtual void set_item_max_states(const RID& p_rid, int p_idx, int p_max_states);
-	virtual void set_item_icon(const RID& p_rid, int p_idx, const Ref<Texture2D>& p_icon);
-	virtual void set_item_indentation_level(const RID& p_rid, int p_idx, int p_level);
-	virtual int set_item_index(const RID& p_rid, int p_idx, int p_target_idx);
-
-	virtual int get_item_count(const RID& p_rid) const;
-	virtual bool is_system_menu(const RID& p_rid) const;
-
-	virtual void remove_item(const RID& p_rid, int p_idx);
-	virtual void clear(const RID& p_rid);
-
-	NativeMenuDriver();
-	virtual ~NativeMenuDriver();
+	void (*destroy)(void* p_userdata) = nullptr;
+	bool (*has_feature)(void* p_userdata, NativeMenuEnums::Feature p_feature) = nullptr;
+	bool (*has_system_menu)(void* p_userdata, NativeMenuEnums::SystemMenus p_menu_id) = nullptr;
+	RID (*get_system_menu)(void* p_userdata, NativeMenuEnums::SystemMenus p_menu_id) = nullptr;
+	RID (*create_menu)(void* p_userdata) = nullptr;
+	bool (*has_menu)(void* p_userdata, const RID& p_rid) = nullptr;
+	void (*free_menu)(void* p_userdata, const RID& p_rid) = nullptr;
+	void (*popup)(void* p_userdata, const RID& p_rid, const Vector2i& p_position) = nullptr;
+	void (*set_minimum_width)(void* p_userdata, const RID& p_rid, float p_width) = nullptr;
+	int (*find_item_index_with_submenu)(
+		void* p_userdata, const RID& p_rid, const RID& p_submenu_rid) = nullptr;
+	void (*set_item_accelerator)(
+		void* p_userdata, const RID& p_rid, int p_idx, Key p_keycode) = nullptr;
+	void (*set_item_disabled)(
+		void* p_userdata, const RID& p_rid, int p_idx, bool p_disabled) = nullptr;
+	void (*remove_item)(void* p_userdata, const RID& p_rid, int p_idx) = nullptr;
+	void (*clear)(void* p_userdata, const RID& p_rid) = nullptr;
 };
 
 namespace NativeMenu
 {
-	void _bind_driver(NativeMenuDriver* p_driver);
-	void _unbind_driver(NativeMenuDriver* p_driver);
-
 	using Feature = NativeMenuEnums::Feature;
 	using SystemMenus = NativeMenuEnums::SystemMenus;
 
@@ -1890,78 +1805,32 @@ namespace NativeMenu
 	inline constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
 	inline constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
 
-	inline NativeMenuDriver* driver = nullptr;
+	inline const NativeMenuOps* ops = nullptr;
+	inline void* userdata = nullptr;
+	inline bool initialized = false;
+
+	void bind_driver(const NativeMenuOps* p_ops, void* p_userdata);
+	void unbind_driver(void* p_userdata);
 
 	void initialize();
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return driver != nullptr; }
-	_FORCE_INLINE_ NativeMenuDriver* get_driver() { return driver; }
-	template <typename T> _FORCE_INLINE_ T* driver_as()
-	{
-		return dynamic_cast<T*>(driver);
-	}
+	_FORCE_INLINE_ bool is_initialized() { return initialized || ops != nullptr; }
+	_FORCE_INLINE_ void* get_driver_data() { return userdata; }
 
 	bool has_feature(Feature p_feature);
-
 	bool has_system_menu(SystemMenus p_menu_id);
 	RID get_system_menu(SystemMenus p_menu_id);
-	String get_system_menu_name(SystemMenus p_menu_id);
-
-	String get_system_menu_text(SystemMenus p_menu_id);
-	void set_system_menu_text(SystemMenus p_menu_id, const String& p_name);
 
 	RID create_menu();
 	bool has_menu(const RID& p_rid);
 	void free_menu(const RID& p_rid);
 
-	Size2 get_size(const RID& p_rid);
 	void popup(const RID& p_rid, const Vector2i& p_position);
-
-	void set_interface_direction(const RID& p_rid, bool p_is_rtl);
-
 	void set_minimum_width(const RID& p_rid, float p_width);
-	float get_minimum_width(const RID& p_rid);
 
-	bool is_opened(const RID& p_rid);
-
-	int add_separator(const RID& p_rid, int p_index = -1);
-
-	int find_item_index_with_text(const RID& p_rid, const String& p_text);
 	int find_item_index_with_submenu(const RID& p_rid, const RID& p_submenu_rid);
-
-	bool is_item_checked(const RID& p_rid, int p_idx);
-	bool is_item_indeterminate(const RID& p_rid, int p_idx);
-	bool is_item_checkable(const RID& p_rid, int p_idx);
-	bool is_item_radio_checkable(const RID& p_rid, int p_idx);
-	String get_item_text(const RID& p_rid, int p_idx);
-	RID get_item_submenu(const RID& p_rid, int p_idx);
-	Key get_item_accelerator(const RID& p_rid, int p_idx);
-	bool is_item_disabled(const RID& p_rid, int p_idx);
-	bool is_item_hidden(const RID& p_rid, int p_idx);
-	String get_item_tooltip(const RID& p_rid, int p_idx);
-	int get_item_state(const RID& p_rid, int p_idx);
-	int get_item_max_states(const RID& p_rid, int p_idx);
-	Ref<Texture2D> get_item_icon(const RID& p_rid, int p_idx);
-	int get_item_indentation_level(const RID& p_rid, int p_idx);
-
-	void set_item_checked(const RID& p_rid, int p_idx, bool p_checked);
-	void set_item_indeterminate(const RID& p_rid, int p_idx, bool p_indeterminate);
-	void set_item_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	void set_item_radio_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	void set_item_text(const RID& p_rid, int p_idx, const String& p_text);
-	void set_item_submenu(const RID& p_rid, int p_idx, const RID& p_submenu_rid);
 	void set_item_accelerator(const RID& p_rid, int p_idx, Key p_keycode);
 	void set_item_disabled(const RID& p_rid, int p_idx, bool p_disabled);
-	void set_item_hidden(const RID& p_rid, int p_idx, bool p_hidden);
-	void set_item_tooltip(const RID& p_rid, int p_idx, const String& p_tooltip);
-	void set_item_state(const RID& p_rid, int p_idx, int p_state);
-	void set_item_max_states(const RID& p_rid, int p_idx, int p_max_states);
-	void set_item_icon(const RID& p_rid, int p_idx, const Ref<Texture2D>& p_icon);
-	void set_item_indentation_level(const RID& p_rid, int p_idx, int p_level);
-	int set_item_index(const RID& p_rid, int p_idx, int p_target_idx);
-
-	int get_item_count(const RID& p_rid);
-	bool is_system_menu(const RID& p_rid);
 
 	void remove_item(const RID& p_rid, int p_idx);
 	void clear(const RID& p_rid);
@@ -2479,22 +2348,6 @@ struct TextServer
 	void _diacritics_map_add(const String& p_from, char32_t p_to);
 	void _init_diacritics_map();
 
-#ifndef DISABLE_DEPRECATED
-	void _font_draw_glyph_bind_compat_104872(const RID& p_font, const RID& p_canvas, int64_t p_size,
-		const Vector2& p_pos, int64_t p_index, const Color& p_color = Color(1, 1, 1)) const;
-	void _font_draw_glyph_outline_bind_compat_104872(const RID& p_font, const RID& p_canvas,
-		int64_t p_size, int64_t p_outline_size, const Vector2& p_pos, int64_t p_index,
-		const Color& p_color = Color(1, 1, 1)) const;
-	void _shaped_text_draw_bind_compat_104872(const RID& p_shaped, const RID& p_canvas,
-		const Vector2& p_pos, double p_clip_l = -1.0, double p_clip_r = -1.0,
-		const Color& p_color = Color(1, 1, 1)) const;
-	void _shaped_text_draw_outline_bind_compat_104872(const RID& p_shaped, const RID& p_canvas,
-		const Vector2& p_pos, double p_clip_l = -1.0, double p_clip_r = -1.0,
-		int64_t p_outline_size = 1, const Color& p_color = Color(1, 1, 1)) const;
-	PackedInt32Array _shaped_text_get_word_breaks_bind_compat_90732(const RID& p_shaped,
-		uint32_t p_grapheme_flags = GRAPHEME_IS_SPACE | GRAPHEME_IS_PUNCTUATION) const;
-	static void _bind_compatibility_methods();
-#endif
 
 	static uint32_t get_overrun_flags_from_behavior(OverrunBehavior p_behavior);
 
