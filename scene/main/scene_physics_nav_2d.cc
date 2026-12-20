@@ -3194,31 +3194,31 @@ bool PhysicsBody2D::move_and_collide(const PS2DT::MotionParameters &p_parameters
 	bool colliding = PhysicsServer2D::body_test_motion(get_rid(), p_parameters, &r_result);
 
 	if (p_cancel_sliding) {
-		real_t motion_length = tuple_get<0>(p_parameters).length();
+		real_t motion_length = p_parameters.motion.length();
 		real_t precision = 0.001f;
 		if (colliding) {
-			precision += motion_length * (tuple_get<7>(r_result) - tuple_get<6>(r_result));
-			if (tuple_get<5>(r_result) > tuple_get<1>(p_parameters) + precision) {
+			precision += motion_length * (r_result.collision_unsafe_fraction - r_result.collision_safe_fraction);
+			if (r_result.collision_depth > p_parameters.margin + precision) {
 				p_cancel_sliding = false;
 			}
 		}
 		if (p_cancel_sliding) {
 			Vector2 motion_normal;
 			if (motion_length > CMP_EPSILON) {
-				motion_normal = tuple_get<0>(p_parameters) / motion_length;
+				motion_normal = p_parameters.motion / motion_length;
 			}
-			real_t projected_length = tuple_get<0>(r_result).dot(motion_normal);
-			Vector2 recovery = tuple_get<0>(r_result) - motion_normal * projected_length;
-			if (recovery.length() < tuple_get<1>(p_parameters) + precision) {
-				tuple_get<0>(r_result) = motion_normal * projected_length;
-				tuple_get<1>(r_result) = tuple_get<0>(p_parameters) - tuple_get<0>(r_result);
+			real_t projected_length = r_result.travel.dot(motion_normal);
+			Vector2 recovery = r_result.travel - motion_normal * projected_length;
+			if (recovery.length() < p_parameters.margin + precision) {
+				r_result.travel = motion_normal * projected_length;
+				r_result.remainder = p_parameters.motion - r_result.travel;
 			}
 		}
 	}
 
 	if (!p_test_only) {
 		Transform2D gt = get_global_transform();
-		gt.columns[2] += tuple_get<0>(r_result);
+		gt.columns[2] += r_result.travel;
 		set_global_transform(gt);
 	}
 	return colliding;
@@ -3229,10 +3229,7 @@ bool PhysicsBody2D::test_move(const Transform2D &p_from, const Vector2 &p_motion
 	ERR_FAIL_COND_V(!is_inside_tree(), false);
 	PS2DT::MotionResult temp_result;
 	PS2DT::MotionResult *r = r_result ? r_result : &temp_result;
-	PS2DT::MotionParameters parameters = PS2DT::make_motion_params();
-	tuple_get<0>(parameters) = p_motion;
-	tuple_get<1>(parameters) = p_margin;
-	tuple_get<4>(parameters) = p_recovery_as_collision;
+	PS2DT::MotionParameters parameters = PS2DT::make_motion_params(p_motion, p_margin, p_recovery_as_collision);
 	return PhysicsServer2D::body_test_motion(get_rid(), parameters, r);
 }
 
@@ -3453,30 +3450,28 @@ bool PhysicsBody2D::move_and_slide() {
 
 	Vector2 motion = cm_velocity * delta;
 	for (int slide = 0; slide < cm_max_slides && !motion.is_zero_approx(); slide++) {
-		PS2DT::MotionParameters params = PS2DT::make_motion_params();
-		tuple_get<0>(params) = motion;
-		tuple_get<1>(params) = cm_margin;
+		PS2DT::MotionParameters params = PS2DT::make_motion_params(motion, cm_margin);
 		PS2DT::MotionResult res;
 		if (!move_and_collide(params, res, false, false)) {
 			cm_last_motion = motion;
 			break;
 		}
 		cm_motion_results.push_back(res);
-		cm_last_motion = tuple_get<0>(res);
+		cm_last_motion = res.travel;
 		if (cm_motion_mode == MOTION_MODE_GROUNDED && !cm_up_direction.is_zero_approx()) {
-			real_t angle = Math::acos(CLAMP(tuple_get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
+			real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
 			if (angle <= cm_floor_max_angle + 0.01f) {
 				cm_on_floor = true;
-				cm_floor_normal = tuple_get<3>(res);
-			} else if (Math::acos(CLAMP(tuple_get<3>(res).dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
+				cm_floor_normal = res.collision_normal;
+			} else if (Math::acos(CLAMP(res.collision_normal.dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
 				cm_on_ceiling = true;
 			} else {
 				cm_on_wall = true;
-				cm_wall_normal = tuple_get<3>(res);
+				cm_wall_normal = res.collision_normal;
 			}
 		}
-		motion = tuple_get<1>(res).slide(tuple_get<3>(res));
-		cm_velocity = cm_velocity.slide(tuple_get<3>(res));
+		motion = res.remainder.slide(res.collision_normal);
+		cm_velocity = cm_velocity.slide(res.collision_normal);
 	}
 	cm_real_velocity = (get_global_transform().columns[2] - cm_previous_position) / delta;
 	return !cm_motion_results.is_empty();
@@ -3487,18 +3482,15 @@ void PhysicsBody2D::apply_floor_snap() {
 		return;
 	}
 	real_t len = MAX(cm_floor_snap_length, cm_margin);
-	PS2DT::MotionParameters params = PS2DT::make_motion_params();
-	tuple_get<0>(params) = -cm_up_direction * len;
-	tuple_get<1>(params) = cm_margin;
-	tuple_get<4>(params) = true;
+	PS2DT::MotionParameters params = PS2DT::make_motion_params(-cm_up_direction * len, cm_margin, true);
 	PS2DT::MotionResult res;
 	if (move_and_collide(params, res, true, false)) {
-		real_t angle = Math::acos(CLAMP(tuple_get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
+		real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
 		if (angle <= cm_floor_max_angle + 0.01f) {
 			cm_on_floor = true;
-			cm_floor_normal = tuple_get<3>(res);
+			cm_floor_normal = res.collision_normal;
 			Transform2D gt = get_global_transform();
-			gt.columns[2] += cm_up_direction * cm_up_direction.dot(tuple_get<0>(res));
+			gt.columns[2] += cm_up_direction * cm_up_direction.dot(res.travel);
 			set_global_transform(gt);
 		}
 	}
@@ -5001,25 +4993,25 @@ bool ShapeCast2D::is_colliding() const { return collided; }
 RID ShapeCast2D::get_collider_rid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), RID(), "No collider RID found.");
-	return tuple_get<2>(result[p_idx]);
+	return result[p_idx].rid;
 }
 
 int ShapeCast2D::get_collider_shape(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), -1, "No collider shape found.");
-	return tuple_get<3>(result[p_idx]);
+	return result[p_idx].shape;
 }
 
 Vector2 ShapeCast2D::get_collision_point(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision point found.");
-	return tuple_get<0>(result[p_idx]);
+	return result[p_idx].point;
 }
 
 Vector2 ShapeCast2D::get_collision_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision normal found.");
-	return tuple_get<1>(result[p_idx]);
+	return result[p_idx].normal;
 }
 
 real_t ShapeCast2D::get_closest_collision_safe_fraction() const { return collision_safe_fraction; }

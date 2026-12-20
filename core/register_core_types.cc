@@ -2481,8 +2481,8 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			InputEvent touch_event = InputEvent::make_screen_touch();
 			touch_event.pressed = dispatched_event.is_pressed();
 			touch_event.canceled = dispatched_event.is_canceled();
-			touch_event.touch.first.second = dispatched_event.mouse_button.position;
-			touch_event.touch.second = dispatched_event.mouse_button.double_click;
+			touch_event.touch.position = dispatched_event.mouse_button.position;
+			touch_event.touch.double_tap = dispatched_event.mouse_button.double_click;
 			touch_event.window_id = dispatched_event.window_id;
 			touch_event.device = InputEvent::DEVICE_ID_EMULATION;
 			_THREAD_SAFE_UNLOCK_
@@ -2503,14 +2503,14 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 		if (data->event_dispatch_function && data->emulate_touch_from_mouse && !p_is_emulated &&
 			(dispatched_event.mouse_motion.button_mask & (uint32_t)MouseButtonMask::LEFT) != 0) {
 			InputEvent drag_event = InputEvent::make_screen_drag();
-			drag_event.screen_drag.first.first.second = position;
-			drag_event.screen_drag.first.second.first = relative;
-			drag_event.screen_drag.first.second.second = screen_relative;
-			drag_event.screen_drag.second.second.first = dispatched_event.mouse_motion.tilt;
-			drag_event.screen_drag.second.second.second.second = dispatched_event.mouse_motion.pen_inverted;
-			drag_event.screen_drag.second.second.second.first = dispatched_event.mouse_motion.pressure;
-			drag_event.screen_drag.second.first.first = get_last_mouse_velocity();
-			drag_event.screen_drag.second.first.second = get_last_mouse_screen_velocity();
+			drag_event.screen_drag.position = position;
+			drag_event.screen_drag.relative = relative;
+			drag_event.screen_drag.screen_relative = screen_relative;
+			drag_event.screen_drag.tilt = dispatched_event.mouse_motion.tilt;
+			drag_event.screen_drag.pen_inverted = dispatched_event.mouse_motion.pen_inverted;
+			drag_event.screen_drag.pressure = dispatched_event.mouse_motion.pressure;
+			drag_event.screen_drag.velocity = get_last_mouse_velocity();
+			drag_event.screen_drag.screen_velocity = get_last_mouse_screen_velocity();
 			drag_event.device = InputEvent::DEVICE_ID_EMULATION;
 
 			_THREAD_SAFE_UNLOCK_
@@ -2521,14 +2521,14 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 	case InputEventType::SCREEN_TOUCH: {
 		if (dispatched_event.is_pressed()) {
-			if (!data->touch_velocity_track.has(dispatched_event.touch.first.first)) {
-				data->touch_velocity_track.insert(dispatched_event.touch.first.first, make_velocity_track());
+			if (!data->touch_velocity_track.has(dispatched_event.touch.index)) {
+				data->touch_velocity_track.insert(dispatched_event.touch.index, make_velocity_track());
 			}
-			VelocityTrack& track = data->touch_velocity_track[dispatched_event.touch.first.first];
+			VelocityTrack& track = data->touch_velocity_track[dispatched_event.touch.index];
 			velocity_track_reset(track);
 		}
 		else {
-			data->touch_velocity_track.erase(dispatched_event.touch.first.first);
+			data->touch_velocity_track.erase(dispatched_event.touch.index);
 		}
 
 		if (data->emulate_mouse_from_touch) {
@@ -2536,10 +2536,10 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			if (dispatched_event.is_pressed()) {
 				if (data->mouse_from_touch_index == -1) {
 					translate = true;
-					data->mouse_from_touch_index = dispatched_event.touch.first.first;
+					data->mouse_from_touch_index = dispatched_event.touch.index;
 				}
 			}
-			else if (dispatched_event.touch.first.first == data->mouse_from_touch_index) {
+			else if (dispatched_event.touch.index == data->mouse_from_touch_index) {
 				translate = true;
 				data->mouse_from_touch_index = -1;
 			}
@@ -2547,12 +2547,12 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			if (translate) {
 				InputEvent button_event = InputEvent::make_mouse_button();
 				button_event.device = InputEvent::DEVICE_ID_EMULATION;
-				button_event.mouse_button.position = dispatched_event.touch.first.second;
-				button_event.mouse_button.global_position = dispatched_event.touch.first.second;
+				button_event.mouse_button.position = dispatched_event.touch.position;
+				button_event.mouse_button.global_position = dispatched_event.touch.position;
 				button_event.pressed = dispatched_event.is_pressed();
 				button_event.canceled = dispatched_event.is_canceled();
 				button_event.mouse_button.button_index = MouseButton::LEFT;
-				button_event.mouse_button.double_click = dispatched_event.touch.second;
+				button_event.mouse_button.double_click = dispatched_event.touch.double_tap;
 				button_event.window_id = dispatched_event.window_id;
 
 				uint32_t ev_bm = data->mouse_button_mask;
@@ -2570,30 +2570,30 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 	} break;
 
 	case InputEventType::SCREEN_DRAG: {
-		if (!data->touch_velocity_track.has(dispatched_event.screen_drag.first.first.first)) {
-			data->touch_velocity_track.insert(dispatched_event.screen_drag.first.first.first, make_velocity_track());
+		if (!data->touch_velocity_track.has(dispatched_event.screen_drag.index)) {
+			data->touch_velocity_track.insert(dispatched_event.screen_drag.index, make_velocity_track());
 		}
-		VelocityTrack& track = data->touch_velocity_track[dispatched_event.screen_drag.first.first.first];
+		VelocityTrack& track = data->touch_velocity_track[dispatched_event.screen_drag.index];
 		velocity_track_update(track,
-			dispatched_event.screen_drag.first.second.first, dispatched_event.screen_drag.first.second.second);
-		dispatched_event.screen_drag.second.first.first = track.velocity;
-		dispatched_event.screen_drag.second.first.second = track.screen_velocity;
+			dispatched_event.screen_drag.relative, dispatched_event.screen_drag.screen_relative);
+		dispatched_event.screen_drag.velocity = track.velocity;
+		dispatched_event.screen_drag.screen_velocity = track.screen_velocity;
 
 		if (data->emulate_mouse_from_touch &&
-			dispatched_event.screen_drag.first.first.first == data->mouse_from_touch_index) {
+			dispatched_event.screen_drag.index == data->mouse_from_touch_index) {
 			InputEvent motion_event = InputEvent::make_mouse_motion();
 			motion_event.device = InputEvent::DEVICE_ID_EMULATION;
-			motion_event.mouse_motion.tilt = dispatched_event.screen_drag.second.second.first;
-			motion_event.mouse_motion.pen_inverted = dispatched_event.screen_drag.second.second.second.second;
-			motion_event.mouse_motion.pressure = dispatched_event.screen_drag.second.second.second.first;
-			motion_event.mouse_motion.position = dispatched_event.screen_drag.first.first.second;
-			motion_event.mouse_motion.global_position = dispatched_event.screen_drag.first.first.second;
-			motion_event.mouse_motion.relative = dispatched_event.screen_drag.first.second.first;
+			motion_event.mouse_motion.tilt = dispatched_event.screen_drag.tilt;
+			motion_event.mouse_motion.pen_inverted = dispatched_event.screen_drag.pen_inverted;
+			motion_event.mouse_motion.pressure = dispatched_event.screen_drag.pressure;
+			motion_event.mouse_motion.position = dispatched_event.screen_drag.position;
+			motion_event.mouse_motion.global_position = dispatched_event.screen_drag.position;
+			motion_event.mouse_motion.relative = dispatched_event.screen_drag.relative;
 			motion_event.mouse_motion.screen_relative =
-				dispatched_event.screen_drag.first.second.second;
-			motion_event.mouse_motion.velocity = dispatched_event.screen_drag.second.first.first;
+				dispatched_event.screen_drag.screen_relative;
+			motion_event.mouse_motion.velocity = dispatched_event.screen_drag.velocity;
 			motion_event.mouse_motion.screen_velocity =
-				dispatched_event.screen_drag.second.first.second;
+				dispatched_event.screen_drag.screen_velocity;
 			motion_event.mouse_motion.button_mask = data->mouse_button_mask;
 			motion_event.window_id = dispatched_event.window_id;
 
@@ -2603,7 +2603,7 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 	case InputEventType::JOY_BUTTON: {
 		JoyButton c =
-			_combine_device(dispatched_event.joy_button.first, dispatched_event.device);
+			_combine_device(dispatched_event.joy_button.button_index, dispatched_event.device);
 		if (dispatched_event.is_pressed()) {
 			data->joy_buttons_pressed.insert(c);
 		}
@@ -2613,8 +2613,8 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 	} break;
 
 	case InputEventType::JOY_MOTION: {
-		set_joy_axis(dispatched_event.device, dispatched_event.joy_motion.first,
-			dispatched_event.joy_motion.second);
+		set_joy_axis(dispatched_event.device, dispatched_event.joy_motion.axis,
+			dispatched_event.joy_motion.axis_value);
 	} break;
 
 	case InputEventType::MAGNIFY_GESTURE:
@@ -5442,7 +5442,7 @@ void encode_input_event_joypad_button(const InputEvent& p_event, Vector<uint8_t>
 	data++;
 
 	data += encode_uint64(p_event.device, data);
-	*data = (uint8_t)p_event.joy_button.first;
+	*data = (uint8_t)p_event.joy_button.button_index;
 	data++;
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
@@ -5460,7 +5460,7 @@ static void decode_input_event_joypad_button(const Vector<uint8_t>& p_data, Inpu
 	r_event.pressed = (bools & (1 << BoolShift::PRESSED)) != 0;
 	r_event.device = decode_uint64(data);
 	data += sizeof(uint64_t);
-	r_event.joy_button.first = (JoyButton)*data;
+	r_event.joy_button.button_index = (JoyButton)*data;
 	data++;
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
@@ -5475,9 +5475,9 @@ void encode_input_event_joypad_motion(const InputEvent& p_event, Vector<uint8_t>
 	data++;
 
 	data += encode_uint64(p_event.device, data);
-	*data = (uint8_t)p_event.joy_motion.first;
+	*data = (uint8_t)p_event.joy_motion.axis;
 	data++;
-	data += encode_float(p_event.joy_motion.second, data);
+	data += encode_float(p_event.joy_motion.axis_value, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5510,8 +5510,8 @@ void encode_input_event_gesture_pan(const InputEvent& p_event, Vector<uint8_t>& 
 
 	*data = encode_key_modifier_state(p_event);
 	data++;
-	data += encode_vector2(p_event.gesture.first.first, data);
-	data += encode_vector2(p_event.gesture.first.second, data);
+	data += encode_vector2(p_event.gesture.position, data);
+	data += encode_vector2(p_event.gesture.delta, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5527,8 +5527,8 @@ static void decode_input_event_gesture_pan(const Vector<uint8_t>& p_data, InputE
 	data++;
 	decode_key_modifier_state(bools, r_event);
 
-	data = decode_vector2(r_event.gesture.first.first, data);
-	data = decode_vector2(r_event.gesture.first.second, data);
+	data = decode_vector2(r_event.gesture.position, data);
+	data = decode_vector2(r_event.gesture.delta, data);
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
 }
@@ -5543,8 +5543,8 @@ void encode_input_event_gesture_magnify(const InputEvent& p_event, Vector<uint8_
 
 	*data = encode_key_modifier_state(p_event);
 	data++;
-	data += encode_vector2(p_event.gesture.first.first, data);
-	data += encode_float(p_event.gesture.second, data);
+	data += encode_vector2(p_event.gesture.position, data);
+	data += encode_float(p_event.gesture.factor, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5560,8 +5560,8 @@ static void decode_input_event_gesture_magnify(const Vector<uint8_t>& p_data, In
 	data++;
 	decode_key_modifier_state(bools, r_event);
 
-	data = decode_vector2(r_event.gesture.first.first, data);
-	r_event.gesture.second = decode_float(data);
+	data = decode_vector2(r_event.gesture.position, data);
+	r_event.gesture.factor = decode_float(data);
 	data += sizeof(float);
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
@@ -5752,7 +5752,7 @@ InputEvent InputEvent::make_joypad_button(JoyButton p_btn_index, int p_device)
 	ie.type = InputEventType::JOY_BUTTON;
 	ie.device = p_device;
 	ie.joy_button = JoypadButtonData{};
-	ie.joy_button.first = p_btn_index;
+	ie.joy_button.button_index = p_btn_index;
 	return ie;
 }
 
@@ -5787,7 +5787,7 @@ InputEvent InputEvent::make_magnify_gesture()
 {
 	InputEvent ie;
 	ie.type = InputEventType::MAGNIFY_GESTURE;
-	ie.gesture = {{Vector2(), Vector2()}, (real_t)1.0};
+	ie.gesture = GestureData{};
 	return ie;
 }
 
@@ -5795,7 +5795,7 @@ InputEvent InputEvent::make_pan_gesture()
 {
 	InputEvent ie;
 	ie.type = InputEventType::PAN_GESTURE;
-	ie.gesture = {{Vector2(), Vector2()}, (real_t)1.0};
+	ie.gesture = GestureData{};
 	return ie;
 }
 
@@ -5803,7 +5803,7 @@ InputEvent InputEvent::make_midi()
 {
 	InputEvent ie;
 	ie.type = InputEventType::MIDI;
-	ie.midi = MIDIData{{{0, MIDIMessage::NONE}, {0, 0}}, {{0, 0}, {0, 0}}};
+	ie.midi = MIDIData{};
 	return ie;
 }
 
@@ -5893,12 +5893,12 @@ void InputEvent::set_mouse_button_mask(uint32_t p_mask)
 void InputEvent::set_joy_axis(JoyAxis p_axis)
 {
 	ERR_FAIL_COND(p_axis < JoyAxis::INVALID || p_axis > JoyAxis::MAX);
-	joy_motion.first = p_axis;
+	joy_motion.axis = p_axis;
 }
 
 void InputEvent::set_joy_axis_value(float p_value)
 {
-	joy_motion.second = p_value;
+	joy_motion.axis_value = p_value;
 	pressed = Math::abs(p_value) >= InputMap::DEFAULT_TOGGLE_DEADZONE;
 }
 
@@ -6203,15 +6203,15 @@ bool InputEvent::action_match(const InputEvent& p_event, bool p_exact_match, flo
 	}
 
 	case InputEventType::JOY_MOTION: {
-		bool match = (joy_motion.first == p_event.joy_motion.first);
+		bool match = (joy_motion.axis == p_event.joy_motion.axis);
 		if (p_exact_match) {
-			match &= ((joy_motion.second < 0) == (p_event.joy_motion.second < 0));
+			match &= ((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0));
 		}
 		if (match) {
-			float jm_abs = Math::abs(p_event.joy_motion.second);
+			float jm_abs = Math::abs(p_event.joy_motion.axis_value);
 			bool same_direction =
-				(((joy_motion.second < 0) == (p_event.joy_motion.second < 0)) ||
-					p_event.joy_motion.second == 0);
+				(((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0)) ||
+					p_event.joy_motion.axis_value == 0);
 			bool pressed_state = same_direction && jm_abs >= p_deadzone;
 			if (r_pressed) {
 				*r_pressed = pressed_state;
@@ -6235,7 +6235,7 @@ bool InputEvent::action_match(const InputEvent& p_event, bool p_exact_match, flo
 	}
 
 	case InputEventType::JOY_BUTTON: {
-		bool match = (joy_button.first == p_event.joy_button.first);
+		bool match = (joy_button.button_index == p_event.joy_button.button_index);
 		if (match) {
 			bool jb_pressed = p_event.is_pressed();
 			if (r_pressed) {
@@ -6309,11 +6309,11 @@ bool InputEvent::is_match(const InputEvent& p_event, bool p_exact_match) const
 			   (!p_exact_match || get_modifiers_mask() == p_event.get_modifiers_mask());
 
 	case InputEventType::JOY_MOTION:
-		return (joy_motion.first == p_event.joy_motion.first) &&
-			   (!p_exact_match || ((joy_motion.second < 0) == (p_event.joy_motion.second < 0)));
+		return (joy_motion.axis == p_event.joy_motion.axis) &&
+			   (!p_exact_match || ((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0)));
 
 	case InputEventType::JOY_BUTTON:
-		return joy_button.first == p_event.joy_button.first;
+		return joy_button.button_index == p_event.joy_button.button_index;
 
 	default:
 		return false;
@@ -6333,16 +6333,16 @@ InputEvent InputEvent::xformed_by(const Transform2D& p_xform, const Vector2& p_l
 		ev.mouse_motion.velocity = p_xform.basis_xform(mouse_motion.velocity);
 		break;
 	case InputEventType::SCREEN_TOUCH:
-		ev.touch.first.second = p_xform.xform(touch.first.second + p_local_ofs);
+		ev.touch.position = p_xform.xform(touch.position + p_local_ofs);
 		break;
 	case InputEventType::SCREEN_DRAG:
-		ev.screen_drag.first.first.second = p_xform.xform(screen_drag.first.first.second + p_local_ofs);
-		ev.screen_drag.first.second.first = p_xform.basis_xform(screen_drag.first.second.first);
-		ev.screen_drag.second.first.first = p_xform.basis_xform(screen_drag.second.first.first);
+		ev.screen_drag.position = p_xform.xform(screen_drag.position + p_local_ofs);
+		ev.screen_drag.relative = p_xform.basis_xform(screen_drag.relative);
+		ev.screen_drag.velocity = p_xform.basis_xform(screen_drag.velocity);
 		break;
 	case InputEventType::MAGNIFY_GESTURE:
 	case InputEventType::PAN_GESTURE:
-		ev.gesture.first.first = p_xform.xform(gesture.first.first + p_local_ofs);
+		ev.gesture.position = p_xform.xform(gesture.position + p_local_ofs);
 		break;
 	default:
 		break;
@@ -6373,14 +6373,14 @@ bool InputEvent::accumulate(const InputEvent& p_event)
 	}
 
 	if (type == InputEventType::SCREEN_DRAG) {
-		if (screen_drag.first.first.first != p_event.screen_drag.first.first.first) {
+		if (screen_drag.index != p_event.screen_drag.index) {
 			return false;
 		}
-		screen_drag.first.first.second = p_event.screen_drag.first.first.second;
-		screen_drag.second.first.first = p_event.screen_drag.second.first.first;
-		screen_drag.second.first.second = p_event.screen_drag.second.first.second;
-		screen_drag.first.second.first += p_event.screen_drag.first.second.first;
-		screen_drag.first.second.second += p_event.screen_drag.first.second.second;
+		screen_drag.position = p_event.screen_drag.position;
+		screen_drag.velocity = p_event.screen_drag.velocity;
+		screen_drag.screen_velocity = p_event.screen_drag.screen_velocity;
+		screen_drag.relative += p_event.screen_drag.relative;
+		screen_drag.screen_relative += p_event.screen_drag.screen_relative;
 		return true;
 	}
 
@@ -6446,22 +6446,22 @@ String InputEvent::as_text() const
 			String(mouse_motion.position), String(mouse_motion.velocity));
 
 	case InputEventType::JOY_MOTION: {
-		String desc = joy_motion.first < JoyAxis::MAX
-						  ? TTRGET(_joy_axis_descriptions[(size_t)joy_motion.first])
+		String desc = joy_motion.axis < JoyAxis::MAX
+						  ? TTRGET(_joy_axis_descriptions[(size_t)joy_motion.axis])
 						  : RTR("Unknown Joypad Axis");
-		return vformat(RTR("Joypad Motion on Axis %d (%s) with Value %.2f"), joy_motion.first, desc,
-			joy_motion.second);
+		return vformat(RTR("Joypad Motion on Axis %d (%s) with Value %.2f"), joy_motion.axis, desc,
+			joy_motion.axis_value);
 	}
 
 	case InputEventType::JOY_BUTTON: {
-		String text = vformat(RTR("Joypad Button %d"), (int64_t)joy_button.first);
-		if (joy_button.first > JoyButton::INVALID &&
-			joy_button.first < JoyButton::SDL_MAX) {
+		String text = vformat(RTR("Joypad Button %d"), (int64_t)joy_button.button_index);
+		if (joy_button.button_index > JoyButton::INVALID &&
+			joy_button.button_index < JoyButton::SDL_MAX) {
 			text +=
-				vformat(" (%s)", TTRGET(_joy_button_descriptions[(size_t)joy_button.first]));
+				vformat(" (%s)", TTRGET(_joy_button_descriptions[(size_t)joy_button.button_index]));
 		}
-		if (joy_button.second != 0) {
-			text += ", " + RTR("Pressure:") + " " + String(joy_button.second);
+		if (joy_button.pressure != 0) {
+			text += ", " + RTR("Pressure:") + " " + String(joy_button.pressure);
 		}
 		return text;
 	}
@@ -6469,13 +6469,13 @@ String InputEvent::as_text() const
 	case InputEventType::SCREEN_TOUCH: {
 		String status = canceled ? RTR("canceled") : (pressed ? RTR("touched") : RTR("released"));
 		return vformat(RTR("Screen %s at (%s) with %s touch points"), status,
-			String(touch.first.second), itos(touch.first.first));
+			String(touch.position), itos(touch.index));
 	}
 
 	case InputEventType::SCREEN_DRAG:
 		return vformat(
 			RTR("Screen dragged with %s touch points at position (%s) with velocity of (%s)"),
-			itos(screen_drag.first.first.first), String(screen_drag.first.first.second), String(screen_drag.second.first.first));
+			itos(screen_drag.index), String(screen_drag.position), String(screen_drag.velocity));
 
 	case InputEventType::ACTION: {
 		const List<InputEvent>* events = InputMap::action_get_events(action_name);
@@ -6491,16 +6491,16 @@ String InputEvent::as_text() const
 	}
 
 	case InputEventType::MAGNIFY_GESTURE:
-		return vformat(RTR("Magnify Gesture at (%s) with factor %s"), String(gesture.first.first),
-			rtos(gesture.second));
+		return vformat(RTR("Magnify Gesture at (%s) with factor %s"), String(gesture.position),
+			rtos(gesture.factor));
 
 	case InputEventType::PAN_GESTURE:
-		return vformat(RTR("Pan Gesture at (%s) with delta (%s)"), String(gesture.first.first),
-			String(gesture.first.second));
+		return vformat(RTR("Pan Gesture at (%s) with delta (%s)"), String(gesture.position),
+			String(gesture.delta));
 
 	case InputEventType::MIDI:
-		return vformat(RTR("MIDI Input on Channel=%s Message=%s"), itos(midi.first.first.first),
-			itos((int64_t)midi.first.first.second));
+		return vformat(RTR("MIDI Input on Channel=%s Message=%s"), itos(midi.channel),
+			itos((int64_t)midi.message));
 
 	case InputEventType::SHORTCUT:
 		ERR_FAIL_NULL_V(shortcut, "None");
@@ -7847,30 +7847,30 @@ void MIDIDriver::send_event(
 
 	InputEvent event = InputEvent::make_midi();
 	event.device = p_device_index;
-	event.midi.first.first.first = Parser::channel(p_status);
-	event.midi.first.first.second = msg;
+	event.midi.channel = Parser::channel(p_status);
+	event.midi.message = msg;
 	switch (msg) {
 	case MIDIMessage::NOTE_OFF:
 	case MIDIMessage::NOTE_ON:
-		event.midi.first.second.first = p_data[0];
-		event.midi.first.second.second = p_data[1];
+		event.midi.pitch = p_data[0];
+		event.midi.velocity = p_data[1];
 		break;
 	case MIDIMessage::AFTERTOUCH:
-		event.midi.first.second.first = p_data[0];
-		event.midi.second.first.second = p_data[1];
+		event.midi.pitch = p_data[0];
+		event.midi.pressure = p_data[1];
 		break;
 	case MIDIMessage::CONTROL_CHANGE:
-		event.midi.second.second.first = p_data[0];
-		event.midi.second.second.second = p_data[1];
+		event.midi.controller_number = p_data[0];
+		event.midi.controller_value = p_data[1];
 		break;
 	case MIDIMessage::PROGRAM_CHANGE:
-		event.midi.second.first.first = p_data[0];
+		event.midi.instrument = p_data[0];
 		break;
 	case MIDIMessage::CHANNEL_PRESSURE:
-		event.midi.second.first.second = p_data[0];
+		event.midi.pressure = p_data[0];
 		break;
 	case MIDIMessage::PITCH_BEND:
-		event.midi.first.second.first = (p_data[1] << 7) | p_data[0];
+		event.midi.pitch = (p_data[1] << 7) | p_data[0];
 		break;
 	// QUARTER_FRAME, SONG_POSITION_POINTER, and SONG_SELECT not yet implemented.
 	default:

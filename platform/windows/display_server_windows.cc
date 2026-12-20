@@ -4437,10 +4437,10 @@ void DisplayServerWindows::_touch_event(DisplayServerEnums::WindowID p_window, b
 	}
 
 	InputEvent event = InputEvent::make_screen_touch();
-	event.touch.first.first = idx;
+	event.touch.index = idx;
 	event.window_id = p_window;
 	event.pressed = p_pressed;
-	event.touch.first.second = Vector2(p_x, p_y);
+	event.touch.position = Vector2(p_x, p_y);
 
 	Input::parse_input_event(event);
 }
@@ -4457,10 +4457,10 @@ void DisplayServerWindows::_drag_event(DisplayServerEnums::WindowID p_window, fl
 
 	InputEvent event = InputEvent::make_screen_drag();
 	event.window_id = p_window;
-	event.screen_drag.first.first.first = idx;
-	event.screen_drag.first.first.second = Vector2(p_x, p_y);
-	event.screen_drag.first.second.first = Vector2(p_x, p_y) - curr->get();
-	event.screen_drag.first.second.second = event.screen_drag.first.second.first;
+	event.screen_drag.index = idx;
+	event.screen_drag.position = Vector2(p_x, p_y);
+	event.screen_drag.relative = Vector2(p_x, p_y) - curr->get();
+	event.screen_drag.screen_relative = event.screen_drag.relative;
 
 	Input::parse_input_event(event);
 
@@ -4972,18 +4972,17 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						ERR_BREAK(key_event_pos >= KEY_EVENT_BUFFER_SIZE);
 
 						KeyEvent ke;
-						ke.first.second.second.first = false;
-						ke.first.second.second.second.second.second = (mods & (uint32_t)WinKeyModifierMask::ALT_GR) != 0;
-						ke.first.second.first = (mods & (uint32_t)WinKeyModifierMask::ALT) != 0;
-						ke.first.second.second.second.first = (mods & (uint32_t)WinKeyModifierMask::CTRL) != 0;
-						ke.first.second.second.second.second.first = (mods & (uint32_t)WinKeyModifierMask::META) != 0;
-						ke.second.first = WM_KEYUP;
-						ke.first.first = window_id;
-
-						ke.second.second.first = VK_SHIFT;
+						ke.window_id = window_id;
+						ke.shift = false;
+						ke.alt = (mods & (uint32_t)WinKeyModifierMask::ALT) != 0;
+						ke.control = (mods & (uint32_t)WinKeyModifierMask::CTRL) != 0;
+						ke.meta = (mods & (uint32_t)WinKeyModifierMask::META) != 0;
+						ke.alt_gr = (mods & (uint32_t)WinKeyModifierMask::ALT_GR) != 0;
+						ke.uMsg = WM_KEYUP;
+						ke.wParam = VK_SHIFT;
 						// data.keyboard.MakeCode -> 0x2A - left shift, 0x36 - right shift.
 						// Bit 30 -> key was previously down, bit 31 -> key is being released.
-						ke.second.second.second = raw->data.keyboard.MakeCode << 16 | 1 << 30 | 1 << 31;
+						ke.lParam = raw->data.keyboard.MakeCode << 16 | 1 << 30 | 1 << 31;
 						key_event_buffer[key_event_pos++] = ke;
 					}
 				}
@@ -6148,23 +6147,23 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			const uint32_t &mods = _get_mods();
 
 			KeyEvent ke;
-			ke.first.second.second.first = (mods & (uint32_t)WinKeyModifierMask::SHIFT) != 0;
-			ke.first.second.first = (mods & (uint32_t)WinKeyModifierMask::ALT) != 0;
-			ke.first.second.second.second.second.second = (mods & (uint32_t)WinKeyModifierMask::ALT_GR) != 0;
-			ke.first.second.second.second.first = (mods & (uint32_t)WinKeyModifierMask::CTRL) != 0;
-			ke.first.second.second.second.second.first = (mods & (uint32_t)WinKeyModifierMask::META) != 0;
-			ke.second.first = uMsg;
-			ke.first.first = window_id;
+			ke.window_id = window_id;
+			ke.shift = (mods & (uint32_t)WinKeyModifierMask::SHIFT) != 0;
+			ke.alt = (mods & (uint32_t)WinKeyModifierMask::ALT) != 0;
+			ke.control = (mods & (uint32_t)WinKeyModifierMask::CTRL) != 0;
+			ke.meta = (mods & (uint32_t)WinKeyModifierMask::META) != 0;
+			ke.alt_gr = (mods & (uint32_t)WinKeyModifierMask::ALT_GR) != 0;
+			ke.uMsg = uMsg;
 
-			if (ke.second.first == WM_SYSKEYDOWN) {
-				ke.second.first = WM_KEYDOWN;
+			if (ke.uMsg == WM_SYSKEYDOWN) {
+				ke.uMsg = WM_KEYDOWN;
 			}
-			if (ke.second.first == WM_SYSKEYUP) {
-				ke.second.first = WM_KEYUP;
+			if (ke.uMsg == WM_SYSKEYUP) {
+				ke.uMsg = WM_KEYUP;
 			}
 
-			ke.second.second.first = wParam;
-			ke.second.second.second = lParam;
+			ke.wParam = wParam;
+			ke.lParam = lParam;
 			key_event_buffer[key_event_pos++] = ke;
 
 		} break;
@@ -6329,12 +6328,12 @@ void DisplayServerWindows::_process_activate_event(DisplayServerEnums::WindowID 
 void DisplayServerWindows::_process_key_events() {
 	for (int i = 0; i < key_event_pos; i++) {
 		KeyEvent &ke = key_event_buffer[i];
-		switch (ke.second.first) {
+		switch (ke.uMsg) {
 			case WM_CHAR: {
 				// Extended keys should only be processed as WM_KEYDOWN message.
-				if (!KeyMappingWindows::is_extended_key(ke.second.second.first) && ((i == 0 && ke.second.first == WM_CHAR) || (i > 0 && key_event_buffer[i - 1].second.first == WM_CHAR))) {
+				if (!KeyMappingWindows::is_extended_key(ke.wParam) && ((i == 0 && ke.uMsg == WM_CHAR) || (i > 0 && key_event_buffer[i - 1].uMsg == WM_CHAR))) {
 					static char32_t prev_wc = 0;
-					char32_t unicode = ke.second.second.first;
+					char32_t unicode = ke.wParam;
 					if ((unicode & 0xfffffc00) == 0xd800) {
 						if (prev_wc != 0) {
 							ERR_PRINT("invalid utf16 surrogate input");
@@ -6353,17 +6352,17 @@ void DisplayServerWindows::_process_key_events() {
 					}
 					InputEvent k = InputEvent::make_key();
 
-					UINT vk = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK);
+					UINT vk = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK);
 					bool is_oem = (vk >= 0xB8) && (vk <= 0xE6);
 					Key keycode = KeyMappingWindows::get_keysym(vk);
 					Key key_label = keycode;
-					Key physical_keycode = KeyMappingWindows::get_scansym((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
+					Key physical_keycode = KeyMappingWindows::get_scansym((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
 
 					static BYTE keyboard_state[256];
 					memset(keyboard_state, 0, 256);
 					wchar_t chars[256] = {};
-					UINT extended_code = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
-					if (!(ke.second.second.second & (1 << 24)) && ToUnicodeEx(extended_code, (ke.second.second.second >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
+					UINT extended_code = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
+					if (!(ke.lParam & (1 << 24)) && ToUnicodeEx(extended_code, (ke.lParam >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
 						String keysym = String::utf16((char16_t *)chars, 255);
 						if (!keysym.is_empty()) {
 							char32_t unicode_value = keysym[0];
@@ -6375,25 +6374,25 @@ void DisplayServerWindows::_process_key_events() {
 						}
 					}
 
-					k.window_id = ke.first.first;
+					k.window_id = ke.window_id;
 					if (keycode != Key::SHIFT) {
-						k.set_shift_pressed(ke.first.second.second.first);
+						k.set_shift_pressed(ke.shift);
 					}
 					if (keycode != Key::ALT) {
-						k.set_alt_pressed(ke.first.second.first);
+						k.set_alt_pressed(ke.alt);
 					}
 					if (keycode != Key::CTRL) {
-						k.set_ctrl_pressed(ke.first.second.second.second.first);
+						k.set_ctrl_pressed(ke.control);
 					}
 					if (keycode != Key::META) {
-						k.set_meta_pressed(ke.first.second.second.second.second.first);
+						k.set_meta_pressed(ke.meta);
 					}
 					k.pressed = true;
 					k.key.keycode = keycode;
 					k.key.physical_keycode = physical_keycode;
 					k.key.key_label = key_label;
 					k.key.unicode = fix_unicode(unicode);
-					if (k.key.unicode && ke.first.second.second.second.second.second && windows[ke.first.first].ime_active) {
+					if (k.key.unicode && ke.alt_gr && windows[ke.window_id].ime_active) {
 						k.set_alt_pressed(false);
 						k.set_ctrl_pressed(false);
 					}
@@ -6407,24 +6406,24 @@ void DisplayServerWindows::_process_key_events() {
 			case WM_KEYDOWN: {
 				InputEvent k = InputEvent::make_key();
 
-				k.window_id = ke.first.first;
-				k.pressed = (ke.second.first == WM_KEYDOWN);
+				k.window_id = ke.window_id;
+				k.pressed = (ke.uMsg == WM_KEYDOWN);
 
-				bool is_oem = (ke.second.second.first >= 0xB8) && (ke.second.second.first <= 0xE6);
-				Key keycode = KeyMappingWindows::get_keysym(ke.second.second.first);
-				if ((ke.second.second.second & (1 << 24)) && (ke.second.second.first == VK_RETURN)) {
+				bool is_oem = (ke.wParam >= 0xB8) && (ke.wParam <= 0xE6);
+				Key keycode = KeyMappingWindows::get_keysym(ke.wParam);
+				if ((ke.lParam & (1 << 24)) && (ke.wParam == VK_RETURN)) {
 					// Special case for Numpad Enter key.
 					keycode = Key::KP_ENTER;
 				}
 				Key key_label = keycode;
-				Key physical_keycode = KeyMappingWindows::get_scansym((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
-				KeyLocation location = KeyMappingWindows::get_location((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
+				Key physical_keycode = KeyMappingWindows::get_scansym((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
+				KeyLocation location = KeyMappingWindows::get_location((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
 
 				static BYTE keyboard_state[256];
 				memset(keyboard_state, 0, 256);
 				wchar_t chars[256] = {};
-				UINT extended_code = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
-				if (!(ke.second.second.second & (1 << 24)) && ToUnicodeEx(extended_code, (ke.second.second.second >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
+				UINT extended_code = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
+				if (!(ke.lParam & (1 << 24)) && ToUnicodeEx(extended_code, (ke.lParam >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
 					String keysym = String::utf16((char16_t *)chars, 255);
 					if (!keysym.is_empty()) {
 						char32_t unicode_value = keysym[0];
@@ -6437,24 +6436,24 @@ void DisplayServerWindows::_process_key_events() {
 				}
 
 				if (keycode != Key::SHIFT) {
-					k.set_shift_pressed(ke.first.second.second.first);
+					k.set_shift_pressed(ke.shift);
 				}
 				if (keycode != Key::ALT) {
-					k.set_alt_pressed(ke.first.second.first);
+					k.set_alt_pressed(ke.alt);
 				}
 				if (keycode != Key::CTRL) {
-					k.set_ctrl_pressed(ke.first.second.second.second.first);
+					k.set_ctrl_pressed(ke.control);
 				}
 				if (keycode != Key::META) {
-					k.set_meta_pressed(ke.first.second.second.second.second.first);
+					k.set_meta_pressed(ke.meta);
 				}
 				k.key.keycode = keycode;
 				k.key.physical_keycode = physical_keycode;
 				k.key.location = location;
 				k.key.key_label = key_label;
 
-				if (i + 1 < key_event_pos && key_event_buffer[i + 1].second.first == WM_CHAR) {
-					char32_t unicode = key_event_buffer[i + 1].second.second.first;
+				if (i + 1 < key_event_pos && key_event_buffer[i + 1].uMsg == WM_CHAR) {
+					char32_t unicode = key_event_buffer[i + 1].wParam;
 					static char32_t prev_wck = 0;
 					if ((unicode & 0xfffffc00) == 0xd800) {
 						if (prev_wck != 0) {
@@ -6474,12 +6473,12 @@ void DisplayServerWindows::_process_key_events() {
 					}
 					k.key.unicode = fix_unicode(unicode);
 				}
-				if (k.key.unicode && ke.first.second.second.second.second.second && windows[ke.first.first].ime_active) {
+				if (k.key.unicode && ke.alt_gr && windows[ke.window_id].ime_active) {
 					k.set_alt_pressed(false);
 					k.set_ctrl_pressed(false);
 				}
 
-				k.key.echo = (ke.second.first == WM_KEYDOWN && (ke.second.second.second & (1 << 30)));
+				k.key.echo = (ke.uMsg == WM_KEYDOWN && (ke.lParam & (1 << 30)));
 
 				Input::parse_input_event(k);
 

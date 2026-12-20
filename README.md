@@ -28,8 +28,20 @@ Games can target desktop platforms (**Linux / \*BSD**, **Windows**, **macOS**), 
 - **Built-in Script Editor & Searchable FileSystem Dock**: Embedded syntax highlighting for C/C++, Rust, Odin, Zig, Lua, and shaders with 2D text selection, system clipboard integration, block indent/unindent, 128-step Undo/Redo, and instant recursive file search.
 - **Per-Device Display & Layer Scaling**: Independently adjustable scale controls for global UI, toolbars, docks, script text, and 2D/3D game viewports (`Ctrl +/-`, `Ctrl+0`, or the toolbar **Scale** modal), persisted per device.
 
-### Consolidated Codebase Layout
-- **Flat, Auditable Source Tree**: Core engine subsystems (`core/`, `drivers/`, `platform/`, `scene/`, `servers/`) are organized into ~40 balanced translation units (each capped at `<= 15,000` lines) built via **Premake5** and **Ninja**—replacing thousands of fragmented files and Python/SCons build scripts.
+### Consolidated Codebase Layout & Execution Trace
+- **Strict Upward Layer Tiers**: Every subsystem sits in an explicit upward `#include` hierarchy with zero circular cross-layer dependencies:
+  1. `core/` — Memory, math, containers, strings, filesystem/OS abstractions, and the pure C99 ABI (`core/voltaire_c.h`) & C++17 SDK (`core/voltaire_game.hh`).
+  2. `servers/` & `drivers/` — Display, Rendering (`Renderer` over Vulkan/D3D12/Metal Forward+ and OpenGL 3.3/GLES3), Physics (Jolt 3D & 2D), Audio, Navigation, and Text servers.
+  3. `platform/` — Host OS windowing, input, threading, and native system integration (`linuxbsd`, `windows`, `macos`, `android`, `ios`, `visionos`, `web`).
+  4. `scene/` — Flat `Node` tree (`Node2D`, `Node3D`, `Control`, `Viewport`, `SceneTree`) using explicit `node_type_flags` bitmasks instead of deep inheritance hierarchies, plus scene `Resource` types.
+  5. `editor/` — Immediate-mode `EditorUI`, `ProjectManager`, and asset importers (`TOOLS_ENABLED`).
+  6. `main/` — Canonical `main()` entrypoint (`main/main.cc`), startup/frame orchestration (`main/main_loop.cc`), frame timing/metrics (`main/runtime_services.cc`), and the C ABI + Lua runtime host (`main/voltaire_scripting_c_api.cc`).
+- **Linear Runtime Lifecycle (`main/main.cc` -> `Main::execute`)**:
+  1. `OS::initialize_core()` — Bootstraps clocks, allocators, threads, and filesystem access.
+  2. `Main::setup()` & `Main::setup2()` — Registers platform drivers, parses CLI flags, loads `project.vltr`, opens the display window & GPU backend, and initializes servers and scene types.
+  3. `Main::start()` — Boots either the standalone game (`GameModule` shared library and/or `.vscn` + `LuaScripting`), `EditorUI`, or `ProjectManager` on `SceneTree::get_root()`.
+  4. `Main::run()` & `Main::iteration()` — Pumps `DisplayServer::process_events()`, steps fixed-dt physics (`step_physics_phase`), steps variable-dt frame logic (`step_process_phase`), renders (`step_editor_and_render_phase`), and updates audio & metrics.
+  5. `Main::cleanup()` — Tears down `SceneTree`, gameplay modules, servers, GPU/display drivers, and `OS` in reverse initialization order.
 
 ---
 

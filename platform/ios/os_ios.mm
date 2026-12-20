@@ -672,10 +672,6 @@ int apple_embedded_main(int argc, char **argv) {
 
 	OS_IOS::setup();
 	OS::initialize_core();
-	OS::initialize();
-
-	// We must override main when testing is enabled
-	TEST_MAIN_OVERRIDE
 
 	char *fargv[64];
 	argc = process_args(argc, argv, fargv);

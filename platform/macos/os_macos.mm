@@ -5841,7 +5841,7 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 #include <sys/resource.h>
 #endif
 
-__attribute__((visibility("default"))) int main(int argc, char **argv) {
+extern "C" int voltaire_macos_entry_main(int argc, char **argv) {
 #if defined(VULKAN_ENABLED)
 	setenv("MVK_CONFIG_FULL_IMAGE_VIEW_SWIZZLE", "1", 1); // MoltenVK - enable full component swizzling support.
 	setenv("MVK_CONFIG_SWAPCHAIN_MIN_MAG_FILTER_USE_NEAREST", "0", 1); // MoltenVK - use linear surface scaling. TODO: remove when full DPI scaling is implemented.

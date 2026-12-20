@@ -39,12 +39,21 @@
 // MainTimerSync & Performance Declarations
 // ---------------------------------------------------------------------------
 
-using MainFrameTime = Pair<Pair<double, int>, double>;
-static inline void main_frame_time_clamp_process_step(MainFrameTime& r_ft, double min_process_step, double max_process_step) {
-	if (r_ft.first.first < min_process_step) {
-		r_ft.first.first = min_process_step;
-	} else if (r_ft.first.first > max_process_step) {
-		r_ft.first.first = max_process_step;
+// Plain C struct describing one frame's process delta, fixed physics step count, and interpolation fraction.
+struct MainFrameTime
+{
+	double process_step = 0.0;
+	int physics_steps = 0;
+	double interpolation_fraction = 0.0;
+};
+
+static inline void main_frame_time_clamp_process_step(
+	MainFrameTime& r_ft, double min_process_step, double max_process_step)
+{
+	if (r_ft.process_step < min_process_step) {
+		r_ft.process_step = min_process_step;
+	} else if (r_ft.process_step > max_process_step) {
+		r_ft.process_step = max_process_step;
 	}
 }
 
@@ -94,9 +103,6 @@ void set_cpu_ticks_usec(uint64_t p_cpu_ticks_usec);
 void set_fixed_fps(int p_fixed_fps);
 MainFrameTime advance(double p_physics_step, int p_physics_ticks_per_second);
 } // namespace MainTimerSync
-
-#define PERF_WARN_OFFLINE_FUNCTION
-#define PERF_WARN_PROCESS_SYNC
 
 template <typename T> class TypedArray;
 

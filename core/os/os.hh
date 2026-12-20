@@ -1373,15 +1373,56 @@ struct InputEvent
 		bool pen_inverted = false;
 	};
 
-	using JoypadButtonData = Pair<JoyButton, float>;
-	using JoypadMotionData = Pair<JoyAxis, float>;
-	using TouchData = Pair<Pair<int, Vector2>, bool>;
+	struct JoypadButtonData
+	{
+		JoyButton button_index = JoyButton::INVALID;
+		float pressure = 0.0f;
+	};
 
-	using ScreenDragData = Pair<Pair<Pair<int, Vector2>, Pair<Vector2, Vector2>>, Pair<Pair<Vector2, Vector2>, Pair<Vector2, Pair<float, bool>>>>;
+	struct JoypadMotionData
+	{
+		JoyAxis axis = JoyAxis::INVALID;
+		float axis_value = 0.0f;
+	};
 
-	using GestureData = Pair<Pair<Vector2, Vector2>, real_t>;
+	struct TouchData
+	{
+		int index = 0;
+		Vector2 position;
+		bool double_tap = false;
+	};
 
-	using MIDIData = Pair<Pair<Pair<int, MIDIMessage>, Pair<int, int>>, Pair<Pair<int, int>, Pair<int, int>>>;
+	struct ScreenDragData
+	{
+		int index = 0;
+		Vector2 position;
+		Vector2 relative;
+		Vector2 screen_relative;
+		Vector2 velocity;
+		Vector2 screen_velocity;
+		Vector2 tilt;
+		float pressure = 0.0f;
+		bool pen_inverted = false;
+	};
+
+	struct GestureData
+	{
+		Vector2 position;
+		Vector2 delta;
+		real_t factor = 1.0f;
+	};
+
+	struct MIDIData
+	{
+		int channel = 0;
+		MIDIMessage message = MIDIMessage::NONE;
+		int pitch = 0;
+		int velocity = 0;
+		int instrument = 0;
+		int pressure = 0;
+		int controller_number = 0;
+		int controller_value = 0;
+	};
 
 
 

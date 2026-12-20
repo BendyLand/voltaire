@@ -4131,6 +4131,7 @@ project "voltaire"
         "main/runtime_services.cc",
         "main/voltaire_scripting_c_api.cc",
         "main/main_loop.cc",
+        "main/main.cc",
 
         -- Hardware & OS Drivers (Layer 3) + MbedTLS Godot platform glue
         "drivers/register_driver_types.cc",
@@ -4739,4 +4740,23 @@ if target_platform == "windows" and _OPTIONS["windows-subsystem"] == "gui" and l
         if not is_msvc and use_static_cpp then
             linkoptions { "-static" }
         end
+end
+
+-- =============================================================================
+-- 8. AUTO-REFRESH CLANGD COMPILATION DATABASE ON NINJA GENERATION
+-- =============================================================================
+
+if _ACTION == "ninja" and build_location == "build" and os.host() ~= "windows" and premake and premake.action then
+    local ninja_act = premake.action.get("ninja")
+    if ninja_act then
+        local prev_on_end = ninja_act.onEnd
+        ninja_act.onEnd = function()
+            if prev_on_end then
+                prev_on_end()
+            end
+            if os.isfile("scripts/generate_compdb.sh") then
+                os.execute("./scripts/generate_compdb.sh \"" .. build_location .. "\"")
+            end
+        end
+    end
 end

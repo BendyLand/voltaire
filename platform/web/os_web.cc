@@ -1832,10 +1832,6 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	godot_init_profiler();
 
 	OS::initialize_core();
-	OS::initialize();
-
-	// We must override main when testing is enabled
-	TEST_MAIN_OVERRIDE
 
 	Error err = Main::setup(argv[0], argc - 1, &argv[1]);
 
@@ -1878,9 +1874,7 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 }
 
 
-extern int godot_web_main(int argc, char *argv[]);
-
-int main(int argc, char *argv[]) {
+int OS_Web::entry_main(int argc, char *argv[]) {
 	return godot_web_main(argc, argv);
 }
 

@@ -111,15 +111,6 @@ public:
 		"--help",
 		"/?",
 		"--version",
-		"--dump-gdextension-interface",
-		"--dump-extension-api",
-		"--dump-gdextension-interface-json",
-		"--dump-extension-api-with-docs",
-		"--validate-extension-api",
-		"--convert-3to4",
-		"--validate-conversion-3to4",
-		"--doctool",
-		"--test",
 	};
 
 	void add_frame_delay(bool p_can_draw, bool p_wake_for_events);

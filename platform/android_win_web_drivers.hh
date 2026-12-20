@@ -1688,6 +1688,8 @@ namespace OS_Windows
 	inline void set_hinstance(HINSTANCE p_hInstance) { hInstance = p_hInstance; }
 
 	inline HINSTANCE get_hinstance() { return hInstance; }
+
+	int entry_main(HINSTANCE p_hInstance = nullptr);
 } // namespace OS_Windows
 
 #endif // _WIN32
@@ -1991,7 +1993,18 @@ class DisplayServerWindows : public DisplayServerDriver {
 		KEY_EVENT_BUFFER_SIZE = 512
 	};
 
-	using KeyEvent = Pair<Pair<DisplayServerEnums::WindowID, Pair<bool, Pair<bool, Pair<bool, Pair<bool, bool>>>>>, Pair<UINT, Pair<WPARAM, LPARAM>>>;
+	struct KeyEvent
+	{
+		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+		bool alt = false;
+		bool shift = false;
+		bool control = false;
+		bool meta = false;
+		bool alt_gr = false;
+		UINT uMsg = 0;
+		WPARAM wParam = 0;
+		LPARAM lParam = 0;
+	};
 
 	DisplayServerEnums::WindowID window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 
@@ -3087,6 +3100,7 @@ namespace OS_Web
 		const String& p_path, void*& p_library_handle, GDExtensionData* p_data = nullptr);
 
 	void resume_audio();
+	int entry_main(int argc, char* argv[]);
 } // namespace OS_Web
 
 

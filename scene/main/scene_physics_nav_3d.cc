@@ -342,12 +342,12 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 	bool colliding = PhysicsServer3D::body_test_motion(get_rid(), p_parameters, &r_result);
 
 	if (p_cancel_sliding) {
-		real_t motion_length = tuple_get<1>(p_parameters).length();
+		real_t motion_length = p_parameters.motion.length();
 		real_t precision = 0.001f;
 
 		if (colliding) {
-			precision += motion_length * (tuple_get<4>(r_result) - tuple_get<3>(r_result));
-			if (tuple_get<5>(r_result)[0].first.second > tuple_get<2>(p_parameters) + precision) {
+			precision += motion_length * (r_result.collision_unsafe_fraction - r_result.collision_safe_fraction);
+			if (r_result.collisions[0].depth > p_parameters.margin + precision) {
 				p_cancel_sliding = false;
 			}
 		}
@@ -355,27 +355,27 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 		if (p_cancel_sliding) {
 			Vector3 motion_normal;
 			if (motion_length > CMP_EPSILON) {
-				motion_normal = tuple_get<1>(p_parameters) / motion_length;
+				motion_normal = p_parameters.motion / motion_length;
 			}
 
-			real_t projected_length = tuple_get<0>(r_result).dot(motion_normal);
-			Vector3 recovery = tuple_get<0>(r_result) - motion_normal * projected_length;
-			if (recovery.length() < tuple_get<2>(p_parameters) + precision) {
-				tuple_get<0>(r_result) = motion_normal * projected_length;
-				tuple_get<1>(r_result) = tuple_get<1>(p_parameters) - tuple_get<0>(r_result);
+			real_t projected_length = r_result.travel.dot(motion_normal);
+			Vector3 recovery = r_result.travel - motion_normal * projected_length;
+			if (recovery.length() < p_parameters.margin + precision) {
+				r_result.travel = motion_normal * projected_length;
+				r_result.remainder = p_parameters.motion - r_result.travel;
 			}
 		}
 	}
 
 	for (int i = 0; i < 3; i++) {
 		if (locked_axis & (1 << i)) {
-			tuple_get<0>(r_result)[i] = 0;
+			r_result.travel[i] = 0;
 		}
 	}
 
 	if (!p_test_only) {
-		Transform3D gt = tuple_get<0>(p_parameters);
-		gt.origin += tuple_get<0>(r_result);
+		Transform3D gt = p_parameters.from;
+		gt.origin += r_result.travel;
 		set_global_transform(gt);
 	}
 
@@ -389,8 +389,8 @@ bool PhysicsBody3D::test_move(const Transform3D &p_from, const Vector3 &p_motion
 	PS3DT::MotionResult *r = r_result ? r_result : &temp_result;
 
 	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(p_from, p_motion, p_margin);
-	tuple_get<6>(parameters) = p_recovery_as_collision;
-	tuple_get<3>(parameters) = p_max_collisions;
+	parameters.recovery_as_collision = p_recovery_as_collision;
+	parameters.max_collisions = p_max_collisions;
 
 	return PhysicsServer3D::body_test_motion(get_rid(), parameters, r);
 }
@@ -577,8 +577,8 @@ Vector3 PhysicsBody3D::get_constant_torque() const {
 void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state) {
 	r_state = 0;
 	if (cm_motion_mode == MOTION_MODE_GROUNDED && cm_up_direction != Vector3()) {
-		for (int i = tuple_get<6>(p_result) - 1; i >= 0; i--) {
-			const Vector3 &col_normal = tuple_get<5>(p_result)[i].first.first[1];
+		for (int i = p_result.collision_count - 1; i >= 0; i--) {
+			const Vector3 &col_normal = p_result.collisions[i].normal;
 			real_t floor_angle = Math::acos(col_normal.dot(cm_up_direction));
 			if (floor_angle <= cm_floor_max_angle + 0.01f) {
 				r_state |= CM_FLOOR_BIT;
@@ -598,10 +598,10 @@ void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result
 			}
 		}
 	} else {
-		if (tuple_get<6>(p_result) > 0) {
+		if (p_result.collision_count > 0) {
 			r_state |= CM_WALL_BIT;
 			if (p_apply_state & CM_WALL_BIT) {
-				cm_wall_normal = tuple_get<5>(p_result)[0].first.first[1];
+				cm_wall_normal = p_result.collisions[0].normal;
 			}
 		}
 	}
@@ -614,9 +614,9 @@ void PhysicsBody3D::apply_floor_snap() {
 
 	real_t length = MAX(cm_floor_snap_length, cm_margin);
 	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), -cm_up_direction * length, cm_margin);
-	tuple_get<3>(parameters) = 4;
-	tuple_get<6>(parameters) = true;
-	tuple_get<4>(parameters) = true;
+	parameters.max_collisions = 4;
+	parameters.recovery_as_collision = true;
+	parameters.collide_separation_ray = true;
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
@@ -625,13 +625,13 @@ void PhysicsBody3D::apply_floor_snap() {
 
 		if (result_state & CM_FLOOR_BIT) {
 			cm_flags |= CM_FLOOR_BIT;
-			if (tuple_get<0>(result).length() > cm_margin) {
-				tuple_get<0>(result) = cm_up_direction * cm_up_direction.dot(tuple_get<0>(result));
+			if (result.travel.length() > cm_margin) {
+				result.travel = cm_up_direction * cm_up_direction.dot(result.travel);
 			} else {
-				tuple_get<0>(result) = Vector3();
+				result.travel = Vector3();
 			}
-			tuple_get<0>(parameters).origin += tuple_get<0>(result);
-			set_global_transform(tuple_get<0>(parameters));
+			parameters.from.origin += result.travel;
+			set_global_transform(parameters.from);
 		}
 	}
 }
@@ -650,9 +650,9 @@ bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_fac
 
 	real_t length = MAX(cm_floor_snap_length, cm_margin);
 	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), -cm_up_direction * length, cm_margin);
-	tuple_get<3>(parameters) = 4;
-	tuple_get<6>(parameters) = true;
-	tuple_get<4>(parameters) = true;
+	parameters.max_collisions = 4;
+	parameters.recovery_as_collision = true;
+	parameters.collide_separation_ray = true;
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
@@ -680,12 +680,12 @@ bool PhysicsBody3D::move_and_slide() {
 	Vector3 motion = cm_velocity * delta;
 	for (int iteration = 0; iteration < cm_max_slides; ++iteration) {
 		PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), motion, cm_margin);
-		tuple_get<3>(parameters) = 6;
-		tuple_get<6>(parameters) = true;
+		parameters.max_collisions = 6;
+		parameters.recovery_as_collision = true;
 
 		PS3DT::MotionResult result;
 		bool collided = move_and_collide(parameters, result, false, false);
-		cm_last_motion = tuple_get<0>(result);
+		cm_last_motion = result.travel;
 
 		if (collided) {
 			cm_motion_results.push_back(result);
@@ -693,11 +693,11 @@ bool PhysicsBody3D::move_and_slide() {
 			_set_collision_direction(result, step_flags);
 			cm_flags |= step_flags;
 
-			if (tuple_get<1>(result).is_zero_approx()) {
+			if (result.remainder.is_zero_approx()) {
 				break;
 			}
-			const Vector3 &hit_normal = tuple_get<5>(result)[0].first.first[1];
-			motion = tuple_get<1>(result).slide(hit_normal);
+			const Vector3 &hit_normal = result.collisions[0].normal;
+			motion = result.remainder.slide(hit_normal);
 			cm_velocity = cm_velocity.slide(hit_normal);
 		} else {
 			break;
@@ -934,21 +934,21 @@ real_t PhysicsBody3D::_vehicle_ray_cast(int p_idx, PhysicsDirectBodyState3D *s) 
 
 	PhysicsDirectSpaceState3D *ss = s->get_space_state();
 	if (ss) {
-		PS3DT::RayParameters ray_params = make_physics_ray_params<Vector3>();
-		tuple_get<0>(ray_params) = source;
-		tuple_get<1>(ray_params) = source + rayvector;
-		tuple_get<2>(ray_params) = vr_exclude;
-		tuple_get<3>(ray_params) = collision_state.collision_mask;
+		PS3DT::RayParameters ray_params;
+		ray_params.from = source;
+		ray_params.to = source + rayvector;
+		ray_params.exclude = vr_exclude;
+		ray_params.collision_mask = collision_state.collision_mask;
 
-		PS3DT::RayResult rr = make_physics_ray_result<Vector3>();
+		PS3DT::RayResult rr;
 		if (ss->intersect_ray(ray_params, rr)) {
-			real_t param = source.distance_to(tuple_get<0>(rr)) / raylen;
-			wheel.rc_contactNormalWS = tuple_get<1>(rr);
+			real_t param = source.distance_to(rr.position) / raylen;
+			wheel.rc_contactNormalWS = rr.normal;
 			wheel.rc_isInContact = true;
 			wheel.rc_groundObject = nullptr;
 			real_t hit_dist = param * raylen;
 			wheel.rc_suspensionLength = CLAMP(hit_dist - wheel.m_wheelRadius, wheel.m_suspensionRestLength - wheel.m_maxSuspensionTravel, wheel.m_suspensionRestLength + wheel.m_maxSuspensionTravel);
-			wheel.rc_contactPointWS = tuple_get<0>(rr);
+			wheel.rc_contactPointWS = rr.position;
 			wheel._update(s);
 			return hit_dist;
 		}
@@ -2645,25 +2645,25 @@ bool ShapeCast3D::is_colliding() const { return collided; }
 RID ShapeCast3D::get_collider_rid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), RID(), "No collider RID found.");
-	return tuple_get<2>(result[p_idx]);
+	return result[p_idx].rid;
 }
 
 int ShapeCast3D::get_collider_shape(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), -1, "No collider shape found.");
-	return tuple_get<3>(result[p_idx]);
+	return result[p_idx].shape;
 }
 
 Vector3 ShapeCast3D::get_collision_point(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector3(), "No collision point found.");
-	return tuple_get<0>(result[p_idx]);
+	return result[p_idx].point;
 }
 
 Vector3 ShapeCast3D::get_collision_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector3(), "No collision normal found.");
-	return tuple_get<1>(result[p_idx]);
+	return result[p_idx].normal;
 }
 
 real_t ShapeCast3D::get_closest_collision_safe_fraction() const { return collision_safe_fraction; }
@@ -2697,15 +2697,15 @@ void ShapeCast3D::_update_shapecast_state()
 
 	Transform3D gt = get_global_transform();
 
-	PS3DT::ShapeParameters params = make_physics_shape_params<Vector3, Transform3D>();
-	tuple_get<0>(params) = shape_rid;
-	tuple_get<1>(params) = gt;
-	tuple_get<2>(params) = gt.basis.xform(target_position);
-	tuple_get<3>(params) = margin;
-	tuple_get<4>(params) = exclude;
-	tuple_get<5>(params) = collision_mask;
-	tuple_get<6>(params) = collide_with_bodies;
-	tuple_get<7>(params) = collide_with_areas;
+	PS3DT::ShapeParameters params;
+	params.shape_rid = shape_rid;
+	params.transform = gt;
+	params.motion = gt.basis.xform(target_position);
+	params.margin = margin;
+	params.exclude = exclude;
+	params.collision_mask = collision_mask;
+	params.collide_with_bodies = collide_with_bodies;
+	params.collide_with_areas = collide_with_areas;
 
 	collision_safe_fraction = 0.0;
 	collision_unsafe_fraction = 0.0;
@@ -2716,13 +2716,13 @@ void ShapeCast3D::_update_shapecast_state()
 			// Move shape transform to the point of impact,
 			// so we can collect contact info at that point.
 			gt.set_origin(
-				gt.get_origin() + tuple_get<2>(params) * (collision_unsafe_fraction + CMP_EPSILON));
-			tuple_get<1>(params) = gt;
+				gt.get_origin() + params.motion * (collision_unsafe_fraction + CMP_EPSILON));
+			params.transform = gt;
 		}
 	}
 	// Regardless of whether the shape is stuck or it's moved along
 	// the motion vector, we'll only consider static collisions from now on.
-	tuple_get<2>(params) = Vector3();
+	params.motion = Vector3();
 
 	bool intersected = true;
 	while (intersected && result.size() < max_results) {
@@ -2730,7 +2730,7 @@ void ShapeCast3D::_update_shapecast_state()
 		intersected = dss->rest_info(params, &info);
 		if (intersected) {
 			result.push_back(info);
-			tuple_get<4>(params).insert(tuple_get<2>(info));
+			params.exclude.insert(info.rid);
 		}
 	}
 	collided = !result.is_empty();

@@ -4739,8 +4739,8 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 	ev.set_window_id(window_id);
 	ds->get_key_modifier_state([event modifierFlags], ev);
 	ds->update_mouse_pos(wd, [event locationInWindow]);
-	ev.gesture.first.first = wd.mouse_pos;
-	ev.gesture.second = [event magnification] + 1.0;
+	ev.gesture.position = wd.mouse_pos;
+	ev.gesture.factor = [event magnification] + 1.0;
 
 	Input::parse_input_event(ev);
 }
@@ -4962,8 +4962,8 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 	InputEvent pg = InputEvent::make_pan_gesture();
 	pg.set_window_id(window_id);
 	ds->get_key_modifier_state([event modifierFlags], pg);
-	pg.gesture.first.first = wd.mouse_pos;
-	pg.gesture.first.second = Vector2(-dx, -dy);
+	pg.gesture.position = wd.mouse_pos;
+	pg.gesture.delta = Vector2(-dx, -dy);
 
 	Input::parse_input_event(pg);
 }

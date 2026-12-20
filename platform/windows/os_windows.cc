@@ -2401,20 +2401,7 @@ String OS_Windows::get_processor_name() {
 }
 
 void OS_Windows::run() {
-	if (!MainLoop::is_active()) {
-		return;
-	}
-
-	while (!OS::is_quit_requested()) {
-		if (DisplayServer::is_initialized()) {
-			DisplayServer::process_events(); // get rid of pending events
-		}
-		if (OS::is_quit_requested() || Main::iteration()) {
-			break;
-		}
-	}
-
-	MainLoop::finalize();
+	Main::run();
 }
 
 uint64_t OS_Windows::get_embedded_pck_offset() {
@@ -3454,49 +3441,21 @@ HINSTANCE godot_hinstance = nullptr;
 
 int widechar_main(int argc, wchar_t **argv) {
 	OS_Windows::set_hinstance(godot_hinstance ? godot_hinstance : GetModuleHandle(nullptr));
-	OS::initialize_core();
-	OS::initialize();
-
 	setlocale(LC_CTYPE, "");
 
 	char **argv_utf8 = new char *[argc];
-
 	for (int i = 0; i < argc; ++i) {
 		argv_utf8[i] = wc_to_utf8(argv[i]);
 	}
 
-	Error err = Main::setup(argv_utf8[0], argc - 1, &argv_utf8[1]);
-
-	if (err != OK) {
-		OS::finalize();
-		OS::finalize_core();
-		for (int i = 0; i < argc; ++i) {
-			delete[] argv_utf8[i];
-		}
-		delete[] argv_utf8;
-
-		if (err == ERR_HELP) { // Returned by --help and --version, so success.
-			return EXIT_SUCCESS;
-		}
-		return EXIT_FAILURE;
-	}
-
-	if (Main::start() == EXIT_SUCCESS) {
-		OS_Windows::run();
-	} else {
-		OS::set_exit_code(EXIT_FAILURE);
-	}
-	Main::cleanup();
-
-	OS::finalize();
-	OS::finalize_core();
+	const int exit_code = Main::execute(argv_utf8[0], argc - 1, &argv_utf8[1]);
 
 	for (int i = 0; i < argc; ++i) {
 		delete[] argv_utf8[i];
 	}
 	delete[] argv_utf8;
 
-	return OS::get_exit_code();
+	return exit_code;
 }
 
 int _main() {
@@ -3547,12 +3506,11 @@ int _main() {
 	return result;
 }
 
-int main(int argc, char **argv) {
-	// override the arguments for the test handler / if symbol is provided
-	// TEST_MAIN_OVERRIDE
-
-	// _argc and _argv are ignored
-	// we are going to use the WideChar version of them instead
+int OS_Windows::entry_main(HINSTANCE p_hInstance) {
+	if (p_hInstance) {
+		godot_hinstance = p_hInstance;
+		OS_Windows::set_hinstance(godot_hinstance);
+	}
 #if defined(CRASH_HANDLER_EXCEPTION) && defined(_MSC_VER)
 	__try {
 		return _main();
@@ -3562,12 +3520,6 @@ int main(int argc, char **argv) {
 #else
 	return _main();
 #endif
-}
-
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
-	godot_hinstance = hInstance ? hInstance : GetModuleHandleW(nullptr);
-	OS_Windows::set_hinstance(godot_hinstance);
-	return main(0, nullptr);
 }
 
 // ---------------------------------------------------------------------------

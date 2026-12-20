@@ -1901,7 +1901,7 @@ void DisplayServerWayland::process_events()
 			}
 			else if (ev.type == InputEventType::SCREEN_TOUCH) {
 				process_popups = ev.is_pressed() && (ev.is_pressed() != last_touch_monitor_pressed);
-				position = ev.touch.first.second;
+				position = ev.touch.position;
 				window_id = ev.window_id;
 				last_touch_monitor_pressed = ev.is_pressed();
 			}

@@ -35,76 +35,69 @@
 
 #include "core/os/os.hh"
 
-
 template <typename T>
 class Vector;
 
-namespace Main {
-enum CLIOptionAvailability {
-	CLI_OPTION_AVAILABILITY_EDITOR,
-	CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG,
-	CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE,
-	CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE,
-	CLI_OPTION_AVAILABILITY_HIDDEN,
-};
+// Top-level engine lifecycle & frame loop controller (implemented across main/main.cc and main/main_loop.cc).
+//
+// Standard desktop execution sequence (Main::execute):
+//   1. OS::initialize_core()
+//   2. Main::setup(execpath, argc, argv) -> chains into Main::setup2()
+//   3. Main::start()                     -> boots GameModule / Lua / .vscn, EditorUI, or ProjectManager
+//   4. Main::run()                       -> pumps DisplayServer::process_events() & Main::iteration()
+//   5. Main::cleanup()                   -> tears down SceneTree, servers, drivers, and OS
+namespace Main
+{
+	enum CLIOptionAvailability
+	{
+		CLI_OPTION_AVAILABILITY_EDITOR,
+		CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG,
+		CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE,
+		CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE,
+		CLI_OPTION_AVAILABILITY_HIDDEN,
+	};
 
-void print_header(bool p_rich);
-void print_help_copyright(const char *p_notice);
-void print_help_title(const char *p_title);
-void print_help_option(const char *p_option, const char *p_description, CLIOptionAvailability p_availability = CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
-String format_help_option(const char *p_option);
-void print_help(const char *p_binary);
-extern uint64_t last_ticks;
-extern uint32_t hide_print_fps_attempts;
-extern uint32_t frames;
-extern uint32_t frame;
-extern bool force_redraw_requested;
-extern int iterating;
-
-bool is_cmdline_tool();
 #ifdef TOOLS_ENABLED
-enum CLIScope {
-	CLI_SCOPE_TOOL, // Editor and project manager.
-	CLI_SCOPE_PROJECT,
-};
-const Vector<String> &get_forwardable_cli_arguments(CLIScope p_scope);
+	enum CLIScope
+	{
+		CLI_SCOPE_TOOL,
+		CLI_SCOPE_PROJECT,
+	};
+	const Vector<String>& get_forwardable_cli_arguments(CLIScope p_scope);
 #endif
 
-int test_entrypoint(int argc, char *argv[], bool &tests_need_run);
-Error setup(const char *execpath, int argc, char *argv[], bool p_second_phase = true);
-Error setup2(bool p_show_boot_logo = true); // The thread calling setup2() will effectively become the main thread.
-String get_locale_override();
-void setup_boot_logo();
-Error test_setup();
-void test_cleanup();
-int start();
+	extern uint64_t last_ticks;
+	extern uint32_t hide_print_fps_attempts;
+	extern uint32_t frames;
+	extern uint32_t frame;
+	extern bool force_redraw_requested;
+	extern int iterating;
 
-bool iteration();
-void force_redraw();
+	// CLI banner & `--help` formatting
+	void print_header(bool p_rich);
+	void print_help_copyright(const char* p_notice);
+	void print_help_title(const char* p_title);
+	void print_help_option(const char* p_option, const char* p_description,
+		CLIOptionAvailability p_availability = CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
+	String format_help_option(const char* p_option);
+	void print_help(const char* p_binary);
 
-bool is_iterating();
-const String &get_initial_launch_cwd();
+	// Lifecycle phases
+	Error setup(const char* execpath, int argc, char* argv[], bool p_second_phase = true);
+	Error setup2(bool p_show_boot_logo = true);
+	void setup_boot_logo();
+	int start();
+	void run();
+	int execute(const char* execpath, int argc, char* argv[]);
+	bool iteration();
+	void cleanup(bool p_force = false);
 
-void cleanup(bool p_force = false);
+	// Runtime state queries
+	bool is_cmdline_tool();
+	bool is_iterating();
+	void force_redraw();
+	String get_locale_override();
+	const String& get_initial_launch_cwd();
 } // namespace Main
-
-// Test main override is for the testing behavior.
-#define TEST_MAIN_OVERRIDE \
-	bool run_test = false; \
-	int return_code = Main::test_entrypoint(argc, argv, run_test); \
-	if (run_test) { \
-		godot_cleanup_profiler(); \
-		return return_code; \
-	}
-
-#define TEST_MAIN_PARAM_OVERRIDE(argc, argv) \
-	bool run_test = false; \
-	int return_code = Main::test_entrypoint(argc, argv, run_test); \
-	if (run_test) { \
-		godot_cleanup_profiler(); \
-		return return_code; \
-	}
-
-int test_main(int argc, char *argv[]);
 
 #endif // MAIN_RUNTIME_HH

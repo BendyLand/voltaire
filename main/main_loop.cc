@@ -105,7 +105,6 @@ static ProcessID editor_pid = 0;
 #ifdef TOOLS_ENABLED
 static bool found_project = false;
 static bool recovery_mode = false;
-static bool auto_build_solutions = false;
 static String debug_server_uri;
 static bool restore_editor_window_layout = true;
 
@@ -163,12 +162,6 @@ static bool disable_vsync = false;
 static bool print_fps = false;
 #ifdef TOOLS_ENABLED
 static bool editor_pseudolocalization = false;
-static bool dump_gdextension_interface = false;
-static bool dump_gdextension_interface_header = false;
-static bool dump_extension_api = false;
-static bool include_docs_in_extension_api_dump = false;
-static bool validate_extension_api = false;
-static String validate_extension_api_file;
 #endif
 bool profile_gpu = false;
 
@@ -205,34 +198,7 @@ static String get_full_version_string()
 	return String(VLTR_VERSION_FULL_BUILD) + hash;
 }
 
-#if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
-static Vector<String> get_files_with_extension(const String& p_root, const String& p_extension)
-{
-	Vector<String> paths;
-
-	Ref<DirAccess> dir = DirAccess::open(p_root);
-	if (dir.is_valid()) {
-		dir->list_dir_begin();
-		String fn = dir->get_next();
-		while (!fn.is_empty()) {
-			if (!dir->current_is_hidden() && fn != "." && fn != "..") {
-				if (dir->current_is_dir()) {
-					paths.append_array(get_files_with_extension(p_root.path_join(fn), p_extension));
-				}
-				else if (fn.get_extension() == p_extension) {
-					paths.append(p_root.path_join(fn));
-				}
-			}
-			fn = dir->get_next();
-		}
-		dir->list_dir_end();
-	}
-
-	return paths;
-}
-#endif
-
-void finalize_physics()
+static void finalize_physics()
 {
 #ifndef PHYSICS_3D_DISABLED
 	if (PhysicsServer3D::is_initialized()) {
@@ -249,10 +215,9 @@ void finalize_physics()
 #endif // PHYSICS_2D_DISABLED
 }
 
-void finalize_display()
+static void finalize_display()
 {
 	ShaderLanguage::finish();
-	Renderer::finalize();
 	DisplayServer::finalize();
 	AccessibilityServer::finalize();
 }
@@ -377,8 +342,8 @@ void Main::print_help(const char* p_binary)
 {
 	print_header(true);
 	print_help_copyright("Free and open source software under the terms of the MIT license.");
-	print_help_copyright("(c) 2014-present Godot Engine contributors. (c) 2007-present Juan "
-						 "Linietsky, Ariel Manzur.");
+	print_help_copyright("(c) 2026-present Bland Logic LLC. (c) 2014-2026 Godot Engine contributors. "
+						 "(c) 2007-2014 Juan Linietsky, Ariel Manzur.");
 
 	print_help_title("Usage");
 	OS::print("  %s \u001b[96m[options] [path to \"project.vltr\" file]\u001b[0m\n", p_binary);
@@ -425,24 +390,17 @@ void Main::print_help(const char* p_binary)
 		"Start the project manager, even if a project is auto-detected.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--recovery-mode",
-		"Start the editor in recovery mode, which disables features that can typically cause "
-		"startup crashes, such as tool scripts, editor plugins, GDExtension addons, and others.\n",
+		"Start the editor in recovery mode with live preview and external plugins disabled.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--debug-server <uri>",
 		"Start the editor debug server (<protocol>://<host/IP>[:port], e.g. "
 		"tcp://127.0.0.1:6007)\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--dap-port <port>",
-		"Use the specified port for the GDScript Debug Adapter Protocol. Recommended port range "
-		"[1024, 49151].\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-#if defined(MODULE_GDSCRIPT_ENABLED) && !defined(GDSCRIPT_NO_LSP)
-	print_help_option("--lsp-port <port>",
-		"Use the specified port for the GDScript Language Server Protocol. Recommended port range "
-		"[1024, 49151].\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-#endif // MODULE_GDSCRIPT_ENABLED && !GDSCRIPT_NO_LSP
 #endif
+	print_help_option("--build-game [directory]",
+		"Compile the native C / C++ / Rust / Odin / Zig / C3 / Nim game module in [directory] and exit.\n");
+	print_help_option("--game-lib <path>",
+		"Explicitly load a compiled native gameplay shared library (.so, .dll, .dylib, .wasm).\n");
 	print_help_option("--quit", "Quit after the first iteration.\n");
 	print_help_option(
 		"--quit-after <int>", "Quit after the given number of iterations. Set to 0 to disable.\n");
@@ -529,6 +487,7 @@ void Main::print_help(const char* p_binary)
 	print_help_option("--resolution <W>x<H>", "Request window resolution.\n");
 	print_help_option("--position <X>,<Y>", "Request window position.\n");
 	print_help_option("--screen <N>", "Request window screen.\n");
+	print_help_option("--ui-scale <factor>", "Override global editor/UI display scale (e.g. 1.25, 1.5).\n");
 	print_help_option("--single-window", "Use a single window (no separate subwindows).\n");
 #ifndef _3D_DISABLED
 	print_help_option(
@@ -623,328 +582,27 @@ void Main::print_help(const char* p_binary)
 		CLI_OPTION_AVAILABILITY_EDITOR);
 #endif
 
-#if defined(OVERRIDE_PATH_ENABLED) || defined(TESTS_ENABLED)
-	print_help_title("Standalone tools");
-#endif // defined(OVERRIDE_PATH_ENABLED) || defined(TESTS_ENABLED)
-#if defined(OVERRIDE_PATH_ENABLED)
-	print_help_option(
-		"-s, --script <script>", "Run a script.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
-	print_help_option("--main-loop <main_loop_name>",
-		"Run a MainLoop specified by its global class name.\n",
-		CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
-	print_help_option("--check-only", "Only parse for errors and quit (use with --script).\n",
-		CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
-#endif // defined(OVERRIDE_PATH_ENABLED)
 #ifdef TOOLS_ENABLED
+	print_help_title("Standalone tools");
 	print_help_option("--import",
 		"Starts the editor, waits for any resources to be imported, and then quits.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-release <preset> <path>",
-		"Export the project in release mode using the given preset and output path. The preset "
-		"name should match one defined in \"export_presets.cfg\".\n",
+		"Export the project in release mode using the given preset and output path.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("", "<path> should be absolute or relative to the project directory, and "
-						  "include the filename for the binary (e.g. \"builds/game.exe\").\n");
-	print_help_option("", "The target directory must exist.\n");
 	print_help_option("--export-debug <preset> <path>",
-		"Export the project in debug mode using the given preset and output path. See "
-		"--export-release description for other considerations.\n",
+		"Export the project in debug mode using the given preset and output path.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-pack <preset> <path>",
-		"Export the project data only using the given preset and output path. The <path> extension "
-		"determines whether it will be in PCK or ZIP format.\n",
+		"Export the project data pack (.pck or .zip) using the given preset and output path.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--export-patch <preset> <path>",
-		"Export pack with changed files only. See --export-pack description for other "
-		"considerations.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--patches <paths>",
-		"List of patches to use with --export-patch. The list is comma-separated.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--install-android-build-template",
-		"Install the Android build template. Used in conjunction with --export-release or "
-		"--export-debug.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--build-solutions",
-		"Build the scripting solutions (e.g. for C# projects). Implies --editor and requires a "
-		"valid project to edit.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--dump-gdextension-interface",
-		"Generate a GDExtension header file \"gdextension_interface.h\" in the current folder. "
-		"This file is the base file required to implement a GDExtension.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--dump-gdextension-interface-json",
-		"Generate a JSON dump of the GDExtension interface named \"gdextension_interface.json\" in "
-		"the current folder.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--dump-extension-api",
-		"Generate a JSON dump of the Godot API for GDExtension bindings named "
-		"\"extension_api.json\" in the current folder.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--dump-extension-api-with-docs",
-		"Generate JSON dump of the Godot API like the previous option, but including "
-		"documentation.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option("--validate-extension-api <path>",
-		"Validate an extension API file dumped (with one of the two previous options) from a "
-		"previous version of the engine to ensure API compatibility.\n",
-		CLI_OPTION_AVAILABILITY_EDITOR);
-	print_help_option(
-		"", "If incompatibilities or errors are detected, the exit code will be non-zero.\n");
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>",
-		"Benchmark the run time and save it to a given file in JSON format. The path should be "
-		"absolute.\n",
+		"Benchmark the run time and save it to a given file in JSON format.\n",
 		CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // TOOLS_ENABLED
-#ifdef TESTS_ENABLED
-	print_help_option(
-		"--test [--help]", "Run unit tests. Use --test --help for more information.\n");
-#endif // TESTS_ENABLED
 	OS::print("\n");
-}
-
-// ---------------------------------------------------------------------------
-// Main: Test Runner Entrypoints
-// ---------------------------------------------------------------------------
-
-#ifndef TESTS_ENABLED
-Error Main::test_setup() { ERR_FAIL_V(ERR_UNAVAILABLE); }
-
-void Main::test_cleanup() {}
-#else
-// The order is the same as in `Main::setup()`, only core and some editor types
-// are initialized here. This also combines `Main::setup2()` initialization.
-Error Main::test_setup()
-{
-	Thread::make_main_thread();
-
-	set_current_thread_safe_for_nodes(true);
-
-	OS::initialize();
-
-	CoreGlobals::print_ready = true;
-
-	engine = memnew(Engine);
-
-	register_core_types();
-	register_core_driver_types();
-
-	PackedData::initialize();
-
-	register_core_settings(); // Here globals are present.
-
-	TranslationServer::initialize();
-	TextServerManager::initialize();
-
-	if (TextServerManager::is_initialized()) {
-		TextServerManager::add_interface(memnew(TextServer(TextServer::KIND_DUMMY)));
-	}
-
-	// From `Main::setup2()`.
-	register_early_core_singletons();
-	initialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
-	register_core_extensions();
-
-	register_core_singletons();
-
-	/** INITIALIZE SERVERS **/
-	register_server_types();
-#ifndef XR_DISABLED
-	XRServer::set_xr_mode(XRServer::XRMODE_OFF); // Skip in tests.
-#endif // XR_DISABLED
-	initialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
-
-	TranslationServer::setup(); // register translations, load them, etc.
-	if (!locale.is_empty()) {
-		TranslationServer::set_locale(locale);
-	}
-	TranslationServer::load_project_translations(TranslationServer::get_main_domain());
-	ResourceLoader::load_translation_remaps(); // load remaps for resources
-
-	RasterizerDummy::make_current();
-	rendering_server = memnew(Renderer());
-	rendering_server->init();
-	rendering_server->set_render_loop_enabled(false);
-
-	// Initialize ThemeDB early so that scene types can register their theme items.
-	// Default theme will be initialized later, after modules and ScriptServer are ready.
-	initialize_theme_db();
-
-#ifndef NAVIGATION_3D_DISABLED
-	NavigationServer3D::initialize();
-#endif // NAVIGATION_3D_DISABLED
-#ifndef NAVIGATION_2D_DISABLED
-	NavigationServer2D::initialize();
-#endif // NAVIGATION_2D_DISABLED
-#ifndef PHYSICS_3D_DISABLED
-	PhysicsServer3D::initialize();
-#endif // PHYSICS_3D_DISABLED
-#ifndef PHYSICS_2D_DISABLED
-	PhysicsServer2D::initialize();
-#endif // PHYSICS_2D_DISABLED
-
-	register_scene_types();
-	register_driver_types();
-
-	register_scene_singletons();
-	GameplayRuntime::install_scene_hooks();
-
-	initialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
-
-#ifdef TOOLS_ENABLED
-	ClassDB::set_current_api(ClassDB::API_EDITOR);
-	register_editor_types();
-
-	initialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
-
-	ClassDB::set_current_api(ClassDB::API_CORE);
-#endif
-	register_platform_apis();
-
-	// Theme needs modules to be initialized so that sub-resources can be loaded.
-	ThemeDB::initialize_theme_noproject();
-
-	ERR_FAIL_COND_V(TextServerManager::get_interface_count() == 0, ERR_CANT_CREATE);
-
-	/* Use one with the most features available. */
-	int max_features = 0;
-	for (int i = 0; i < TextServerManager::get_interface_count(); i++) {
-		uint32_t features = TextServerManager::get_interface(i)->get_features();
-		int feature_number = 0;
-		while (features) {
-			feature_number += features & 1;
-			features >>= 1;
-		}
-		if (feature_number >= max_features) {
-			max_features = feature_number;
-			text_driver_idx = i;
-		}
-	}
-	if (text_driver_idx >= 0) {
-		TextServer* ts = TextServerManager::get_interface(text_driver_idx);
-		TextServerManager::set_primary_interface(ts);
-		if (ts->has_feature(TextServer::FEATURE_USE_SUPPORT_DATA)) {
-			ts->load_support_data("res://" + ts->get_support_data_filename());
-		}
-	}
-	else {
-		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "TextServer: Unable to create TextServer interface.");
-	}
-
-	ClassDB::set_current_api(ClassDB::API_NONE);
-
-	_start_success = true;
-
-	return OK;
-}
-
-// The order is the same as in `Main::cleanup()`.
-void Main::test_cleanup()
-{
-	ERR_FAIL_COND(!_start_success);
-
-	Thread::make_main_thread();
-
-	// Printing in the usual way can become problematic during/after cleanup.
-	CoreGlobals::print_ready = false;
-
-	for (int i = 0; i < TextServerManager::get_interface_count(); i++) {
-		TextServerManager::get_interface(i)->cleanup();
-	}
-
-	ResourceLoader::remove_custom_loaders();
-	ResourceSaver::remove_custom_savers();
-	PropertyListHelper::clear_base_helpers();
-
-#ifdef TOOLS_ENABLED
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
-	unregister_editor_types();
-#endif
-
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
-
-	unregister_platform_apis();
-	unregister_driver_types();
-	unregister_scene_types();
-
-	finalize_theme_db();
-
-	if (rendering_server) {
-		rendering_server->sync();
-		rendering_server->global_shader_parameters_clear();
-		rendering_server->finish();
-		memdelete(rendering_server);
-	}
-
-#ifndef NAVIGATION_2D_DISABLED
-	NavigationServer2D::finalize();
-#endif // NAVIGATION_2D_DISABLED
-#ifndef NAVIGATION_3D_DISABLED
-	NavigationServer3D::finalize();
-#endif // NAVIGATION_3D_DISABLED
-
-	finalize_physics();
-
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
-	unregister_server_types();
-
-	EngineDebugger::deinitialize();
-	OS::finalize();
-
-#ifdef MINIZIP_ENABLED
-	ZipArchive::finalize();
-#endif
-	PackedData::finalize();
-	TranslationServer::finalize();
-	TextServerManager::finalize();
-
-	unregister_core_driver_types();
-	unregister_core_extensions();
-	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
-
-	memdelete(engine);
-
-	unregister_core_types();
-
-	String::cleanup();
-
-	OS::finalize_core();
-
-	Thread::release_main_thread();
-}
-#endif // TESTS_ENABLED
-
-int Main::test_entrypoint(int argc, char* argv[], bool& tests_need_run)
-{
-	for (int x = 0; x < argc; x++) {
-		// Early return to ignore a possible user-provided "--test" argument.
-		if ((strlen(argv[x]) == 2) &&
-			((strncmp(argv[x], "--", 2) == 0) || (strncmp(argv[x], "++", 2) == 0))) {
-			tests_need_run = false;
-			return EXIT_SUCCESS;
-		}
-		if ((strncmp(argv[x], "--test", 6) == 0) && (strlen(argv[x]) == 6)) {
-			tests_need_run = true;
-#ifdef TESTS_ENABLED
-			// TODO: need to come up with different test contexts.
-			// Not every test requires high-level functionality like `ClassDB`.
-			test_setup();
-			int status = test_main(argc, argv);
-			test_cleanup();
-			return status;
-#else
-			ERR_PRINT("`--test` was specified on the command line, but this Godot binary was "
-					  "compiled without support for unit tests. Aborting.\n"
-					  "To be able to run unit tests, use the `tests=yes` SCons option when "
-					  "compiling Godot.\n");
-			return EXIT_FAILURE;
-#endif
-		}
-	}
-	tests_need_run = false;
-	return EXIT_SUCCESS;
 }
 
 // ---------------------------------------------------------------------------
@@ -1468,6 +1126,25 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			}
 
 		}
+#ifdef TOOLS_ENABLED
+		else if (arg == "--ui-scale") {
+			if (N) {
+				const float scale_val = N->get().to_float();
+				if (scale_val <= 0.25f || scale_val > 8.0f) {
+					OS::print("Invalid --ui-scale '%s', expected a factor between 0.25 and 8.0.\n",
+						N->get().utf8().get_data());
+					goto error;
+				}
+				init_custom_scale = scale_val;
+				init_custom_scale_found = true;
+				N = N->next();
+			}
+			else {
+				OS::print("Missing scale factor after --ui-scale, aborting.\n");
+				goto error;
+			}
+		}
+#endif
 		else if (arg == "--position") { // set window position
 
 			if (N) {
@@ -1597,78 +1274,6 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		else if (arg == "--single-threaded-scene") {
 			single_threaded_scene = true;
 		}
-		else if (arg == "--build-solutions") { // Build the scripting solution such C#
-
-			auto_build_solutions = true;
-			editor = true;
-			cmdline_tool = true;
-		}
-		else if (arg == "--dump-gdextension-interface") {
-			// Register as an editor instance to use low-end fallback if relevant.
-			editor = true;
-			cmdline_tool = true;
-			dump_gdextension_interface_header = true;
-			__print_line("Dumping GDExtension interface header file");
-			// Hack. Not needed but otherwise we end up detecting that this should
-			// run the project instead of a cmdline tool.
-			// Needs full refactoring to fix properly.
-			main_args.push_back(arg);
-		}
-		else if (arg == "--dump-gdextension-interface-json") {
-			// Register as an editor instance to use low-end fallback if relevant.
-			editor = true;
-			cmdline_tool = true;
-			dump_gdextension_interface = true;
-			__print_line("Dumping GDExtension interface json file");
-			// Hack. Not needed but otherwise we end up detecting that this should
-			// run the project instead of a cmdline tool.
-			// Needs full refactoring to fix properly.
-			main_args.push_back(arg);
-		}
-		else if (arg == "--dump-extension-api") {
-			// Register as an editor instance to use low-end fallback if relevant.
-			editor = true;
-			cmdline_tool = true;
-			dump_extension_api = true;
-			__print_line("Dumping Extension API");
-			// Hack. Not needed but otherwise we end up detecting that this should
-			// run the project instead of a cmdline tool.
-			// Needs full refactoring to fix properly.
-			main_args.push_back(arg);
-		}
-		else if (arg == "--dump-extension-api-with-docs") {
-			// Register as an editor instance to use low-end fallback if relevant.
-			editor = true;
-			cmdline_tool = true;
-			dump_extension_api = true;
-			include_docs_in_extension_api_dump = true;
-			__print_line("Dumping Extension API including documentation");
-			// Hack. Not needed but otherwise we end up detecting that this should
-			// run the project instead of a cmdline tool.
-			// Needs full refactoring to fix properly.
-			main_args.push_back(arg);
-		}
-		else if (arg == "--validate-extension-api") {
-			// Register as an editor instance to use low-end fallback if relevant.
-			editor = true;
-			cmdline_tool = true;
-			validate_extension_api = true;
-			// Hack. Not needed but otherwise we end up detecting that this should
-			// run the project instead of a cmdline tool.
-			// Needs full refactoring to fix properly.
-			main_args.push_back(arg);
-
-			if (N) {
-				validate_extension_api_file = N->get();
-
-				N = N->next();
-			}
-			else {
-				OS::print(
-					"Missing file to load argument after --validate-extension-api, aborting.");
-				goto error;
-			}
-		}
 		else if (arg == "--import") {
 			editor = true;
 			cmdline_tool = true;
@@ -1676,17 +1281,14 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		}
 		else if (arg == "--export-release" || arg == "--export-debug" || arg == "--export-pack" ||
 				   arg == "--export-patch") { // Export project
-			// Actually handling is done in start().
 			editor = true;
 			cmdline_tool = true;
 			main_args.push_back(arg);
 		}
 		else if (arg == "--patches") {
 			if (N) {
-				// Actually handling is done in start().
 				main_args.push_back(arg);
 				main_args.push_back(N->get());
-
 				N = N->next();
 			}
 			else {
@@ -1711,16 +1313,15 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 				goto error;
 			}
 #else
-			ERR_PRINT("`--path` was specified on the command line, but this Godot binary was "
-					  "compiled without support for path overrides. Aborting.\n"
-					  "To be able to use it, use the `disable_path_overrides=no` SCons option when "
-					  "compiling Godot.\n");
+			ERR_PRINT("`--path` was specified on the command line, but path overrides are disabled in this build.");
 			goto error;
-#endif								  // defined(OVERRIDE_PATH_ENABLED)
+#endif
 		}
 		else if (arg == "--game-lib") {
 			if (N) {
 				game_lib_path = N->get();
+				main_args.push_back(arg);
+				main_args.push_back(game_lib_path);
 				N = N->next();
 			}
 			else {
@@ -1733,24 +1334,11 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		}
 		else if (arg == "--quit-after") { // Quit after the given number of iterations
 			if (N) {
-
 				quit_after = N->get().to_int();
 				N = N->next();
 			}
 			else {
 				OS::print("Missing number of iterations, aborting.\n");
-				goto error;
-			}
-		}
-		else if (arg == "--game-lib") {
-			if (N) {
-				game_lib_path = N->get();
-				main_args.push_back(arg);
-				main_args.push_back(game_lib_path);
-				N = N->next();
-			}
-			else {
-				OS::print("Missing path to game library after --game-lib, aborting.\n");
 				goto error;
 			}
 		}
@@ -1765,22 +1353,16 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			else {
 				path = file.substr(0, sep);
 			}
-			if (OS::set_cwd(path) == OK) {
-				// path already specified, don't override
-			}
-			else {
+			if (OS::set_cwd(path) != OK) {
 				project_path = path;
 			}
 #ifdef TOOLS_ENABLED
 			editor = true;
 #endif
 #else
-			ERR_PRINT("`project.vltr` path was specified on the command line, but this Godot "
-					  "binary was compiled without support for path overrides. Aborting.\n"
-					  "To be able to use it, use the `disable_path_overrides=no` SCons option when "
-					  "compiling Godot.\n");
+			ERR_PRINT("`project.vltr` path was specified on the command line, but path overrides are disabled in this build.");
 			goto error;
-#endif														// defined(OVERRIDE_PATH_ENABLED)
+#endif
 		}
 		else if (arg == "-b" || arg == "--breakpoints") { // add breakpoints
 
@@ -2714,6 +2296,7 @@ error:
 	SteamTracker::shutdown();
 #endif
 
+	OS::finalize();
 	OS::finalize_core();
 	locale = String();
 
@@ -3261,11 +2844,6 @@ Error Main::setup2(bool p_show_boot_logo)
 	GameplayRuntime::install_scene_hooks();
 
 	{
-		OS::benchmark_begin_measure("Scene", "Modules and Extensions");
-		OS::benchmark_end_measure("Scene", "Modules and Extensions");
-
-		// We need to initialize the movie writer here in case
-		// one of the user-provided GDExtensions subclasses MovieWriter.
 		if (Engine::get_write_movie_path() != String()) {
 			movie_writer = MovieWriter::find_writer_for_file(Engine::get_write_movie_path());
 			if (movie_writer == nullptr) {
@@ -3275,10 +2853,6 @@ Error Main::setup2(bool p_show_boot_logo)
 			}
 		}
 	}
-
-	PackedStringArray extensions;
-	extensions.push_back("gd");
-	extensions.push_back("gdshader");
 
 	OS::benchmark_end_measure("Startup", "Scene");
 
@@ -3362,41 +2936,69 @@ String Main::get_locale_override() { return locale; }
 // Return value should be EXIT_SUCCESS if we start successfully
 // and should move on to `OS::run`, and EXIT_FAILURE otherwise for
 // an early exit with that error code.
+// Boot standalone gameplay on `p_root` via compiled native GameModule (`bin/libgame.*`) or `.vscn` + Lua.
+static Error boot_standalone_game_session(Window* p_root, const Size2i& p_win_size,
+	const String& p_scene_override, bool& r_started_game)
+{
+	r_started_game = false;
+	if (editor || project_manager || (game_lib_path.is_empty() && !found_project)) {
+		return OK;
+	}
+
+	const String proj_res = ProjectSettings::get_resource_path();
+	if (GameModule::try_autoload_for_project(proj_res, game_lib_path)) {
+		p_root->activate_standalone_viewport(p_win_size);
+		GameModule::initialize_root(p_root);
+		LuaScripting::start_project(proj_res, p_root, false);
+		SceneTree::flush_transform_notifications();
+		r_started_game = true;
+		return OK;
+	}
+	if (!game_lib_path.is_empty()) {
+		ERR_FAIL_V_MSG(ERR_CANT_OPEN, "Failed to load --game-lib: " + game_lib_path);
+	}
+
+	const String scene_to_run = p_scene_override.is_empty() ? String("res://main.vscn") : p_scene_override;
+	const bool has_vscn = SceneTree::load_vscn_scene(scene_to_run, p_root) > 0;
+	const bool has_lua = LuaScripting::project_has_entry_script(proj_res);
+	if (has_vscn || has_lua) {
+		p_root->activate_standalone_viewport(p_win_size);
+		if (ProjectSettings::is_project_loaded()) {
+			const VoltaireProjectFile& proj = ProjectSettings::get_project();
+			const char* pname = proj.config.project_name;
+			if (pname[0] != '\0') {
+				p_root->set_title(String::utf8(pname) + " - Voltaire");
+			}
+			if ((proj.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
+				proj.config.window_width > 0 && proj.config.window_height > 0) {
+				p_root->set_content_scale_size(
+					Size2i((int)proj.config.window_width, (int)proj.config.window_height));
+				p_root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+				p_root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+			}
+		}
+		if (has_lua) {
+			LuaScripting::start_project(proj_res, p_root, false);
+		}
+		SceneTree::flush_transform_notifications();
+		r_started_game = true;
+	}
+	return OK;
+}
+
 int Main::start()
 {
 	OS::benchmark_begin_measure("Startup", "Main::Start");
-
 	ERR_FAIL_COND_V(!_start_success, EXIT_FAILURE);
 
-	bool has_icon = false;
 	String positional_arg;
 	String game_path;
-	String script;
-	String main_loop_type;
-	bool check_only = false;
-
-#ifdef TOOLS_ENABLED
-	String _export_preset;
-	Vector<String> patches;
-	bool export_debug = false;
-	bool export_pack_only = false;
-	bool install_android_build_template = false;
-	bool export_patch = false;
-#endif // TOOLS_ENABLED
-
 	MainTimerSync::init(OS::get_ticks_usec());
 	List<String> args = OS::get_cmdline_args();
 
 	for (List<String>::Element* E = args.front(); E; E = E->next()) {
-		// First check parameters that do not have an argument to the right.
-
-		// Doctest Unit Testing Handler
-		// Designed to override and pass arguments to the unit test handler.
-		if (E->get() == "--check-only") {
-			check_only = true;
 #ifdef TOOLS_ENABLED
-		}
-		else if (E->get() == "-e" || E->get() == "--editor") {
+		if (E->get() == "-e" || E->get() == "--editor") {
 			editor = true;
 		}
 		else if (E->get() == "-p" || E->get() == "--project-manager") {
@@ -3405,119 +3007,47 @@ int Main::start()
 		else if (E->get() == "--recovery-mode") {
 			recovery_mode = true;
 		}
-		else if (E->get() == "--install-android-build-template") {
-			install_android_build_template = true;
-#endif // TOOLS_ENABLED
-		}
-		else if (E->get() == "--scene") {
+		else
+#endif
+		if (E->get() == "--scene") {
 #if defined(OVERRIDE_PATH_ENABLED)
 			E = E->next();
 			if (E) {
 				game_path = ResourceUID::ensure_path(E->get());
-			}
-			else {
-				ERR_FAIL_V_MSG(EXIT_FAILURE, "Missing scene path, aborting.");
+			} else {
+				ERR_FAIL_V_MSG(EXIT_FAILURE, "Missing scene path after --scene, aborting.");
 			}
 #else
-			ERR_PRINT("`--scene` was specified on the command line, but this Godot binary was "
-					  "compiled without support for path overrides. Aborting.\n"
-					  "To be able to use it, use the `disable_path_overrides=no` SCons option when "
-					  "compiling Godot.\n");
-			return EXIT_FAILURE;
-#endif // defined(OVERRIDE_PATH_ENABLED)
+			ERR_FAIL_V_MSG(EXIT_FAILURE, "`--scene` is disabled in builds without path overrides.");
+#endif
 		}
 		else if (E->get().length() && E->get()[0] != '-' && positional_arg.is_empty() &&
-				   game_path.is_empty()) {
+				 game_path.is_empty()) {
 			positional_arg = E->get();
-
-			String scene_path = ResourceUID::ensure_path(E->get());
-			if (scene_path.ends_with(".scn") || scene_path.ends_with(".tscn") ||
-				scene_path.ends_with(".escn") || scene_path.ends_with(".res") ||
-				scene_path.ends_with(".tres")) {
+			const String scene_path = ResourceUID::ensure_path(E->get());
+			if (scene_path.ends_with(".vscn")) {
 #if defined(OVERRIDE_PATH_ENABLED)
 				game_path = scene_path;
 #else
-				ERR_PRINT("Scene path was specified on the command line, but this Godot binary was "
-						  "compiled without support for path overrides. Aborting.\n"
-						  "To be able to use it, use the `disable_path_overrides=no` SCons option "
-						  "when compiling Godot.\n");
-				return EXIT_FAILURE;
-#endif // defined(OVERRIDE_PATH_ENABLED)
-			}
-		}
-		// Then parameters that have an argument to the right.
-		else if (E->next()) {
-			bool parsed_pair = true;
-			if (E->get() == "-s" || E->get() == "--script") {
-				script = E->next()->get();
-			}
-			else if (E->get() == "--main-loop") {
-				main_loop_type = E->next()->get();
-#ifdef TOOLS_ENABLED
-			}
-			else if (E->get() == "--export-release") {
-				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE,
-					"Please provide a valid project path when exporting, aborting.");
-				editor = true; // needs editor
-				_export_preset = E->next()->get();
-			}
-			else if (E->get() == "--export-debug") {
-				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE,
-					"Please provide a valid project path when exporting, aborting.");
-				editor = true; // needs editor
-				_export_preset = E->next()->get();
-				export_debug = true;
-			}
-			else if (E->get() == "--export-pack") {
-				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE,
-					"Please provide a valid project path when exporting, aborting.");
-				editor = true;
-				_export_preset = E->next()->get();
-				export_pack_only = true;
-			}
-			else if (E->get() == "--export-patch") {
-				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE,
-					"Please provide a valid project path when exporting, aborting.");
-				editor = true;
-				_export_preset = E->next()->get();
-				export_pack_only = true;
-				export_patch = true;
-			}
-			else if (E->get() == "--patches") {
-				patches = E->next()->get().split(",", false);
+				ERR_FAIL_V_MSG(EXIT_FAILURE, "Scene path overrides are disabled in this build.");
 #endif
 			}
-			else {
-				// The parameter does not match anything known, don't skip the next argument
-				parsed_pair = false;
-			}
-			if (parsed_pair) {
-				E = E->next();
-			}
-		}
-		else if (E->get().begins_with("--export-")) {
-			ERR_FAIL_V_MSG(EXIT_FAILURE, "Missing export preset name, aborting.");
 		}
 	}
 
 #if !defined(OVERRIDE_PATH_ENABLED)
-	script = String();
 	game_path = String();
-	main_loop_type = String();
-#endif // defined(OVERRIDE_PATH_ENABLED)
+#endif
 	if (game_path.is_empty() && ProjectSettings::is_project_loaded()) {
 		const char* ms = ProjectSettings::get_project().config.main_scene;
 		if (ms[0] != '\0') {
 			game_path = String::utf8(ms);
 		}
 	}
+
 #ifdef TOOLS_ENABLED
-	if (!editor && !project_manager && !found_project && !cmdline_tool && script.is_empty() &&
+	if (!editor && !project_manager && !found_project && !cmdline_tool &&
 		game_path.is_empty() && game_lib_path.is_empty()) {
-		// If we end up here, it means we didn't manage to detect what we want to run.
-		// Let's throw an error gently. The code leading to this is pretty brittle so
-		// this might end up triggered by valid usage, in which case we'll have to
-		// fine-tune further.
 		OS::alert("Couldn't detect whether to run the editor, the project manager "
 				  "or a specific project. Aborting.");
 		ERR_FAIL_V_MSG(EXIT_FAILURE, "Couldn't detect whether to run the editor, the project "
@@ -3526,24 +3056,15 @@ int Main::start()
 #endif
 
 	SceneTree::initialize();
-	if (!script.is_empty()) {
-		SceneTree::finalize();
-		return EXIT_FAILURE;
-	}
+	ERR_FAIL_COND_V_MSG(!SceneTree::is_initialized(), EXIT_FAILURE, "Failed to initialize SceneTree.");
 
-	if (!SceneTree::is_initialized()) {
-		ERR_FAIL_V_MSG(EXIT_FAILURE, "Invalid MainLoop type.");
-	}
-
-	if (DisplayServer::has_feature(DisplayServerEnums::FEATURE_ICON) && !has_icon &&
+	if (DisplayServer::has_feature(DisplayServerEnums::FEATURE_ICON) &&
 		OS::get_bundle_icon_path().is_empty()) {
 		Ref<Image> icon = memnew(Image(app_icon_png));
 		DisplayServer::set_icon(icon);
 	}
 
 #ifdef MACOS_ENABLED
-	// TODO: Used to fix full-screen splash drawing on macOS, processing events before main loop is
-	// fully initialized cause issues on Wayland, and has no effect on other platforms.
 	DisplayServer::process_events();
 #endif
 
@@ -3553,84 +3074,44 @@ int Main::start()
 	if (ProjectSettings::is_project_loaded()) {
 		const VoltaireProjectConfig& cfg = ProjectSettings::get_project().config;
 		Renderer::set_default_clear_color(
-				Color(cfg.clear_color[0], cfg.clear_color[1], cfg.clear_color[2], cfg.clear_color[3]));
-	}
-	else {
+			Color(cfg.clear_color[0], cfg.clear_color[1], cfg.clear_color[2], cfg.clear_color[3]));
+	} else {
 		Renderer::set_default_clear_color(Color(0.2f, 0.4f, 0.8f, 1.0f));
 	}
 	SceneTree::initialize_tree();
 
 	Window* root = SceneTree::get_root();
-	if (root) {
-		root->show();
-		Size2i win_size = root->get_size();
-		if ((win_size.x <= 0 || win_size.y <= 0) && DisplayServer::is_initialized()) {
-			win_size = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
-		}
-		if (win_size.x <= 0 || win_size.y <= 0) {
-			win_size = Size2i(1152, 648);
-		}
-		bool ran_game_module = false;
-		if (!editor && !project_manager &&
-			(!game_lib_path.is_empty() || found_project)) {
-			const String proj_res = ProjectSettings::get_resource_path();
-			if (GameModule::try_autoload_for_project(proj_res, game_lib_path)) {
-				root->activate_standalone_viewport(win_size);
-				GameModule::initialize_root(root);
-				LuaScripting::start_project(proj_res, root, false);
-				SceneTree::flush_transform_notifications();
-				ran_game_module = true;
-			} else if (!game_lib_path.is_empty()) {
-				ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to load --game-lib: " + game_lib_path);
-			} else {
-				String scene_to_run = game_path.is_empty() ? String("res://main.vscn") : game_path;
-				const bool has_vscn = SceneTree::load_vscn_scene(scene_to_run, root) > 0;
-				const bool has_lua = LuaScripting::project_has_entry_script(proj_res);
-				if (has_vscn || has_lua) {
-					root->activate_standalone_viewport(win_size);
-					if (ProjectSettings::is_project_loaded()) {
-						const VoltaireProjectFile& proj = ProjectSettings::get_project();
-						const char* pname = proj.config.project_name;
-						if (pname[0] != '\0') {
-							root->set_title(String::utf8(pname) + " - Voltaire");
-						}
-						if ((proj.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
-							proj.config.window_width > 0 && proj.config.window_height > 0) {
-							root->set_content_scale_size(
-								Size2i((int)proj.config.window_width, (int)proj.config.window_height));
-							root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
-							root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
-						}
-					}
-					if (has_lua) {
-						LuaScripting::start_project(proj_res, root, false);
-					}
-					SceneTree::flush_transform_notifications();
-					ran_game_module = true;
-				}
-			}
-		}
-		if (!ran_game_module) {
-#ifdef TOOLS_ENABLED
-			if (editor) {
-				EditorUI::initialize(
-					RID(), win_size, ProjectSettings::get_resource_path(), String(), false);
-			}
-			else if (found_project && !project_manager) {
-				EditorUI::initialize(
-					RID(), win_size, ProjectSettings::get_resource_path(), String(), true);
-			}
-			else {
-				ProjectManager::initialize(RID(), win_size);
-			}
-#else
-			ProjectManager::initialize(RID(), win_size);
-#endif
-		}
+	ERR_FAIL_NULL_V_MSG(root, EXIT_FAILURE, "Window root failed to be created.");
+
+	root->show();
+	Size2i win_size = root->get_size();
+	if ((win_size.x <= 0 || win_size.y <= 0) && DisplayServer::is_initialized()) {
+		win_size = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
 	}
-	else {
-		__print_line("Window root failed to be created");
+	if (win_size.x <= 0 || win_size.y <= 0) {
+		win_size = Size2i(1152, 648);
+	}
+
+	bool started_game = false;
+	if (boot_standalone_game_session(root, win_size, game_path, started_game) != OK) {
 		return EXIT_FAILURE;
+	}
+	if (!started_game) {
+#ifdef TOOLS_ENABLED
+		if (editor) {
+			EditorUI::initialize(
+				RID(), win_size, ProjectSettings::get_resource_path(), String(), false);
+		}
+		else if (found_project && !project_manager) {
+			EditorUI::initialize(
+				RID(), win_size, ProjectSettings::get_resource_path(), String(), true);
+		}
+		else {
+			ProjectManager::initialize(RID(), win_size);
+		}
+#else
+		ProjectManager::initialize(RID(), win_size);
+#endif
 	}
 	return EXIT_SUCCESS;
 }
@@ -3663,21 +3144,8 @@ static uint64_t physics_process_max = 0;
 static uint64_t process_max = 0;
 static uint64_t navigation_process_max = 0;
 
-// Return false means iterating further, returning true means `OS::run`
-// will terminate the program. In case of failure, the OS exit code needs
-// to be set explicitly here (defaults to EXIT_SUCCESS).
-bool Main::iteration()
+static void maybe_sync_physics_rate_to_display()
 {
-	// Inside RendererCompositorRD::begin_frame or Main::iteration:
-	iterating++;
-
-	const uint64_t ticks = OS::get_ticks_usec();
-	Engine::_frame_ticks = ticks;
-	MainTimerSync::set_cpu_ticks_usec(ticks);
-	MainTimerSync::set_fixed_fps(fixed_fps);
-
-	const uint64_t ticks_elapsed = ticks - last_ticks;
-
 	static bool physics_refresh_checked = false;
 	if (!physics_refresh_checked && fixed_fps == -1 && !SceneTree::is_editor_preview() &&
 		Engine::get_user_physics_ticks_per_second() == 60 &&
@@ -3692,52 +3160,24 @@ bool Main::iteration()
 			}
 		}
 	}
+}
 
-	const int physics_ticks_per_second = Engine::get_user_physics_ticks_per_second();
-	const double physics_step = 1.0 / physics_ticks_per_second;
-
-	const double time_scale = Engine::get_effective_time_scale();
-
-	MainFrameTime advance = MainTimerSync::advance(physics_step, physics_ticks_per_second);
-	double process_step = advance.first.first;
-	double scaled_step = process_step * time_scale;
-
-	Engine::_process_step = process_step;
-	Engine::_physics_interpolation_fraction = advance.second;
-
-	uint64_t physics_process_ticks = 0;
-	uint64_t process_ticks = 0;
-#if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
-	uint64_t navigation_process_ticks = 0;
-#endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
-
-	frame += ticks_elapsed;
-
-	last_ticks = ticks;
-
-	const int max_physics_steps = Engine::get_user_max_physics_steps_per_frame();
-	if (fixed_fps == -1 && advance.first.second > max_physics_steps) {
-		process_step -= (advance.first.second - max_physics_steps) * physics_step;
-		advance.first.second = max_physics_steps;
-	}
-
+// Phase 1 of Main::iteration — run 0..N fixed-timestep physics ticks (GameModule/Lua -> SceneTree -> Nav -> Jolt 3D / 2D).
+static bool step_physics_phase(int p_physics_steps, double p_physics_step, double p_time_scale,
+	uint64_t& r_navigation_ticks)
+{
 	bool exit = false;
-
-	// process all our active interfaces
-#ifndef XR_DISABLED
-
-	XRServer::_process();
-#endif // XR_DISABLED
-
-	uint64_t physics_begin = OS::get_ticks_usec();
+	const uint64_t physics_begin = OS::get_ticks_usec();
 	Engine::_in_physics = true;
 
-	for (int it = 0; it < advance.first.second; it++) {
+	for (int it = 0; it < p_physics_steps; it++) {
 		if (Input::is_agile_input_event_flushing()) {
 			Input::flush_buffered_events();
 		}
 
-		MainLoop::iteration_prepare();
+		if (SceneTree::is_initialized()) {
+			SceneTree::iteration_prepare();
+		}
 		Engine::_physics_frames++;
 
 #ifndef PHYSICS_3D_DISABLED
@@ -3747,50 +3187,58 @@ bool Main::iteration()
 		PhysicsServer2D::flush_queries();
 #endif
 
-		const double phys_dt = physics_step * time_scale;
-		if (SceneTree::is_initialized() && !SceneTree::is_editor_preview()) {
-			SceneTree::flush_transform_notifications();
-			GameModule::physics_tick(phys_dt);
-			LuaScripting::physics_tick(phys_dt);
-		}
-
-		if (MainLoop::physics_process(phys_dt)) {
-			exit = true;
-			break;
+		const double phys_dt = p_physics_step * p_time_scale;
+		if (SceneTree::is_initialized()) {
+			if (!SceneTree::is_editor_preview()) {
+				SceneTree::flush_transform_notifications();
+				GameModule::physics_tick(phys_dt);
+				LuaScripting::physics_tick(phys_dt);
+			}
+			if (SceneTree::physics_process(phys_dt)) {
+				exit = true;
+				break;
+			}
 		}
 
 #ifndef NAVIGATION_2D_DISABLED
-		uint64_t nav_begin = OS::get_ticks_usec();
-		NavigationServer2D::process(physics_step * time_scale);
-		navigation_process_ticks += OS::get_ticks_usec() - nav_begin;
+		const uint64_t nav2_begin = OS::get_ticks_usec();
+		NavigationServer2D::process(phys_dt);
+		r_navigation_ticks += OS::get_ticks_usec() - nav2_begin;
 #endif
 #ifndef NAVIGATION_3D_DISABLED
-		uint64_t nav3_begin = OS::get_ticks_usec();
-		NavigationServer3D::process(physics_step * time_scale);
-		navigation_process_ticks += OS::get_ticks_usec() - nav3_begin;
+		const uint64_t nav3_begin = OS::get_ticks_usec();
+		NavigationServer3D::process(phys_dt);
+		r_navigation_ticks += OS::get_ticks_usec() - nav3_begin;
 #endif
 
 #ifndef PHYSICS_3D_DISABLED
 		PhysicsServer3D::sync();
-		PhysicsServer3D::step(physics_step * time_scale);
+		PhysicsServer3D::step(phys_dt);
 		PhysicsServer3D::end_sync();
 #endif
 #ifndef PHYSICS_2D_DISABLED
 		PhysicsServer2D::sync();
-		PhysicsServer2D::step(physics_step * time_scale);
+		PhysicsServer2D::step(phys_dt);
 		PhysicsServer2D::end_sync();
 #endif
 
-		MainLoop::iteration_end();
+		if (SceneTree::is_initialized()) {
+			SceneTree::iteration_end();
+		}
 	}
 
 	Engine::_in_physics = false;
-	physics_process_ticks = OS::get_ticks_usec() - physics_begin;
+	const uint64_t physics_process_ticks = OS::get_ticks_usec() - physics_begin;
 	physics_process_max = MAX(physics_process_ticks, physics_process_max);
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
-	navigation_process_max = MAX(navigation_process_ticks, navigation_process_max);
+	navigation_process_max = MAX(r_navigation_ticks, navigation_process_max);
 #endif
+	return exit;
+}
 
+// Phase 2 of Main::iteration — flush post-physics queries & advance variable-dt frame logic (SceneTree, GameModule, Lua).
+static bool step_process_phase(double p_scaled_step)
+{
 	if (Input::is_agile_input_event_flushing()) {
 		Input::flush_buffered_events();
 	}
@@ -3802,21 +3250,18 @@ bool Main::iteration()
 	PhysicsServer2D::flush_queries();
 #endif
 
-	uint64_t process_begin = OS::get_ticks_usec();
-
+	bool exit = false;
 	if (SceneTree::is_initialized()) {
-		const double frame_dt = process_step * time_scale;
-		SceneTree::begin_process_frame(frame_dt);
+		SceneTree::begin_process_frame(p_scaled_step);
 		if (!SceneTree::is_editor_preview()) {
-			GameModule::frame_tick(frame_dt);
-			LuaScripting::process_tick(frame_dt);
+			GameModule::frame_tick(p_scaled_step);
+			LuaScripting::process_tick(p_scaled_step);
 		}
-		if (SceneTree::end_process_frame(frame_dt)) {
+		if (SceneTree::end_process_frame(p_scaled_step)) {
 			exit = true;
 		}
-	} else if (MainLoop::process(process_step * time_scale)) {
-		exit = true;
 	}
+
 #ifdef TOOLS_ENABLED
 	if (exit && EditorUI::is_playing_live()) {
 		exit = false;
@@ -3826,13 +3271,18 @@ bool Main::iteration()
 #endif
 
 #ifndef NAVIGATION_2D_DISABLED
-	NavigationServer2D::process(process_step * time_scale);
-#endif // NAVIGATION_2D_DISABLED
+	NavigationServer2D::process(p_scaled_step);
+#endif
 #ifndef NAVIGATION_3D_DISABLED
-	NavigationServer3D::process(process_step * time_scale);
-#endif // NAVIGATION_3D_DISABLED
+	NavigationServer3D::process(p_scaled_step);
+#endif
+	return exit;
+}
 
-	Renderer::sync(); // sync if still drawing from previous frames.
+// Phase 3 of Main::iteration — poll Editor / ProjectManager UI, resize standalone root viewport, and draw the frame.
+static void step_editor_and_render_phase(double p_scaled_step)
+{
+	Renderer::sync();
 
 #ifdef TOOLS_ENABLED
 	const bool was_playing_live = EditorUI::is_playing_live();
@@ -3842,7 +3292,7 @@ bool Main::iteration()
 	}
 #ifdef TOOLS_ENABLED
 	if (EditorUI::is_initialized()) {
-		EditorUI::poll(scaled_step);
+		EditorUI::poll(p_scaled_step);
 	}
 	const bool just_started_live_play = !was_playing_live && EditorUI::is_playing_live();
 	if (just_started_live_play && SceneTree::is_initialized() && !SceneTree::is_editor_preview()) {
@@ -3857,6 +3307,7 @@ bool Main::iteration()
 		SceneTree::flush_transform_notifications();
 	}
 #endif
+
 	if (!ProjectManager::is_initialized()
 #ifdef TOOLS_ENABLED
 		&& !EditorUI::is_initialized()
@@ -3873,58 +3324,100 @@ bool Main::iteration()
 	}
 
 	if (DisplayServer::window_can_draw()) {
-		Renderer::draw(true, scaled_step);
+		Renderer::draw(true, p_scaled_step);
 	}
+
 #ifdef TOOLS_ENABLED
 	if (just_started_live_play) {
-		last_ticks = OS::get_ticks_usec();
-		MainTimerSync::init(last_ticks);
+		Main::last_ticks = OS::get_ticks_usec();
+		MainTimerSync::init(Main::last_ticks);
 	}
 #endif
+}
 
-	const bool has_pending_resources_for_processing =
-		RD::data && RD::has_pending_resources_for_processing();
+static void update_fps_and_performance_monitors()
+{
+	Main::frames++;
+	Engine::_process_frames++;
 
-	process_ticks = OS::get_ticks_usec() - process_begin;
+	if (Main::frame <= 1000000) {
+		return;
+	}
+	if (Main::hide_print_fps_attempts == 0) {
+		if (print_fps) {
+			const char* prefix = (editor || project_manager) ? "Editor FPS" : "Project FPS";
+			__print_line(vformat(
+				"%s: %d (%s mspf)", prefix, Main::frames, rtos(1000.0 / Main::frames).pad_decimals(2)));
+		}
+	} else {
+		Main::hide_print_fps_attempts--;
+	}
+
+	Engine::_fps = Main::frames;
+	Performance::set_process_time(USEC_TO_SEC(process_max));
+	Performance::set_physics_process_time(USEC_TO_SEC(physics_process_max));
+	Performance::set_navigation_process_time(USEC_TO_SEC(navigation_process_max));
+	process_max = 0;
+	physics_process_max = 0;
+	navigation_process_max = 0;
+
+	Main::frame %= 1000000;
+	Main::frames = 0;
+}
+
+// Advances one engine frame (timing -> fixed physics steps -> variable process tick -> UI/Renderer -> Audio -> FPS/sleep).
+// Returns true when the application should exit.
+bool Main::iteration()
+{
+	iterating++;
+
+	const uint64_t ticks = OS::get_ticks_usec();
+	Engine::_frame_ticks = ticks;
+	MainTimerSync::set_cpu_ticks_usec(ticks);
+	MainTimerSync::set_fixed_fps(fixed_fps);
+
+	const uint64_t ticks_elapsed = ticks - last_ticks;
+	last_ticks = ticks;
+	frame += ticks_elapsed;
+
+	maybe_sync_physics_rate_to_display();
+
+	const int physics_ticks_per_second = Engine::get_user_physics_ticks_per_second();
+	const double physics_step = 1.0 / physics_ticks_per_second;
+	const double time_scale = Engine::get_effective_time_scale();
+
+	MainFrameTime advance = MainTimerSync::advance(physics_step, physics_ticks_per_second);
+	const int max_physics_steps = Engine::get_user_max_physics_steps_per_frame();
+	if (fixed_fps == -1 && advance.physics_steps > max_physics_steps) {
+		advance.process_step -= (advance.physics_steps - max_physics_steps) * physics_step;
+		advance.physics_steps = max_physics_steps;
+	}
+
+	const double process_step = advance.process_step;
+	const double scaled_step = process_step * time_scale;
+	Engine::_process_step = process_step;
+	Engine::_physics_interpolation_fraction = advance.interpolation_fraction;
+
+#ifndef XR_DISABLED
+	XRServer::_process();
+#endif
+
+	uint64_t navigation_process_ticks = 0;
+	bool exit = step_physics_phase(
+		advance.physics_steps, physics_step, time_scale, navigation_process_ticks);
+
+	const uint64_t process_begin = OS::get_ticks_usec();
+	if (step_process_phase(scaled_step)) {
+		exit = true;
+	}
+	step_editor_and_render_phase(scaled_step);
+
+	const uint64_t process_ticks = OS::get_ticks_usec() - process_begin;
 	process_max = MAX(process_ticks, process_max);
-	uint64_t frame_time = OS::get_ticks_usec() - ticks;
 
 	AudioServer::update();
 	VoltaireCApi::end_frame();
-
-	frames++;
-	Engine::_process_frames++;
-
-	if (frame > 1000000) {
-		// Wait a few seconds before printing FPS, as FPS reporting just after the engine has
-		// started is inaccurate.
-		if (hide_print_fps_attempts == 0) {
-			if (editor || project_manager) {
-				if (print_fps) {
-					__print_line(vformat(
-						"Editor FPS: %d (%s mspf)", frames, rtos(1000.0 / frames).pad_decimals(2)));
-				}
-			}
-			else if (print_fps) {
-				__print_line(vformat(
-					"Project FPS: %d (%s mspf)", frames, rtos(1000.0 / frames).pad_decimals(2)));
-			}
-		}
-		else {
-			hide_print_fps_attempts--;
-		}
-
-		Engine::_fps = frames;
-		Performance::set_process_time(USEC_TO_SEC(process_max));
-		Performance::set_physics_process_time(USEC_TO_SEC(physics_process_max));
-		Performance::set_navigation_process_time(USEC_TO_SEC(navigation_process_max));
-		process_max = 0;
-		physics_process_max = 0;
-		navigation_process_max = 0;
-
-		frame %= 1000000;
-		frames = 0;
-	}
+	update_fps_and_performance_monitors();
 
 	iterating--;
 
@@ -3932,38 +3425,14 @@ bool Main::iteration()
 		movie_writer->add_frame();
 	}
 
-#ifdef TOOLS_ENABLED
-	bool quit_after_timeout = false;
-#endif
 	if ((quit_after > 0) && (Engine::_process_frames >= quit_after)) {
-#ifdef TOOLS_ENABLED
-		quit_after_timeout = true;
-#endif
 		exit = true;
 	}
 
-	if (fixed_fps != -1) {
-		return exit;
+	if (fixed_fps == -1) {
+		const bool wake_for_events = SceneTree::is_initialized() && SceneTree::is_accessibility_enabled();
+		OS::add_frame_delay(DisplayServer::window_can_draw(), wake_for_events);
 	}
-
-	bool wake_for_events = SceneTree::is_initialized() && SceneTree::is_accessibility_enabled();
-
-	OS::add_frame_delay(DisplayServer::window_can_draw(), wake_for_events);
-
-#ifdef TOOLS_ENABLED
-	if (auto_build_solutions) {
-		auto_build_solutions = false;
-		// Only relevant when running the editor.
-		if (!editor) {
-			OS::set_exit_code(EXIT_FAILURE);
-			ERR_FAIL_V_MSG(true, "Command line option --build-solutions was passed, but no project "
-								 "is being edited. Aborting.");
-		}
-		OS::set_exit_code(EXIT_FAILURE);
-		ERR_FAIL_V_MSG(true, "Command line option --build-solutions is not supported without a "
-							 "registered build callback. Aborting.");
-	}
-#endif
 
 	return exit;
 }
@@ -4084,9 +3553,8 @@ void Main::cleanup(bool p_force)
 		AudioServer::finalize();
 	}
 
-	OS::finalize();
-
 	finalize_display();
+	OS::finalize();
 
 	Input::finalize();
 

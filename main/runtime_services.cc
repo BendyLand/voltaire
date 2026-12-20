@@ -351,11 +351,11 @@ int MainTimerSync::get_average_physics_steps(double &p_min, double &p_max) {
 MainFrameTime MainTimerSync::advance_core(double p_physics_step, int p_physics_ticks_per_second, double p_process_step) {
 	MainFrameTime ret;
 
-	ret.first.first = p_process_step;
+	ret.process_step = p_process_step;
 
 	// simple determination of number of physics iteration
-	time_accum += ret.first.first;
-	ret.first.second = std::floor(time_accum * p_physics_ticks_per_second);
+	time_accum += ret.process_step;
+	ret.physics_steps = std::floor(time_accum * p_physics_ticks_per_second);
 
 	int min_typical_steps = typical_physics_steps[0];
 	int max_typical_steps = min_typical_steps + 1;
@@ -387,35 +387,35 @@ MainFrameTime MainTimerSync::advance_core(double p_physics_step, int p_physics_t
 #endif
 
 	// try to keep it consistent with previous iterations
-	if (ret.first.second < min_typical_steps) {
+	if (ret.physics_steps < min_typical_steps) {
 		const int max_possible_steps = std::floor((time_accum)*p_physics_ticks_per_second + get_physics_jitter_fix());
 		if (max_possible_steps < min_typical_steps) {
-			ret.first.second = max_possible_steps;
+			ret.physics_steps = max_possible_steps;
 			update_typical = true;
 		} else {
-			ret.first.second = min_typical_steps;
+			ret.physics_steps = min_typical_steps;
 		}
-	} else if (ret.first.second > max_typical_steps) {
+	} else if (ret.physics_steps > max_typical_steps) {
 		const int min_possible_steps = std::floor((time_accum)*p_physics_ticks_per_second - get_physics_jitter_fix());
 		if (min_possible_steps > max_typical_steps) {
-			ret.first.second = min_possible_steps;
+			ret.physics_steps = min_possible_steps;
 			update_typical = true;
 		} else {
-			ret.first.second = max_typical_steps;
+			ret.physics_steps = max_typical_steps;
 		}
 	}
 
-	if (ret.first.second < 0) {
-		ret.first.second = 0;
+	if (ret.physics_steps < 0) {
+		ret.physics_steps = 0;
 	}
 
-	time_accum -= ret.first.second * p_physics_step;
+	time_accum -= ret.physics_steps * p_physics_step;
 
 	// keep track of accumulated step counts
 	for (int i = CONTROL_STEPS - 2; i >= 0; --i) {
-		accumulated_physics_steps[i + 1] = accumulated_physics_steps[i] + ret.first.second;
+		accumulated_physics_steps[i + 1] = accumulated_physics_steps[i] + ret.physics_steps;
 	}
-	accumulated_physics_steps[0] = ret.first.second;
+	accumulated_physics_steps[0] = ret.physics_steps;
 
 	if (update_typical) {
 		for (int i = CONTROL_STEPS - 1; i >= 0; --i) {
@@ -444,11 +444,11 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 
 	MainFrameTime ret = advance_core(p_physics_step, p_physics_ticks_per_second, p_process_step);
 
-	// we will do some clamping on ret.first.first and need to sync those changes to time_accum,
+	// we will do some clamping on ret.process_step and need to sync those changes to time_accum,
 	// that's easiest if we just remember their fixed difference now
-	const double process_minus_accum = ret.first.first - time_accum;
+	const double process_minus_accum = ret.process_step - time_accum;
 
-	// first, least important clamping: keep ret.first.first consistent with typical_physics_steps.
+	// first, least important clamping: keep ret.process_step consistent with typical_physics_steps.
 	// this smoothes out the process steps and culls small but quick variations.
 	{
 		double min_average_physics_steps, max_average_physics_steps;
@@ -465,15 +465,15 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 	// last clamping: make sure time_accum is between 0 and p_physics_step for consistency between physics and process
 	main_frame_time_clamp_process_step(ret, process_minus_accum, process_minus_accum + p_physics_step);
 
-	// all the operations above may have turned ret.p_process_step negative or zero, keep a minimal value
-	if (ret.first.first < min_output_step) {
-		ret.first.first = min_output_step;
+	// all the operations above may have turned ret.process_step negative or zero, keep a minimal value
+	if (ret.process_step < min_output_step) {
+		ret.process_step = min_output_step;
 	}
 
 	// restore time_accum
-	time_accum = ret.first.first - process_minus_accum;
+	time_accum = ret.process_step - process_minus_accum;
 
-	// forcing ret.first.first to be positive may trigger a violation of the
+	// forcing ret.process_step to be positive may trigger a violation of the
 	// promise that time_accum is between 0 and p_physics_step
 #ifdef DEBUG_ENABLED
 	if (time_accum < -1E-7) {
@@ -484,7 +484,7 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 	if (time_accum > p_physics_step) {
 		const int extra_physics_steps = std::floor(time_accum * p_physics_ticks_per_second);
 		time_accum -= extra_physics_steps * p_physics_step;
-		ret.first.second += extra_physics_steps;
+		ret.physics_steps += extra_physics_steps;
 	}
 
 #ifdef DEBUG_ENABLED
@@ -497,11 +497,11 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 #endif
 
 	// track deficit
-	time_deficit = p_process_step - ret.first.first;
+	time_deficit = p_process_step - ret.process_step;
 
 	// p_physics_step is 1.0 / iterations_per_sec
 	// i.e. the time in seconds taken by a physics tick
-	ret.second = time_accum / p_physics_step;
+	ret.interpolation_fraction = time_accum / p_physics_step;
 
 	return ret;
 }

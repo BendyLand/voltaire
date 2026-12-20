@@ -11,6 +11,9 @@ release:
 build:
 	ninja -C build -j 5
 
+compdb:
+	./scripts/generate_compdb.sh
+
 err:
 	lash build 2> errs
 

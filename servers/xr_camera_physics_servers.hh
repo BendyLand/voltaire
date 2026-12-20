@@ -2354,64 +2354,100 @@ public:
 #endif // !VOLTAIRE_GAME_MODULE
 
 
-template <typename VecT>
-using PhysicsRayParametersT = FlatTuple<VecT, VecT, HashSet<RID>, uint32_t, bool, bool, bool, bool, bool>;
-template <typename VecT>
-inline PhysicsRayParametersT<VecT> make_physics_ray_params()
+struct PhysicsShapeResult
 {
-	return PhysicsRayParametersT<VecT>(VecT(), VecT(), HashSet<RID>(), UINT32_MAX, true, false, false, true, false);
-}
-
-template <typename VecT>
-using PhysicsRayResultT = FlatTuple<VecT, VecT, RID, int, int>;
-template <typename VecT>
-inline PhysicsRayResultT<VecT> make_physics_ray_result()
-{
-	return PhysicsRayResultT<VecT>(VecT(), VecT(), RID(), 0, -1);
-}
-
-using PhysicsShapeResult = Pair<RID, int>;
-
-template <typename VecT, typename XformT = Transform2D>
-using PhysicsShapeParametersT = FlatTuple<RID, XformT, VecT, real_t, HashSet<RID>, uint32_t, bool, bool>;
-template <typename VecT, typename XformT = Transform2D>
-inline PhysicsShapeParametersT<VecT, XformT> make_physics_shape_params()
-{
-	return PhysicsShapeParametersT<VecT, XformT>(RID(), XformT(), VecT(), 0.0, HashSet<RID>(), UINT32_MAX, true, false);
-}
-
-template <typename VecT>
-using PhysicsPointParametersT = FlatTuple<VecT, HashSet<RID>, uint32_t, bool, bool, bool>;
-template <typename VecT>
-inline PhysicsPointParametersT<VecT> make_physics_point_params()
-{
-	return PhysicsPointParametersT<VecT>(VecT(), HashSet<RID>(), UINT32_MAX, true, false, false);
-}
-
-template <typename VecT>
-using PhysicsShapeRestInfoT = FlatTuple<VecT, VecT, RID, int, VecT>;
+	RID rid;
+	int shape = 0;
+};
 
 namespace PhysicsServer2DTypes
 {
 
-using RayParameters = PhysicsRayParametersT<Vector2>;
-using RayResult = PhysicsRayResultT<Vector2>;
-using ShapeResult = PhysicsShapeResult;
-using PointParameters = PhysicsPointParametersT<Vector2>;
-using ShapeParameters = PhysicsShapeParametersT<Vector2, Transform2D>;
-using ShapeRestInfo = PhysicsShapeRestInfoT<Vector2>;
-
-using MotionParameters = FlatTuple<Vector2, real_t, bool, HashSet<RID>, bool>;
-inline MotionParameters make_motion_params(const Vector2& p_motion = Vector2(), real_t p_margin = 0.08, bool p_recovery = false)
+struct RayParameters
 {
-	return MotionParameters(p_motion, p_margin, false, HashSet<RID>(), p_recovery);
+	Vector2 from;
+	Vector2 to;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool hit_from_inside = false;
+};
+
+struct RayResult
+{
+	Vector2 position;
+	Vector2 normal;
+	RID rid;
+	int shape = 0;
+};
+
+using ShapeResult = PhysicsShapeResult;
+
+struct PointParameters
+{
+	Vector2 position;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool pick_point = false;
+};
+
+struct ShapeParameters
+{
+	RID shape_rid;
+	Transform2D transform;
+	Vector2 motion;
+	real_t margin = 0.0;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+};
+
+struct ShapeRestInfo
+{
+	Vector2 point;
+	Vector2 normal;
+	RID rid;
+	int shape = 0;
+	Vector2 linear_velocity;
+};
+
+struct MotionParameters
+{
+	Vector2 motion;
+	real_t margin = 0.08;
+	bool collide_separation_ray = false;
+	HashSet<RID> exclude_bodies;
+	bool recovery_as_collision = false;
+};
+
+inline MotionParameters make_motion_params(
+	const Vector2& p_motion = Vector2(), real_t p_margin = 0.08, bool p_recovery = false)
+{
+	MotionParameters p;
+	p.motion = p_motion;
+	p.margin = p_margin;
+	p.recovery_as_collision = p_recovery;
+	return p;
 }
 
-using MotionResult = FlatTuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, int, RID, int>;
-
-#ifndef DISABLE_DEPRECATED
-// Graveyard.
-#endif
+struct MotionResult
+{
+	Vector2 travel;
+	Vector2 remainder;
+	Vector2 collision_point;
+	Vector2 collision_normal;
+	Vector2 collider_velocity;
+	real_t collision_depth = 0.0;
+	real_t collision_safe_fraction = 1.0;
+	real_t collision_unsafe_fraction = 1.0;
+	int collision_local_shape = 0;
+	RID collider;
+	int collider_shape = 0;
+};
 
 } // namespace PhysicsServer2DTypes
 
@@ -2834,28 +2870,106 @@ constexpr int MAX_CONTACTS_REPORTED_2D_MAX = 4096;
 namespace PhysicsServer3DTypes
 {
 
-using RayParameters = PhysicsRayParametersT<Vector3>;
-using RayResult = PhysicsRayResultT<Vector3>;
-using ShapeResult = PhysicsShapeResult;
-using PointParameters = PhysicsPointParametersT<Vector3>;
-
-using ShapeParameters = PhysicsShapeParametersT<Vector3, Transform3D>;
-
-using ShapeRestInfo = PhysicsShapeRestInfoT<Vector3>;
-
-using MotionParameters = FlatTuple<Transform3D, Vector3, real_t, int, bool, HashSet<RID>, bool>;
-inline MotionParameters make_motion_params(const Transform3D& p_from = Transform3D(), const Vector3& p_motion = Vector3(), real_t p_margin = 0.001)
+struct RayParameters
 {
-	return MotionParameters(p_from, p_motion, p_margin, 1, false, HashSet<RID>(), false);
+	Vector3 from;
+	Vector3 to;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool hit_from_inside = false;
+	bool hit_back_faces = true;
+	bool pick_ray = false;
+};
+
+struct RayResult
+{
+	Vector3 position;
+	Vector3 normal;
+	RID rid;
+	int shape = 0;
+	int face_index = -1;
+};
+
+using ShapeResult = PhysicsShapeResult;
+
+struct PointParameters
+{
+	Vector3 position;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool pick_point = false;
+};
+
+struct ShapeParameters
+{
+	RID shape_rid;
+	Transform3D transform;
+	Vector3 motion;
+	real_t margin = 0.0;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+};
+
+struct ShapeRestInfo
+{
+	Vector3 point;
+	Vector3 normal;
+	RID rid;
+	int shape = 0;
+	Vector3 linear_velocity;
+};
+
+struct MotionParameters
+{
+	Transform3D from;
+	Vector3 motion;
+	real_t margin = 0.001;
+	int max_collisions = 1;
+	bool collide_separation_ray = false;
+	HashSet<RID> exclude_bodies;
+	bool recovery_as_collision = false;
+};
+
+inline MotionParameters make_motion_params(const Transform3D& p_from = Transform3D(),
+	const Vector3& p_motion = Vector3(), real_t p_margin = 0.001)
+{
+	MotionParameters p;
+	p.from = p_from;
+	p.motion = p_motion;
+	p.margin = p_margin;
+	return p;
 }
 
-using MotionCollision = Pair<Pair<FixedArray<Vector3, 4>, real_t>, Pair<RID, Pair<int, int>>>;
-inline constexpr int MOTION_MAX_COLLISIONS = 32;
-using MotionResult = FlatTuple<Vector3, Vector3, real_t, real_t, real_t, FixedArray<MotionCollision, MOTION_MAX_COLLISIONS>, int>;
+struct MotionCollision
+{
+	Vector3 position;
+	Vector3 normal;
+	Vector3 collider_velocity;
+	Vector3 collider_angular_velocity;
+	real_t depth = 0.0;
+	RID collider;
+	int collider_shape = 0;
+	int local_shape = 0;
+};
 
-#ifndef DISABLE_DEPRECATED
-// Graveyard.
-#endif
+inline constexpr int MOTION_MAX_COLLISIONS = 32;
+
+struct MotionResult
+{
+	Vector3 travel;
+	Vector3 remainder;
+	real_t collision_depth = 0.0;
+	real_t collision_safe_fraction = 1.0;
+	real_t collision_unsafe_fraction = 1.0;
+	MotionCollision collisions[MOTION_MAX_COLLISIONS];
+	int collision_count = 0;
+};
 
 } // namespace PhysicsServer3DTypes
 

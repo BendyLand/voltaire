@@ -1411,10 +1411,10 @@ static void _webxr_update_input_source(XRInterface::WebXRData *p_data, int p_inp
 
 				if (std::abs(delta.x) >= 1.0 || std::abs(delta.y) >= 1.0) {
 					InputEvent event = InputEvent::make_screen_drag();
-					event.screen_drag.first.first.first = touch_index;
-					event.screen_drag.first.first.second = position;
-					event.screen_drag.first.second.first = delta;
-					event.screen_drag.first.second.second = delta;
+					event.screen_drag.index = touch_index;
+					event.screen_drag.position = position;
+					event.screen_drag.relative = delta;
+					event.screen_drag.screen_relative = delta;
 					Input::parse_input_event(event);
 				}
 			}
@@ -8542,8 +8542,8 @@ void XRInterface::_webxr_on_input_event(int p_event_type, int p_input_source_id)
 				web_data->touch_is_touching[touch_index] = (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART);
 
 				InputEvent event = InputEvent::make_screen_touch();
-				event.touch.first.first = touch_index;
-				event.touch.first.second = web_data->touch_position[touch_index];
+				event.touch.index = touch_index;
+				event.touch.position = web_data->touch_position[touch_index];
 				event.pressed = (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART);
 				Input::parse_input_event(event);
 			}

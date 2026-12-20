@@ -1563,13 +1563,13 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JoltPhysicsServer3D *physics_server = PhysicsServer3D::get_driver();
 	ERR_FAIL_NULL_V(physics_server, false);
-	JoltShape3D *shape = physics_server->get_shape(tuple_get<0>(p_parameters));
+	JoltShape3D *shape = physics_server->get_shape(p_parameters.shape_rid);
 	ERR_FAIL_NULL_V(shape, false);
 
 	const JPH::ShapeRefC jolt_shape = shape->try_build();
 	ERR_FAIL_NULL_V(jolt_shape, false);
 
-	Transform3D transform = tuple_get<1>(p_parameters);
+	Transform3D transform = p_parameters.transform;
 	JOLT_ENSURE_SCALE_NOT_ZERO(transform, "collide_shape was passed an invalid transform.");
 
 	Vector3 scale;
@@ -1581,11 +1581,11 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JPH::CollideShapeSettings settings;
 	settings.mCollectFacesMode = JPH::ECollectFacesMode::CollectFaces;
-	settings.mMaxSeparationDistance = (float)tuple_get<3>(p_parameters);
+	settings.mMaxSeparationDistance = (float)p_parameters.margin;
 
 	const Vector3 &base_offset = transform_com.origin;
 
-	const JoltQueryFilter3D query_filter(*this, tuple_get<5>(p_parameters), tuple_get<6>(p_parameters), tuple_get<7>(p_parameters), tuple_get<4>(p_parameters));
+	const JoltQueryFilter3D query_filter(*this, p_parameters.collision_mask, p_parameters.collide_with_bodies, p_parameters.collide_with_areas, p_parameters.exclude);
 	JoltQueryCollector<JPH::CollideShapeCollector, JoltQueryMode::ANY_MULTI, 32> collector(p_result_max);
 	_collide_shape_queries(space, jolt_shape, to_jolt(scale), to_jolt_r(transform_com), settings, to_jolt_r(base_offset), collector, query_filter, query_filter, query_filter);
 
@@ -1601,7 +1601,7 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 		const JPH::CollideShapeResult &hit = collector.get_hit(i);
 
 		const Vector3 penetration_axis = to_godot(hit.mPenetrationAxis.Normalized());
-		const Vector3 margin_offset = penetration_axis * (float)tuple_get<3>(p_parameters);
+		const Vector3 margin_offset = penetration_axis * (float)p_parameters.margin;
 
 		JPH::ContactPoints contact_points1;
 		JPH::ContactPoints contact_points2;
@@ -1706,20 +1706,20 @@ Vector3 PhysicsDirectSpaceState3D::get_closest_point_to_object_volume(RID p_obje
 }
 
 bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D &p_body, const PS3DT::MotionParameters &p_parameters, PS3DT::MotionResult *r_result) const {
-	Transform3D transform = tuple_get<0>(p_parameters);
-	const Vector3 &motion = tuple_get<1>(p_parameters);
-	const float margin = MAX((float)tuple_get<2>(p_parameters), 0.0001f);
-	const int max_collisions = CLAMP(tuple_get<3>(p_parameters), 1, PS3DT::MOTION_MAX_COLLISIONS);
-	const HashSet<RID> &excluded_bodies = tuple_get<5>(p_parameters);
-	const bool recovery_as_collision = tuple_get<6>(p_parameters);
+	Transform3D transform = p_parameters.from;
+	const Vector3 &motion = p_parameters.motion;
+	const float margin = MAX((float)p_parameters.margin, 0.0001f);
+	const int max_collisions = CLAMP(p_parameters.max_collisions, 1, PS3DT::MOTION_MAX_COLLISIONS);
+	const HashSet<RID> &excluded_bodies = p_parameters.exclude_bodies;
+	const bool recovery_as_collision = p_parameters.recovery_as_collision;
 
 	if (r_result) {
-		tuple_get<0>(*r_result) = motion;
-		tuple_get<1>(*r_result) = Vector3();
-		tuple_get<2>(*r_result) = 0.0f;
-		tuple_get<3>(*r_result) = 1.0f;
-		tuple_get<4>(*r_result) = 1.0f;
-		tuple_get<6>(*r_result) = 0;
+		r_result->travel = motion;
+		r_result->remainder = Vector3();
+		r_result->collision_depth = 0.0f;
+		r_result->collision_safe_fraction = 1.0f;
+		r_result->collision_unsafe_fraction = 1.0f;
+		r_result->collision_count = 0;
 	}
 
 	ERR_FAIL_NULL_V(space, false);
@@ -1867,37 +1867,36 @@ bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D &p_body, const
 
 			if (r_result) {
 				const Vector3 contact_pt = contact_com.origin + to_godot(hit.mContactPointOn2);
-				PS3DT::MotionCollision &mc = tuple_get<5>(*r_result)[out_count];
-				mc.first.first[0] = contact_pt;
-				mc.first.first[1] = normal;
-				mc.first.first[2] = collider_body->get_velocity_at_position(contact_pt);
-				mc.first.first[3] = collider_body->get_angular_velocity();
-				mc.first.second = depth;
-				mc.second.first = collider_body->get_rid();
-				mc.second.second = Pair<int, int>(
-					collider_body->find_shape_index(hit.mSubShapeID2),
-					p_body.find_shape_index(hit.mSubShapeID1));
+				PS3DT::MotionCollision &mc = r_result->collisions[out_count];
+				mc.position = contact_pt;
+				mc.normal = normal;
+				mc.collider_velocity = collider_body->get_velocity_at_position(contact_pt);
+				mc.collider_angular_velocity = collider_body->get_angular_velocity();
+				mc.depth = depth;
+				mc.collider = collider_body->get_rid();
+				mc.collider_shape = collider_body->find_shape_index(hit.mSubShapeID2);
+				mc.local_shape = p_body.find_shape_index(hit.mSubShapeID1);
 			}
 			out_count++;
 		}
 
 		if (collided && r_result) {
-			tuple_get<0>(*r_result) = recovery + motion * safe_frac;
-			tuple_get<1>(*r_result) = motion * ((real_t)1.0f - safe_frac);
-			tuple_get<2>(*r_result) = deepest;
-			tuple_get<3>(*r_result) = safe_frac;
-			tuple_get<4>(*r_result) = unsafe_frac;
-			tuple_get<6>(*r_result) = out_count;
+			r_result->travel = recovery + motion * safe_frac;
+			r_result->remainder = motion * ((real_t)1.0f - safe_frac);
+			r_result->collision_depth = deepest;
+			r_result->collision_safe_fraction = safe_frac;
+			r_result->collision_unsafe_fraction = unsafe_frac;
+			r_result->collision_count = out_count;
 		}
 	}
 
 	if (!collided && r_result) {
-		tuple_get<0>(*r_result) = recovery + motion;
-		tuple_get<1>(*r_result) = Vector3();
-		tuple_get<2>(*r_result) = 0.0f;
-		tuple_get<3>(*r_result) = 1.0f;
-		tuple_get<4>(*r_result) = 1.0f;
-		tuple_get<6>(*r_result) = 0;
+		r_result->travel = recovery + motion;
+		r_result->remainder = Vector3();
+		r_result->collision_depth = 0.0f;
+		r_result->collision_safe_fraction = 1.0f;
+		r_result->collision_unsafe_fraction = 1.0f;
+		r_result->collision_count = 0;
 	}
 
 	return collided;
@@ -1909,15 +1908,15 @@ bool PhysicsDirectSpaceState3D::intersect_ray(const PS3DT::RayParameters &p_ray_
 
 	space->flush_pending_objects();
 
-	const Vector3 &from = tuple_get<0>(p_ray_params);
-	const Vector3 &to = tuple_get<1>(p_ray_params);
-	const HashSet<RID> &exclude = tuple_get<2>(p_ray_params);
-	const uint32_t collision_mask = tuple_get<3>(p_ray_params);
-	const bool collide_bodies = tuple_get<4>(p_ray_params);
-	const bool collide_areas = tuple_get<5>(p_ray_params);
-	const bool hit_from_inside = tuple_get<6>(p_ray_params);
-	const bool hit_back_faces = tuple_get<7>(p_ray_params);
-	const bool pick_ray = tuple_get<8>(p_ray_params);
+	const Vector3 &from = p_ray_params.from;
+	const Vector3 &to = p_ray_params.to;
+	const HashSet<RID> &exclude = p_ray_params.exclude;
+	const uint32_t collision_mask = p_ray_params.collision_mask;
+	const bool collide_bodies = p_ray_params.collide_with_bodies;
+	const bool collide_areas = p_ray_params.collide_with_areas;
+	const bool hit_from_inside = p_ray_params.hit_from_inside;
+	const bool hit_back_faces = p_ray_params.hit_back_faces;
+	const bool pick_ray = p_ray_params.pick_ray;
 
 	const Vector3 vector = to - from;
 	if (vector.length_squared() <= 1e-12f) {
@@ -1950,11 +1949,11 @@ bool PhysicsDirectSpaceState3D::intersect_ray(const PS3DT::RayParameters &p_ray_
 		normal = to_godot(jolt_body->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, hit_pos));
 	}
 
-	tuple_get<0>(r_result) = to_godot(hit_pos);
-	tuple_get<1>(r_result) = normal;
-	tuple_get<2>(r_result) = object->get_rid();
-	tuple_get<3>(r_result) = object->is_shaped() ? object->find_shape_index(hit.mSubShapeID2) : 0;
-	tuple_get<4>(r_result) = -1;
+	r_result.position = to_godot(hit_pos);
+	r_result.normal = normal;
+	r_result.rid = object->get_rid();
+	r_result.shape = object->is_shaped() ? object->find_shape_index(hit.mSubShapeID2) : 0;
+	r_result.face_index = -1;
 	return true;
 }
 

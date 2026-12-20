@@ -5923,29 +5923,27 @@ VLTR_API bool vltr_physics2d_raycast(float from_x, float from_y, float to_x, flo
 	if (!ss) {
 		return false;
 	}
-	PS2DT::RayParameters params = make_physics_ray_params<Vector2>();
-	tuple_get<0>(params) = Vector2(from_x, from_y);
-	tuple_get<1>(params) = Vector2(to_x, to_y);
-	tuple_get<3>(params) = (collision_mask == 0) ? UINT32_MAX : collision_mask;
+	PS2DT::RayParameters params;
+	params.from = Vector2(from_x, from_y);
+	params.to = Vector2(to_x, to_y);
+	params.collision_mask = (collision_mask == 0) ? UINT32_MAX : collision_mask;
 	if (PhysicsBody2D* ex = node_as_physics_body_2d(VoltaireCApi::resolve_node(exclude_body))) {
 		if (ex->get_rid().is_valid()) {
-			tuple_get<2>(params).insert(ex->get_rid());
+			params.exclude.insert(ex->get_rid());
 		}
 	}
-	PS2DT::RayResult res = make_physics_ray_result<Vector2>();
+	PS2DT::RayResult res;
 	if (!ss->intersect_ray(params, res)) {
 		return false;
 	}
 	if (r_hit) {
-		const Vector2 hp = tuple_get<0>(res);
-		const Vector2 hn = tuple_get<1>(res);
-		r_hit->collider = VoltaireCApi::resolve_physics_rid_to_handle(tuple_get<2>(res), false);
-		r_hit->position[0] = hp.x;
-		r_hit->position[1] = hp.y;
-		r_hit->normal[0] = hn.x;
-		r_hit->normal[1] = hn.y;
-		r_hit->distance = hp.distance_to(Vector2(from_x, from_y));
-		r_hit->shape_index = tuple_get<3>(res);
+		r_hit->collider = VoltaireCApi::resolve_physics_rid_to_handle(res.rid, false);
+		r_hit->position[0] = res.position.x;
+		r_hit->position[1] = res.position.y;
+		r_hit->normal[0] = res.normal.x;
+		r_hit->normal[1] = res.normal.y;
+		r_hit->distance = res.position.distance_to(Vector2(from_x, from_y));
+		r_hit->shape_index = res.shape;
 	}
 	return true;
 }
@@ -7270,31 +7268,29 @@ VLTR_API bool vltr_physics3d_raycast(
 	if (!ss) {
 		return false;
 	}
-	PS3DT::RayParameters params = make_physics_ray_params<Vector3>();
-	tuple_get<0>(params) = Vector3(from_x, from_y, from_z);
-	tuple_get<1>(params) = Vector3(to_x, to_y, to_z);
-	tuple_get<3>(params) = (collision_mask == 0) ? UINT32_MAX : collision_mask;
+	PS3DT::RayParameters params;
+	params.from = Vector3(from_x, from_y, from_z);
+	params.to = Vector3(to_x, to_y, to_z);
+	params.collision_mask = (collision_mask == 0) ? UINT32_MAX : collision_mask;
 	if (PhysicsBody3D* ex = node_as_physics_body_3d(VoltaireCApi::resolve_node(exclude_body))) {
 		if (ex->get_rid().is_valid()) {
-			tuple_get<2>(params).insert(ex->get_rid());
+			params.exclude.insert(ex->get_rid());
 		}
 	}
-	PS3DT::RayResult res = make_physics_ray_result<Vector3>();
+	PS3DT::RayResult res;
 	if (!ss->intersect_ray(params, res)) {
 		return false;
 	}
 	if (r_hit) {
-		const Vector3 hp = tuple_get<0>(res);
-		const Vector3 hn = tuple_get<1>(res);
-		r_hit->collider = VoltaireCApi::resolve_physics_rid_to_handle(tuple_get<2>(res), true);
-		r_hit->position[0] = hp.x;
-		r_hit->position[1] = hp.y;
-		r_hit->position[2] = hp.z;
-		r_hit->normal[0] = hn.x;
-		r_hit->normal[1] = hn.y;
-		r_hit->normal[2] = hn.z;
-		r_hit->distance = hp.distance_to(Vector3(from_x, from_y, from_z));
-		r_hit->shape_index = tuple_get<3>(res);
+		r_hit->collider = VoltaireCApi::resolve_physics_rid_to_handle(res.rid, true);
+		r_hit->position[0] = res.position.x;
+		r_hit->position[1] = res.position.y;
+		r_hit->position[2] = res.position.z;
+		r_hit->normal[0] = res.normal.x;
+		r_hit->normal[1] = res.normal.y;
+		r_hit->normal[2] = res.normal.z;
+		r_hit->distance = res.position.distance_to(Vector3(from_x, from_y, from_z));
+		r_hit->shape_index = res.shape;
 	}
 	return true;
 }

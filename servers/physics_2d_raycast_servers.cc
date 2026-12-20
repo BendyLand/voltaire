@@ -1539,7 +1539,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	}
 
 	Rect2 aabb;
-	aabb.position = tuple_get<0>(p_parameters) - Vector2(0.00001, 0.00001);
+	aabb.position = p_parameters.position - Vector2(0.00001, 0.00001);
 	aabb.size = Vector2(0.00002, 0.00002);
 
 	int amount = bp2d_cull_aabb(*space->broadphase, aabb, space->intersection_query_results,
@@ -1548,18 +1548,18 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	int cc = 0;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], tuple_get<2>(p_parameters),
-				tuple_get<3>(p_parameters), tuple_get<4>(p_parameters))) {
+		if (!_can_collide_with(space->intersection_query_results[i], p_parameters.collision_mask,
+				p_parameters.collide_with_bodies, p_parameters.collide_with_areas)) {
 			continue;
 		}
 
-		if (tuple_get<1>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
+		if (p_parameters.exclude.has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
 		const GodotCollisionObject2D* col_obj = space->intersection_query_results[i];
 
-		if (tuple_get<5>(p_parameters) && !col_obj->is_pickable()) {
+		if (p_parameters.pick_point && !col_obj->is_pickable()) {
 			continue;
 		}
 
@@ -1569,7 +1569,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 
 		Vector2 local_point = (col_obj->get_transform() * col_obj->get_shape_transform(shape_idx))
 								  .affine_inverse()
-								  .xform(tuple_get<0>(p_parameters));
+								  .xform(p_parameters.position);
 
 		if (!shape->contains_point(local_point)) {
 			continue;
@@ -1579,7 +1579,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 			continue;
 		}
 
-		r_results[cc] = PS2DT::ShapeResult(col_obj->get_self(), shape_idx);
+		r_results[cc] = { col_obj->get_self(), shape_idx };
 
 		cc++;
 	}
@@ -1592,11 +1592,9 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 {
 	ERR_FAIL_COND_V(space->locked, false);
 
-	Vector2 begin, end;
-	Vector2 normal;
-	begin = tuple_get<0>(p_parameters);
-	end = tuple_get<1>(p_parameters);
-	normal = (end - begin).normalized();
+	Vector2 begin = p_parameters.from;
+	Vector2 end = p_parameters.to;
+	Vector2 normal = (end - begin).normalized();
 
 	int amount = bp2d_cull_segment(*space->broadphase, begin, end, space->intersection_query_results,
 		GodotSpace2D::INTERSECTION_QUERY_MAX, space->intersection_query_subindex_results);
@@ -1608,12 +1606,12 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	real_t min_d = 1e10;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], tuple_get<3>(p_parameters),
-				tuple_get<4>(p_parameters), tuple_get<5>(p_parameters))) {
+		if (!_can_collide_with(space->intersection_query_results[i], p_parameters.collision_mask,
+				p_parameters.collide_with_bodies, p_parameters.collide_with_areas)) {
 			continue;
 		}
 
-		if (tuple_get<2>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
+		if (p_parameters.exclude.has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
@@ -1631,7 +1629,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 		Vector2 shape_point, shape_normal;
 
 		if (shape->contains_point(local_from)) {
-			if (tuple_get<6>(p_parameters)) {
+			if (p_parameters.hit_from_inside) {
 				min_d = 0;
 				res_point = begin;
 				res_normal = Vector2();
@@ -1667,10 +1665,10 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	}
 	ERR_FAIL_NULL_V(res_obj, false);
 
-	tuple_get<1>(r_result) = res_normal;
-	tuple_get<0>(r_result) = res_point;
-	tuple_get<2>(r_result) = res_obj->get_self();
-	tuple_get<3>(r_result) = res_shape;
+	r_result.position = res_point;
+	r_result.normal = res_normal;
+	r_result.rid = res_obj->get_self();
+	r_result.shape = res_shape;
 
 	return true;
 }

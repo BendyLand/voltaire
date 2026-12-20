@@ -2452,8 +2452,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 			hover_changed = true;
 
 			InputEvent st = InputEvent::make_screen_touch();
-			st.touch.first.first = id;
-			st.touch.first.second = tp.first.second * scale;
+			st.touch.index = id;
+			st.touch.position = tp.first.second * scale;
 			st.window_id = tp.first.first;
 			st.pressed = false;
 
@@ -2480,8 +2480,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 			hover_changed = true;
 
 			InputEvent st = InputEvent::make_screen_touch();
-			st.touch.first.first = id;
-			st.touch.first.second = tp.first.second * scale;
+			st.touch.index = id;
+			st.touch.position = tp.first.second * scale;
 			st.window_id = tp.first.first;
 			st.pressed = true;
 
@@ -2505,11 +2505,11 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 
 		if (tp.first.second != tp_old.first.second) {
 			InputEvent sd = InputEvent::make_screen_drag();
-			sd.screen_drag.first.first.first = id;
+			sd.screen_drag.index = id;
 			sd.window_id = tp.first.first;
-			sd.screen_drag.first.first.second = tp.first.second * scale;
-			sd.screen_drag.first.second.first = (tp.first.second - tp_old.first.second) * scale;
-			sd.screen_drag.first.second.second = sd.screen_drag.first.second.first;
+			sd.screen_drag.position = tp.first.second * scale;
+			sd.screen_drag.relative = (tp.first.second - tp_old.first.second) * scale;
+			sd.screen_drag.screen_relative = sd.screen_drag.relative;
 
 			Ref<Message> iev_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 			iev_msg->event = sd;
@@ -2543,8 +2543,8 @@ void WaylandThread::_wl_touch_on_cancel(void* data, struct wl_touch* wl_touch)
 		double scale = window_state_get_scale_factor(ws);
 
 		InputEvent st = InputEvent::make_screen_touch();
-		st.touch.first.first = id;
-		st.touch.first.second = tp.first.second * scale;
+		st.touch.index = id;
+		st.touch.position = tp.first.second * scale;
 		st.window_id = tp.first.first;
 		st.pressed = false;
 		st.canceled = true;
@@ -3037,10 +3037,10 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		mg.set_ctrl_pressed(ss->ctrl_pressed);
 		mg.set_alt_pressed(ss->alt_pressed);
 		mg.set_meta_pressed(ss->meta_pressed);
-		mg.gesture.first.first = tuple_get<0>(pd) * win_scale;
+		mg.gesture.position = tuple_get<0>(pd) * win_scale;
 
 		wl_fixed_t scale_delta = scale - ss->old_pinch_scale;
-		mg.gesture.second = 1 + wl_fixed_to_double(scale_delta);
+		mg.gesture.factor = 1 + wl_fixed_to_double(scale_delta);
 
 		Ref<Message> magnify_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 		magnify_msg->event = mg;
@@ -3051,8 +3051,8 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		pg.set_ctrl_pressed(ss->ctrl_pressed);
 		pg.set_alt_pressed(ss->alt_pressed);
 		pg.set_meta_pressed(ss->meta_pressed);
-		pg.gesture.first.first = tuple_get<0>(pd) * win_scale;
-		pg.gesture.first.second = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
+		pg.gesture.position = tuple_get<0>(pd) * win_scale;
+		pg.gesture.delta = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
 
 		Ref<Message> pan_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 		pan_msg->event = pg;
