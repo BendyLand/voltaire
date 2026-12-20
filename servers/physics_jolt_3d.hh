@@ -852,7 +852,7 @@ public:
 	JoltBody3D();
 	~JoltBody3D();
 
-	void set_transform(Transform3D p_transform);
+	void set_transform(Transform3D p_transform, bool p_teleport = false);
 
 	bool has_custom_integrator() const { return custom_integrator; }
 	void set_custom_integrator(bool p_enabled);

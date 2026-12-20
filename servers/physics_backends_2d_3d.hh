@@ -3313,6 +3313,8 @@ public:
 	void body_set_mode(RID p_body, PS3DE::BodyMode p_mode);
 	PS3DE::BodyMode body_get_mode(RID p_body) const;
 
+	void body_set_transform(RID p_body, const Transform3D& p_transform);
+
 	void body_add_shape(RID p_body, RID p_shape,
 		const Transform3D& p_transform = Transform3D(), bool p_disabled = false);
 

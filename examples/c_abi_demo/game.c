@@ -33,6 +33,10 @@ static VltrNode g_player = VLTR_NULL_NODE;
 static VltrNode g_drop_shadow = VLTR_NULL_NODE;
 static VltrNode g_platform = VLTR_NULL_NODE;
 static VltrNode g_goal_ring = VLTR_NULL_NODE;
+static VltrNode g_goal_inner_ring = VLTR_NULL_NODE;
+static VltrNode g_goal_core = VLTR_NULL_NODE;
+static VltrNode g_goal_pad = VLTR_NULL_NODE;
+static VltrNode g_goal_spot = VLTR_NULL_NODE;
 static VltrNode g_hud = VLTR_NULL_NODE;
 static VltrNode g_crates[NUM_CRATES];
 static VltrNode g_barrels[NUM_BARRELS];
@@ -41,6 +45,10 @@ static VltrVec3 g_orb_pos[NUM_ORBS];
 static bool g_orb_taken[NUM_ORBS];
 
 static VltrResource g_mat_player = VLTR_NULL_RES;
+static VltrResource g_mat_goal = VLTR_NULL_RES;
+static VltrResource g_mat_portal_core = VLTR_NULL_RES;
+
+static const VltrVec3 k_goal_portal_pos = { 0.0f, 2.35f, -17.6f };
 
 static float g_cam_yaw = 0.0f;
 static float g_cam_pitch = 0.48f;
@@ -51,8 +59,12 @@ static bool g_mouse_orbiting = false;
 
 static float g_plat_prev_x = 0.0f;
 static double g_elapsed = 0.0;
+static double g_run_time = 0.0;
+static double g_finish_time = 0.0;
 static double g_phys_elapsed = 0.0;
 static int g_score = 0;
+static bool g_portal_active = false;
+static bool g_goal_reached = false;
 static int g_frames = 0;
 static int g_phys_frames = 0;
 
@@ -75,10 +87,117 @@ static VltrResource create_deck_grid_texture(void)
 	return vltr_texture2d_create_rgba(SZ, SZ, px);
 }
 
+static void update_portal_visuals(void)
+{
+	if (g_goal_reached) {
+		if (g_mat_goal) {
+			vltr_material3d_set_albedo(g_mat_goal, 1.0f, 0.88f, 0.34f, 1.0f);
+			vltr_material3d_set_emission(g_mat_goal, 0.86f, 0.62f, 0.14f, 2.25f);
+		}
+		if (g_mat_portal_core) {
+			vltr_material3d_set_albedo(g_mat_portal_core, 1.0f, 0.92f, 0.48f, 0.62f);
+			vltr_material3d_set_emission(g_mat_portal_core, 0.95f, 0.76f, 0.22f, 2.20f);
+		}
+		if (g_mat_player) {
+			vltr_material3d_set_albedo(g_mat_player, 1.0f, 0.90f, 0.38f, 1.0f);
+			vltr_material3d_set_emission(g_mat_player, 0.62f, 0.46f, 0.10f, 1.60f);
+		}
+		if (g_goal_inner_ring) {
+			vltr_node_set_visible(g_goal_inner_ring, true);
+		}
+		if (g_goal_core) {
+			vltr_node_set_visible(g_goal_core, true);
+		}
+		if (g_goal_spot) {
+			vltr_light3d_set_color_energy(g_goal_spot, 1.0f, 0.90f, 0.46f, 4.0f);
+		}
+	} else if (g_portal_active) {
+		if (g_mat_goal) {
+			vltr_material3d_set_albedo(g_mat_goal, 0.24f, 0.96f, 0.66f, 1.0f);
+			vltr_material3d_set_emission(g_mat_goal, 0.14f, 0.78f, 0.46f, 1.85f);
+		}
+		if (g_mat_portal_core) {
+			vltr_material3d_set_albedo(g_mat_portal_core, 0.26f, 1.0f, 0.76f, 0.48f);
+			vltr_material3d_set_emission(g_mat_portal_core, 0.18f, 0.90f, 0.62f, 1.90f);
+		}
+		if (g_mat_player) {
+			vltr_material3d_set_albedo(g_mat_player, 0.18f, 0.84f, 0.98f, 1.0f);
+			vltr_material3d_set_emission(g_mat_player, 0.04f, 0.28f, 0.42f, 1.0f);
+		}
+		if (g_goal_inner_ring) {
+			vltr_node_set_visible(g_goal_inner_ring, true);
+		}
+		if (g_goal_core) {
+			vltr_node_set_visible(g_goal_core, true);
+		}
+		if (g_goal_spot) {
+			vltr_light3d_set_color_energy(g_goal_spot, 0.34f, 1.0f, 0.74f, 3.4f);
+		}
+	} else {
+		if (g_mat_goal) {
+			vltr_material3d_set_albedo(g_mat_goal, 0.28f, 0.36f, 0.48f, 1.0f);
+			vltr_material3d_set_emission(g_mat_goal, 0.03f, 0.07f, 0.13f, 0.45f);
+		}
+		if (g_mat_player) {
+			vltr_material3d_set_albedo(g_mat_player, 0.18f, 0.84f, 0.98f, 1.0f);
+			vltr_material3d_set_emission(g_mat_player, 0.04f, 0.28f, 0.42f, 1.0f);
+		}
+		if (g_goal_inner_ring) {
+			vltr_node_set_visible(g_goal_inner_ring, false);
+		}
+		if (g_goal_core) {
+			vltr_node_set_visible(g_goal_core, false);
+		}
+		if (g_goal_spot) {
+			vltr_light3d_set_color_energy(g_goal_spot, 0.30f, 0.46f, 0.72f, 0.80f);
+		}
+	}
+}
+
 static void reset_player(void)
 {
-	vltr_node3d_set_global_position(g_player, 0.0f, 1.5f, 4.0f);
+	vltr_node3d_set_global_position(g_player, 0.0f, 0.87f, 4.0f);
 	vltr_body3d_set_velocity(g_player, 0.0f, 0.0f, 0.0f);
+	if (g_drop_shadow) {
+		vltr_node_set_visible(g_drop_shadow, false);
+	}
+}
+
+static void reset_run(void)
+{
+	g_score = 0;
+	g_run_time = 0.0;
+	g_finish_time = 0.0;
+	g_portal_active = false;
+	g_goal_reached = false;
+	for (int i = 0; i < NUM_ORBS; i++) {
+		g_orb_taken[i] = false;
+		if (g_orbs[i]) {
+			vltr_node_set_visible(g_orbs[i], true);
+			vltr_node3d_set_position(g_orbs[i], g_orb_pos[i].x, g_orb_pos[i].y, g_orb_pos[i].z);
+		}
+	}
+	for (int i = 0; i < NUM_CRATES; i++) {
+		if (g_crates[i]) {
+			float cx = -1.2f + (float)i * 1.2f;
+			vltr_node3d_set_global_position(g_crates[i], cx, 0.47f, -1.5f);
+			vltr_node3d_set_rotation(g_crates[i], 0.0f, 0.0f, 0.0f);
+			vltr_body3d_set_velocity(g_crates[i], 0.0f, 0.0f, 0.0f);
+			vltr_body3d_set_angular_velocity(g_crates[i], 0.0f, 0.0f, 0.0f);
+		}
+	}
+	for (int i = 0; i < NUM_BARRELS; i++) {
+		if (g_barrels[i]) {
+			float bx = (i == 0) ? -2.8f : 2.8f;
+			vltr_node3d_set_global_position(g_barrels[i], bx, 0.585f, -1.5f);
+			vltr_node3d_set_rotation(g_barrels[i], 0.0f, 0.0f, 0.0f);
+			vltr_body3d_set_velocity(g_barrels[i], 0.0f, 0.0f, 0.0f);
+			vltr_body3d_set_angular_velocity(g_barrels[i], 0.0f, 0.0f, 0.0f);
+		}
+	}
+	update_portal_visuals();
+	reset_player();
+	vltr_physics_flush_transforms();
 }
 
 static void on_key_event(int32_t keycode, bool pressed, bool echo, void* user_data)
@@ -90,7 +209,11 @@ static void on_key_event(int32_t keycode, bool pressed, bool echo, void* user_da
 	if (keycode == VLTR_KEY_ESCAPE) {
 		vltr_quit();
 	} else if (keycode == VLTR_KEY_R) {
-		reset_player();
+		if (g_goal_reached) {
+			reset_run();
+		} else {
+			reset_player();
+		}
 		if (!vltr_is_editor_preview()) {
 			vltr_audio_play_tone(VLTR_WAVE_TRIANGLE, 420.0f, 260.0f, 0.12f, 0.25f);
 		}
@@ -129,8 +252,8 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 	float h = 648.0f;
 	vltr_window_get_size(&w, &h);
 
-	vltr_draw_rect(canvas, 16.0f, 14.0f, 568.0f, 48.0f, 0.04f, 0.08f, 0.14f, 0.86f, true, 1.0f);
-	vltr_draw_rect(canvas, 16.0f, 14.0f, 568.0f, 48.0f, 0.20f, 0.72f, 0.96f, 0.55f, false, 1.5f);
+	vltr_draw_rect(canvas, 16.0f, 14.0f, 676.0f, 48.0f, 0.04f, 0.08f, 0.14f, 0.86f, true, 1.0f);
+	vltr_draw_rect(canvas, 16.0f, 14.0f, 676.0f, 48.0f, 0.20f, 0.72f, 0.96f, 0.55f, false, 1.5f);
 
 	/* Circular orb completion gauge using 2D circle & arc primitives */
 	const float gx = 42.0f;
@@ -140,22 +263,52 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 	if (pct > 0.001f) {
 		vltr_draw_arc(canvas, gx, gy, 13.0f, -VLTR_PI * 0.5f,
 			-VLTR_PI * 0.5f + VLTR_TAU * pct, 24,
-			pct >= 0.999f ? 0.28f : 0.22f, pct >= 0.999f ? 0.98f : 0.86f, 0.66f, 1.0f, 3.2f);
+			g_goal_reached ? 1.0f : (pct >= 0.999f ? 0.28f : 0.22f),
+			g_goal_reached ? 0.88f : (pct >= 0.999f ? 0.98f : 0.86f),
+			g_goal_reached ? 0.34f : 0.66f, 1.0f, 3.2f);
 	}
 
-	char banner[160];
+	const char* portal_status = g_goal_reached ? "CLEAR" : (g_portal_active ? "ACTIVE" : "LOCKED");
+	double shown_time = g_goal_reached ? g_finish_time : g_run_time;
+	char banner[192];
 	snprintf(banner, sizeof(banner),
-		"VOLTAIRE PURE C ABI (v%u)   |   ORBS: %d/%d   |   TIME: %.1fs",
-		vltr_abi_version(), g_score, NUM_ORBS, g_elapsed);
+		"VOLTAIRE PURE C ABI (v%u)   |   ORBS: %d/%d   |   PORTAL: %s   |   TIME: %.1fs",
+		vltr_abi_version(), g_score, NUM_ORBS, portal_status, shown_time);
 	vltr_draw_text_outlined(canvas, 66.0f, 43.0f, banner, 15, 2,
 		0.93f, 0.98f, 1.0f, 1.0f, 0.02f, 0.04f, 0.08f, 0.90f);
 
-	if (g_score == NUM_ORBS) {
-		const char* win_msg = "ALL ORBS COLLECTED — GOAL PORTAL ACTIVE!";
+	if (g_goal_reached) {
+		const float mw = 480.0f;
+		const float mh = 136.0f;
+		const float mx = (w - mw) * 0.5f;
+		const float my = (h - mh) * 0.42f;
+		vltr_draw_rect(canvas, mx, my, mw, mh, 0.04f, 0.10f, 0.15f, 0.92f, true, 1.0f);
+		vltr_draw_rect(canvas, mx, my, mw, mh, 1.0f, 0.86f, 0.32f, 0.90f, false, 2.0f);
+
+		const char* title = "PORTAL CLEAR — STAGE COMPLETE!";
+		float tw = 0.0f, th = 0.0f;
+		vltr_measure_text(title, 22, &tw, &th);
+		vltr_draw_text_outlined(canvas, mx + (mw - tw) * 0.5f, my + 42.0f, title, 22, 2,
+			1.0f, 0.90f, 0.36f, 1.0f, 0.04f, 0.04f, 0.02f, 0.95f);
+
+		char stats[128];
+		snprintf(stats, sizeof(stats), "Clear Time: %.2fs   |   Orbs Collected: %d/%d",
+			g_finish_time, g_score, NUM_ORBS);
+		vltr_measure_text(stats, 16, &tw, &th);
+		vltr_draw_text_outlined(canvas, mx + (mw - tw) * 0.5f, my + 80.0f, stats, 16, 2,
+			0.88f, 0.96f, 1.0f, 1.0f, 0.02f, 0.04f, 0.08f, 0.92f);
+
+		const char* prompt = "Press R to Play Again   or   ESC to Quit";
+		vltr_measure_text(prompt, 15, &tw, &th);
+		vltr_draw_text_outlined(canvas, mx + (mw - tw) * 0.5f, my + 112.0f, prompt, 15, 2,
+			0.36f, 1.0f, 0.72f, 1.0f, 0.02f, 0.06f, 0.04f, 0.95f);
+	} else if (g_portal_active) {
+		const char* win_msg = "ALL ORBS COLLECTED — ENTER THE NORTH GOAL PORTAL!";
 		float tw = 0.0f, th = 0.0f;
 		vltr_measure_text(win_msg, 18, &tw, &th);
 		float bx = (w - (tw + 36.0f)) * 0.5f;
 		vltr_draw_rect(canvas, bx, 72.0f, tw + 36.0f, 36.0f, 0.05f, 0.18f, 0.14f, 0.88f, true, 1.0f);
+		vltr_draw_rect(canvas, bx, 72.0f, tw + 36.0f, 36.0f, 0.28f, 0.96f, 0.66f, 0.75f, false, 1.5f);
 		vltr_draw_text_outlined(canvas, bx + 18.0f, 96.0f, win_msg, 18, 2,
 			0.32f, 1.0f, 0.68f, 1.0f, 0.02f, 0.06f, 0.04f, 0.95f);
 	}
@@ -169,8 +322,12 @@ static void on_draw_hud(VltrNode canvas, void* user_data)
 VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 {
 	g_elapsed = 0.0;
+	g_run_time = 0.0;
+	g_finish_time = 0.0;
 	g_phys_elapsed = 0.0;
 	g_score = 0;
+	g_portal_active = false;
+	g_goal_reached = false;
 	g_frames = 0;
 	g_phys_frames = 0;
 	g_cam_yaw = 0.0f;
@@ -208,7 +365,13 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 	VltrResource mat_plat = vltr_material3d_create(0.32f, 0.30f, 0.58f, 0.42f, 0.22f, 0.05f, 0.04f, 0.14f, 1.0f);
 	VltrResource mat_ramp = vltr_material3d_create(0.26f, 0.46f, 0.62f, 0.46f, 0.18f, 0.0f, 0.0f, 0.0f, 1.0f);
 	VltrResource mat_pillar = vltr_material3d_create(0.84f, 0.90f, 0.96f, 0.32f, 0.38f, 0.0f, 0.0f, 0.0f, 1.0f);
-	VltrResource mat_goal = vltr_material3d_create(0.24f, 0.96f, 0.64f, 0.22f, 0.35f, 0.12f, 0.64f, 0.38f, 1.65f);
+	g_mat_goal = vltr_material3d_create(0.28f, 0.36f, 0.48f, 0.26f, 0.35f, 0.03f, 0.07f, 0.13f, 0.45f);
+	g_mat_portal_core = vltr_material3d_create(0.26f, 1.0f, 0.76f, 0.15f, 0.10f, 0.18f, 0.90f, 0.62f, 1.90f);
+	vltr_material3d_set_albedo(g_mat_portal_core, 0.26f, 1.0f, 0.76f, 0.48f);
+	vltr_material3d_set_transparency(g_mat_portal_core, VLTR_TRANSPARENCY_ALPHA, 0.5f);
+	vltr_material3d_set_cull_mode(g_mat_portal_core, VLTR_CULL_DISABLED);
+	vltr_material3d_set_unshaded(g_mat_portal_core, true);
+
 	VltrResource mat_crate = vltr_material3d_create(0.90f, 0.58f, 0.22f, 0.52f, 0.10f, 0.0f, 0.0f, 0.0f, 1.0f);
 	VltrResource mat_barrel = vltr_material3d_create(0.30f, 0.76f, 0.92f, 0.38f, 0.30f, 0.0f, 0.0f, 0.0f, 1.0f);
 	VltrResource mat_orb = vltr_material3d_create(1.0f, 0.84f, 0.22f, 0.20f, 0.55f, 0.72f, 0.48f, 0.06f, 1.45f);
@@ -237,23 +400,38 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 
 		/* Tapered cone cap (`top_radius = 0.0f`) */
 		VltrNode cap = vltr_mesh3d_create_cylinder(
-			s < 0 ? "GoalConeCapL" : "GoalConeCapR", 0.0f, 0.50f, 0.75f, 24, mat_goal, g_world);
+			s < 0 ? "GoalConeCapL" : "GoalConeCapR", 0.0f, 0.50f, 0.75f, 24, g_mat_goal, g_world);
 		vltr_node3d_set_position(cap, px, 4.68f, -17.6f);
 	}
 
-	/* Spinning Torus goal portal + extruded 3D title text + shadow-casting SpotLight3D */
-	g_goal_ring = vltr_mesh3d_create_torus("GoalPortalTorus", 0.92f, 1.24f, 32, 16, mat_goal, g_world);
+	/* Goal portal arch, threshold pad, inner energy vortex (unlocked at 4/4 orbs) & SpotLight3D */
+	g_goal_pad = vltr_mesh3d_create_torus("GoalPortalPad", 1.08f, 1.30f, 32, 12, g_mat_goal, g_world);
+	vltr_node3d_set_cast_shadows(g_goal_pad, false);
+	vltr_node3d_set_position(g_goal_pad, k_goal_portal_pos.x, 1.13f, k_goal_portal_pos.z);
+
+	g_goal_ring = vltr_mesh3d_create_torus("GoalPortalTorus", 0.98f, 1.26f, 12, 16, g_mat_goal, g_world);
 	vltr_node3d_set_cast_shadows(g_goal_ring, false);
-	vltr_node3d_set_position(g_goal_ring, 0.0f, 2.65f, -17.6f);
+	vltr_node3d_set_position(g_goal_ring, k_goal_portal_pos.x, k_goal_portal_pos.y, k_goal_portal_pos.z);
 	vltr_node3d_set_rotation(g_goal_ring, VLTR_PI * 0.5f, 0.0f, 0.0f);
 
-	VltrNode banner3d = vltr_mesh3d_create_text("GoalTitle3D", "C ABI", 28, 0.022f, 0.14f, mat_goal, g_world);
+	g_goal_inner_ring = vltr_mesh3d_create_torus("GoalPortalInnerRing", 0.78f, 0.92f, 6, 12, g_mat_goal, g_world);
+	vltr_node3d_set_cast_shadows(g_goal_inner_ring, false);
+	vltr_node3d_set_position(g_goal_inner_ring, k_goal_portal_pos.x, k_goal_portal_pos.y, k_goal_portal_pos.z);
+	vltr_node3d_set_rotation(g_goal_inner_ring, VLTR_PI * 0.5f, 0.0f, 0.0f);
+
+	g_goal_core = vltr_mesh3d_create_cylinder("GoalPortalCore", 0.86f, 0.86f, 0.05f, 32, g_mat_portal_core, g_world);
+	vltr_node3d_set_cast_shadows(g_goal_core, false);
+	vltr_node3d_set_position(g_goal_core, k_goal_portal_pos.x, k_goal_portal_pos.y, k_goal_portal_pos.z);
+	vltr_node3d_set_rotation(g_goal_core, VLTR_PI * 0.5f, 0.0f, 0.0f);
+
+	VltrNode banner3d = vltr_mesh3d_create_text("GoalTitle3D", "C ABI", 28, 0.022f, 0.14f, g_mat_goal, g_world);
 	vltr_node3d_set_cast_shadows(banner3d, false);
 	vltr_node3d_set_position(banner3d, 0.0f, 4.45f, -17.6f);
 
-	VltrNode spot = vltr_light3d_create_spot("GoalSpotLight",
-		0.0f, 6.8f, -13.2f, 0.38f, 1.0f, 0.76f, 2.8f, 16.0f, 40.0f, true, g_world);
-	vltr_node3d_look_at_from(spot, 0.0f, 6.8f, -13.2f, 0.0f, 1.2f, -16.8f);
+	g_goal_spot = vltr_light3d_create_spot("GoalSpotLight",
+		0.0f, 6.8f, -13.2f, 0.30f, 0.46f, 0.72f, 0.80f, 16.0f, 40.0f, true, g_world);
+	vltr_node3d_look_at_from(g_goal_spot, 0.0f, 6.8f, -13.2f, 0.0f, 1.8f, -17.2f);
+	update_portal_visuals();
 
 	/* Kinematic ferry bridging the arena and the elevated goal deck */
 	g_platform = vltr_body3d_create_box("MovingBridge3D", VLTR_BODY_ANIMATABLE,
@@ -266,19 +444,20 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 		snprintf(cname, sizeof(cname), "RigidCrate_%d", i + 1);
 		float cx = -1.2f + (float)i * 1.2f;
 		g_crates[i] = vltr_body3d_create_box(cname, VLTR_BODY_RIGID,
-			cx, 0.75f, -1.5f, 0.92f, 0.92f, 0.92f, mat_crate, g_world);
+			cx, 0.47f, -1.5f, 0.92f, 0.92f, 0.92f, mat_crate, g_world);
 		vltr_body3d_set_mass(g_crates[i], 0.65f);
-		vltr_body3d_set_physics_material(g_crates[i], 0.65f, 0.20f);
+		vltr_body3d_set_physics_material(g_crates[i], 0.65f, 0.15f);
+		vltr_body3d_set_damping(g_crates[i], 0.10f, 0.14f);
 	}
 	for (int i = 0; i < NUM_BARRELS; i++) {
 		char bname[32];
 		snprintf(bname, sizeof(bname), "RigidBarrel_%d", i + 1);
 		float bx = (i == 0) ? -2.8f : 2.8f;
 		g_barrels[i] = vltr_body3d_create_cylinder(bname, VLTR_BODY_RIGID,
-			bx, 0.80f, -1.5f, 0.44f, 1.15f, mat_barrel, g_world);
+			bx, 0.585f, -1.5f, 0.44f, 1.15f, mat_barrel, g_world);
 		vltr_body3d_set_mass(g_barrels[i], 0.55f);
-		vltr_body3d_set_physics_material(g_barrels[i], 0.55f, 0.32f);
-		vltr_body3d_set_damping(g_barrels[i], 0.08f, 0.12f);
+		vltr_body3d_set_physics_material(g_barrels[i], 0.55f, 0.25f);
+		vltr_body3d_set_damping(g_barrels[i], 0.10f, 0.14f);
 	}
 
 	/* Floating collectible orbs */
@@ -299,7 +478,7 @@ VLTR_GAME_EXPORT void vltr_game_init(VltrNode root, VltrGetProcAddress get_proc)
 
 	/* Jolt 3D character controller + airborne raycast jump-landing ring */
 	g_player = vltr_body3d_create_capsule("PlayerCapsule3D", VLTR_BODY_CHARACTER,
-		0.0f, 1.5f, 4.0f, 0.42f, 1.70f, g_mat_player, g_world);
+		0.0f, 0.87f, 4.0f, 0.42f, 1.70f, g_mat_player, g_world);
 
 	g_drop_shadow = vltr_mesh3d_create_torus("PlayerLandingRing", 0.34f, 0.44f, 24, 10, mat_reticle, g_world);
 	vltr_node3d_set_cast_shadows(g_drop_shadow, false);
@@ -330,6 +509,9 @@ VLTR_GAME_EXPORT void vltr_game_process(double delta)
 	g_frames++;
 	float dt = vltr_clampf((float)delta, 0.0f, 0.05f);
 	g_elapsed += dt;
+	if (!vltr_is_editor_preview() && !g_goal_reached) {
+		g_run_time += dt;
+	}
 
 	if (vltr_key_down(VLTR_KEY_Q)) {
 		g_cam_yaw += 1.6f * dt;
@@ -338,7 +520,7 @@ VLTR_GAME_EXPORT void vltr_game_process(double delta)
 		g_cam_yaw -= 1.6f * dt;
 	}
 
-	/* Bob uncollected orbs & spin the Torus goal portal */
+	/* Bob uncollected orbs & animate the goal portal archway */
 	for (int i = 0; i < NUM_ORBS; i++) {
 		if (!g_orb_taken[i]) {
 			float bob = 0.14f * sinf((float)g_elapsed * 2.8f + (float)i * 1.1f);
@@ -347,7 +529,35 @@ VLTR_GAME_EXPORT void vltr_game_process(double delta)
 		}
 	}
 	if (g_goal_ring) {
-		vltr_node3d_set_rotation(g_goal_ring, VLTR_PI * 0.5f, 0.0f, (float)g_elapsed * 1.25f);
+		float ring_speed = g_goal_reached ? 2.80f : (g_portal_active ? 1.85f : 0.35f);
+		vltr_node3d_set_rotation(g_goal_ring, VLTR_PI * 0.5f, 0.0f, 0.0f);
+		vltr_node3d_rotate_axis(g_goal_ring, 0.0f, 0.0f, 1.0f, (float)g_elapsed * ring_speed);
+	}
+	if (g_portal_active) {
+		float pulse = 0.5f + 0.5f * sinf((float)g_elapsed * 4.2f);
+		if (g_goal_inner_ring) {
+			float inner_speed = g_goal_reached ? -3.60f : -2.40f;
+			vltr_node3d_set_rotation(g_goal_inner_ring, VLTR_PI * 0.5f, 0.0f, 0.0f);
+			vltr_node3d_rotate_axis(g_goal_inner_ring, 0.0f, 0.0f, 1.0f, (float)g_elapsed * inner_speed);
+		}
+		if (g_goal_core) {
+			float s = 0.94f + 0.08f * pulse;
+			vltr_node3d_set_scale(g_goal_core, s, 1.0f, s);
+		}
+		if (g_mat_portal_core) {
+			if (g_goal_reached) {
+				vltr_material3d_set_albedo(g_mat_portal_core, 1.0f, 0.92f, 0.48f, 0.54f + 0.18f * pulse);
+			} else {
+				vltr_material3d_set_albedo(g_mat_portal_core, 0.26f, 1.0f, 0.76f, 0.38f + 0.22f * pulse);
+			}
+		}
+		if (g_mat_goal) {
+			if (g_goal_reached) {
+				vltr_material3d_set_emission(g_mat_goal, 0.86f, 0.62f, 0.14f, 1.95f + 0.55f * pulse);
+			} else {
+				vltr_material3d_set_emission(g_mat_goal, 0.14f, 0.78f, 0.46f, 1.55f + 0.55f * pulse);
+			}
+		}
 	}
 
 	/* Smoothly damped 3rd-person orbit camera around the player */
@@ -393,6 +603,20 @@ VLTR_GAME_EXPORT void vltr_game_physics_process(double delta)
 		vltr_node3d_set_global_position(g_player, p.x, p.y, p.z);
 	}
 	g_plat_prev_x = next_x;
+
+	if (g_goal_reached) {
+		VltrVec3 v = vltr_vec3(0.0f, 0.0f, 0.0f);
+		vltr_body3d_get_velocity(g_player, &v.x, &v.y, &v.z);
+		v.x = vltr_move_towardf(v.x, 0.0f, 45.0f * dt);
+		v.z = vltr_move_towardf(v.z, 0.0f, 45.0f * dt);
+		v.y = on_floor ? -0.5f : (v.y - 25.0f * dt);
+		vltr_body3d_set_velocity(g_player, v.x, v.y, v.z);
+		vltr_body3d_move_and_slide(g_player);
+		if (g_drop_shadow) {
+			vltr_node_set_visible(g_drop_shadow, false);
+		}
+		return;
+	}
 
 	/* Character movement relative to camera yaw using VltrVec2/VltrVec3 math helpers */
 	VltrVec2 in_v = vltr_vec2(0.0f, 0.0f);
@@ -454,9 +678,11 @@ VLTR_GAME_EXPORT void vltr_game_physics_process(double delta)
 		}
 	}
 
-	/* Query nearby Jolt 3D rigid bodies via `vltr_physics3d_overlap_sphere` & push on contact */
+	/* Push nearby Jolt 3D rigid bodies only on actual capsule-to-surface contact (player radius = 0.42m) */
 	VltrNode nearby[12];
-	int32_t near_n = vltr_physics3d_overlap_sphere(p.x, p.y, p.z, 1.35f, 0xFFFFFFFFu, g_player, nearby, 12);
+	int32_t near_n = vltr_physics3d_overlap_sphere(
+		p.x, p.y - 0.25f, p.z, 0.48f, 0xFFFFFFFFu, g_player, nearby, 12);
+	VltrVec2 push_intent = vltr_vec2(wish_x + vel.x * 0.5f, wish_z + vel.z * 0.5f);
 	for (int32_t k = 0; k < near_n; k++) {
 		bool is_dynamic = false;
 		for (int i = 0; i < NUM_CRATES && !is_dynamic; i++) {
@@ -468,23 +694,48 @@ VLTR_GAME_EXPORT void vltr_game_physics_process(double delta)
 		if (is_dynamic) {
 			VltrVec3 cp = vltr_vec3(0.0f, 0.0f, 0.0f);
 			vltr_node3d_get_global_position(nearby[k], &cp.x, &cp.y, &cp.z);
-			VltrVec3 dir = vltr_vec3_norm(vltr_vec3_sub(cp, p));
-			vltr_body3d_apply_impulse(nearby[k], dir.x * 32.0f * dt, 7.5f * dt, dir.z * 32.0f * dt);
+			/* Don't kick crates out from underneath the player when standing on top of them */
+			if (p.y - 0.72f >= cp.y + 0.42f) {
+				continue;
+			}
+			VltrVec2 hdir = vltr_vec2_norm(vltr_vec2(cp.x - p.x, cp.z - p.z));
+			if (vltr_vec2_dot(push_intent, hdir) > 0.15f) {
+				vltr_body3d_apply_impulse(
+					nearby[k], hdir.x * 22.0f * dt, 1.4f * dt, hdir.y * 22.0f * dt);
+			}
 		}
 	}
 
-	/* Collect orbs with procedural chime SFX */
+	/* Collect orbs & ignite the end portal once all 4 orbs are gathered */
 	for (int i = 0; i < NUM_ORBS; i++) {
 		if (!g_orb_taken[i] && vltr_vec3_dist(g_orb_pos[i], p) < 1.25f) {
 			g_orb_taken[i] = true;
 			g_score++;
 			vltr_node_set_visible(g_orbs[i], false);
 			if (g_score == NUM_ORBS) {
+				g_portal_active = true;
+				update_portal_visuals();
 				vltr_audio_play_tone(VLTR_WAVE_SINE, 523.25f, 1046.5f, 0.28f, 0.32f);
 			} else {
 				vltr_audio_play_tone(VLTR_WAVE_SINE, 580.0f + (float)g_score * 90.0f,
 					880.0f + (float)g_score * 110.0f, 0.15f, 0.28f);
 			}
+		}
+	}
+
+	/* Trigger stage completion when the player steps into the activated end portal */
+	if (g_portal_active && !g_goal_reached) {
+		float dx = p.x - k_goal_portal_pos.x;
+		float dz = p.z - k_goal_portal_pos.z;
+		if (fabsf(dx) <= 1.25f && fabsf(dz) <= 0.85f && p.y >= 1.20f && p.y <= 4.20f) {
+			g_goal_reached = true;
+			g_finish_time = g_run_time;
+			vltr_body3d_set_velocity(g_player, 0.0f, 0.0f, 0.0f);
+			if (g_drop_shadow) {
+				vltr_node_set_visible(g_drop_shadow, false);
+			}
+			update_portal_visuals();
+			vltr_audio_play_tone(VLTR_WAVE_TRIANGLE, 523.25f, 1318.5f, 0.42f, 0.34f);
 		}
 	}
 }

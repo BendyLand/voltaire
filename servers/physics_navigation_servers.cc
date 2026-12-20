@@ -393,6 +393,12 @@ PS3DE::BodyMode PhysicsServer3D::body_get_mode(RID p_body)
 	return server->body_get_mode(p_body);
 }
 
+void PhysicsServer3D::body_set_transform(RID p_body, const Transform3D& p_transform)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_transform(p_body, p_transform);
+}
+
 void PhysicsServer3D::body_add_shape(RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
@@ -1214,6 +1220,7 @@ void PhysicsServer3D::body_set_space(RID p_body, RID p_space) {}
 RID PhysicsServer3D::body_get_space(RID p_body) { return RID(); }
 void PhysicsServer3D::body_set_mode(RID p_body, PS3DE::BodyMode p_mode) {}
 PS3DE::BodyMode PhysicsServer3D::body_get_mode(RID p_body) { return PS3DE::BODY_MODE_STATIC; }
+void PhysicsServer3D::body_set_transform(RID p_body, const Transform3D& p_transform) {}
 void PhysicsServer3D::body_add_shape(RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled) {}
 void PhysicsServer3D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape) {}
 void PhysicsServer3D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform3D& p_transform) {}

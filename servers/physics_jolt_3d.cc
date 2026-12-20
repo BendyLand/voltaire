@@ -576,6 +576,14 @@ PS3DE::BodyMode JoltPhysicsServer3D::body_get_mode(RID p_body) const
 	return body->get_mode();
 }
 
+void JoltPhysicsServer3D::body_set_transform(RID p_body, const Transform3D& p_transform)
+{
+	JoltBody3D* body = body_owner.get_or_null(p_body);
+	ERR_FAIL_NULL(body);
+
+	body->set_transform(p_transform, true);
+}
+
 void JoltPhysicsServer3D::body_add_shape(
 	RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled)
 {
@@ -2873,7 +2881,7 @@ JoltBody3D::~JoltBody3D() {
 	}
 }
 
-void JoltBody3D::set_transform(Transform3D p_transform) {
+void JoltBody3D::set_transform(Transform3D p_transform, bool p_teleport) {
 	JOLT_ENSURE_SCALE_NOT_ZERO(p_transform, vformat("An invalid transform was passed to physics body '%s'.", to_string()));
 
 	Vector3 new_scale;
@@ -2887,9 +2895,15 @@ void JoltBody3D::set_transform(Transform3D p_transform) {
 	if (!in_space()) {
 		jolt_settings->mPosition = to_jolt_r(p_transform.origin);
 		jolt_settings->mRotation = to_jolt(p_transform.basis);
-	} else if (is_kinematic()) {
+		if (is_kinematic()) {
+			kinematic_transform = p_transform;
+		}
+	} else if (is_kinematic() && !p_teleport) {
 		kinematic_transform = p_transform;
 	} else {
+		if (is_kinematic()) {
+			kinematic_transform = p_transform;
+		}
 		space->get_body_iface().SetPositionAndRotation(jolt_body->GetID(), to_jolt_r(p_transform.origin), to_jolt(p_transform.basis), JPH::EActivation::DontActivate);
 	}
 

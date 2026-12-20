@@ -237,7 +237,7 @@ void PhysicsBody3D::_notification(int p_what) {
 			}
 #endif
 			if (mode == MODE_ANIMATABLE) {
-				_update_kinematic_motion();
+				collision_state.only_update_transform_changes = false;
 				set_physics_process_internal(true);
 			} else if (mode == MODE_VEHICLE) {
 				_update_vehicle_process_mode();
@@ -248,9 +248,14 @@ void PhysicsBody3D::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			if (mode == MODE_ANIMATABLE && sync_to_physics) {
-				PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
-				if (st) {
-					st->set_transform(get_global_transform());
+				if (!collision_state.only_update_transform_changes) {
+					PhysicsServer3D::body_set_transform(get_rid(), get_global_transform());
+					_update_kinematic_motion();
+				} else {
+					PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
+					if (st) {
+						st->set_transform(get_global_transform());
+					}
 				}
 			} else if ((mode == MODE_RIGID || mode == MODE_VEHICLE) && !freeze) {
 				PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
@@ -1235,6 +1240,8 @@ void CollisionState3D::handle_notification(Node3D *p_owner, int p_what) {
 			p_owner->set_notify_transform(true);
 			if (area) {
 				PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
+			} else {
+				PhysicsServer3D::body_set_transform(rid, p_owner->get_global_transform());
 			}
 			if (p_owner->is_enabled() && p_owner->get_world_3d().is_valid()) {
 				RID space = p_owner->get_world_3d()->get_space();
@@ -1242,10 +1249,6 @@ void CollisionState3D::handle_notification(Node3D *p_owner, int p_what) {
 					PhysicsServer3D::area_set_space(rid, space);
 				} else {
 					PhysicsServer3D::body_set_space(rid, space);
-					PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(rid);
-					if (st) {
-						st->set_transform(p_owner->get_global_transform());
-					}
 				}
 			}
 			update_pickable(p_owner);
@@ -1256,10 +1259,7 @@ void CollisionState3D::handle_notification(Node3D *p_owner, int p_what) {
 				if (area) {
 					PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
 				} else {
-					PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(rid);
-					if (st) {
-						st->set_transform(p_owner->get_global_transform());
-					}
+					PhysicsServer3D::body_set_transform(rid, p_owner->get_global_transform());
 				}
 			}
 		} break;
@@ -1387,8 +1387,10 @@ void CollisionState3D::apply_enabled(Node3D *p_owner) {
 			if (p_owner->is_inside_tree() && p_owner->get_world_3d().is_valid()) {
 				RID space = p_owner->get_world_3d()->get_space();
 				if (area) {
+					PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
 					PhysicsServer3D::area_set_space(rid, space);
 				} else {
+					PhysicsServer3D::body_set_transform(rid, p_owner->get_global_transform());
 					PhysicsServer3D::body_set_space(rid, space);
 				}
 			}
