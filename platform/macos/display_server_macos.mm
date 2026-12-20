@@ -33,10 +33,10 @@
 #include "servers/display/display_server.hh"
 #include "core/os/os.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/version_generated.gen.h"
 #include "platform/macos_apple_drivers.hh"
-#include "main/main_runtime.hh"
 
 #if defined(GLES3_ENABLED) && defined(ANGLE_ENABLED)
 #import <EGL/eglext_angle.h>
@@ -4182,9 +4182,9 @@ MacOSDisplayBaseState::~MacOSDisplayBaseState() {
 - (void)displayLayer:(CALayer *)layer {
 	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
 	if (MainLoop::is_active() && ds->get_is_resizing() && need_redraw) {
-		Main::force_redraw();
-		if (!Main::is_iterating()) { // Avoid cyclic loop.
-			Main::iteration();
+		OS::request_main_loop_redraw();
+		if (!OS::is_main_loop_iterating()) { // Avoid cyclic loop.
+			OS::iterate_main_loop();
 		}
 		need_redraw = false;
 	}

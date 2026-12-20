@@ -48,9 +48,8 @@
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
@@ -2733,11 +2732,7 @@ void ThemeOwner::set_owner_context(ThemeContext*, bool) {}
 
 void ThemeOwner::propagate_theme_changed(Node*, Node*, bool, bool) {}
 
-#include "main/splash.gen.h"
-
-#ifdef BROTLI_ENABLED
-#include "main/splash.gen.h"
-#endif
+#include "scene/theme/default_theme_assets.gen.h"
 
 // ---------------------------------------------------------------------------
 // Default Theme

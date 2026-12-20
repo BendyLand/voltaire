@@ -49,12 +49,11 @@
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "main/splash.gen.h"
+#include "servers/rendering/rendering_assets.gen.h"
 
 using namespace RendererRD;
 // ---------------------------------------------------------------------------

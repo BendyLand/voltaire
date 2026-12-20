@@ -32,6 +32,7 @@
 
 #include "servers/display/display_server.hh"
 #include "core/os/os.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/version_generated.gen.h"

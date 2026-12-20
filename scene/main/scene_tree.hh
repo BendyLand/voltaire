@@ -42,4 +42,8 @@
 #include "scene/main/scene_gui_widgets.hh"
 #include "scene/main/scene_gui_editors.hh"
 
+void register_scene_types();
+void unregister_scene_types();
+void register_scene_singletons();
+
 #endif // SCENE_TREE_H

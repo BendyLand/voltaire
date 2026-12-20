@@ -49,11 +49,12 @@
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
+#include "servers/xr_camera_physics_servers.hh"
+#include "servers/physics_backends_2d_3d.hh"
+#include "servers/resources_meshes_shapes_nav.hh"
 
 #ifndef PHYSICS_3D_DISABLED
 #include "core/version_generated.gen.h"

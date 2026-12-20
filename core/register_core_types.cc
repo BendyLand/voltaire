@@ -53,9 +53,9 @@
 #include "core/io/resource.hh"
 #include "core/io/ip.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_udp.hh"
-#include "core/io/packet_peer_dtls.hh"
+#include "core/os/time.hh"
 #include "core/os/os.hh"
 
 // ---------------------------------------------------------------------------
@@ -1087,7 +1087,7 @@ Error ProjectSettings::load_custom(const String& p_path)
 // Engine
 // ---------------------------------------------------------------------------
 
-#include "main/splash.gen.h"
+#include "core/core_assets.gen.h"
 
 void Engine::_update_time_scale()
 {

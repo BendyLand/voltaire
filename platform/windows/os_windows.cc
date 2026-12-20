@@ -33,7 +33,6 @@
 #include "servers/display/display_server.hh"
 #include "platform/android_win_web_drivers.hh"
 #include "main/main_runtime.hh"
-#include "core/io/packet_peer_udp.hh"
 
 // ---------------------------------------------------------------------------
 // Windows Locale Language Table
@@ -3173,6 +3172,7 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 #ifdef WINDOWS_ENABLED
 
 #include "core/typedefs.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 

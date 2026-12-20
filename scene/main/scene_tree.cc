@@ -32,6 +32,7 @@
 #include "scene/main/scene_tree.hh"
 
 #include "core/os/os.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
 

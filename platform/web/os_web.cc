@@ -34,6 +34,7 @@
 #include "platform/android_win_web_drivers.hh"
 #include "main/main_runtime.hh"
 #include "core/io/ip.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include <sys/socket.h>
 #include "core/io/file_access.hh"

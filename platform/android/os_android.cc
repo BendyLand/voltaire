@@ -30,6 +30,7 @@
 /**************************************************************************/
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"

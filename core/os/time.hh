@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  packet_peer_dtls.hh                                                   */
+/*  time.hh                                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -30,27 +30,35 @@
 /**************************************************************************/
 
 #pragma once
+#ifndef CORE_OS_TIME_HH
+#define CORE_OS_TIME_HH
 
-#include "core/io/net_socket.hh"
-#include "core/io/packet_peer_udp.hh"
+#include "core/typedefs.hh"
+#include "core/string/ustring.hh"
 
-using PacketPeerDTLS = PacketPeer;
-
-class DTLSServer final
+// Kept separate from core/os/os.hh so X11 platform translation units can include
+// <X11/X.h> (which defines `typedef unsigned long Time;`) without symbol conflicts.
+class Time final
 {
-	VOLTAIRE_REFCOUNT_BODY(DTLSServer)
-
-private:
-	MbedTLSState* data = nullptr;
-
 public:
-	static bool is_available();
-	static DTLSServer* create(bool p_notify_postinitialize = true);
+	static String get_datetime_string_from_unix_time(
+		int64_t p_unix_time_val, bool p_use_space = false);
+	static String get_date_string_from_unix_time(int64_t p_unix_time_val);
+	static String get_time_string_from_unix_time(int64_t p_unix_time_val);
+	static int64_t get_unix_time_from_datetime_string(const String& p_datetime);
+	static String get_offset_string_from_offset_minutes(int64_t p_offset_minutes);
 
-	Error setup(Ref<TLSOptions> p_options);
-	void stop();
-	Ref<PacketPeer> take_connection(Ref<PacketPeer> p_peer);
+	static String get_datetime_string_from_system(bool p_utc = false, bool p_use_space = false);
+	static String get_date_string_from_system(bool p_utc = false);
+	static String get_time_string_from_system(bool p_utc = false);
+	static double get_unix_time_from_system();
+	static uint64_t get_ticks_msec();
+	static uint64_t get_ticks_usec();
 
-	DTLSServer();
-	~DTLSServer();
+	Time() = delete;
+	Time(const Time&) = delete;
+	Time& operator=(const Time&) = delete;
+	~Time() = delete;
 };
+
+#endif // CORE_OS_TIME_HH

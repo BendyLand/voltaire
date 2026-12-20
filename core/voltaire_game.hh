@@ -27,6 +27,7 @@
 
 #include "core/typedefs.hh"
 #include "core/os/memory.hh"
+#include "core/os/time.hh"
 #include "core/os/os.hh"
 #include "core/io/file_access.hh"
 #include "core/math/vector2.hh"

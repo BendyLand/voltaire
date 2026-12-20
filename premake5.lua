@@ -650,6 +650,10 @@ end
 -- *.gen.cpp translation units) exist before Make/Ninja validates source inputs.
 local function has_required_generated_headers()
     return os.isfile("core/version_generated.gen.h")
+        and os.isfile("core/core_assets.gen.h")
+        and os.isfile("servers/rendering/rendering_assets.gen.h")
+        and os.isfile("drivers/gles3/gles3_shaders.gen.h")
+        and os.isfile("scene/theme/default_theme_assets.gen.h")
         and os.isfile("main/splash.gen.h")
         and os.isfile("editor/translations/editor_translations.gen.cpp")
         and os.isfile("editor/translations/property_translations.gen.cpp")
@@ -4117,12 +4121,18 @@ project "voltaire"
         "core/core_ustring.cc",
         "core/core_translation.cc",
 
-        -- Top-Level Main, Scripting, C ABI & Editor (Layer 6)
-        "main/main_loop.cc",
+        -- Editor Utilities, Importers, Tools & Orchestration (Tiers 24-26)
+        "editor/editor_data_importers.cc",
+        "editor/editor_ui_widgets.cc",
+        "editor/editor_source_utils.cc",
+        "editor/editor_tools_modals.cc",
+        "editor/editor_orchestration.cc",
+
+        -- Runtime Utilities, Gameplay C ABI/Lua & Top-Level Main Orchestration (Tiers 24-26)
+        "main/project_build_utils.cc",
+        "main/runtime_services.cc",
         "main/voltaire_scripting_c_api.cc",
-        "main/main_editor_ui.cc",
-        "main/editor_composer_script_ui.cc",
-        "main/editor_settings_importers.cc",
+        "main/main_loop.cc",
 
         -- Hardware & OS Drivers (Layer 3) + MbedTLS Godot platform glue
         "drivers/register_driver_types.cc",

@@ -464,6 +464,10 @@ verify_generated_headers() {
 	local missing=0
 	local required=(
 		"core/version_generated.gen.h"
+		"core/core_assets.gen.h"
+		"servers/rendering/rendering_assets.gen.h"
+		"drivers/gles3/gles3_shaders.gen.h"
+		"scene/theme/default_theme_assets.gen.h"
 		"main/splash.gen.h"
 		"editor/translations/editor_translations.gen.cpp"
 		"editor/translations/property_translations.gen.cpp"
@@ -972,11 +976,7 @@ copy_sdk_headers_into_bundle() {
 			;;
 	esac
 
-	# Required transitive headers referenced by core/, servers/rendering/, & servers/xr/ headers
-	if [[ -f "${ROOT_DIR}/main/splash.gen.h" ]]; then
-		mkdir -p "${sdk_root}/main"
-		cp -f "${ROOT_DIR}/main/splash.gen.h" "${sdk_root}/main/splash.gen.h"
-	fi
+	# Required transitive thirdparty headers referenced by core/, servers/, & scene/ SDK headers
 	for tp_sub in \
 		"thirdparty/zlib" \
 		"thirdparty/minizip" \

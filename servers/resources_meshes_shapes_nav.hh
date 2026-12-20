@@ -35,6 +35,7 @@
 
 #include <thirdparty/misc/ok_color.h>
 #include <thirdparty/misc/FastNoiseLite.h>
+#include "servers/rendering/rendering_rd_scene.hh"
 #include "servers/resources_2d_3d.hh"
 
 class Curve : public Resource

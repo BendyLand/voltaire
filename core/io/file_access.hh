@@ -31,9 +31,11 @@
 
 #pragma once
 
-#include "core/io/ip.hh"
+#include "core/math/math_3d.hh"
 #include "core/os/memory.hh"
 #include "core/string/ustring.hh"
+#include "core/templates/hash_map.hh"
+#include "core/templates/list.hh"
 #include "core/typedefs.hh"
 
 #include <cstdint>

@@ -36,8 +36,6 @@
 
 #include "core/io/ip.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/os/os.hh"
 
 // This must be last for windows to compile (tested with MinGW)

@@ -29,6 +29,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/os/time.hh"
 #include "servers/physics_jolt_3d.hh"
 
 #ifndef PHYSICS_3D_DISABLED

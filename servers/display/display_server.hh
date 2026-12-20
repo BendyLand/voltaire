@@ -47,6 +47,24 @@
 #include "servers/resources_2d_3d.hh"
 #include "servers/resources_meshes_shapes_nav.hh"
 
+void register_server_types();
+void unregister_server_types();
+
+#ifdef MODULE_OPENXR_ENABLED
+#define MODULE_OPENXR_HAS_PREREGISTER
+#endif
+#ifdef MODULE_GLSLANG_ENABLED
+#define MODULE_GLSLANG_HAS_PREREGISTER
+#endif
+
+inline void initialize_freetype_module(ModuleInitializationLevel p_level) { (void)p_level; }
+inline void uninitialize_freetype_module(ModuleInitializationLevel p_level) { (void)p_level; }
+inline void initialize_msdfgen_module(ModuleInitializationLevel p_level) { (void)p_level; }
+inline void uninitialize_msdfgen_module(ModuleInitializationLevel p_level) { (void)p_level; }
+
+void initialize_text_server_adv_module(ModuleInitializationLevel p_level);
+void uninitialize_text_server_adv_module(ModuleInitializationLevel p_level);
+
 #endif // SERVERS_DISPLAY_SERVER_H
 
 #ifdef WANT_OPENXR_PLATFORM_INC

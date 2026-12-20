@@ -33,8 +33,6 @@
 #ifndef CORE_IO_IP_H
 #define CORE_IO_IP_H
 
-#include "core/io/resource.hh"
-#include "core/math/geometry.hh"
 #include "core/math/math_3d.hh"
 #include "core/string/ustring.hh"
 #include "core/templates/hash_map.hh"

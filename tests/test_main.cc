@@ -31,7 +31,9 @@
 
 #include "scene/main/scene_tree.hh"
 
+#include "core/os/time.hh"
 #include "core/os/os.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -995,8 +997,6 @@ String TestUtils::get_temp_path(const String &p_suffix) {
 String &TestProjectSettingsInternalsAccessor::resource_path() {
 	return ProjectSettings::resource_path;
 }
-
-#include "core/io/packet_peer_udp.hh"
 
 namespace TestProjectSettings {
 
@@ -26188,7 +26188,7 @@ TEST_SUITE("[Navigation3D]")
 
 #ifdef TOOLS_ENABLED
 
-#include "main/splash.gen.h"
+#include "scene/theme/default_theme_assets.gen.h"
 #include "servers/display/display_server.hh"
 
 namespace TestTextServer {

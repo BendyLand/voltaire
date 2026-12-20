@@ -33,7 +33,6 @@
 #ifndef MAIN_RUNTIME_HH
 #define MAIN_RUNTIME_HH
 
-#include "core/io/ip.hh"
 #include "core/os/os.hh"
 
 
@@ -105,42 +104,6 @@ void cleanup(bool p_force = false);
 		godot_cleanup_profiler(); \
 		return return_code; \
 	}
-
-void register_core_types();
-void register_core_settings();
-void register_core_extensions();
-void register_early_core_singletons();
-void register_core_singletons();
-void unregister_core_types();
-void unregister_core_extensions();
-
-void register_core_driver_types();
-void unregister_core_driver_types();
-
-void register_driver_types();
-void unregister_driver_types();
-
-void register_scene_types();
-void unregister_scene_types();
-void register_scene_singletons();
-
-void register_server_types();
-void unregister_server_types();
-
-#ifdef MODULE_OPENXR_ENABLED
-#define MODULE_OPENXR_HAS_PREREGISTER
-#endif
-#ifdef MODULE_GLSLANG_ENABLED
-#define MODULE_GLSLANG_HAS_PREREGISTER
-#endif
-
-inline void initialize_freetype_module(ModuleInitializationLevel p_level) {}
-inline void uninitialize_freetype_module(ModuleInitializationLevel p_level) {}
-inline void initialize_msdfgen_module(ModuleInitializationLevel p_level) {}
-inline void uninitialize_msdfgen_module(ModuleInitializationLevel p_level) {}
-
-void initialize_text_server_adv_module(ModuleInitializationLevel p_level);
-void uninitialize_text_server_adv_module(ModuleInitializationLevel p_level);
 
 int test_main(int argc, char *argv[]);
 

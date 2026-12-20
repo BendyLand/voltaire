@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  packet_peer_udp.hh                                                    */
+/*  editor_source_utils.hh                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -30,80 +30,23 @@
 /**************************************************************************/
 
 #pragma once
+#ifndef EDITOR_SOURCE_UTILS_HH
+#define EDITOR_SOURCE_UTILS_HH
 
-#include "core/io/ip.hh"
-#include "core/io/net_socket.hh"
+#include "core/os/os.hh"
+#include "core/io/resource_io.hh"
 
-using PacketPeerUDP = PacketPeer;
-
-class UDPServer final
+namespace EditorSourceSync
 {
-	VOLTAIRE_REFCOUNT_BODY(UDPServer)
+	bool sync_cpp_node_position_in_project(const String& p_project_dir,
+		const String& p_open_file_path, const String& p_node_name, bool p_is_3d,
+		const Vector3& p_old_local, const Vector3& p_new_local, const Vector3& p_old_global,
+		const Vector3& p_new_global, String* r_mod_file, int* r_mod_line);
 
-protected:
-	enum
-	{
-		PACKET_BUFFER_SIZE = 65536
-	};
+	bool sync_cpp_node_color_in_project(const String& p_project_dir,
+		const String& p_open_file_path, const String& p_node_name, bool p_is_3d,
+		const Vector3& p_node_local_pos, const Color& p_old_col, const Color& p_new_col,
+		String* r_mod_file, int* r_mod_line);
+} // namespace EditorSourceSync
 
-	/* Connected or pending remote UDP client endpoint owned/tracked by UDPServer. */
-	struct Peer
-	{
-		PacketPeer* peer = nullptr;
-		IPAddress ip;
-		uint16_t port = 0;
-	};
-
-	uint8_t recv_buffer[PACKET_BUFFER_SIZE];
-
-	List<Peer> peers;
-	List<Peer> pending;
-	int max_pending_connections = 16;
-
-	Ref<NetSocket> _sock;
-
-public:
-	void remove_peer(IPAddress p_ip, int p_port);
-	Error listen(uint16_t p_port, const IPAddress& p_bind_address = IPAddress("*"));
-	Error poll();
-	int get_local_port() const;
-	bool is_listening() const;
-	bool is_connection_available() const;
-	void set_max_pending_connections(int p_max);
-	int get_max_pending_connections() const;
-	Ref<PacketPeer> take_connection();
-
-	void stop();
-
-	UDPServer();
-	~UDPServer();
-};
-
-// ---------------------------------------------------------------------------
-// Time
-// ---------------------------------------------------------------------------
-
-class Time final
-{
-public:
-	// Methods that convert times.
-	static String get_datetime_string_from_unix_time(
-		int64_t p_unix_time_val, bool p_use_space = false);
-	static String get_date_string_from_unix_time(int64_t p_unix_time_val);
-	static String get_time_string_from_unix_time(int64_t p_unix_time_val);
-	static int64_t get_unix_time_from_datetime_string(const String& p_datetime);
-	static String get_offset_string_from_offset_minutes(int64_t p_offset_minutes);
-
-	// Methods that get information from OS.
-	static String get_datetime_string_from_system(bool p_utc = false, bool p_use_space = false);
-	static String get_date_string_from_system(bool p_utc = false);
-	static String get_time_string_from_system(bool p_utc = false);
-	static double get_unix_time_from_system();
-	static uint64_t get_ticks_msec();
-	static uint64_t get_ticks_usec();
-
-	Time() = delete;
-	Time(const Time&) = delete;
-	Time& operator=(const Time&) = delete;
-	~Time() = delete;
-};
+#endif // EDITOR_SOURCE_UTILS_HH

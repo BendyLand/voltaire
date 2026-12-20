@@ -52,6 +52,7 @@
 
 #include "core/io/file_access.hh"
 #include "core/io/ip.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"

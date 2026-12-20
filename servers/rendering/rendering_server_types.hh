@@ -33,6 +33,7 @@
 #ifndef SERVERS_RENDERING_SERVER_TYPES_H
 #define SERVERS_RENDERING_SERVER_TYPES_H
 
+#include "servers/display/display_text_server.hh"
 #include "servers/audio_server_enums.hh"
 
 

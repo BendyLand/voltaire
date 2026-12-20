@@ -43,9 +43,8 @@
 #include "core/os/memory.hh"
 #include "core/os/mutex.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 
 #if defined(MODULE_ENET_ENABLED)
@@ -231,7 +230,7 @@ int godot_mbedtls_ecdsa_der_to_raw(size_t bits, const unsigned char *der, size_t
 #include <mbedtls/psa_util.h>
 #include <psa/crypto.h>
 
-#include "main/splash.gen.h"
+#include "core/core_assets.gen.h"
 
 #ifdef TOOLS_ENABLED
 #include "servers/display/display_server.hh"

@@ -54,6 +54,7 @@
 #include "drivers/metal/rendering_metal.hh"
 
 #include "core/os/os.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/string/ustring.hh"
 #include "core/io/ip.hh"

@@ -30,7 +30,8 @@
 /**************************************************************************/
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
-#include "main/splash.gen.h"
+#include "core/core_assets.gen.h"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"

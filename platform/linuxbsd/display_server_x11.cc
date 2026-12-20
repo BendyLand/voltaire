@@ -32,13 +32,12 @@
 
 #include <cerrno>
 
-#include "main/splash.gen.h"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
 #include "platform/linuxbsd/linuxbsd_os_drivers.hh"
-#include "main/main_runtime.hh"
 
 #ifdef SDL_ENABLED
 #endif
@@ -6551,7 +6550,7 @@ void DisplayServerX11::process_events()
 			}
 		} break;
 		case Expose: {
-			Main::force_redraw();
+			OS::request_main_loop_redraw();
 		} break;
 		case MotionNotify: {
 			while (event_index + 1 < events.size() &&

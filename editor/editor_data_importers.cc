@@ -48,15 +48,12 @@
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
-#include "main/main_runtime.hh"
-#include "main/gameplay_runtime.hh"
-#include "main/editor_system.hh"
+#include "editor/editor_data_importers.hh"
 
 // EditorSettings
 // ---------------------------------------------------------------------------
@@ -3062,7 +3059,7 @@ struct Lightmapper::RDState
 };
 
 #define DEFINE_RD_SHADERS_GEN
-#include "main/splash.gen.h"
+#include "servers/rendering/rendering_assets.gen.h"
 
 Ref<Lightmapper> Lightmapper::create()
 {
@@ -4853,3 +4850,416 @@ void initialize_fbx_module(ModuleInitializationLevel p_level)
 }
 #endif // defined(MODULE_FBX_ENABLED)
 #endif // _3D_DISABLED
+
+// ---------------------------------------------------------------------------
+// DocTools & EditorPaths
+// ---------------------------------------------------------------------------
+
+#ifdef TOOLS_ENABLED
+
+static String _get_indent(const String& p_text)
+{
+	String indent;
+	bool has_text = false;
+	int line_start = 0;
+
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == '\n') {
+			line_start = i + 1;
+		}
+		else if (c > 32) {
+			has_text = true;
+			indent = p_text.substr(line_start, i - line_start);
+			break; // Indentation of the first line that has text.
+		}
+	}
+	if (!has_text) {
+		return p_text;
+	}
+	return indent;
+}
+
+static String _translate_doc_string(const String& p_text)
+{
+	const String indent = _get_indent(p_text);
+	const String message = p_text.dedent().strip_edges();
+	const String translated =
+		TranslationServer::get_doc_domain()->translate(message, String());
+	// No need to restore stripped edges because they'll be stripped again later.
+	return translated.indent(indent);
+}
+
+Error DocTools::load_classes(const String& p_dir)
+{
+	Error err;
+	Ref<DirAccess> da = DirAccess::open(p_dir, &err);
+	if (da.is_null()) {
+		return err;
+	}
+
+	da->list_dir_begin();
+	String path;
+	path = da->get_next();
+	while (!path.is_empty()) {
+		if (!da->current_is_dir() && path.ends_with("xml")) {
+			Ref<XMLParser> parser = memnew(XMLParser);
+			Error err2 = parser->open(p_dir.path_join(path));
+			if (err2) {
+				return err2;
+			}
+
+			_load(parser);
+		}
+		path = da->get_next();
+	}
+
+	da->list_dir_end();
+
+	return OK;
+}
+
+Error DocTools::erase_classes(const String& p_dir)
+{
+	Error err;
+	Ref<DirAccess> da = DirAccess::open(p_dir, &err);
+	if (da.is_null()) {
+		return err;
+	}
+
+	List<String> to_erase;
+
+	da->list_dir_begin();
+	String path;
+	path = da->get_next();
+	while (!path.is_empty()) {
+		if (!da->current_is_dir() && path.ends_with("xml")) {
+			to_erase.push_back(path);
+		}
+		path = da->get_next();
+	}
+	da->list_dir_end();
+
+	while (to_erase.size()) {
+		da->remove(to_erase.front()->get());
+		to_erase.pop_front();
+	}
+
+	return OK;
+}
+
+static void _write_string(Ref<FileAccess> f, int p_tablevel, const String& p_string)
+{
+	if (p_string.is_empty()) {
+		return;
+	}
+	String tab = String("\t").repeat(p_tablevel);
+	f->store_string(tab + p_string + "\n");
+}
+
+Error DocTools::load_compressed(
+	const uint8_t* p_data, int64_t p_compressed_size, int64_t p_uncompressed_size)
+{
+	Vector<uint8_t> data;
+	data.resize(p_uncompressed_size);
+	const int64_t ret = Compression::decompress(
+		data.ptrw(), p_uncompressed_size, p_data, p_compressed_size, Compression::MODE_DEFLATE);
+	ERR_FAIL_COND_V_MSG(ret == -1, ERR_FILE_CORRUPT, "Compressed file is corrupt.");
+
+	Ref<XMLParser> parser = memnew(XMLParser);
+	Error err = parser->open_buffer(data);
+	if (err) {
+		return err;
+	}
+
+	_load(parser);
+
+	return OK;
+}
+
+Error DocTools::load_xml(const uint8_t* p_data, int64_t p_size)
+{
+	Ref<XMLParser> parser = memnew(XMLParser);
+	Error err = parser->_open_buffer(p_data, p_size);
+	if (err) {
+		return err;
+	}
+
+	_load(parser);
+
+	return OK;
+}
+
+Error DocTools::_load(Ref<XMLParser> parser) { return OK; }
+
+Error DocTools::save_classes(const String& p_default_path,
+	const HashMap<String, String>& p_class_path, bool p_use_relative_schema)
+{
+	return OK;
+}
+
+bool EditorPaths::are_paths_valid() { return _initialized ? paths_valid : false; }
+
+String EditorPaths::get_data_dir() { return _initialized ? data_dir : String(); }
+
+String EditorPaths::get_config_dir() { return _initialized ? config_dir : String(); }
+
+String EditorPaths::get_cache_dir() { return _initialized ? cache_dir : String(); }
+
+String EditorPaths::get_temp_dir() { return _initialized ? temp_dir : String(); }
+
+String EditorPaths::get_project_data_dir() { return _initialized ? project_data_dir : String(); }
+
+bool EditorPaths::is_self_contained() { return _initialized ? self_contained : false; }
+
+String EditorPaths::get_self_contained_file()
+{
+	return _initialized ? self_contained_file : String();
+}
+
+String EditorPaths::get_export_templates_dir()
+{
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_data_dir().path_join(export_templates_folder);
+}
+
+String EditorPaths::get_debug_keystore_path()
+{
+#ifdef ANDROID_ENABLED
+	return "assets://keystores/debug.keystore";
+#else
+	return get_data_dir().path_join("keystores/debug.keystore");
+#endif
+}
+
+// This returns paths like "res://.godot/editor".
+String EditorPaths::get_project_settings_dir()
+{
+	return get_project_data_dir().path_join("editor");
+}
+
+String EditorPaths::get_text_editor_themes_dir()
+{
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(text_editor_themes_folder);
+}
+
+String EditorPaths::get_script_templates_dir()
+{
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(script_templates_folder);
+}
+
+String EditorPaths::get_feature_profiles_dir()
+{
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(feature_profiles_folder);
+}
+
+void EditorPaths::finalize()
+{
+	if (!_initialized) {
+		return;
+	}
+	paths_valid = false;
+	self_contained = false;
+	data_dir = String();
+	config_dir = String();
+	cache_dir = String();
+	temp_dir = String();
+	project_data_dir = String();
+	self_contained_file = String();
+	export_templates_folder = String();
+	text_editor_themes_folder = String();
+	script_templates_folder = String();
+	feature_profiles_folder = String();
+	_initialized = false;
+}
+
+void EditorPaths::initialize()
+{
+	ERR_FAIL_COND(_initialized);
+	_initialized = true;
+	paths_valid = false;
+	self_contained = false;
+	export_templates_folder = "export_templates";
+	text_editor_themes_folder = "text_editor_themes";
+	script_templates_folder = "script_templates";
+	feature_profiles_folder = "feature_profiles";
+
+	project_data_dir = ProjectSettings::get_project_data_path();
+
+	// Self-contained mode if a `._sc_` or `_sc_` file is present in executable dir.
+	String exe_path = OS::get_executable_path().get_base_dir();
+	Ref<DirAccess> d = DirAccess::create_for_path(exe_path);
+	if (d->file_exists(exe_path + "/._sc_")) {
+		self_contained = true;
+		self_contained_file = exe_path + "/._sc_";
+	}
+	else if (d->file_exists(exe_path + "/_sc_")) {
+		self_contained = true;
+		self_contained_file = exe_path + "/_sc_";
+	}
+
+	// On macOS, look outside .app bundle, since .app bundle is read-only.
+	// Note: This will not work if Gatekeeper path randomization is active.
+	if (OS::has_feature("macos") && exe_path.ends_with("MacOS") &&
+		exe_path.path_join("..").simplify_path().ends_with("Contents")) {
+		exe_path = exe_path.path_join("../../..").simplify_path();
+		d = DirAccess::create_for_path(exe_path);
+		if (d->file_exists(exe_path + "/._sc_")) {
+			self_contained = true;
+			self_contained_file = exe_path + "/._sc_";
+		}
+		else if (d->file_exists(exe_path + "/_sc_")) {
+			self_contained = true;
+			self_contained_file = exe_path + "/_sc_";
+		}
+	}
+
+	String data_path;
+	String config_path;
+	String cache_path;
+
+	if (self_contained) {
+		// editor is self contained, all in same folder
+		data_path = exe_path;
+		data_dir = data_path.path_join("editor_data");
+		config_path = exe_path;
+		config_dir = data_dir;
+		cache_path = exe_path;
+		cache_dir = data_dir.path_join("cache");
+		temp_dir = data_dir.path_join("temp");
+	}
+	else {
+		// Typically XDG_DATA_HOME or %APPDATA%.
+		data_path = OS::get_data_path();
+		data_dir = data_path.path_join(OS::get_godot_dir_name());
+		// Can be different from data_path e.g. on Linux or macOS.
+		config_path = OS::get_config_path();
+		config_dir = config_path.path_join(OS::get_godot_dir_name());
+		// Can be different from above paths, otherwise a subfolder of data_dir.
+		cache_path = OS::get_cache_path();
+		if (cache_path == data_path) {
+			cache_dir = data_dir.path_join("cache");
+		}
+		else {
+			cache_dir = cache_path.path_join(OS::get_godot_dir_name());
+		}
+		temp_dir = OS::get_temp_path();
+	}
+
+	paths_valid =
+		(!data_path.is_empty() && !config_path.is_empty() && !cache_path.is_empty());
+	ERR_FAIL_COND_MSG(!paths_valid, "Editor data, config, or cache paths are invalid.");
+
+	// Validate or create each dir and its relevant subdirectories.
+
+	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+
+	// Data dir.
+	{
+		if (dir->change_dir(data_dir) != OK) {
+			dir->make_dir_recursive(data_dir);
+			if (dir->change_dir(data_dir) != OK) {
+				ERR_PRINT("Could not create editor data directory: " + data_dir);
+				paths_valid = false;
+			}
+		}
+
+		if (!dir->dir_exists(export_templates_folder)) {
+			dir->make_dir(export_templates_folder);
+		}
+	}
+
+	// Config dir.
+	{
+		if (dir->change_dir(config_dir) != OK) {
+			dir->make_dir_recursive(config_dir);
+			if (dir->change_dir(config_dir) != OK) {
+				ERR_PRINT("Could not create editor config directory: " + config_dir);
+				paths_valid = false;
+			}
+		}
+
+		if (!dir->dir_exists(text_editor_themes_folder)) {
+			dir->make_dir(text_editor_themes_folder);
+		}
+		if (!dir->dir_exists(script_templates_folder)) {
+			dir->make_dir(script_templates_folder);
+		}
+		if (!dir->dir_exists(feature_profiles_folder)) {
+			dir->make_dir(feature_profiles_folder);
+		}
+	}
+
+	// Cache dir.
+	{
+		if (dir->change_dir(cache_dir) != OK) {
+			dir->make_dir_recursive(cache_dir);
+			if (dir->change_dir(cache_dir) != OK) {
+				ERR_PRINT("Could not create editor cache directory: " + cache_dir);
+				paths_valid = false;
+			}
+		}
+	}
+
+	// Temporary dir.
+	{
+		if (dir->change_dir(temp_dir) != OK) {
+			dir->make_dir_recursive(temp_dir);
+			if (dir->change_dir(temp_dir) != OK) {
+				ERR_PRINT("Could not create editor temporary directory: " + temp_dir);
+				paths_valid = false;
+			}
+		}
+	}
+
+	// Validate or create project-specific editor data dir,
+	// including shader cache subdir.
+	if (Engine::is_project_manager_hint() ||
+		(OS::_cmdline_tool && !ProjectSettings::is_project_loaded())) {
+		// Nothing to create, use shared editor data dir for shader cache.
+		Engine::set_shader_cache_path(data_dir);
+	}
+	else {
+		Ref<DirAccess> dir_res = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		if (dir_res->change_dir(project_data_dir) != OK) {
+			dir_res->make_dir_recursive(project_data_dir);
+			if (dir_res->change_dir(project_data_dir) != OK) {
+				ERR_PRINT("Could not create project data directory (" + project_data_dir +
+						  ") in: " + dir_res->get_current_dir());
+				paths_valid = false;
+			}
+		}
+
+		// Check that the project data directory `.gdignore` file exists.
+		String project_data_gdignore_file_path = project_data_dir.path_join(".gdignore");
+		if (!FileAccess::exists(project_data_gdignore_file_path)) {
+			// Add an empty .gdignore file to avoid scan.
+			Ref<FileAccess> f =
+				FileAccess::open(project_data_gdignore_file_path, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_line("");
+			}
+			else {
+				ERR_PRINT("Failed to create file " + project_data_gdignore_file_path.quote() + ".");
+			}
+		}
+
+		Engine::set_shader_cache_path(project_data_dir);
+
+		// Editor metadata dir.
+		if (!dir_res->dir_exists("editor")) {
+			dir_res->make_dir("editor");
+		}
+		// Imported assets dir.
+		String imported_files_path = ProjectSettings::get_imported_files_path();
+		if (!dir_res->dir_exists(imported_files_path)) {
+			dir_res->make_dir(imported_files_path);
+		}
+	}
+}
+
+#endif // TOOLS_ENABLED
+

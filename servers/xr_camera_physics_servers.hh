@@ -33,7 +33,7 @@
 #ifndef SERVERS_XR_CAMERA_PHYSICS_SERVERS_HH
 #define SERVERS_XR_CAMERA_PHYSICS_SERVERS_HH
 
-#include "servers/rendering/rendering_forward_rd.hh"
+#include "servers/rendering/rendering_rd_storage.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
 #ifdef VULKAN_ENABLED

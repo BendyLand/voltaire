@@ -33,7 +33,23 @@
 #ifndef SERVERS_AUDIO_SERVER_ENUMS_HH
 #define SERVERS_AUDIO_SERVER_ENUMS_HH
 
-#include "servers/display/display_text_server.hh"
+#include "core/typedefs.hh"
+#include "core/os/memory.hh"
+#include "core/os/mutex.hh"
+#include "core/os/condition_variable.hh"
+#include "core/math/vector2.hh"
+#include "core/string/ustring.hh"
+#include "core/math/math_3d.hh"
+#include "core/templates/list.hh"
+#include "core/templates/rb_set.hh"
+#include "core/templates/hash_map.hh"
+#include "core/io/resource.hh"
+#include "core/math/geometry.hh"
+#include "core/io/ip.hh"
+#include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
+#include "core/io/net_socket.hh"
+#include "core/os/os.hh"
 
 
 

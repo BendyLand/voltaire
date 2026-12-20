@@ -261,17 +261,9 @@ public:
 using RDummy = RasterizerDummy;
 
 
-#ifndef MAIN_SPLASH_GEN_H
-#define MAIN_SPLASH_GEN_H
-#define _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
-#endif
 #define DEFINE_RD_SHADERS_GEN
-#include "main/splash.gen.h"
+#include "servers/rendering/rendering_assets.gen.h"
 #undef DEFINE_RD_SHADERS_GEN
-#ifdef _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
-#undef MAIN_SPLASH_GEN_H
-#undef _VLTR_TEMP_SKIP_MAIN_SPLASH_ASSETS
-#endif
 
 template <bool SortByWidth>
 struct RendererAtlasSortItemT

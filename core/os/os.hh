@@ -40,9 +40,15 @@
 
 #include "core/io/file_access.hh"
 #include "core/io/ip.hh"
+#include "core/io/resource.hh"
+#include "core/math/geometry.hh"
+#include "core/math/math_3d.hh"
 #include "core/math/vector2.hh"
+#include "core/os/condition_variable.hh"
+#include "core/os/memory.hh"
 #include "core/os/mutex.hh"
 #include "core/string/ustring.hh"
+#include "core/templates/hash_map.hh"
 #include "core/templates/list.hh"
 #include "core/templates/rb_set.hh"
 #include "core/typedefs.hh"
@@ -476,8 +482,36 @@ public:
 	static inline bool _writing_movie = false;
 	static inline bool _in_editor = false;
 	static inline bool _embedded_in_editor = false;
+	static inline bool _cmdline_tool = false;
 
 	static inline bool restart_on_exit = false;
+	static inline String _initial_launch_cwd;
+
+	static inline bool (*_main_loop_iterate_cb)() = nullptr;
+	static inline void (*_main_loop_force_redraw_cb)() = nullptr;
+	static inline bool (*_main_loop_is_iterating_cb)() = nullptr;
+
+	static void set_main_loop_callbacks(
+		bool (*p_iterate)(), void (*p_force_redraw)(), bool (*p_is_iterating)())
+	{
+		_main_loop_iterate_cb = p_iterate;
+		_main_loop_force_redraw_cb = p_force_redraw;
+		_main_loop_is_iterating_cb = p_is_iterating;
+	}
+	static bool iterate_main_loop()
+	{
+		return _main_loop_iterate_cb ? _main_loop_iterate_cb() : true;
+	}
+	static void request_main_loop_redraw()
+	{
+		if (_main_loop_force_redraw_cb) {
+			_main_loop_force_redraw_cb();
+		}
+	}
+	static bool is_main_loop_iterating()
+	{
+		return _main_loop_is_iterating_cb ? _main_loop_is_iterating_cb() : false;
+	}
 	static inline List<String> restart_commandline;
 
 	static inline String _current_rendering_driver_name = "";
@@ -3263,5 +3297,18 @@ enum ModuleInitializationLevel {
 void initialize_modules(ModuleInitializationLevel p_level);
 void uninitialize_modules(ModuleInitializationLevel p_level);
 #endif // MODULE_INITIALIZATION_LEVEL_DEFINED
+
+// ---------------------------------------------------------------------------
+// Core Subsystem Lifecycle Registration
+// ---------------------------------------------------------------------------
+
+void register_core_types();
+void register_core_settings();
+void register_core_extensions();
+void register_early_core_singletons();
+void register_core_singletons();
+void unregister_core_types();
+void unregister_core_extensions();
+
 
 

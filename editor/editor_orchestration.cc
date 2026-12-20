@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  main_editor_ui.cc                                                     */
+/*  editor_orchestration.cc                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -48,19 +48,14 @@
 #include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
 #include "core/io/file_access.hh"
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
-#include "core/io/packet_peer_dtls.hh"
-#include "core/io/packet_peer_udp.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
-#include "main/main_runtime.hh"
-#include "main/gameplay_runtime.hh"
-#include "main/editor_system.hh"
+#include "editor/editor_orchestration.hh"
 
 #ifdef TOOLS_ENABLED
-#include "main/splash.gen.h"
-
 #define EditorString(m_name) SceneStrings::_get_data()->m_name
 
 // ---------------------------------------------------------------------------
@@ -92,681 +87,6 @@ bool _project_3d(
 	return true;
 }
 
-bool _ensure_project_build_script(const String& p_project_dir, const String& p_project_name = String())
-{
-	(void)p_project_name;
-	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
-		return false;
-	}
-	String clean_dir = p_project_dir.simplify_path();
-	if (!DirAccess::dir_exists_absolute(clean_dir)) {
-		return false;
-	}
-
-	String raw_root = GameModule::detect_engine_root();
-	String sh_root = raw_root.replace("\\", "/").replace("\"", "\\\"");
-	String bat_root = raw_root.replace("/", "\\").replace("\"", "");
-	bool wrote_any = false;
-
-	String sh_path = clean_dir.path_join("build_game.sh");
-	bool write_sh = !FileAccess::exists(sh_path);
-	if (!write_sh) {
-		String existing = FileAccess::get_file_as_string(sh_path);
-		if (existing.contains("on a single low-priority CPU core.") || existing.contains("python3 - ")) {
-			write_sh = true;
-		}
-	}
-	if (write_sh) {
-		Ref<FileAccess> fa = FileAccess::open(sh_path, FileAccess::WRITE);
-		if (fa.is_valid()) {
-			String sh_txt =
-				"#!/bin/sh\n"
-				"# Compiles C++ game module sources in this Voltaire project (Linux, macOS, *BSD & MSYS2).\n"
-				"# Delegates to Voltaire's built-in incremental + precompiled-SDK builder (--build-game).\n"
-				"set -eu\n\n"
-				"SCRIPT_DIR=\"$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\"\n"
-				"DEFAULT_VOLTAIRE_ROOT=\"" + sh_root + "\"\n"
-				"ROOT_DIR=\"${VOLTAIRE_ROOT:-${DEFAULT_VOLTAIRE_ROOT}}\"\n"
-				"if [ -z \"${ROOT_DIR}\" ] || [ ! -d \"${ROOT_DIR}\" ]; then\n"
-				"    ROOT_DIR=\"$(CDPATH= cd -- \"${SCRIPT_DIR}/../..\" && pwd)\"\n"
-				"fi\n\n"
-				"for CAND in \"${VOLTAIRE_BIN:-}\" \\\n"
-				"    \"${ROOT_DIR}\"/bin/*/editor/voltaire \\\n"
-				"    \"${ROOT_DIR}\"/bin/*/editor/voltaire.exe \\\n"
-				"    \"${ROOT_DIR}\"/bin/*/editor/Voltaire.app/Contents/MacOS/* \\\n"
-				"    \"${ROOT_DIR}\"/bin/*/debug/voltaire \\\n"
-				"    \"${ROOT_DIR}\"/bin/*/template_debug/voltaire; do\n"
-				"    if [ -n \"${CAND}\" ] && [ -f \"${CAND}\" ] && [ -x \"${CAND}\" ]; then\n"
-				"        if grep -aq -- \"--build-game\" \"${CAND}\" 2>/dev/null || strings \"${CAND}\" 2>/dev/null | grep -q -- \"--build-game\"; then\n"
-				"            VOLTAIRE_ROOT=\"${ROOT_DIR}\" exec \"${CAND}\" --build-game \"${SCRIPT_DIR}\"\n"
-				"        fi\n"
-				"    fi\n"
-				"done\n\n"
-				"mkdir -p \"${SCRIPT_DIR}/bin\"\n"
-				"UNAME_S=\"$(uname -s 2>/dev/null || echo Linux)\"\n"
-				"case \"${UNAME_S}\" in\n"
-				"    Darwin*)\n"
-				"        CXX_BIN=\"${CXX:-clang++}\"; PLAT_DEF=\"-DMACOS_ENABLED -DUNIX_ENABLED\"\n"
-				"        PLAT_INC=\"-I${ROOT_DIR}/platform/macos\"; SHARED_FLAGS=\"-dynamiclib -Wl,-undefined,dynamic_lookup -fPIC\"\n"
-				"        OUT_LIB=\"${SCRIPT_DIR}/bin/libgame.dylib\" ;;\n"
-				"    MINGW*|MSYS*|CYGWIN*)\n"
-				"        CXX_BIN=\"${CXX:-g++}\"; PLAT_DEF=\"-DWINDOWS_ENABLED\"\n"
-				"        PLAT_INC=\"-I${ROOT_DIR}/platform/windows\"; SHARED_FLAGS=\"-shared\"\n"
-				"        OUT_LIB=\"${SCRIPT_DIR}/bin/game.dll\" ;;\n"
-				"    *)\n"
-				"        if [ -n \"${CXX:-}\" ]; then CXX_BIN=\"${CXX}\"; elif command -v g++ >/dev/null 2>&1; then CXX_BIN=\"g++\"; else CXX_BIN=\"clang++\"; fi\n"
-				"        PLAT_DEF=\"-DLINUXBSD_ENABLED -DUNIX_ENABLED\"\n"
-				"        PLAT_INC=\"-I${ROOT_DIR}/platform/linuxbsd\"; SHARED_FLAGS=\"-shared -fPIC\"\n"
-				"        OUT_LIB=\"${SCRIPT_DIR}/bin/libgame.so\" ;;\n"
-				"esac\n"
-				"set --\n"
-				"for SRC in \"${SCRIPT_DIR}\"/*.cc \"${SCRIPT_DIR}\"/*.cpp \"${SCRIPT_DIR}\"/src/*.cc \"${SCRIPT_DIR}\"/src/*.cpp \"${SCRIPT_DIR}\"/src/*/*.cc \"${SCRIPT_DIR}\"/src/*/*.cpp; do\n"
-				"    [ -f \"${SRC}\" ] && set -- \"$@\" \"${SRC}\"\n"
-				"done\n"
-				"[ \"$#\" -eq 0 ] && { echo \"No C++ sources found in ${SCRIPT_DIR}.\"; exit 0; }\n"
-				"\"${CXX_BIN}\" -std=gnu++17 -O2 -g0 -w -fno-exceptions -DNDEBUG -DTOOLS_ENABLED -DDEBUG_ENABLED \\\n"
-				"    -DVOLTAIRE_BUILD -DVOLTAIRE_GAME_MODULE ${PLAT_DEF} -I\"${ROOT_DIR}\" ${PLAT_INC} -I\"${SCRIPT_DIR}\" \\\n"
-				"    ${SHARED_FLAGS} \"$@\" -o \"${OUT_LIB}\"\n"
-				"echo \"Built ${OUT_LIB}\"\n";
-			fa->store_string(sh_txt);
-			fa->close();
-#if defined(UNIX_ENABLED)
-			FileAccess::set_unix_permissions(sh_path, 0755);
-#endif
-			wrote_any = true;
-		}
-	}
-
-	String bat_path = clean_dir.path_join("build_game.bat");
-	if (!FileAccess::exists(bat_path)) {
-		Ref<FileAccess> bfa = FileAccess::open(bat_path, FileAccess::WRITE);
-		if (bfa.is_valid()) {
-			String bat_txt =
-				"@echo off\r\n"
-				"setlocal EnableExtensions EnableDelayedExpansion\r\n"
-				"if \"%~1\"==\"--editor-bg\" (\r\n"
-				"    set \"VOLTAIRE_BIN=%~2\"\r\n"
-				"    call \"%~f0\" > \"%~3\" 2>&1\r\n"
-				"    > \"%~4\" echo !ERRORLEVEL!\r\n"
-				"    exit /b !ERRORLEVEL!\r\n"
-				")\r\n"
-				"set \"SCRIPT_DIR=%~dp0\"\r\n"
-				"if \"%SCRIPT_DIR:~-1%\"==\"\\\" set \"SCRIPT_DIR=%SCRIPT_DIR:~0,-1%\"\r\n"
-				"set \"DEFAULT_VOLTAIRE_ROOT=" + bat_root + "\"\r\n"
-				"if defined VOLTAIRE_ROOT (set \"ROOT_DIR=%VOLTAIRE_ROOT%\") else (set \"ROOT_DIR=%DEFAULT_VOLTAIRE_ROOT%\")\r\n"
-				"if not exist \"%ROOT_DIR%\\core\\voltaire_c.h\" for %%I in (\"%SCRIPT_DIR%\\..\\..\") do set \"ROOT_DIR=%%~fI\"\r\n"
-				"if defined VOLTAIRE_BIN if exist \"%VOLTAIRE_BIN%\" (\r\n"
-				"    \"%VOLTAIRE_BIN%\" --build-game \"%SCRIPT_DIR%\"\r\n"
-				"    exit /b !ERRORLEVEL!\r\n"
-				")\r\n"
-				"for %%A in (x86_64 arm64 x86_32 arm32) do for %%C in (editor debug template_debug) do for %%E in (voltaire.console.exe voltaire.exe) do (\r\n"
-				"    if exist \"%ROOT_DIR%\\bin\\%%A\\%%C\\%%E\" (\r\n"
-				"        \"%ROOT_DIR%\\bin\\%%A\\%%C\\%%E\" --build-game \"%SCRIPT_DIR%\"\r\n"
-				"        exit /b !ERRORLEVEL!\r\n"
-				"    )\r\n"
-				")\r\n"
-				"if not exist \"%SCRIPT_DIR%\\bin\" mkdir \"%SCRIPT_DIR%\\bin\"\r\n"
-				"set \"SRCS=\"\r\n"
-				"for %%F in (\"%SCRIPT_DIR%\\*.cc\" \"%SCRIPT_DIR%\\*.cpp\") do set \"SRCS=!SRCS! \"%%~fF\"\"\r\n"
-				"if exist \"%SCRIPT_DIR%\\src\" for /r \"%SCRIPT_DIR%\\src\" %%F in (*.cc *.cpp) do set \"SRCS=!SRCS! \"%%~fF\"\"\r\n"
-				"if \"!SRCS!\"==\"\" (echo No C++ sources found in %SCRIPT_DIR%. & exit /b 0)\r\n"
-				"where g++ >nul 2>&1 && (g++ -std=gnu++17 -O2 -g0 -w -fno-exceptions -DNDEBUG -DTOOLS_ENABLED -DDEBUG_ENABLED -DVOLTAIRE_BUILD -DVOLTAIRE_GAME_MODULE -DWINDOWS_ENABLED -I\"%ROOT_DIR%\" -I\"%ROOT_DIR%\\platform\\windows\" -I\"%SCRIPT_DIR%\" -shared !SRCS! -o \"%SCRIPT_DIR%\\bin\\game.dll\" & exit /b !ERRORLEVEL!)\r\n"
-				"where clang++ >nul 2>&1 && (clang++ -std=gnu++17 -O2 -g0 -w -fno-exceptions -DNDEBUG -DTOOLS_ENABLED -DDEBUG_ENABLED -DVOLTAIRE_BUILD -DVOLTAIRE_GAME_MODULE -DWINDOWS_ENABLED -I\"%ROOT_DIR%\" -I\"%ROOT_DIR%\\platform\\windows\" -I\"%SCRIPT_DIR%\" -shared !SRCS! -o \"%SCRIPT_DIR%\\bin\\game.dll\" & exit /b !ERRORLEVEL!)\r\n"
-				"where cl >nul 2>&1 && (cl /nologo /std:c++17 /O2 /w /EHsc- /GR /MD /DNDEBUG /DTOOLS_ENABLED /DDEBUG_ENABLED /DVOLTAIRE_BUILD /DVOLTAIRE_GAME_MODULE /DWINDOWS_ENABLED /I\"%ROOT_DIR%\" /I\"%ROOT_DIR%\\platform\\windows\" /I\"%SCRIPT_DIR%\" /LD !SRCS! /Fe:\"%SCRIPT_DIR%\\bin\\game.dll\" & exit /b !ERRORLEVEL!)\r\n"
-				"echo Error: Could not find voltaire.exe or a C++ compiler (g++, clang++, or cl.exe).\r\n"
-				"exit /b 1\r\n";
-			bfa->store_string(bat_txt);
-			bfa->close();
-			wrote_any = true;
-		}
-	}
-	return wrote_any;
-}
-
-static bool _is_native_module_source_name(const String& p_lower)
-{
-	return p_lower.ends_with(".c") || p_lower.ends_with(".cc") || p_lower.ends_with(".cpp") ||
-		p_lower.ends_with(".cxx") || p_lower.ends_with(".odin") || p_lower.ends_with(".zig") ||
-		p_lower.ends_with(".rs") || p_lower.ends_with(".nim") || p_lower.ends_with(".c3");
-}
-
-bool _project_has_cpp_sources(const String& p_clean_dir)
-{
-	if (FileAccess::exists(p_clean_dir.path_join("game.cc")) ||
-		FileAccess::exists(p_clean_dir.path_join("game.cpp")) ||
-		FileAccess::exists(p_clean_dir.path_join("game.c")) ||
-		FileAccess::exists(p_clean_dir.path_join("Cargo.toml")) ||
-		FileAccess::exists(p_clean_dir.path_join("build.zig"))) {
-		return true;
-	}
-	const String dirs_to_check[2] = { p_clean_dir, p_clean_dir.path_join("src") };
-	for (int d = 0; d < 2; d++) {
-		if (!DirAccess::dir_exists_absolute(dirs_to_check[d])) {
-			continue;
-		}
-		Ref<DirAccess> da = DirAccess::open(dirs_to_check[d]);
-		if (da.is_null()) {
-			continue;
-		}
-		da->list_dir_begin();
-		String item = da->get_next();
-		while (!item.is_empty()) {
-			if (!da->current_is_dir() && _is_native_module_source_name(item.to_lower())) {
-				da->list_dir_end();
-				return true;
-			}
-			item = da->get_next();
-		}
-		da->list_dir_end();
-	}
-	return false;
-}
-
-bool _ensure_project_starter_game_source(const String& p_project_dir, const String& p_project_name = String())
-{
-	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
-		return false;
-	}
-	String clean_dir = p_project_dir.simplify_path();
-	if (!DirAccess::dir_exists_absolute(clean_dir) ||
-		!FileAccess::exists(clean_dir.path_join("project.vltr"))) {
-		return false;
-	}
-	if (_project_has_cpp_sources(clean_dir)) {
-		return false;
-	}
-
-	String game_cpp_path = clean_dir.path_join("game.cc");
-	Ref<FileAccess> fa = FileAccess::open(game_cpp_path, FileAccess::WRITE);
-	if (fa.is_null()) {
-		return false;
-	}
-
-	String proj_title = p_project_name.strip_edges();
-	if (proj_title.is_empty()) {
-		proj_title = UIDraw::read_project_name(clean_dir);
-	}
-	if (proj_title.is_empty()) {
-		proj_title = clean_dir.get_file();
-	}
-	String escaped_title = proj_title.replace("\\", "\\\\").replace("\"", "\\\"");
-
-	String content =
-		"// " + proj_title + " - Voltaire Engine C++ Game Module (2D + 3D Starter)\n"
-		"// Compile with: ./build_game.sh (Linux/macOS/BSD) or build_game.bat (Windows)\n"
-		"\n"
-		"// ===========================================================================\n"
-		"// Voltaire Public Game SDK Header (Core, Display, Audio, Physics & SceneTree)\n"
-		"// ===========================================================================\n"
-		"#include \"core/voltaire_game.hh\"\n"
-		"\n"
-		"// ===========================================================================\n"
-		"// Starter Sample: 3D Third-Person Cube + 2D Canvas Node & HUD\n"
-		"// ===========================================================================\n"
-		"namespace {\n"
-		"\n"
-		"constexpr float ARENA_W = 1152.0f;\n"
-		"constexpr float ARENA_H = 648.0f;\n"
-		"constexpr float FLOOR_HALF_EXTENT = 6.5f;\n"
-		"constexpr float CUBE_REST_Y = 0.5f;\n"
-		"\n"
-		"double g_elapsed = 0.0;\n"
-		"\n"
-		"// 3D scene nodes & third-person controller state\n"
-		"Node3D* g_world_3d = nullptr;\n"
-		"MeshInstance3D* g_cube_3d = nullptr;\n"
-		"Camera3D* g_camera_3d = nullptr;\n"
-		"float g_cam_yaw = 0.0f;\n"
-		"float g_cube_vel_y = 0.0f;\n"
-		"\n"
-		"// 2D canvas nodes\n"
-		"Node2D* g_player_2d = nullptr;\n"
-		"Node2D* g_hud_2d = nullptr;\n"
-		"\n"
-		"// ---------------------------------------------------------------------------\n"
-		"// 3D Example: Third-person cube movement (WASD), camera orbit (Q/E) & hop (Space)\n"
-		"// ---------------------------------------------------------------------------\n"
-		"void on_cube_3d_physics(Node* p_node, double p_delta, void* p_ud) {\n"
-		"\t(void)p_ud;\n"
-		"\tNode3D* self = static_cast<Node3D*>(p_node);\n"
-		"\tconst float dt = static_cast<float>(CLAMP(p_delta, 0.0, 0.05));\n"
-		"\n"
-		"\tVector3 move_input;\n"
-		"\tbool want_jump = false;\n"
-		"\tif (Input::is_initialized()) {\n"
-		"\t\tif (Input::is_key_pressed(Key::Q)) {\n"
-		"\t\t\tg_cam_yaw += 1.9f * dt;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::E)) {\n"
-		"\t\t\tg_cam_yaw -= 1.9f * dt;\n"
-		"\t\t}\n"
-		"\t\tconst Vector3 forward(-std::sin(g_cam_yaw), 0.0f, -std::cos(g_cam_yaw));\n"
-		"\t\tconst Vector3 right(std::cos(g_cam_yaw), 0.0f, -std::sin(g_cam_yaw));\n"
-		"\t\tif (Input::is_key_pressed(Key::W)) {\n"
-		"\t\t\tmove_input += forward;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::S)) {\n"
-		"\t\t\tmove_input -= forward;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::A)) {\n"
-		"\t\t\tmove_input -= right;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::D)) {\n"
-		"\t\t\tmove_input += right;\n"
-		"\t\t}\n"
-		"\t\twant_jump = Input::is_key_pressed(Key::SPACE);\n"
-		"\t}\n"
-		"\n"
-		"\tVector3 pos = self->get_position();\n"
-		"\tif (move_input.length_squared() > 0.0001f) {\n"
-		"\t\tmove_input = move_input.normalized();\n"
-		"\t\tpos += move_input * (5.5f * dt);\n"
-		"\t\tpos.x = CLAMP(pos.x, -FLOOR_HALF_EXTENT, FLOOR_HALF_EXTENT);\n"
-		"\t\tpos.z = CLAMP(pos.z, -FLOOR_HALF_EXTENT, FLOOR_HALF_EXTENT);\n"
-		"\t\tconst float facing_yaw = std::atan2(-move_input.x, -move_input.z);\n"
-		"\t\tself->set_rotation(Vector3(0.0f, facing_yaw, 0.0f));\n"
-		"\t}\n"
-		"\n"
-		"\tif (pos.y <= CUBE_REST_Y + 0.001f && want_jump) {\n"
-		"\t\tg_cube_vel_y = 5.8f;\n"
-		"\t}\n"
-		"\tg_cube_vel_y -= 16.5f * dt;\n"
-		"\tpos.y += g_cube_vel_y * dt;\n"
-		"\tif (pos.y < CUBE_REST_Y) {\n"
-		"\t\tpos.y = CUBE_REST_Y;\n"
-		"\t\tg_cube_vel_y = 0.0f;\n"
-		"\t}\n"
-		"\tself->set_position(pos);\n"
-		"\n"
-		"\tif (g_camera_3d && g_camera_3d->is_inside_tree()) {\n"
-		"\t\tconst Vector3 cam_offset(std::sin(g_cam_yaw) * 6.0f, 3.4f, std::cos(g_cam_yaw) * 6.0f);\n"
-		"\t\tconst Vector3 desired_cam = pos + cam_offset;\n"
-		"\t\tconst float follow = 1.0f - std::exp(-10.0f * dt);\n"
-		"\t\tconst Vector3 cam_pos = g_camera_3d->get_position().lerp(desired_cam, follow);\n"
-		"\t\tg_camera_3d->look_at_from_position(cam_pos, pos + Vector3(0.0f, 0.35f, 0.0f));\n"
-		"\t}\n"
-		"}\n"
-		"\n"
-		"// ---------------------------------------------------------------------------\n"
-		"// 2D Example: Custom-drawn Node2D moved with Arrow keys + 2D HUD overlay\n"
-		"// ---------------------------------------------------------------------------\n"
-		"void draw_player_2d(CanvasItem* p_item) {\n"
-		"\tfloat pulse = 24.0f + 3.0f * std::sin(static_cast<float>(g_elapsed * 5.0));\n"
-		"\tp_item->draw_circle(Point2(), pulse, Color(0.18f, 0.82f, 0.98f, 0.22f));\n"
-		"\tp_item->draw_rect(Rect2(Point2(-16.0f, -16.0f), Size2(32.0f, 32.0f)), Color(0.20f, 0.85f, 0.98f, 1.0f));\n"
-		"\tp_item->draw_rect(Rect2(Point2(-6.0f, -6.0f), Size2(12.0f, 12.0f)), Color(0.95f, 0.98f, 1.0f, 1.0f));\n"
-		"}\n"
-		"\n"
-		"void on_player_2d_physics(Node* p_node, double p_delta, void* p_ud) {\n"
-		"\t(void)p_ud;\n"
-		"\tNode2D* self = static_cast<Node2D*>(p_node);\n"
-		"\tVector2 dir;\n"
-		"\tif (Input::is_initialized()) {\n"
-		"\t\tif (Input::is_key_pressed(Key::LEFT)) {\n"
-		"\t\t\tdir.x -= 1.0f;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::RIGHT)) {\n"
-		"\t\t\tdir.x += 1.0f;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::UP)) {\n"
-		"\t\t\tdir.y -= 1.0f;\n"
-		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::DOWN)) {\n"
-		"\t\t\tdir.y += 1.0f;\n"
-		"\t\t}\n"
-		"\t}\n"
-		"\tif (dir.length_squared() > 0.0f) {\n"
-		"\t\tdir = dir.normalized();\n"
-		"\t}\n"
-		"\tconst float speed = 360.0f;\n"
-		"\tPoint2 pos = self->get_position() + dir * (speed * static_cast<float>(p_delta));\n"
-		"\tpos.x = CLAMP(pos.x, 28.0f, ARENA_W - 28.0f);\n"
-		"\tpos.y = CLAMP(pos.y, 72.0f, ARENA_H - 28.0f);\n"
-		"\tself->set_position(pos);\n"
-		"\tself->queue_redraw();\n"
-		"}\n"
-		"\n"
-		"void on_game_input(Node* p_node, const InputEvent& p_event, void* p_ud) {\n"
-		"\t(void)p_node;\n"
-		"\t(void)p_ud;\n"
-		"\tif (p_event.type == InputEventType::KEY && p_event.pressed && !p_event.key.echo &&\n"
-		"\t\tp_event.key.keycode == Key::ESCAPE) {\n"
-		"\t\tSceneTree::quit();\n"
-		"\t}\n"
-		"}\n"
-		"\n"
-		"void draw_hud_2d(CanvasItem* p_item) {\n"
-		"\tp_item->draw_rect(Rect2(Point2(16.0f, 12.0f), Size2(ARENA_W - 32.0f, 38.0f)),\n"
-		"\t\tColor(0.06f, 0.09f, 0.16f, 0.86f));\n"
-		"\tRef<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();\n"
-		"\tif (font.is_valid()) {\n"
-		"\t\tp_item->draw_string(font.ptr(), Point2(28.0f, 36.0f),\n"
-		"\t\t\tString::utf8(\"" + escaped_title + "  |  WASD + Space + Q/E: 3D Cube & Cam   Arrows: 2D Node   ESC: Quit\"),\n"
-		"\t\t\tHORIZONTAL_ALIGNMENT_LEFT, -1.0f, 15, Color(0.90f, 0.96f, 1.0f, 1.0f));\n"
-		"\t}\n"
-		"}\n"
-		"\n"
-		"} // namespace\n"
-		"// --- End Starter Sample ---\n"
-		"\n"
-		"// ===========================================================================\n"
-		"// Voltaire Dynamic Game Module Entrypoints\n"
-		"// ===========================================================================\n"
-		"\n"
-		"extern \"C\" void voltaire_game_init(Window* p_root) {\n"
-		"\tg_elapsed = 0.0;\n"
-		"\tg_cam_yaw = 0.0f;\n"
-		"\tg_cube_vel_y = 0.0f;\n"
-		"\tp_root->set_title(\"" + escaped_title + "\");\n"
-		"\n"
-		"\t// 1. 3D World (Environment, Directional Light, Floor, Player Cube & Third-Person Camera)\n"
-		"\tg_world_3d = memnew(Node3D);\n"
-		"\tg_world_3d->set_name(\"World3D\");\n"
-		"\tp_root->add_child(g_world_3d);\n"
-		"\n"
-		"\tRef<Environment> env;\n"
-		"\tenv.instantiate();\n"
-		"\tenv->set_background(Environment::BG_COLOR);\n"
-		"\tenv->set_bg_color(Color(0.08f, 0.11f, 0.17f, 1.0f));\n"
-		"\tenv->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);\n"
-		"\tenv->set_ambient_light_color(Color(0.60f, 0.68f, 0.84f, 1.0f));\n"
-		"\tenv->set_ambient_light_energy(0.75f);\n"
-		"\tWorldEnvironment* world_env = memnew(WorldEnvironment);\n"
-		"\tworld_env->set_name(\"WorldEnvironment\");\n"
-		"\tworld_env->set_environment(env);\n"
-		"\tg_world_3d->add_child(world_env);\n"
-		"\n"
-		"\tLight3D* sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));\n"
-		"\tsun->set_name(\"SunLight3D\");\n"
-		"\tsun->set_color(Color(1.0f, 0.96f, 0.90f, 1.0f));\n"
-		"\tsun->set_param(Light3D::PARAM_ENERGY, 1.30f);\n"
-		"\tsun->look_at_from_position(Vector3(8.0f, 14.0f, 10.0f), Vector3(0.0f, 0.0f, 0.0f));\n"
-		"\tg_world_3d->add_child(sun);\n"
-		"\n"
-		"\tMeshInstance3D* floor_3d = memnew(MeshInstance3D);\n"
-		"\tfloor_3d->set_name(\"Floor3D\");\n"
-		"\tfloor_3d->set_position(Vector3(0.0f, -0.2f, 0.0f));\n"
-		"\tRef<PrimitiveMesh> floor_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));\n"
-		"\tfloor_mesh->set_size(Vector3(14.0f, 0.4f, 14.0f));\n"
-		"\tfloor_3d->set_mesh(floor_mesh);\n"
-		"\tRef<StandardMaterial3D> floor_mat;\n"
-		"\tfloor_mat.instantiate();\n"
-		"\tfloor_mat->set_albedo(Color(0.18f, 0.22f, 0.30f, 1.0f));\n"
-		"\tfloor_mat->set_roughness(0.75f);\n"
-		"\tfloor_3d->set_material_override(floor_mat);\n"
-		"\tg_world_3d->add_child(floor_3d);\n"
-		"\n"
-		"\tg_cube_3d = memnew(MeshInstance3D);\n"
-		"\tg_cube_3d->set_name(\"PlayerCube3D\");\n"
-		"\tg_cube_3d->set_position(Vector3(0.0f, CUBE_REST_Y, 0.0f));\n"
-		"\tRef<PrimitiveMesh> cube_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));\n"
-		"\tcube_mesh->set_size(Vector3(1.0f, 1.0f, 1.0f));\n"
-		"\tg_cube_3d->set_mesh(cube_mesh);\n"
-		"\tRef<StandardMaterial3D> cube_mat;\n"
-		"\tcube_mat.instantiate();\n"
-		"\tcube_mat->set_albedo(Color(0.20f, 0.82f, 0.98f, 1.0f));\n"
-		"\tcube_mat->set_roughness(0.32f);\n"
-		"\tg_cube_3d->set_material_override(cube_mat);\n"
-		"\tg_cube_3d->set_physics_process_callback(&on_cube_3d_physics, nullptr);\n"
-		"\tg_world_3d->add_child(g_cube_3d);\n"
-		"\n"
-		"\tg_camera_3d = memnew(Camera3D);\n"
-		"\tg_camera_3d->set_name(\"ThirdPersonCamera3D\");\n"
-		"\tg_camera_3d->set_perspective(60.0f, 0.1f, 200.0f);\n"
-		"\tg_camera_3d->look_at_from_position(Vector3(0.0f, 3.9f, 6.0f), Vector3(0.0f, 0.85f, 0.0f));\n"
-		"\tg_camera_3d->make_current();\n"
-		"\tg_world_3d->add_child(g_camera_3d);\n"
-		"\n"
-		"\t// 2. 2D Canvas Nodes (Interactive 2D Node + Top HUD Overlay)\n"
-		"\tg_player_2d = memnew(Node2D);\n"
-		"\tg_player_2d->set_name(\"Player2D\");\n"
-		"\tg_player_2d->set_position(Point2(140.0f, 540.0f));\n"
-		"\tg_player_2d->set_custom_draw_size(Size2(40.0f, 40.0f));\n"
-		"\tg_player_2d->draw_callback = &draw_player_2d;\n"
-		"\tg_player_2d->set_physics_process_callback(&on_player_2d_physics, nullptr);\n"
-		"\tg_player_2d->set_input_callback(&on_game_input, nullptr);\n"
-		"\tp_root->add_child(g_player_2d);\n"
-		"\n"
-		"\tg_hud_2d = memnew(Node2D);\n"
-		"\tg_hud_2d->set_name(\"Hud2D\");\n"
-		"\tg_hud_2d->set_z_index(10);\n"
-		"\tg_hud_2d->draw_callback = &draw_hud_2d;\n"
-		"\tp_root->add_child(g_hud_2d);\n"
-		"\tg_hud_2d->queue_redraw();\n"
-		"}\n"
-		"\n"
-		"extern \"C\" void voltaire_game_process(double p_delta) {\n"
-		"\tg_elapsed += p_delta;\n"
-		"\tif (g_player_2d && g_player_2d->is_inside_tree()) {\n"
-		"\t\tg_player_2d->queue_redraw();\n"
-		"\t}\n"
-		"}\n"
-		"\n"
-		"extern \"C\" void voltaire_game_physics_process(double p_delta) {\n"
-		"\t(void)p_delta;\n"
-		"}\n"
-		"\n"
-		"extern \"C\" void voltaire_game_shutdown() {\n"
-		"\tg_world_3d = nullptr;\n"
-		"\tg_cube_3d = nullptr;\n"
-		"\tg_camera_3d = nullptr;\n"
-		"\tg_player_2d = nullptr;\n"
-		"\tg_hud_2d = nullptr;\n"
-		"}\n";
-
-	fa->store_string(content);
-	fa->close();
-	return true;
-}
-
-bool _start_project_build_process(const String& p_project_dir, const String& p_project_name,
-	ProcessID* r_pid, String* r_log_path, String* r_error_msg)
-{
-	if (r_pid) {
-		*r_pid = 0;
-	}
-	if (!GameModule::host_supports_cpp_builds()) {
-		if (r_error_msg) {
-			*r_error_msg = "On-device C++ compilation is not supported on this platform; prebuild the game module on desktop.";
-		}
-		return false;
-	}
-	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
-		if (r_error_msg) {
-			*r_error_msg = "Invalid project directory.";
-		}
-		return false;
-	}
-	String clean_dir = p_project_dir.simplify_path();
-	if (!DirAccess::dir_exists_absolute(clean_dir)) {
-		if (r_error_msg) {
-			*r_error_msg = "Project directory does not exist: " + clean_dir;
-		}
-		return false;
-	}
-
-	_ensure_project_build_script(clean_dir, p_project_name);
-	String script_name = GameModule::primary_build_script_name();
-	String script_path = clean_dir.path_join(script_name);
-	if (!FileAccess::exists(script_path)) {
-		if (r_error_msg) {
-			*r_error_msg = "Could not find or generate " + script_name + " in " + clean_dir;
-		}
-		return false;
-	}
-
-	String bin_dir = clean_dir.path_join("bin");
-	DirAccess::make_dir_recursive_absolute(bin_dir);
-	String log_path = bin_dir.path_join(".voltaire_build.log");
-	String exit_path = log_path + ".exit";
-	{
-		Ref<FileAccess> log_fa = FileAccess::open(log_path, FileAccess::WRITE);
-		if (log_fa.is_valid()) {
-			log_fa->close();
-		}
-		if (FileAccess::exists(exit_path)) {
-			Ref<DirAccess> da = DirAccess::open(bin_dir);
-			if (da.is_valid()) {
-				da->remove(exit_path.get_file());
-			}
-		}
-	}
-
-	List<String> args;
-	ProcessID pid = 0;
-#if defined(WINDOWS_ENABLED)
-	String cmd_exe = OS::get_environment("ComSpec").strip_edges();
-	if (cmd_exe.is_empty()) {
-		cmd_exe = "cmd.exe";
-	}
-	args.push_back("/C");
-	args.push_back(script_path);
-	args.push_back("--editor-bg");
-	args.push_back(OS::get_executable_path());
-	args.push_back(log_path);
-	args.push_back(exit_path);
-	Error err = OS::create_process(cmd_exe, args, &pid, false);
-#else
-	args.push_back("-c");
-	args.push_back("cd \"$1\" && VOLTAIRE_BIN=\"$5\" /bin/sh \"$2\" > \"$3\" 2>&1; rc=$?; printf '%d\\n' \"$rc\" > \"$4\"; exit \"$rc\"");
-	args.push_back("voltaire_build");
-	args.push_back(clean_dir);
-	args.push_back(script_path);
-	args.push_back(log_path);
-	args.push_back(exit_path);
-	args.push_back(OS::get_executable_path());
-	Error err = OS::create_process("/bin/sh", args, &pid);
-#endif
-	if (err != OK || pid == 0) {
-		if (r_error_msg) {
-			*r_error_msg = "Failed to spawn build runner for " + script_name + ".";
-		}
-		return false;
-	}
-
-	if (r_pid) {
-		*r_pid = pid;
-	}
-	if (r_log_path) {
-		*r_log_path = log_path;
-	}
-	return true;
-}
-
-void _drain_build_log_lines(
-	const String& p_log_path, int64_t& r_offset, bool p_flush_partial, Vector<String>& r_lines)
-{
-	if (p_log_path.is_empty() || !FileAccess::exists(p_log_path)) {
-		return;
-	}
-	Ref<FileAccess> fa = FileAccess::open(p_log_path, FileAccess::READ);
-	if (fa.is_null()) {
-		return;
-	}
-	int64_t total_len = (int64_t)fa->get_length();
-	if (total_len <= r_offset) {
-		return;
-	}
-	fa->seek((uint64_t)r_offset);
-	int64_t to_read = total_len - r_offset;
-	Vector<uint8_t> buf;
-	buf.resize((int)to_read);
-	int64_t got = (int64_t)fa->get_buffer(buf.ptrw(), (uint64_t)to_read);
-	if (got <= 0) {
-		return;
-	}
-
-	int64_t consumed = 0;
-	if (!p_flush_partial) {
-		for (int64_t i = got - 1; i >= 0; i--) {
-			if (buf[(int)i] == '\n') {
-				consumed = i + 1;
-				break;
-			}
-		}
-		if (consumed <= 0) {
-			return;
-		}
-	} else {
-		consumed = got;
-	}
-
-	// Strip ANSI CSI sequences (e.g. GCC_COLORS) and sanitize any non-UTF-8 bytes so
-	// compiler output never triggers String::append_utf8 errors or prints raw escape codes.
-	Vector<uint8_t> clean;
-	clean.reserve((int)consumed);
-	const uint8_t* src = buf.ptr();
-	int64_t idx = 0;
-	while (idx < consumed) {
-		uint8_t c = src[idx];
-		if (c == 0x1b && idx + 1 < consumed && src[idx + 1] == '[') {
-			idx += 2;
-			while (idx < consumed && !(src[idx] >= 0x40 && src[idx] <= 0x7e)) {
-				idx++;
-			}
-			if (idx < consumed) {
-				idx++;
-			}
-			continue;
-		}
-		if (c == 0) {
-			idx++;
-			continue;
-		}
-		if (c < 0x80) {
-			clean.push_back(c);
-			idx++;
-		} else if ((c >= 0xc2 && c <= 0xdf) && idx + 1 < consumed &&
-				   (src[idx + 1] & 0xc0) == 0x80) {
-			clean.push_back(c);
-			clean.push_back(src[idx + 1]);
-			idx += 2;
-		} else if ((c >= 0xe0 && c <= 0xef) && idx + 2 < consumed &&
-				   (src[idx + 1] & 0xc0) == 0x80 && (src[idx + 2] & 0xc0) == 0x80 &&
-				   !(c == 0xe0 && src[idx + 1] < 0xa0) && !(c == 0xed && src[idx + 1] > 0x9f)) {
-			clean.push_back(c);
-			clean.push_back(src[idx + 1]);
-			clean.push_back(src[idx + 2]);
-			idx += 3;
-		} else if ((c >= 0xf0 && c <= 0xf4) && idx + 3 < consumed &&
-				   (src[idx + 1] & 0xc0) == 0x80 && (src[idx + 2] & 0xc0) == 0x80 &&
-				   (src[idx + 3] & 0xc0) == 0x80 &&
-				   !(c == 0xf0 && src[idx + 1] < 0x90) && !(c == 0xf4 && src[idx + 1] > 0x8f)) {
-			clean.push_back(c);
-			clean.push_back(src[idx + 1]);
-			clean.push_back(src[idx + 2]);
-			clean.push_back(src[idx + 3]);
-			idx += 4;
-		} else {
-			clean.push_back('?');
-			idx++;
-		}
-	}
-
-	String chunk = clean.is_empty() ? String() : String::utf8((const char*)clean.ptr(), clean.size());
-	r_offset += consumed;
-	Vector<String> split = chunk.split("\n", false);
-	for (int i = 0; i < split.size(); i++) {
-		String line = split[i].trim_suffix("\r").strip_edges(false, true);
-		if (!line.is_empty()) {
-			r_lines.push_back(line);
-		}
-	}
-}
-
-int _read_build_exit_code(const String& p_log_path)
-{
-	String exit_path = p_log_path + ".exit";
-	if (p_log_path.is_empty() || !FileAccess::exists(exit_path)) {
-		return -1;
-	}
-	Error err = OK;
-	String txt = FileAccess::get_file_as_string(exit_path, &err).strip_edges();
-	if (err != OK || txt.is_empty()) {
-		return -1;
-	}
-	return (int)txt.to_int();
-}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -1017,7 +337,7 @@ void load_projects()
 		data->selected_project_idx = data->filtered_indices[0];
 		const ProjectEntry& sel0 = data->projects[data->selected_project_idx];
 		if (!sel0.missing) {
-			_ensure_project_build_script(sel0.path, sel0.name);
+			ProjectBuild::ensure_project_build_script(sel0.path, sel0.name);
 		}
 		data->status_text = vformat("Loaded %d project(s).", data->projects.size());
 	}
@@ -1324,7 +644,7 @@ void handle_input_event(const InputEvent& p_raw_event)
 						const ProjectEntry& sel = data->projects[pidx];
 						bool gen_helper = false;
 						if (!sel.missing) {
-							gen_helper = _ensure_project_build_script(sel.path, sel.name);
+							gen_helper = ProjectBuild::ensure_project_build_script(sel.path, sel.name);
 						}
 						data->status_text = sel.missing
 												? vformat("Selected missing project: %s", sel.path)
@@ -1457,7 +777,7 @@ void handle_input_event(const InputEvent& p_raw_event)
 				data->selected_project_idx < (int)data->projects.size()) {
 				const ProjectEntry& sel = data->projects[data->selected_project_idx];
 				if (!sel.missing) {
-					_ensure_project_build_script(sel.path, sel.name);
+					ProjectBuild::ensure_project_build_script(sel.path, sel.name);
 				}
 			}
 			data->ui.needs_redraw = true;
@@ -1490,14 +810,14 @@ void poll()
 	if (data->build_pid != 0) {
 		Vector<String> build_lines;
 		bool still_running = OS::is_process_running(data->build_pid);
-		_drain_build_log_lines(
+		ProjectBuild::drain_build_log_lines(
 			data->build_log_path, data->build_log_offset, !still_running, build_lines);
 		if (!build_lines.is_empty()) {
 			data->status_text = "[" + data->build_project_name + "] " + build_lines[build_lines.size() - 1];
 			data->ui.needs_redraw = true;
 		}
 		if (!still_running) {
-			int exit_code = _read_build_exit_code(data->build_log_path);
+			int exit_code = ProjectBuild::read_build_exit_code(data->build_log_path);
 			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
 			data->build_pid = 0;
 			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
@@ -1979,7 +1299,7 @@ void _edit_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
+	ProjectBuild::ensure_project_build_script(proj.path, proj.name);
 	data->pending_open_path = proj.path;
 	data->pending_open_name = proj.name;
 	data->pending_open_play = false;
@@ -1996,7 +1316,7 @@ void _run_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
+	ProjectBuild::ensure_project_build_script(proj.path, proj.name);
 	data->pending_open_path = proj.path;
 	data->pending_open_name = proj.name;
 	data->pending_open_play = true;
@@ -2011,7 +1331,7 @@ void _build_selected_project()
 	String err_msg;
 	ProcessID pid = 0;
 	String log_path;
-	if (!_start_project_build_process(
+	if (!ProjectBuild::start_project_build_process(
 			proj.path, proj.name, &pid, &log_path, &err_msg)) {
 		data->status_text = "Build error: " + err_msg;
 		data->ui.needs_redraw = true;
@@ -2038,7 +1358,7 @@ void _open_selected_folder()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	_ensure_project_build_script(proj.path, proj.name);
+	ProjectBuild::ensure_project_build_script(proj.path, proj.name);
 	Error err = OS::shell_show_in_file_manager(proj.path, true);
 	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path)
 									: vformat("Could not open folder: %s", proj.path);
@@ -2188,8 +1508,8 @@ void _confirm_modal()
 		new_proj.header.flags |= PROJECT_FLAG_USE_3D;
 		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
 		fa->close();
-		_ensure_project_build_script(target_dir, proj_name);
-		_ensure_project_starter_game_source(target_dir, proj_name);
+		ProjectBuild::ensure_project_build_script(target_dir, proj_name);
+		ProjectBuild::ensure_project_starter_game_source(target_dir, proj_name);
 
 		int idx = register_project_dir(target_dir);
 		save_projects();
@@ -2211,7 +1531,7 @@ void _confirm_modal()
 			return;
 		}
 		int idx = register_project_dir(raw_path);
-		_ensure_project_build_script(raw_path, data->projects[idx].name);
+		ProjectBuild::ensure_project_build_script(raw_path, data->projects[idx].name);
 		save_projects();
 		rebuild_filtered_list();
 		data->selected_project_idx = idx;
@@ -2254,13 +1574,7 @@ void _confirm_modal()
 
 bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
 {
-	String file_path = p_dir.path_join("project.vltr");
-	Ref<FileAccess> fa = FileAccess::open(file_path, FileAccess::READ);
-	if (fa.is_null() || fa->get_length() < (int64_t)sizeof(VoltaireProjectFile)) {
-		return false;
-	}
-	fa->get_buffer((uint8_t*)r_out, sizeof(VoltaireProjectFile));
-	return vltr_project_valid(r_out);
+	return ProjectBuild::read_voltaire_project(p_dir, r_out);
 }
 } // namespace ProjectManager
 
@@ -2551,7 +1865,7 @@ bool _is_editor_preview_helper_node(const Node* p_node)
 bool _is_project_cpp_build_stale(const String& p_project_dir)
 {
 	if (!GameModule::host_supports_cpp_builds() || p_project_dir.is_empty() ||
-		!_project_has_cpp_sources(p_project_dir)) {
+		!ProjectBuild::project_has_cpp_sources(p_project_dir)) {
 		return false;
 	}
 #if defined(WINDOWS_ENABLED)
@@ -2589,7 +1903,7 @@ bool _is_project_cpp_build_stale(const String& p_project_dir)
 		while (!item.is_empty()) {
 			if (!da->current_is_dir()) {
 				String low = item.to_lower();
-				if (_is_native_module_source_name(low) || low.ends_with(".h") ||
+				if (ProjectBuild::is_native_module_source_name(low) || low.ends_with(".h") ||
 					low.ends_with(".hh") || low.ends_with(".hpp")) {
 					uint64_t mt = GameModule::file_mtime_ns(dirs_to_check[d].path_join(item));
 					if (mt > lib_mtime) {
@@ -3199,1390 +2513,6 @@ void EditorUI::save_open_text_file()
 	add_log("Saved file: res://" + data->open_file_name);
 }
 
-// ---------------------------------------------------------------------------
-// EditorUI: C++ Source Writeback
-// ---------------------------------------------------------------------------
-
-namespace
-{
-bool _is_cpp_ident_char(char32_t p_ch)
-{
-	return (p_ch >= 'a' && p_ch <= 'z') || (p_ch >= 'A' && p_ch <= 'Z') ||
-		   (p_ch >= '0' && p_ch <= '9') || p_ch == '_';
-}
-
-int _cpp_line_at_offset(const String& p_txt, int p_offset)
-{
-	int ln = 0;
-	int lim = CLAMP(p_offset, 0, p_txt.length());
-	for (int i = 0; i < lim; i++) {
-		if (p_txt[i] == '\n') {
-			ln++;
-		}
-	}
-	return ln;
-}
-
-int _skip_cpp_comment_only(const String& p_txt, int p_idx)
-{
-	const int n = p_txt.length();
-	if (p_idx + 1 < n && p_txt[p_idx] == '/') {
-		if (p_txt[p_idx + 1] == '/') {
-			int i = p_idx + 2;
-			while (i < n && p_txt[i] != '\n') {
-				i++;
-			}
-			return i;
-		}
-		if (p_txt[p_idx + 1] == '*') {
-			int i = p_idx + 2;
-			while (i + 1 < n && !(p_txt[i] == '*' && p_txt[i + 1] == '/')) {
-				i++;
-			}
-			return (i + 1 < n) ? (i + 2) : n;
-		}
-	}
-	return p_idx;
-}
-
-int _skip_cpp_comment_or_literal(const String& p_txt, int p_idx)
-{
-	const int n = p_txt.length();
-	if (p_idx >= n) {
-		return p_idx;
-	}
-	int after_comment = _skip_cpp_comment_only(p_txt, p_idx);
-	if (after_comment != p_idx) {
-		return after_comment;
-	}
-	char32_t ch = p_txt[p_idx];
-	if (ch == '"' || ch == '\'') {
-		int i = p_idx + 1;
-		while (i < n) {
-			if (p_txt[i] == '\\') {
-				i += 2;
-				continue;
-			}
-			if (p_txt[i] == ch) {
-				return i + 1;
-			}
-			i++;
-		}
-		return n;
-	}
-	return p_idx;
-}
-
-int _find_matching_cpp_delim(
-	const String& p_txt, int p_open_idx, char32_t p_open, char32_t p_close)
-{
-	const int n = p_txt.length();
-	if (p_open_idx < 0 || p_open_idx >= n || p_txt[p_open_idx] != p_open) {
-		return -1;
-	}
-	int depth = 1;
-	int i = p_open_idx + 1;
-	while (i < n) {
-		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		if (p_txt[i] == p_open) {
-			depth++;
-		} else if (p_txt[i] == p_close) {
-			depth--;
-			if (depth == 0) {
-				return i;
-			}
-		}
-		i++;
-	}
-	return -1;
-}
-
-void _split_cpp_call_args(
-	const String& p_txt, int p_open_paren, int p_close_paren, Vector<Pair<int, int>>& r_args)
-{
-	r_args.clear();
-	if (p_open_paren < 0 || p_close_paren <= p_open_paren) {
-		return;
-	}
-	int seg_start = p_open_paren + 1;
-	int depth = 0;
-	int i = seg_start;
-	while (i < p_close_paren) {
-		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
-		if (next_i != i) {
-			i = MIN(next_i, p_close_paren);
-			continue;
-		}
-		char32_t c = p_txt[i];
-		if (c == '(' || c == '[' || c == '{') {
-			depth++;
-		} else if (c == ')' || c == ']' || c == '}') {
-			if (depth > 0) {
-				depth--;
-			}
-		} else if (c == ',' && depth == 0) {
-			int a = seg_start;
-			int b = i;
-			while (a < b && p_txt[a] <= 32) {
-				a++;
-			}
-			while (b > a && p_txt[b - 1] <= 32) {
-				b--;
-			}
-			r_args.push_back(Pair<int, int>(a, b));
-			seg_start = i + 1;
-		}
-		i++;
-	}
-	int a = seg_start;
-	int b = p_close_paren;
-	while (a < b && p_txt[a] <= 32) {
-		a++;
-	}
-	while (b > a && p_txt[b - 1] <= 32) {
-		b--;
-	}
-	if (a < b || !r_args.is_empty()) {
-		r_args.push_back(Pair<int, int>(a, b));
-	}
-}
-
-String _format_cpp_float(float p_val, bool p_is_3d)
-{
-	if (!Math::is_finite(p_val) || Math::abs(p_val) < 0.00005f) {
-		return "0.0f";
-	}
-	String s = p_is_3d ? vformat("%.2f", p_val) : vformat("%.1f", p_val);
-	if (p_is_3d && s.ends_with("0") && !s.ends_with(".0")) {
-		s = s.substr(0, s.length() - 1);
-	}
-	if (!s.contains(".")) {
-		s += ".0";
-	}
-	return s + "f";
-}
-
-String _format_cpp_color_comp(float p_val)
-{
-	float c = CLAMP(Math::is_finite(p_val) ? p_val : 0.0f, 0.0f, 1.0f);
-	if (c < 0.0005f) {
-		return "0.0f";
-	}
-	return vformat("%.2ff", c);
-}
-
-bool _try_parse_cpp_float_literal(const String& p_expr, float& r_val)
-{
-	String s = p_expr.strip_edges();
-	while (s.length() >= 2 && s.begins_with("(") && s.ends_with(")") &&
-		   _find_matching_cpp_delim(s, 0, '(', ')') == s.length() - 1) {
-		s = s.substr(1, s.length() - 2).strip_edges();
-	}
-	if (s.ends_with("f") || s.ends_with("F")) {
-		s = s.substr(0, s.length() - 1).strip_edges();
-	}
-	if (s.is_empty()) {
-		return false;
-	}
-	int i = 0;
-	if (s[0] == '+' || s[0] == '-') {
-		i++;
-		while (i < s.length() && s[i] <= 32) {
-			i++;
-		}
-	}
-	bool has_digit = false;
-	bool has_dot = false;
-	bool has_exp = false;
-	for (; i < s.length(); i++) {
-		char32_t c = s[i];
-		if (c >= '0' && c <= '9') {
-			has_digit = true;
-		} else if (c == '.' && !has_dot && !has_exp) {
-			has_dot = true;
-		} else if ((c == 'e' || c == 'E') && has_digit && !has_exp) {
-			has_exp = true;
-			has_digit = false;
-			if (i + 1 < s.length() && (s[i + 1] == '+' || s[i + 1] == '-')) {
-				i++;
-			}
-		} else {
-			return false;
-		}
-	}
-	if (!has_digit) {
-		return false;
-	}
-	r_val = (float)s.to_float();
-	return true;
-}
-
-void _collect_project_cpp_files(
-	const String& p_project_dir, const String& p_open_file_path, Vector<String>& r_files)
-{
-	r_files.clear();
-	if (!p_open_file_path.is_empty()) {
-		String low = p_open_file_path.to_lower();
-		if ((low.ends_with(".cc") || low.ends_with(".cpp") || low.ends_with(".cxx") ||
-				low.ends_with(".h") || low.ends_with(".hh") || low.ends_with(".hpp")) &&
-			FileAccess::exists(p_open_file_path)) {
-			r_files.push_back(p_open_file_path);
-		}
-	}
-	String primary_game_cc = p_project_dir.path_join("game.cc");
-	if (FileAccess::exists(primary_game_cc) && !r_files.has(primary_game_cc)) {
-		r_files.push_back(primary_game_cc);
-	}
-	String primary_game = p_project_dir.path_join("game.cpp");
-	if (FileAccess::exists(primary_game) && !r_files.has(primary_game)) {
-		r_files.push_back(primary_game);
-	}
-	const String dirs[2] = { p_project_dir, p_project_dir.path_join("src") };
-	for (int d = 0; d < 2; d++) {
-		if (!DirAccess::dir_exists_absolute(dirs[d])) {
-			continue;
-		}
-		Ref<DirAccess> da = DirAccess::open(dirs[d]);
-		if (da.is_null()) {
-			continue;
-		}
-		da->list_dir_begin();
-		String it = da->get_next();
-		while (!it.is_empty()) {
-			if (!da->current_is_dir()) {
-				String low = it.to_lower();
-				if (_is_native_module_source_name(low) || low.ends_with(".h") ||
-					low.ends_with(".hh") || low.ends_with(".hpp")) {
-					String fp = dirs[d].path_join(it);
-					if (!r_files.has(fp)) {
-						r_files.push_back(fp);
-					}
-				}
-			}
-			it = da->get_next();
-		}
-		da->list_dir_end();
-	}
-}
-
-void _find_cpp_string_literal_hits(
-	const String& p_txt, const String& p_target_unquoted, bool p_prefix_match, Vector<int>& r_hits)
-{
-	r_hits.clear();
-	const int n = p_txt.length();
-	int i = 0;
-	while (i < n) {
-		int after_comment = _skip_cpp_comment_only(p_txt, i);
-		if (after_comment != i) {
-			i = after_comment;
-			continue;
-		}
-		if (p_txt[i] == '\'') {
-			i = _skip_cpp_comment_or_literal(p_txt, i);
-			continue;
-		}
-		if (p_txt[i] == '"') {
-			int end_q = _skip_cpp_comment_or_literal(p_txt, i);
-			if (end_q > i + 1) {
-				String inner = p_txt.substr(i + 1, end_q - i - 2);
-				if ((!p_prefix_match && inner == p_target_unquoted) ||
-					(p_prefix_match && inner.begins_with(p_target_unquoted))) {
-					r_hits.push_back(i);
-				}
-			}
-			i = end_q;
-			continue;
-		}
-		i++;
-	}
-}
-
-void _find_cpp_ident_hits(const String& p_txt, const String& p_ident, Vector<int>& r_hits)
-{
-	r_hits.clear();
-	if (p_ident.is_empty()) {
-		return;
-	}
-	const int n = p_txt.length();
-	const int m = p_ident.length();
-	int i = 0;
-	while (i < n) {
-		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		if (_is_cpp_ident_char(p_txt[i])) {
-			int start = i;
-			while (i < n && _is_cpp_ident_char(p_txt[i])) {
-				i++;
-			}
-			if (i - start == m && p_txt.substr(start, m) == p_ident) {
-				r_hits.push_back(start);
-			}
-			continue;
-		}
-		i++;
-	}
-}
-
-String _extract_trailing_cpp_ident(const String& p_txt, int p_before_idx)
-{
-	int end = p_before_idx;
-	while (end > 0 && p_txt[end - 1] <= 32) {
-		end--;
-	}
-	int start = end;
-	while (start > 0 && _is_cpp_ident_char(p_txt[start - 1])) {
-		start--;
-	}
-	return (end > start) ? p_txt.substr(start, end - start) : String();
-}
-
-void _analyze_cpp_context_at(const String& p_txt, int p_target_pos, int& r_stmt_start,
-	int& r_outer_open_paren, String& r_outer_call_name, String& r_enclosing_fn_name,
-	int& r_enclosing_block_open, int& r_enclosing_type_open)
-{
-	r_stmt_start = 0;
-	r_outer_open_paren = -1;
-	r_outer_call_name = String();
-	r_enclosing_fn_name = String();
-	r_enclosing_block_open = -1;
-	r_enclosing_type_open = -1;
-
-	const int lim = CLAMP(p_target_pos, 0, p_txt.length());
-	Vector<int> brace_stack;
-	Vector<String> brace_fn_names;
-	Vector<bool> brace_is_type;
-	Vector<int> stmt_parens;
-	int last_top_paren_open = -1;
-	int last_top_paren_close = -1;
-
-	int i = 0;
-	while (i < lim) {
-		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		char32_t c = p_txt[i];
-		if (c == '(') {
-			stmt_parens.push_back(i);
-		} else if (c == ')') {
-			if (!stmt_parens.is_empty()) {
-				int popped_open = stmt_parens[stmt_parens.size() - 1];
-				stmt_parens.remove_at(stmt_parens.size() - 1);
-				if (stmt_parens.is_empty()) {
-					last_top_paren_open = popped_open;
-					last_top_paren_close = i;
-				}
-			}
-		} else if (c == '{') {
-			String fn_name;
-			bool is_type_decl = false;
-			{
-				String prev_tok;
-				int ti = r_stmt_start;
-				while (ti < i) {
-					int nti = _skip_cpp_comment_or_literal(p_txt, ti);
-					if (nti != ti) {
-						ti = nti;
-						continue;
-					}
-					if (_is_cpp_ident_char(p_txt[ti])) {
-						int ts = ti;
-						while (ti < i && _is_cpp_ident_char(p_txt[ti])) {
-							ti++;
-						}
-						String tok = p_txt.substr(ts, ti - ts);
-						if ((tok == "class" || tok == "struct") && prev_tok != "enum") {
-							is_type_decl = true;
-							break;
-						}
-						prev_tok = tok;
-						continue;
-					}
-					ti++;
-				}
-			}
-			if (!is_type_decl && last_top_paren_open >= r_stmt_start &&
-				last_top_paren_close > last_top_paren_open) {
-				String cand = _extract_trailing_cpp_ident(p_txt, last_top_paren_open);
-				if (!cand.is_empty() && cand != "if" && cand != "for" && cand != "while" &&
-					cand != "switch" && cand != "catch") {
-					fn_name = cand;
-				}
-			}
-			brace_stack.push_back(i);
-			brace_fn_names.push_back(fn_name);
-			brace_is_type.push_back(is_type_decl);
-			stmt_parens.clear();
-			last_top_paren_open = -1;
-			last_top_paren_close = -1;
-			r_stmt_start = i + 1;
-		} else if (c == '}') {
-			if (!brace_stack.is_empty()) {
-				brace_stack.remove_at(brace_stack.size() - 1);
-				brace_fn_names.remove_at(brace_fn_names.size() - 1);
-				brace_is_type.remove_at(brace_is_type.size() - 1);
-			}
-			stmt_parens.clear();
-			last_top_paren_open = -1;
-			last_top_paren_close = -1;
-			r_stmt_start = i + 1;
-		} else if (c == ';' && stmt_parens.is_empty()) {
-			last_top_paren_open = -1;
-			last_top_paren_close = -1;
-			r_stmt_start = i + 1;
-		}
-		i++;
-	}
-
-	if (!stmt_parens.is_empty()) {
-		r_outer_open_paren = stmt_parens[0];
-		r_outer_call_name = _extract_trailing_cpp_ident(p_txt, r_outer_open_paren);
-	}
-	if (!brace_stack.is_empty()) {
-		r_enclosing_block_open = brace_stack[brace_stack.size() - 1];
-		for (int b = brace_stack.size() - 1; b >= 0; b--) {
-			if (r_enclosing_fn_name.is_empty() && !brace_fn_names[b].is_empty()) {
-				r_enclosing_fn_name = brace_fn_names[b];
-			}
-			if (r_enclosing_type_open < 0 && brace_is_type[b]) {
-				r_enclosing_type_open = brace_stack[b];
-			}
-		}
-	}
-}
-
-int _find_cpp_stmt_semicolon(const String& p_txt, int p_from_idx)
-{
-	const int n = p_txt.length();
-	int depth = 0;
-	int i = MAX(0, p_from_idx);
-	while (i < n) {
-		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		char32_t c = p_txt[i];
-		if (c == '(' || c == '[' || c == '{') {
-			depth++;
-		} else if (c == ')' || c == ']' || c == '}') {
-			if (depth == 0 && c == '}') {
-				return -1;
-			}
-			if (depth > 0) {
-				depth--;
-			}
-		} else if (c == ';' && depth == 0) {
-			return i;
-		}
-		i++;
-	}
-	return -1;
-}
-
-String _cpp_line_indent_at(const String& p_txt, int p_idx)
-{
-	int ls = CLAMP(p_idx, 0, p_txt.length());
-	while (ls > 0 && p_txt[ls - 1] != '\n') {
-		ls--;
-	}
-	int le = ls;
-	while (le < p_txt.length() && (p_txt[le] == ' ' || p_txt[le] == '\t')) {
-		le++;
-	}
-	return p_txt.substr(ls, le - ls);
-}
-
-String _extract_tail_field_ident(const String& p_expr)
-{
-	String s = p_expr.strip_edges();
-	int end = s.length();
-	int start = end;
-	while (start > 0 && _is_cpp_ident_char(s[start - 1])) {
-		start--;
-	}
-	if (start == end) {
-		return String();
-	}
-	for (int i = 0; i < start; i++) {
-		char32_t c = s[i];
-		if (!_is_cpp_ident_char(c) && c != '.' && c != '-' && c != '>' && c != ' ' && c != '\t') {
-			return String();
-		}
-	}
-	return s.substr(start, end - start);
-}
-
-bool _try_rewrite_best_vec_ctor_in_range(String& r_txt, int p_start, int p_end, bool p_is_3d,
-	const Vector3& p_old_pos, const Vector3& p_new_pos, bool p_allow_all_symbolic,
-	int* r_edit_offset, float* r_best_score = nullptr)
-{
-	const int n = r_txt.length();
-	const int lo = CLAMP(p_start, 0, n);
-	const int hi = CLAMP(p_end, lo, n);
-	const int dim = p_is_3d ? 3 : 2;
-	const float tol = p_is_3d ? 0.38f : 2.8f;
-
-	int best_open = -1;
-	int best_close = -1;
-	Vector<Pair<int, int>> best_args;
-	float best_score = 1e18f;
-
-	int i = lo;
-	while (i < hi) {
-		int next_i = _skip_cpp_comment_or_literal(r_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		if (_is_cpp_ident_char(r_txt[i])) {
-			int id_start = i;
-			while (i < hi && _is_cpp_ident_char(r_txt[i])) {
-				i++;
-			}
-			String tok = r_txt.substr(id_start, i - id_start);
-			bool is_vec_ctor =
-				p_is_3d ? (tok == "Vector3") : (tok == "Point2" || tok == "Vector2");
-			if (!is_vec_ctor) {
-				continue;
-			}
-			int p = i;
-			while (p < hi && r_txt[p] <= 32) {
-				p++;
-			}
-			if (p >= hi || r_txt[p] != '(') {
-				continue;
-			}
-			int close_p = _find_matching_cpp_delim(r_txt, p, '(', ')');
-			if (close_p < 0 || close_p > hi) {
-				continue;
-			}
-			Vector<Pair<int, int>> args;
-			_split_cpp_call_args(r_txt, p, close_p, args);
-
-			int lit_cnt = 0;
-			float err_sq = 0.0f;
-			bool mismatch = false;
-			if (args.is_empty()) {
-				lit_cnt = dim;
-				for (int k = 0; k < dim; k++) {
-					float d = Math::abs(p_old_pos[k]);
-					if (d > tol) {
-						mismatch = true;
-						break;
-					}
-					err_sq += d * d;
-				}
-			} else if (args.size() == dim) {
-				for (int k = 0; k < dim; k++) {
-					String expr = r_txt.substr(args[k].first, args[k].second - args[k].first);
-					float lv = 0.0f;
-					if (_try_parse_cpp_float_literal(expr, lv)) {
-						float d = Math::abs(lv - p_old_pos[k]);
-						if (d > tol) {
-							mismatch = true;
-							break;
-						}
-						lit_cnt++;
-						err_sq += d * d;
-					}
-				}
-			} else {
-				mismatch = true;
-			}
-
-			if (!mismatch && (lit_cnt > 0 || p_allow_all_symbolic)) {
-				float score = err_sq + (float)(dim - lit_cnt) * 0.25f;
-				if (score < best_score) {
-					best_score = score;
-					best_open = p;
-					best_close = close_p;
-					best_args = args;
-				}
-			}
-			i = close_p + 1;
-			continue;
-		}
-		i++;
-	}
-
-	if (best_open < 0) {
-		return false;
-	}
-	if (r_best_score) {
-		*r_best_score = best_score;
-	}
-	if (r_edit_offset) {
-		*r_edit_offset = best_open;
-	}
-
-	if (best_args.is_empty()) {
-		String inside = _format_cpp_float(p_new_pos.x, p_is_3d) + ", " +
-						_format_cpp_float(p_new_pos.y, p_is_3d);
-		if (p_is_3d) {
-			inside += ", " + _format_cpp_float(p_new_pos.z, true);
-		}
-		r_txt = r_txt.substr(0, best_open + 1) + inside + r_txt.substr(best_close);
-		return true;
-	}
-
-	const float eps = p_is_3d ? 0.0005f : 0.01f;
-	for (int k = dim - 1; k >= 0; k--) {
-		float lv = 0.0f;
-		String cur_expr = r_txt.substr(best_args[k].first, best_args[k].second - best_args[k].first);
-		bool is_lit = _try_parse_cpp_float_literal(cur_expr, lv);
-		bool axis_changed = Math::abs(p_new_pos[k] - p_old_pos[k]) > eps ||
-							(is_lit && Math::abs(p_new_pos[k] - lv) > eps);
-		if (axis_changed) {
-			String rep = _format_cpp_float(p_new_pos[k], p_is_3d);
-			r_txt = r_txt.substr(0, best_args[k].first) + rep + r_txt.substr(best_args[k].second);
-		}
-	}
-	return true;
-}
-
-bool _try_rewrite_color_ctor_in_range(String& r_txt, int p_start, int p_end,
-	const Color& p_old_col, const Color& p_new_col, bool p_require_old_match, int* r_edit_offset)
-{
-	const int n = r_txt.length();
-	const int lo = CLAMP(p_start, 0, n);
-	const int hi = CLAMP(p_end, lo, n);
-
-	int best_open = -1;
-	Vector<Pair<int, int>> best_args;
-	float best_err = 1e18f;
-	int first_open = -1;
-	Vector<Pair<int, int>> first_args;
-
-	int i = lo;
-	while (i < hi) {
-		int next_i = _skip_cpp_comment_or_literal(r_txt, i);
-		if (next_i != i) {
-			i = next_i;
-			continue;
-		}
-		if (_is_cpp_ident_char(r_txt[i])) {
-			int id_start = i;
-			while (i < hi && _is_cpp_ident_char(r_txt[i])) {
-				i++;
-			}
-			if (r_txt.substr(id_start, i - id_start) != "Color") {
-				continue;
-			}
-			int p = i;
-			while (p < hi && r_txt[p] <= 32) {
-				p++;
-			}
-			if (p >= hi || r_txt[p] != '(') {
-				continue;
-			}
-			int close_p = _find_matching_cpp_delim(r_txt, p, '(', ')');
-			if (close_p < 0 || close_p > hi) {
-				continue;
-			}
-			Vector<Pair<int, int>> args;
-			_split_cpp_call_args(r_txt, p, close_p, args);
-			if (args.size() == 3 || args.size() == 4) {
-				if (first_open < 0) {
-					first_open = p;
-					first_args = args;
-				}
-				float cr = 0.0f, cg = 0.0f, cb = 0.0f;
-				if (_try_parse_cpp_float_literal(
-						r_txt.substr(args[0].first, args[0].second - args[0].first), cr) &&
-					_try_parse_cpp_float_literal(
-						r_txt.substr(args[1].first, args[1].second - args[1].first), cg) &&
-					_try_parse_cpp_float_literal(
-						r_txt.substr(args[2].first, args[2].second - args[2].first), cb)) {
-					float dr = Math::abs(cr - p_old_col.r);
-					float dg = Math::abs(cg - p_old_col.g);
-					float db = Math::abs(cb - p_old_col.b);
-					if (dr <= 0.22f && dg <= 0.22f && db <= 0.22f) {
-						float err = dr * dr + dg * dg + db * db;
-						if (err < best_err) {
-							best_err = err;
-							best_open = p;
-							best_args = args;
-						}
-					}
-				}
-			}
-			i = close_p + 1;
-			continue;
-		}
-		i++;
-	}
-
-	if (best_open < 0) {
-		if (p_require_old_match || first_open < 0) {
-			return false;
-		}
-		best_open = first_open;
-		best_args = first_args;
-	}
-
-	if (r_edit_offset) {
-		*r_edit_offset = best_open;
-	}
-	const float comps[3] = { p_new_col.r, p_new_col.g, p_new_col.b };
-	for (int k = 2; k >= 0; k--) {
-		String rep = _format_cpp_color_comp(comps[k]);
-		r_txt = r_txt.substr(0, best_args[k].first) + rep + r_txt.substr(best_args[k].second);
-	}
-	return true;
-}
-
-bool _write_updated_cpp_file(const String& p_path, const String& p_txt)
-{
-	Ref<FileAccess> fa = FileAccess::open(p_path, FileAccess::WRITE);
-	if (fa.is_null()) {
-		return false;
-	}
-	fa->store_string(p_txt);
-	fa->close();
-	return true;
-}
-
-bool _rewrite_indirect_cpp_vec_var(String& r_txt, const String& p_tail_ident, bool p_is_3d,
-	const Vector3& p_old_pos, const Vector3& p_new_pos, int* r_edit_offset)
-{
-	if (p_tail_ident.is_empty()) {
-		return false;
-	}
-	Vector<int> id_hits;
-	_find_cpp_ident_hits(r_txt, p_tail_ident, id_hits);
-	bool any_updated = false;
-	for (int h = id_hits.size() - 1; h >= 0; h--) {
-		int p = id_hits[h] + p_tail_ident.length();
-		while (p < r_txt.length() && r_txt[p] <= 32) {
-			p++;
-		}
-		if (p >= r_txt.length() || r_txt[p] != '=' ||
-			(p + 1 < r_txt.length() && r_txt[p + 1] == '=')) {
-			continue;
-		}
-		int semi = _find_cpp_stmt_semicolon(r_txt, p + 1);
-		if (semi < 0) {
-			continue;
-		}
-		int edit_off = -1;
-		if (_try_rewrite_best_vec_ctor_in_range(
-				r_txt, p + 1, semi, p_is_3d, p_old_pos, p_new_pos, true, &edit_off)) {
-			if (r_edit_offset) {
-				*r_edit_offset = edit_off;
-			}
-			any_updated = true;
-		}
-	}
-	return any_updated;
-}
-
-bool _sync_cpp_node_position_in_project(const String& p_project_dir, const String& p_open_file_path,
-	const String& p_node_name, bool p_is_3d, const Vector3& p_old_local, const Vector3& p_new_local,
-	const Vector3& p_old_global, const Vector3& p_new_global, String* r_mod_file, int* r_mod_line)
-{
-	if (p_project_dir.is_empty() || p_node_name.is_empty() || p_node_name.begins_with("@")) {
-		return false;
-	}
-	Vector<String> cpp_files;
-	_collect_project_cpp_files(p_project_dir, p_open_file_path, cpp_files);
-	if (cpp_files.is_empty()) {
-		return false;
-	}
-
-	String base_unindexed;
-	String base_prefix;
-	int us_pos = p_node_name.rfind("_");
-	if (us_pos >= 3) {
-		bool suffix_digits = (us_pos + 1 < p_node_name.length());
-		for (int k = us_pos + 1; k < p_node_name.length(); k++) {
-			if (p_node_name[k] < '0' || p_node_name[k] > '9') {
-				suffix_digits = false;
-				break;
-			}
-		}
-		if (suffix_digits) {
-			base_unindexed = p_node_name.substr(0, us_pos);
-			base_prefix = p_node_name.substr(0, us_pos + 1);
-		}
-	}
-
-	const String new_local_ctor =
-		p_is_3d ? vformat("Vector3(%s, %s, %s)", _format_cpp_float(p_new_local.x, true),
-					  _format_cpp_float(p_new_local.y, true), _format_cpp_float(p_new_local.z, true))
-				: vformat("Point2(%s, %s)", _format_cpp_float(p_new_local.x, false),
-					  _format_cpp_float(p_new_local.y, false));
-
-	for (int pass = 0; pass < 3; pass++) {
-		if (pass == 1 && base_unindexed.is_empty()) {
-			continue;
-		}
-		if (pass == 2 && base_prefix.is_empty()) {
-			break;
-		}
-		const String target_lit =
-			(pass == 0) ? p_node_name : ((pass == 1) ? base_unindexed : base_prefix);
-		const bool is_pref = (pass == 2);
-		for (int f = 0; f < cpp_files.size(); f++) {
-			Error err = OK;
-			String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
-			if (err != OK || txt.is_empty()) {
-				continue;
-			}
-			Vector<int> lit_hits;
-			_find_cpp_string_literal_hits(txt, target_lit, is_pref, lit_hits);
-			if (lit_hits.is_empty()) {
-				continue;
-			}
-
-			for (int h = 0; h < lit_hits.size(); h++) {
-				int hit_pos = lit_hits[h];
-				int stmt_start = 0;
-				int outer_open_paren = -1;
-				String outer_call;
-				String enclosing_fn;
-				int enclosing_block_open = -1;
-				int enclosing_type_open = -1;
-				_analyze_cpp_context_at(txt, hit_pos, stmt_start, outer_open_paren, outer_call,
-					enclosing_fn, enclosing_block_open, enclosing_type_open);
-				if (outer_open_paren < 0) {
-					continue;
-				}
-				int outer_close_paren =
-					_find_matching_cpp_delim(txt, outer_open_paren, '(', ')');
-				if (outer_close_paren < 0) {
-					continue;
-				}
-				int stmt_semi = _find_cpp_stmt_semicolon(txt, outer_close_paren + 1);
-
-				// Pattern A: set_name("NodeName")
-				if (outer_call == "set_name") {
-					String lhs = txt.substr(stmt_start, outer_open_paren - stmt_start).strip_edges();
-					String recv;
-					String op;
-					if (lhs.ends_with("->set_name")) {
-						recv = lhs.substr(0, lhs.length() - 10).strip_edges();
-						op = "->";
-					} else if (lhs.ends_with(".set_name")) {
-						recv = lhs.substr(0, lhs.length() - 9).strip_edges();
-						op = ".";
-					}
-
-					if (!recv.is_empty() && stmt_semi > 0) {
-						int block_end = (enclosing_block_open >= 0)
-											? _find_matching_cpp_delim(txt, enclosing_block_open, '{', '}')
-											: txt.length();
-						if (block_end < 0) {
-							block_end = txt.length();
-						}
-						int scan_end = MIN(block_end, stmt_semi + 2600);
-						const char* setters[3] = {
-							"set_position", "set_global_position", "look_at_from_position"
-						};
-						bool found_any_setter = false;
-						for (int s = 0; s < 3; s++) {
-							String prefix = recv + op + setters[s];
-							int search_from = stmt_semi + 1;
-							while (search_from < scan_end) {
-								int pos_idx = txt.find(prefix, search_from);
-								if (pos_idx < 0 || pos_idx >= scan_end) {
-									break;
-								}
-								if (pos_idx > 0 && _is_cpp_ident_char(txt[pos_idx - 1])) {
-									search_from = pos_idx + prefix.length();
-									continue;
-								}
-								int p = pos_idx + prefix.length();
-								while (p < scan_end && txt[p] <= 32) {
-									p++;
-								}
-								if (p >= scan_end || txt[p] != '(') {
-									search_from = p;
-									continue;
-								}
-								int cp = _find_matching_cpp_delim(txt, p, '(', ')');
-								if (cp < 0) {
-									break;
-								}
-								found_any_setter = true;
-								Vector<Pair<int, int>> sargs;
-								_split_cpp_call_args(txt, p, cp, sargs);
-								if (!sargs.is_empty()) {
-									const bool is_glob = (s == 1);
-									const Vector3& told = is_glob ? p_old_global : p_old_local;
-									const Vector3& tnew = is_glob ? p_new_global : p_new_local;
-									int edit_off = -1;
-									if (_try_rewrite_best_vec_ctor_in_range(txt, sargs[0].first,
-											sargs[0].second, p_is_3d, told, tnew, true, &edit_off)) {
-										if (_write_updated_cpp_file(cpp_files[f], txt)) {
-											if (r_mod_file) *r_mod_file = cpp_files[f];
-											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-											return true;
-										}
-									}
-									String arg0 = txt.substr(
-										sargs[0].first, sargs[0].second - sargs[0].first);
-									String tail = _extract_tail_field_ident(arg0);
-									if (!tail.is_empty() &&
-										_rewrite_indirect_cpp_vec_var(
-											txt, tail, p_is_3d, told, tnew, &edit_off)) {
-										if (_write_updated_cpp_file(cpp_files[f], txt)) {
-											if (r_mod_file) *r_mod_file = cpp_files[f];
-											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-											return true;
-										}
-									}
-								}
-								search_from = cp + 1;
-							}
-						}
-						if (!found_any_setter && pass == 0) {
-							String indent = _cpp_line_indent_at(txt, stmt_start);
-							String ins = "\n" + indent + recv + op + "set_position(" + new_local_ctor + ");";
-							txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
-							if (_write_updated_cpp_file(cpp_files[f], txt)) {
-								if (r_mod_file) *r_mod_file = cpp_files[f];
-								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, stmt_semi + 2);
-								return true;
-							}
-						}
-					} else if (recv.is_empty() && enclosing_type_open >= 0 && stmt_semi > 0) {
-						// Unqualified set_name("...") inside a C++ Node subclass body (e.g. DefenderShip)
-						int type_close =
-							_find_matching_cpp_delim(txt, enclosing_type_open, '{', '}');
-						if (type_close > enclosing_type_open) {
-							Vector<int> sp_hits;
-							_find_cpp_ident_hits(txt, "set_position", sp_hits);
-							bool updated_in_type = false;
-							int last_edit_off = stmt_semi;
-							for (int k = sp_hits.size() - 1; k >= 0; k--) {
-								int pos_idx = sp_hits[k];
-								if (pos_idx < enclosing_type_open || pos_idx >= type_close) {
-									continue;
-								}
-								int p = pos_idx + 12;
-								while (p < type_close && txt[p] <= 32) {
-									p++;
-								}
-								if (p >= type_close || txt[p] != '(') {
-									continue;
-								}
-								int cp = _find_matching_cpp_delim(txt, p, '(', ')');
-								if (cp < 0 || cp > type_close) {
-									continue;
-								}
-								int edit_off = -1;
-								if (_try_rewrite_best_vec_ctor_in_range(txt, p + 1, cp, p_is_3d,
-										p_old_local, p_new_local, true, &edit_off)) {
-									updated_in_type = true;
-									last_edit_off = edit_off;
-								}
-							}
-							if (!updated_in_type && pass == 0) {
-								String indent = _cpp_line_indent_at(txt, stmt_start);
-								String ins = "\n" + indent + "set_position(" + new_local_ctor + ");";
-								txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
-								updated_in_type = true;
-								last_edit_off = stmt_semi + 2;
-							}
-							if (updated_in_type && _write_updated_cpp_file(cpp_files[f], txt)) {
-								if (r_mod_file) *r_mod_file = cpp_files[f];
-								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, last_edit_off);
-								return true;
-							}
-						}
-					}
-				} else if (!outer_call.is_empty()) {
-					// Pattern B: Builder/helper call taking "NodeName" alongside Vector3/Point2
-					Vector<Pair<int, int>> cargs;
-					_split_cpp_call_args(txt, outer_open_paren, outer_close_paren, cargs);
-					int vec_arg_cnt = 0;
-					for (int a = 0; a < cargs.size(); a++) {
-						String as = txt.substr(cargs[a].first, cargs[a].second - cargs[a].first);
-						if ((p_is_3d && as.begins_with("Vector3")) ||
-							(!p_is_3d && (as.begins_with("Point2") || as.begins_with("Vector2")))) {
-							vec_arg_cnt++;
-						}
-					}
-					bool allow_sym = (vec_arg_cnt == 1 && outer_call != "add_box_mesh");
-					int edit_off = -1;
-					if (_try_rewrite_best_vec_ctor_in_range(txt, hit_pos, outer_close_paren, p_is_3d,
-							p_old_local, p_new_local, allow_sym, &edit_off) ||
-						_try_rewrite_best_vec_ctor_in_range(txt, hit_pos, outer_close_paren, p_is_3d,
-							p_old_global, p_new_global, allow_sym, &edit_off)) {
-						if (_write_updated_cpp_file(cpp_files[f], txt)) {
-							if (r_mod_file) *r_mod_file = cpp_files[f];
-							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-							return true;
-						}
-					}
-					if (p_is_3d && outer_call == "add_box_mesh" && cargs.size() == 4 &&
-						p_old_local.length() <= 0.38f) {
-						txt = txt.substr(0, outer_close_paren) + ", " + new_local_ctor +
-							  txt.substr(outer_close_paren);
-						if (_write_updated_cpp_file(cpp_files[f], txt)) {
-							if (r_mod_file) *r_mod_file = cpp_files[f];
-							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, outer_close_paren);
-							return true;
-						}
-					}
-				}
-
-				// Pattern C: Factory helper function creating multiple instances (e.g. add_collectible_orb, add_rigid_crate, add_checkpoint)
-				if (!enclosing_fn.is_empty() && enclosing_fn != "voltaire_game_init") {
-					Vector<int> fn_hits;
-					_find_cpp_ident_hits(txt, enclosing_fn, fn_hits);
-					int best_call_idx = -1;
-					float best_call_score = 1e18f;
-					int best_call_open = -1;
-					int best_call_close = -1;
-					for (int c = 0; c < fn_hits.size(); c++) {
-						int p = fn_hits[c] + enclosing_fn.length();
-						while (p < txt.length() && txt[p] <= 32) {
-							p++;
-						}
-						if (p >= txt.length() || txt[p] != '(') {
-							continue;
-						}
-						int cp = _find_matching_cpp_delim(txt, p, '(', ')');
-						if (cp < 0) {
-							continue;
-						}
-						int after = cp + 1;
-						while (after < txt.length() && txt[after] <= 32) {
-							after++;
-						}
-						if (after < txt.length() && txt[after] == '{') {
-							continue; // Skip the helper function definition itself
-						}
-						String probe = txt;
-						float sc = 1e18f;
-						int dummy_off = -1;
-						if (_try_rewrite_best_vec_ctor_in_range(
-								probe, p + 1, cp, p_is_3d, p_old_local, p_new_local, false, &dummy_off, &sc)) {
-							if (sc < best_call_score) {
-								best_call_score = sc;
-								best_call_idx = c;
-								best_call_open = p;
-								best_call_close = cp;
-							}
-						}
-					}
-					if (best_call_idx >= 0) {
-						int edit_off = -1;
-						if (_try_rewrite_best_vec_ctor_in_range(txt, best_call_open + 1,
-								best_call_close, p_is_3d, p_old_local, p_new_local, false, &edit_off)) {
-							if (_write_updated_cpp_file(cpp_files[f], txt)) {
-								if (r_mod_file) *r_mod_file = cpp_files[f];
-								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-								return true;
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	return false;
-}
-
-bool _try_update_material_ident_color(String& r_txt, const String& p_mat_tail,
-	const Color& p_old_col, const Color& p_new_col, bool p_require_old_match, int* r_edit_offset)
-{
-	if (p_mat_tail.is_empty()) {
-		return false;
-	}
-	Vector<int> hits;
-	_find_cpp_ident_hits(r_txt, p_mat_tail, hits);
-	for (int h = 0; h < hits.size(); h++) {
-		int p = hits[h] + p_mat_tail.length();
-		while (p < r_txt.length() && r_txt[p] <= 32) {
-			p++;
-		}
-		bool is_assign =
-			(p < r_txt.length() && r_txt[p] == '=' && (p + 1 >= r_txt.length() || r_txt[p + 1] != '='));
-		bool is_albedo = r_txt.substr(p, 13).begins_with("->set_albedo(") ||
-						 r_txt.substr(p, 12).begins_with(".set_albedo(");
-		if (!is_assign && !is_albedo) {
-			continue;
-		}
-		int semi = _find_cpp_stmt_semicolon(r_txt, p);
-		if (semi < 0) {
-			continue;
-		}
-		if (_try_rewrite_color_ctor_in_range(
-				r_txt, p, semi, p_old_col, p_new_col, p_require_old_match, r_edit_offset)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool _sync_cpp_node_color_in_project(const String& p_project_dir, const String& p_open_file_path,
-	const String& p_node_name, bool p_is_3d, const Vector3& p_node_local_pos,
-	const Color& p_old_col, const Color& p_new_col, String* r_mod_file, int* r_mod_line)
-{
-	if (p_project_dir.is_empty() || p_node_name.is_empty() || p_node_name.begins_with("@")) {
-		return false;
-	}
-	Vector<String> cpp_files;
-	_collect_project_cpp_files(p_project_dir, p_open_file_path, cpp_files);
-	if (cpp_files.is_empty()) {
-		return false;
-	}
-
-	const String new_col_ctor = vformat("Color(%s, %s, %s, 1.0f)",
-		_format_cpp_color_comp(p_new_col.r), _format_cpp_color_comp(p_new_col.g),
-		_format_cpp_color_comp(p_new_col.b));
-
-	for (int f = 0; f < cpp_files.size(); f++) {
-		Error err = OK;
-		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
-		if (err != OK || txt.is_empty()) {
-			continue;
-		}
-		Vector<int> lit_hits;
-		_find_cpp_string_literal_hits(txt, p_node_name, false, lit_hits);
-		if (lit_hits.is_empty()) {
-			int us = p_node_name.rfind("_");
-			if (us >= 3 && us + 1 < p_node_name.length()) {
-				bool digs = true;
-				for (int k = us + 1; k < p_node_name.length(); k++) {
-					if (p_node_name[k] < '0' || p_node_name[k] > '9') {
-						digs = false;
-						break;
-					}
-				}
-				if (digs) {
-					_find_cpp_string_literal_hits(txt, p_node_name.substr(0, us), false, lit_hits);
-				}
-			}
-		}
-		if (lit_hits.is_empty()) {
-			continue;
-		}
-
-		for (int h = 0; h < lit_hits.size(); h++) {
-			int hit_pos = lit_hits[h];
-			int stmt_start = 0;
-			int outer_open_paren = -1;
-			String outer_call;
-			String enclosing_fn;
-			int enclosing_block_open = -1;
-			int enclosing_type_open = -1;
-			_analyze_cpp_context_at(txt, hit_pos, stmt_start, outer_open_paren, outer_call,
-				enclosing_fn, enclosing_block_open, enclosing_type_open);
-			if (outer_open_paren < 0) {
-				continue;
-			}
-			int outer_close_paren =
-				_find_matching_cpp_delim(txt, outer_open_paren, '(', ')');
-			if (outer_close_paren < 0) {
-				continue;
-			}
-			int stmt_semi = _find_cpp_stmt_semicolon(txt, outer_close_paren + 1);
-
-			if (outer_call != "set_name" && !outer_call.is_empty()) {
-				int edit_off = -1;
-				if (_try_rewrite_color_ctor_in_range(txt, outer_open_paren, outer_close_paren,
-						p_old_col, p_new_col, false, &edit_off)) {
-					if (_write_updated_cpp_file(cpp_files[f], txt)) {
-						if (r_mod_file) *r_mod_file = cpp_files[f];
-						if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-						return true;
-					}
-				}
-				Vector<Pair<int, int>> cargs;
-				_split_cpp_call_args(txt, outer_open_paren, outer_close_paren, cargs);
-				for (int req = 1; req >= 0; req--) {
-					for (int a = 0; a < cargs.size(); a++) {
-						if (cargs[a].first <= hit_pos) {
-							continue;
-						}
-						String tail = _extract_tail_field_ident(
-							txt.substr(cargs[a].first, cargs[a].second - cargs[a].first));
-						if (!tail.is_empty() &&
-							_try_update_material_ident_color(
-								txt, tail, p_old_col, p_new_col, req == 1, &edit_off)) {
-							if (_write_updated_cpp_file(cpp_files[f], txt)) {
-								if (r_mod_file) *r_mod_file = cpp_files[f];
-								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-								return true;
-							}
-						}
-					}
-				}
-			} else if (outer_call == "set_name" && stmt_semi > 0) {
-				String lhs = txt.substr(stmt_start, outer_open_paren - stmt_start).strip_edges();
-				String recv;
-				String op;
-				if (lhs.ends_with("->set_name")) {
-					recv = lhs.substr(0, lhs.length() - 10).strip_edges();
-					op = "->";
-				} else if (lhs.ends_with(".set_name")) {
-					recv = lhs.substr(0, lhs.length() - 9).strip_edges();
-					op = ".";
-				}
-
-				if (!recv.is_empty()) {
-					int block_end = (enclosing_block_open >= 0)
-										? _find_matching_cpp_delim(txt, enclosing_block_open, '{', '}')
-										: txt.length();
-					if (block_end < 0) {
-						block_end = txt.length();
-					}
-					int scan_end = MIN(block_end, stmt_semi + 1500);
-					const char* csetters[3] = { "set_color", "set_self_modulate", "set_modulate" };
-					for (int s = 0; s < 3; s++) {
-						String pref = recv + op + csetters[s];
-						int idx = txt.find(pref, stmt_semi + 1);
-						if (idx >= 0 && idx < scan_end) {
-							int semi = _find_cpp_stmt_semicolon(txt, idx);
-							int edit_off = -1;
-							if (semi > idx &&
-								_try_rewrite_color_ctor_in_range(
-									txt, idx, semi, p_old_col, p_new_col, false, &edit_off)) {
-								if (_write_updated_cpp_file(cpp_files[f], txt)) {
-									if (r_mod_file) *r_mod_file = cpp_files[f];
-									if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-									return true;
-								}
-							}
-						}
-					}
-					String mat_ov_pref = recv + op + "set_material_override";
-					int mov_idx = txt.find(mat_ov_pref, stmt_semi + 1);
-					if (mov_idx >= 0 && mov_idx < scan_end) {
-						int p = mov_idx + mat_ov_pref.length();
-						while (p < scan_end && txt[p] <= 32) {
-							p++;
-						}
-						if (p < scan_end && txt[p] == '(') {
-							int cp = _find_matching_cpp_delim(txt, p, '(', ')');
-							if (cp > p) {
-								String tail = _extract_tail_field_ident(txt.substr(p + 1, cp - p - 1));
-								int edit_off = -1;
-								if (!tail.is_empty() &&
-									_try_update_material_ident_color(
-										txt, tail, p_old_col, p_new_col, false, &edit_off)) {
-									if (_write_updated_cpp_file(cpp_files[f], txt)) {
-										if (r_mod_file) *r_mod_file = cpp_files[f];
-										if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-										return true;
-									}
-								}
-							}
-						}
-					}
-					// Check nearby sub-block material Color(...) matching old_col (e.g. RunnerCharacter3D -> player_body_mat)
-					int nearby_off = -1;
-					if (p_is_3d &&
-						_try_rewrite_color_ctor_in_range(
-							txt, stmt_semi + 1, MIN(block_end, stmt_semi + 950), p_old_col,
-							p_new_col, true, &nearby_off)) {
-						if (_write_updated_cpp_file(cpp_files[f], txt)) {
-							if (r_mod_file) *r_mod_file = cpp_files[f];
-							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, nearby_off);
-							return true;
-						}
-					}
-				} else if (enclosing_type_open >= 0) {
-					int type_close = _find_matching_cpp_delim(txt, enclosing_type_open, '{', '}');
-					if (type_close > enclosing_type_open) {
-						const char* csetters[3] = { "set_color", "set_self_modulate", "set_modulate" };
-						for (int s = 0; s < 3; s++) {
-							Vector<int> chits;
-							_find_cpp_ident_hits(txt, csetters[s], chits);
-							for (int k = 0; k < chits.size(); k++) {
-								if (chits[k] >= enclosing_type_open && chits[k] < type_close) {
-									int semi = _find_cpp_stmt_semicolon(txt, chits[k]);
-									int edit_off = -1;
-									if (semi > chits[k] &&
-										_try_rewrite_color_ctor_in_range(
-											txt, chits[k], semi, p_old_col, p_new_col, false, &edit_off)) {
-										if (_write_updated_cpp_file(cpp_files[f], txt)) {
-											if (r_mod_file) *r_mod_file = cpp_files[f];
-											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-											return true;
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-
-				// Factory function callsite material match (e.g. add_rigid_crate / add_collectible_orb)
-				if (!enclosing_fn.is_empty() && enclosing_fn != "voltaire_game_init") {
-					Vector<int> fn_hits;
-					_find_cpp_ident_hits(txt, enclosing_fn, fn_hits);
-					for (int c = 0; c < fn_hits.size(); c++) {
-						int p = fn_hits[c] + enclosing_fn.length();
-						while (p < txt.length() && txt[p] <= 32) {
-							p++;
-						}
-						if (p >= txt.length() || txt[p] != '(') {
-							continue;
-						}
-						int cp = _find_matching_cpp_delim(txt, p, '(', ')');
-						if (cp < 0) {
-							continue;
-						}
-						int after = cp + 1;
-						while (after < txt.length() && txt[after] <= 32) {
-							after++;
-						}
-						if (after < txt.length() && txt[after] == '{') {
-							continue;
-						}
-						String probe = txt;
-						if (_try_rewrite_best_vec_ctor_in_range(probe, p + 1, cp, p_is_3d,
-								p_node_local_pos, p_node_local_pos, false, nullptr)) {
-							Vector<Pair<int, int>> fargs;
-							_split_cpp_call_args(txt, p, cp, fargs);
-							int edit_off = -1;
-							for (int a = 0; a < fargs.size(); a++) {
-								String tail = _extract_tail_field_ident(
-									txt.substr(fargs[a].first, fargs[a].second - fargs[a].first));
-								if (!tail.is_empty() &&
-									_try_update_material_ident_color(
-										txt, tail, p_old_col, p_new_col, false, &edit_off)) {
-									if (_write_updated_cpp_file(cpp_files[f], txt)) {
-										if (r_mod_file) *r_mod_file = cpp_files[f];
-										if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
-										return true;
-									}
-								}
-							}
-						}
-					}
-				}
-				if (!p_is_3d) {
-					// 2D CanvasItem without existing color call: insert set_self_modulate(Color(...))
-					String indent = _cpp_line_indent_at(txt, stmt_start);
-					String prefix = recv.is_empty() ? String() : (recv + op);
-					String ins = "\n" + indent + prefix + "set_self_modulate(" + new_col_ctor + ");";
-					txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
-					if (_write_updated_cpp_file(cpp_files[f], txt)) {
-						if (r_mod_file) *r_mod_file = cpp_files[f];
-						if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, stmt_semi + 2);
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
-}
-} // namespace
 
 static void _apply_editor_cpp_sync_ui_feedback(
 	const String& p_node_nm, const String& p_mod_file, int p_mod_line)
@@ -4623,7 +2553,7 @@ void EditorUI::sync_cpp_selected_node_position(Node* p_node, bool p_is_3d,
 	String raw_nm = String(p_node->get_name());
 	String mod_file;
 	int mod_line = 0;
-	if (_sync_cpp_node_position_in_project(data->project_path, data->open_file_path, raw_nm,
+	if (EditorSourceSync::sync_cpp_node_position_in_project(data->project_path, data->open_file_path, raw_nm,
 			p_is_3d, p_old_local, p_new_local, p_old_global, p_new_global, &mod_file, &mod_line)) {
 		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
 	}
@@ -4648,7 +2578,7 @@ void EditorUI::sync_cpp_selected_node_color(
 	}
 	String mod_file;
 	int mod_line = 0;
-	if (_sync_cpp_node_color_in_project(data->project_path, data->open_file_path, raw_nm, is_3d,
+	if (EditorSourceSync::sync_cpp_node_color_in_project(data->project_path, data->open_file_path, raw_nm, is_3d,
 			loc_pos, p_old_col, p_new_col, &mod_file, &mod_line)) {
 		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
 	}
@@ -5246,7 +3176,7 @@ void EditorUI::start_play()
 			LuaScripting::start_project(data->project_path, root, false);
 			add_log("Running Lua prototype (F6 Hot-Reload, ESC/F8 Stop).");
 		} else {
-			if (_project_has_cpp_sources(data->project_path)) {
+			if (ProjectBuild::project_has_cpp_sources(data->project_path)) {
 				add_log(vformat("Note: C++ source found without %s. Run %s to compile native module.",
 					GameModule::primary_game_module_relpath(), GameModule::primary_build_script_name()));
 			}
@@ -5443,7 +3373,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		}
 	}
 	data->project_name =
-		p_project_name.is_empty() ? UIDraw::read_project_name(data->project_path) : p_project_name;
+		p_project_name.is_empty() ? ProjectBuild::read_project_name(data->project_path) : p_project_name;
 	if (data->project_name.is_empty()) {
 		data->project_name = "Voltaire Project";
 	}
@@ -5564,10 +3494,10 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
 	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
 
-	bool generated_build_helper = _ensure_project_build_script(data->project_path, data->project_name);
+	bool generated_build_helper = ProjectBuild::ensure_project_build_script(data->project_path, data->project_name);
 	bool generated_starter_cpp = false;
 	if (!FileAccess::exists(_resolve_editor_scene_file(data->project_path, data->project_data))) {
-		generated_starter_cpp = _ensure_project_starter_game_source(data->project_path, data->project_name);
+		generated_starter_cpp = ProjectBuild::ensure_project_starter_game_source(data->project_path, data->project_name);
 	}
 	load_scene();
 	scan_project_files();
@@ -5576,7 +3506,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		if (!data->files[i].is_dir) {
 			String fn = data->files[i].name.to_lower();
-			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || _is_native_module_source_name(fn) || fn.ends_with(".gd")) {
+			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || ProjectBuild::is_native_module_source_name(fn) || fn.ends_with(".gd")) {
 				open_text_file(data->files[i].path);
 				break;
 			}
@@ -6749,13 +4679,13 @@ void EditorUI::poll(double p_delta)
 	if (data->build_pid != 0) {
 		Vector<String> build_lines;
 		bool still_running = OS::is_process_running(data->build_pid);
-		_drain_build_log_lines(
+		ProjectBuild::drain_build_log_lines(
 			data->build_log_path, data->build_log_offset, !still_running, build_lines);
 		for (int i = 0; i < build_lines.size(); i++) {
 			add_log("[build] " + build_lines[i]);
 		}
 		if (!still_running) {
-			int exit_code = _read_build_exit_code(data->build_log_path);
+			int exit_code = ProjectBuild::read_build_exit_code(data->build_log_path);
 			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
 			data->build_pid = 0;
 			bool want_play = data->play_after_build;
@@ -8159,7 +6089,7 @@ void EditorUI::_save_all()
 	}
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		String low = data->open_file_path.to_lower();
-		saved_cpp = _is_native_module_source_name(low) || low.ends_with(".h") ||
+		saved_cpp = ProjectBuild::is_native_module_source_name(low) || low.ends_with(".h") ||
 			low.ends_with(".hh") || low.ends_with(".hpp");
 		saved_lua = low.ends_with(".lua");
 		save_open_text_file();
@@ -8194,7 +6124,7 @@ void EditorUI::_build_game()
 	String err_msg;
 	ProcessID pid = 0;
 	String log_path;
-	if (!_start_project_build_process(
+	if (!ProjectBuild::start_project_build_process(
 			data->project_path, data->project_name, &pid, &log_path, &err_msg)) {
 		add_log("Build launch error: " + err_msg);
 		return;
@@ -8328,7 +6258,7 @@ void EditorUI::_reload_cpp_preview()
 	}
 	if (refresh_cpp_preview(false)) {
 		add_log(vformat("Reloaded live C++ preview (%d nodes).", (int)data->cpp_nodes.size()));
-	} else if (_project_has_cpp_sources(data->project_path) && data->build_pid == 0) {
+	} else if (ProjectBuild::project_has_cpp_sources(data->project_path) && data->build_pid == 0) {
 		_build_game();
 	}
 }

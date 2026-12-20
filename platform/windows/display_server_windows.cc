@@ -32,8 +32,7 @@
 
 #include "servers/display/display_server.hh"
 #include "platform/android_win_web_drivers.hh"
-#include "main/main_runtime.hh"
-#include "core/io/packet_peer_udp.hh"
+#include "core/os/time.hh"
 #include "core/os/os.hh"
 #include "core/version_generated.gen.h"
 
@@ -71,6 +70,7 @@ extern "C" {
 
 
 
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/typedefs.hh"
@@ -3684,7 +3684,7 @@ void DisplayServerWindows::process_events() {
 					}
 #endif
 #endif
-					Main::force_redraw();
+					OS::request_main_loop_redraw();
 				}
 			}
 		}
@@ -4846,7 +4846,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			return 1;
 		} break;
 		case WM_PAINT: {
-			Main::force_redraw();
+			OS::request_main_loop_redraw();
 		} break;
 		case WM_SETTINGCHANGE:
 		case WM_SYSCOLORCHANGE: {
@@ -6038,7 +6038,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					MoveWindow(window.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
 				}
 
-				Main::force_redraw();
+				OS::request_main_loop_redraw();
 			} else {
 				if (window.parent_hwnd) {
 					// WM_WINDOWPOSCHANGED is sent when the parent changes.
@@ -6087,7 +6087,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					}
 #endif
 #endif
-					Main::force_redraw();
+					OS::request_main_loop_redraw();
 				}
 			}
 		} break;
@@ -6107,8 +6107,8 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			if (wParam == DisplayServerWindows::TIMER_ID_MOVE_REDRAW || (windows[window_id].move_timer_id != 0 && wParam == windows[window_id].move_timer_id)) {
 				_THREAD_SAFE_UNLOCK_
 				_process_key_events();
-				if (!Main::is_iterating()) {
-					Main::iteration();
+				if (!OS::is_main_loop_iterating()) {
+					OS::iterate_main_loop();
 				}
 				_THREAD_SAFE_LOCK_
 			} else if (wParam == DisplayServerWindows::TIMER_ID_WINDOW_ACTIVATION || (windows[window_id].activate_timer_id != 0 && wParam == windows[window_id].activate_timer_id)) {

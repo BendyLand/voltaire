@@ -4322,5 +4322,3 @@ int initialize_xrender(int verbose);
 
 #endif // X11_ENABLED
 #endif // VOLTAIRE_LINUXBSD_X11_HEADERS
-
-#include "platform/linuxbsd/linuxbsd_wayland_drivers.hh"

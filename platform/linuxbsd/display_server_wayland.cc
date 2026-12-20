@@ -34,7 +34,7 @@
 
 #ifdef WAYLAND_ENABLED
 #define VOLTAIRE_LINUXBSD_WAYLAND_HEADERS
-#include "platform/linuxbsd/linuxbsd_display_drivers.hh"
+#include "platform/linuxbsd/linuxbsd_wayland_drivers.hh"
 
 #ifdef WAYLAND_ENABLED
 

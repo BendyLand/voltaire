@@ -373,6 +373,7 @@ int initialize_libdecor(int verbose);
 
 #include "platform/linuxbsd/wayland/protocol/wayland_protocols.gen.h"
 
+#include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/os/mutex.hh"
 #include "core/io/ip.hh"

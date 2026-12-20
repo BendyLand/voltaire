@@ -2035,13 +2035,7 @@ def _write_license_parts(file, source):
     certs_buf = methods.get_buffer("thirdparty/certs/ca-bundle.crt")
     certs_decomp_size = len(certs_buf)
     certs_comp = methods.compress_buffer(certs_buf)
-    area_buf = methods.get_buffer("thirdparty/smaa/AreaTex.png")
-    search_buf = methods.get_buffer("thirdparty/smaa/SearchTex.png")
 
-    enc_hex = os.environ.get("SCRIPT_AES256_ENCRYPTION_KEY") or ("0" * 64)
-    enc_buf = bytes.fromhex(enc_hex)
-    if len(enc_buf) != 32:
-        raise ValueError("Invalid SCRIPT_AES256_ENCRYPTION_KEY length")
     file.write('#define _SYSTEM_CERTS_PATH ""\n#define BUILTIN_CERTS_ENABLED\n\n')
     file.write(f"inline constexpr int _certs_compressed_size = {len(certs_comp)};\n")
     file.write(f"inline constexpr int _certs_uncompressed_size = {certs_decomp_size};\n")
@@ -2110,34 +2104,6 @@ struct ComponentCopyright {{
         to_raw = ["" if line == "." else line for line in license[1:]]
         file.write(f"{methods.to_raw_cstring(to_raw)},\n\n")
     file.write("};\n\n")
-
-    file.write("inline constexpr int LTC_LUT_DIMENSIONS = 64;\n")
-    file.write("inline constexpr uint8_t LTC_LUT1[] = {")
-    _write_ltc_dds_bytes(file, "servers/rendering/storage/ltc/ltc_lut1.dds")
-    file.write("};\n\n")
-    file.write("inline constexpr uint8_t LTC_LUT2[] = {")
-    _write_ltc_dds_bytes(file, "servers/rendering/storage/ltc/ltc_lut2.dds")
-    file.write("};\n\n")
-    file.write(f"""\
-#define AREATEX_WIDTH 160
-#define AREATEX_HEIGHT 560
-#define AREATEX_PITCH (AREATEX_WIDTH * 2)
-#define AREATEX_SIZE (AREATEX_HEIGHT * AREATEX_PITCH)
-
-inline constexpr const unsigned char area_tex_png[] = {{
-{methods.format_buffer(area_buf, 1)}
-}};
-
-#define SEARCHTEX_WIDTH 64
-#define SEARCHTEX_HEIGHT 16
-#define SEARCHTEX_PITCH SEARCHTEX_WIDTH
-#define SEARCHTEX_SIZE (SEARCHTEX_HEIGHT * SEARCHTEX_PITCH)
-
-inline constexpr const unsigned char search_tex_png[] = {{
-{methods.format_buffer(search_buf, 1)}
-}};
-""")
-
 
 EXPORT_ICONS = [
     "platform/android/export/logo.svg",
@@ -2269,20 +2235,149 @@ def _compile_extractable_entries(sources):
     return blobs, xl_names
 
 
-def make_splash_and_icons(target, splash_src, icon_src):
-    splash_buf = methods.get_buffer(str(splash_src))
-    icon_buf = methods.get_buffer(str(icon_src))
-    font_buf = methods.get_buffer("thirdparty/fonts/OpenSans_SemiBold.woff2")
+def make_core_assets_header(target="core/core_assets.gen.h"):
+    os.makedirs(os.path.dirname(str(target)), exist_ok=True)
+    enc_hex = os.environ.get("SCRIPT_AES256_ENCRYPTION_KEY") or ("0" * 64)
+    enc_buf = bytes.fromhex(enc_hex)
+    if len(enc_buf) != 32:
+        raise ValueError("Invalid SCRIPT_AES256_ENCRYPTION_KEY length")
+    with open(str(target), "w", encoding="utf-8", newline="\n") as out:
+        out.write("/* THIS FILE IS GENERATED. EDITS WILL BE LOST. */\n\n")
+        out.write("#ifndef CORE_ASSETS_GEN_H\n#define CORE_ASSETS_GEN_H\n\n")
+        out.write("#include <cstdint>\n\n")
+        _write_license_parts(out, ["COPYRIGHT.txt", "LICENSE.txt"])
+        out.write("#endif // CORE_ASSETS_GEN_H\n\n")
 
+        out.write("#ifdef DEFINE_CORE_GENERATED_GLOBALS\n")
+        out.write("#ifndef CORE_GENERATED_GLOBALS_EMITTED\n#define CORE_GENERATED_GLOBALS_EMITTED\n\n")
+        out.write('extern const char *const VLTR_VERSION_HASH;\n')
+        out.write('extern const unsigned long long VLTR_VERSION_TIMESTAMP;\n')
+        out.write('const char *const VLTR_VERSION_HASH = "9c2e8974959335fb84c88681cc92f90475684411";\n')
+        out.write('const unsigned long long VLTR_VERSION_TIMESTAMP = 1785356176;\n\n')
+        out.write(f"uint8_t script_encryption_key[32] = {{\n{methods.format_buffer(enc_buf, 1)}\n}};\n\n")
+        _write_controller_mappings(
+            out,
+            ["core/input/gamecontrollerdb.txt", "core/input/godotcontrollerdb.txt"],
+        )
+        out.write("\n#endif // CORE_GENERATED_GLOBALS_EMITTED\n#undef DEFINE_CORE_GENERATED_GLOBALS\n#endif // DEFINE_CORE_GENERATED_GLOBALS\n")
+
+
+def make_rendering_assets_header(target="servers/rendering/rendering_assets.gen.h"):
+    os.makedirs(os.path.dirname(str(target)), exist_ok=True)
+    area_buf = methods.get_buffer("thirdparty/smaa/AreaTex.png")
+    search_buf = methods.get_buffer("thirdparty/smaa/SearchTex.png")
+    with open(str(target), "w", encoding="utf-8", newline="\n") as out:
+        out.write("/* THIS FILE IS GENERATED. EDITS WILL BE LOST. */\n\n")
+        out.write("#ifndef SERVERS_RENDERING_ASSETS_GEN_H\n#define SERVERS_RENDERING_ASSETS_GEN_H\n\n")
+        out.write("#include <cstdint>\n\n")
+        out.write("inline constexpr int LTC_LUT_DIMENSIONS = 64;\n")
+        out.write("inline constexpr uint8_t LTC_LUT1[] = {")
+        _write_ltc_dds_bytes(out, "servers/rendering/storage/ltc/ltc_lut1.dds")
+        out.write("};\n\n")
+        out.write("inline constexpr uint8_t LTC_LUT2[] = {")
+        _write_ltc_dds_bytes(out, "servers/rendering/storage/ltc/ltc_lut2.dds")
+        out.write("};\n\n")
+        out.write(f"""\
+#define AREATEX_WIDTH 160
+#define AREATEX_HEIGHT 560
+#define AREATEX_PITCH (AREATEX_WIDTH * 2)
+#define AREATEX_SIZE (AREATEX_HEIGHT * AREATEX_PITCH)
+
+inline constexpr const unsigned char area_tex_png[] = {{
+{methods.format_buffer(area_buf, 1)}
+}};
+
+#define SEARCHTEX_WIDTH 64
+#define SEARCHTEX_HEIGHT 16
+#define SEARCHTEX_PITCH SEARCHTEX_WIDTH
+#define SEARCHTEX_SIZE (SEARCHTEX_HEIGHT * SEARCHTEX_PITCH)
+
+inline constexpr const unsigned char search_tex_png[] = {{
+{methods.format_buffer(search_buf, 1)}
+}};
+
+#endif // SERVERS_RENDERING_ASSETS_GEN_H
+
+""")
+        out.write("#ifdef DEFINE_RD_SHADERS_GEN\n")
+        out.write("#ifndef RD_SHADERS_GEN_EMITTED\n#define RD_SHADERS_GEN_EMITTED\n\n")
+        out.write('#include "core/templates/hash_map.hh"\n\n')
+        for idx, shader in enumerate(SHADERS):
+            if idx:
+                out.write("\n")
+            out.write(build_rd_shader_body(shader))
+        for shader in RAW_SHADERS:
+            out.write("\n")
+            out.write(build_raw_shader_body(shader))
+        out.write("\n#endif // RD_SHADERS_GEN_EMITTED\n#undef DEFINE_RD_SHADERS_GEN\n#endif // DEFINE_RD_SHADERS_GEN\n")
+
+
+def make_gles3_shaders_header(target="drivers/gles3/gles3_shaders.gen.h"):
+    os.makedirs(os.path.dirname(str(target)), exist_ok=True)
+    with open(str(target), "w", encoding="utf-8", newline="\n") as out:
+        out.write("/* THIS FILE IS GENERATED. EDITS WILL BE LOST. */\n\n")
+        out.write("#ifdef DEFINE_GLES3_SHADERS_GEN\n")
+        out.write("#ifndef GLES3_SHADERS_GEN_EMITTED\n#define GLES3_SHADERS_GEN_EMITTED\n\n")
+        for idx, shader in enumerate(GLES3_SHADERS):
+            if idx:
+                out.write("\n")
+            _write_gles3_struct(out, shader)
+        out.write("\n#endif // GLES3_SHADERS_GEN_EMITTED\n#undef DEFINE_GLES3_SHADERS_GEN\n#endif // DEFINE_GLES3_SHADERS_GEN\n")
+
+
+def make_default_theme_assets_header(target="scene/theme/default_theme_assets.gen.h"):
+    os.makedirs(os.path.dirname(str(target)), exist_ok=True)
+    font_buf = methods.get_buffer("thirdparty/fonts/OpenSans_SemiBold.woff2")
     icons_names = []
     icons_raw = []
-    for src in THEME_ICONS:
-        with open(src, encoding="utf-8", newline="\n") as f:
+    for src_icon in THEME_ICONS:
+        with open(src_icon, encoding="utf-8", newline="\n") as f:
             icons_raw.append(methods.to_raw_cstring(f.read()))
-        icons_names.append(f'"{os.path.splitext(os.path.basename(src))[0]}"')
-
+        icons_names.append(f'"{os.path.splitext(os.path.basename(src_icon))[0]}"')
     icons_names_str = ",\n\t".join(icons_names)
     icons_raw_str = ",\n\t".join(icons_raw)
+
+    with open(str(target), "w", encoding="utf-8", newline="\n") as out:
+        out.write("/* THIS FILE IS GENERATED. EDITS WILL BE LOST. */\n\n")
+        out.write("#ifndef SCENE_DEFAULT_THEME_ASSETS_GEN_H\n#define SCENE_DEFAULT_THEME_ASSETS_GEN_H\n\n")
+        out.write("#include <cstdint>\n\n")
+        out.write(f"""\
+#ifndef _FONT_OPENSANS_SEMIBOLD_DEFINED
+#define _FONT_OPENSANS_SEMIBOLD_DEFINED
+inline constexpr int _font_OpenSans_SemiBold_size = {len(font_buf)};
+inline constexpr unsigned char _font_OpenSans_SemiBold[] = {{
+	{methods.format_buffer(font_buf, 1)}
+}};
+#endif // _FONT_OPENSANS_SEMIBOLD_DEFINED
+
+inline constexpr int default_theme_icons_count = {len(icons_names)};
+inline constexpr const char *default_theme_icons_sources[] = {{
+	{icons_raw_str}
+}};
+
+inline constexpr const char *default_theme_icons_names[] = {{
+	{icons_names_str}
+}};
+
+""")
+        for fsrc in BUILTIN_FONTS:
+            fbuf = methods.get_buffer(fsrc)
+            fname = os.path.splitext(os.path.basename(fsrc))[0]
+            out.write(
+                f"inline constexpr int _font_{fname}_size = {len(fbuf)};\n"
+                f"inline constexpr unsigned char _font_{fname}[] = {{\n\t{methods.format_buffer(fbuf, 1)}\n}};\n\n"
+            )
+        out.write("#endif // SCENE_DEFAULT_THEME_ASSETS_GEN_H\n")
+
+
+def make_splash_and_icons(target, splash_src, icon_src):
+    make_core_assets_header()
+    make_rendering_assets_header()
+    make_gles3_shaders_header()
+    make_default_theme_assets_header()
+
+    splash_buf = methods.get_buffer(str(splash_src))
+    icon_buf = methods.get_buffer(str(icon_src))
 
     doc_paths = dict(sorted((k, v) for k, v in DOC_CLASS_PATHS.items() if os.path.isdir(v)))
     doc_data = "\n".join([f'\t{{"{key}", "{value}"}},' for key, value in doc_paths.items()])
@@ -2322,29 +2417,12 @@ inline constexpr const unsigned char app_icon_png[] = {{
 {methods.format_buffer(icon_buf, 1)}
 }};
 
-#ifndef _FONT_OPENSANS_SEMIBOLD_DEFINED
-#define _FONT_OPENSANS_SEMIBOLD_DEFINED
-inline constexpr int _font_OpenSans_SemiBold_size = {len(font_buf)};
-inline constexpr unsigned char _font_OpenSans_SemiBold[] = {{
-	{methods.format_buffer(font_buf, 1)}
-}};
-#endif // _FONT_OPENSANS_SEMIBOLD_DEFINED
-
-inline constexpr int default_theme_icons_count = {len(icons_names)};
-inline constexpr const char *default_theme_icons_sources[] = {{
-	{icons_raw_str}
-}};
-
-inline constexpr const char *default_theme_icons_names[] = {{
-	{icons_names_str}
-}};
-
 """)
-        for src in EXPORT_ICONS:
-            src_path = Path(src)
+        for src_svg in EXPORT_ICONS:
+            src_path = Path(src_svg)
             src_name = src_path.stem
             platform = src_path.parent.parent.stem
-            with open(src, "r", encoding="utf-8") as f:
+            with open(src_svg, "r", encoding="utf-8") as f:
                 svg = f.read()
             out.write(f"inline constexpr const char *_{platform}_{src_name}_svg = {methods.to_raw_cstring(svg)};\n")
 
@@ -2361,14 +2439,6 @@ inline constexpr _DocDataClassPath _doc_data_class_paths[{len(doc_paths) + 1}] =
 }};
 
 """)
-        for fsrc in BUILTIN_FONTS:
-            fbuf = methods.get_buffer(fsrc)
-            fname = os.path.splitext(os.path.basename(fsrc))[0]
-            out.write(
-                f"inline constexpr int _font_{fname}_size = {len(fbuf)};\n"
-                f"inline constexpr unsigned char _font_{fname}[] = {{\n\t{methods.format_buffer(fbuf, 1)}\n}};\n\n"
-            )
-
         out.write("""\
 #ifndef EDITOR_TRANSLATION_LIST
 #define EDITOR_TRANSLATION_LIST
@@ -2385,10 +2455,9 @@ struct EditorTranslationList {
 extern const EditorTranslationList _extractable_translations[];
 extern const EditorTranslationList _doc_translations[];
 
+#endif // MAIN_SPLASH_GEN_H
+
 """)
-        _write_license_parts(out, ["COPYRIGHT.txt", "LICENSE.txt"])
-        out.write("\n#endif // MAIN_SPLASH_GEN_H\n\n")
-        _write_shader_and_core_sections(out)
         out.write(f"""\
 #ifdef DEFINE_MAIN_GENERATED_REGISTRIES
 #ifndef MAIN_GENERATED_REGISTRIES_EMITTED
@@ -2446,46 +2515,6 @@ const EditorTranslationList _doc_translations[] = {{
             "#undef DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS\n"
             "#endif // DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS\n"
         )
-
-
-def _write_shader_and_core_sections(out):
-    out.write("#ifdef DEFINE_RD_SHADERS_GEN\n")
-    out.write("#ifndef RD_SHADERS_GEN_EMITTED\n#define RD_SHADERS_GEN_EMITTED\n\n")
-    out.write('#include "core/io/ip.hh"\n\n')
-    for idx, shader in enumerate(SHADERS):
-        if idx:
-            out.write("\n")
-        out.write(build_rd_shader_body(shader))
-    for shader in RAW_SHADERS:
-        out.write("\n")
-        out.write(build_raw_shader_body(shader))
-    out.write("\n#endif // RD_SHADERS_GEN_EMITTED\n#undef DEFINE_RD_SHADERS_GEN\n#endif // DEFINE_RD_SHADERS_GEN\n\n")
-
-    out.write("#ifdef DEFINE_GLES3_SHADERS_GEN\n")
-    out.write("#ifndef GLES3_SHADERS_GEN_EMITTED\n#define GLES3_SHADERS_GEN_EMITTED\n\n")
-    for idx, shader in enumerate(GLES3_SHADERS):
-        if idx:
-            out.write("\n")
-        _write_gles3_struct(out, shader)
-    out.write("\n#endif // GLES3_SHADERS_GEN_EMITTED\n#undef DEFINE_GLES3_SHADERS_GEN\n#endif // DEFINE_GLES3_SHADERS_GEN\n\n")
-
-    enc_hex = os.environ.get("SCRIPT_AES256_ENCRYPTION_KEY") or ("0" * 64)
-    enc_buf = bytes.fromhex(enc_hex)
-    if len(enc_buf) != 32:
-        raise ValueError("Invalid SCRIPT_AES256_ENCRYPTION_KEY length")
-    out.write("#ifdef DEFINE_CORE_GENERATED_GLOBALS\n")
-    out.write("#ifndef CORE_GENERATED_GLOBALS_EMITTED\n#define CORE_GENERATED_GLOBALS_EMITTED\n\n")
-    out.write('extern const char *const VLTR_VERSION_HASH;\n')
-    out.write('extern const unsigned long long VLTR_VERSION_TIMESTAMP;\n')
-    out.write('const char *const VLTR_VERSION_HASH = "9c2e8974959335fb84c88681cc92f90475684411";\n')
-    out.write('const unsigned long long VLTR_VERSION_TIMESTAMP = 1785356176;\n\n')
-    out.write(f"uint8_t script_encryption_key[32] = {{\n{methods.format_buffer(enc_buf, 1)}\n}};\n\n")
-    _write_controller_mappings(
-        out,
-        ["core/input/gamecontrollerdb.txt", "core/input/godotcontrollerdb.txt"],
-    )
-    out.write("\n#endif // CORE_GENERATED_GLOBALS_EMITTED\n#undef DEFINE_CORE_GENERATED_GLOBALS\n#endif // DEFINE_CORE_GENERATED_GLOBALS\n\n")
-
 
 def generate_version_and_modules():
     version_info_builder(
@@ -2633,6 +2662,10 @@ def generate_all():
 
 REQUIRED_GENERATED_FILES = [
     "core/version_generated.gen.h",
+    "core/core_assets.gen.h",
+    "servers/rendering/rendering_assets.gen.h",
+    "drivers/gles3/gles3_shaders.gen.h",
+    "scene/theme/default_theme_assets.gen.h",
     "main/splash.gen.h",
     "thirdparty/icu4c/icudata.gen.h",
     "editor/translations/editor_translations.gen.h",
