@@ -245,6 +245,113 @@ inline MeshInstance3D* spawn_plane_3d(Node* p_parent, const char* p_name,
 	return spawn_plane_3d(p_parent, p_name, p_size, make_material_3d(p_albedo), p_pos);
 }
 
+// Complex 3D Mesh & DCC Model Import Helpers (.glb, .gltf, .fbx, .obj + .mtl, .stl, .ply)
+inline Ref<ArrayMesh> load_mesh_3d(const String& p_path)
+{
+	return ModelImporter3D::load_mesh(p_path);
+}
+
+inline MeshInstance3D* spawn_mesh_3d(Node* p_parent, const char* p_name,
+	const String& p_path, const Vector3& p_pos = Vector3(),
+	const Ref<StandardMaterial3D>& p_mat_override = Ref<StandardMaterial3D>())
+{
+	Ref<ArrayMesh> m = load_mesh_3d(p_path);
+	return attach_mesh_3d(p_parent, p_name, m, p_mat_override, p_pos);
+}
+
+inline Node3D* spawn_model_3d(Node* p_parent, const char* p_name,
+	const String& p_path, const Vector3& p_pos = Vector3(),
+	const Vector3& p_scale = Vector3(1.0f, 1.0f, 1.0f))
+{
+	Node3D* inst = ModelImporter3D::instantiate_scene(p_path);
+	if (!inst) {
+		inst = memnew(Node3D);
+	}
+	if (p_name && p_name[0] != '\0') {
+		inst->set_name(p_name);
+	}
+	inst->set_position(p_pos);
+	inst->set_scale(p_scale);
+	if (p_parent) {
+		p_parent->add_child(inst);
+	}
+	return inst;
+}
+
+#ifndef PHYSICS_3D_DISABLED
+inline PhysicsBody3D* spawn_mesh_body_3d(Node* p_parent, const char* p_name,
+	const String& p_path, PhysicsBody3D::BodyMode p_mode = PhysicsBody3D::MODE_STATIC,
+	const Vector3& p_pos = Vector3(), bool p_convex = false,
+	const Ref<StandardMaterial3D>& p_mat_override = Ref<StandardMaterial3D>())
+{
+	PhysicsBody3D* body = memnew(PhysicsBody3D(p_mode));
+	if (p_name && p_name[0] != '\0') {
+		body->set_name(p_name);
+	}
+	body->set_position(p_pos);
+	Ref<ArrayMesh> m = load_mesh_3d(p_path);
+	if (m.is_valid()) {
+		const bool use_convex = p_convex || (p_mode == PhysicsBody3D::MODE_RIGID ||
+												p_mode == PhysicsBody3D::MODE_CHARACTER);
+		Ref<Shape3D> sh = use_convex ? m->create_convex_shape() : m->create_trimesh_shape();
+		if (sh.is_valid()) {
+			CollisionShape3D* cs = memnew(CollisionShape3D);
+			cs->set_name("CollisionShape3D");
+			cs->set_shape(sh);
+			body->add_child(cs);
+		}
+		MeshInstance3D* vis = memnew(MeshInstance3D);
+		vis->set_name("Mesh");
+		vis->set_mesh(m);
+		if (p_mat_override.is_valid()) {
+			vis->set_material_override(p_mat_override);
+		}
+		body->add_child(vis);
+	}
+	if (p_parent) {
+		p_parent->add_child(body);
+	}
+	return body;
+}
+#endif // PHYSICS_3D_DISABLED
+
+inline bool play_model_animation_3d(Node* p_model_root, const String& p_anim_name = String(),
+	float p_speed_scale = 1.0f, bool p_loop = true)
+{
+	if (!p_model_root) {
+		return false;
+	}
+	AnimationMixer* ap = node_as_animation_mixer(p_model_root);
+	if (!ap) {
+		for (int i = 0; i < p_model_root->get_child_count(); i++) {
+			ap = node_as_animation_mixer(p_model_root->get_child(i));
+			if (ap) {
+				break;
+			}
+		}
+	}
+	if (!ap) {
+		return false;
+	}
+	String target = p_anim_name;
+	if (target.is_empty()) {
+		LocalVector<String> list = ap->get_sorted_animation_list();
+		if (list.is_empty()) {
+			return false;
+		}
+		target = list[0];
+	}
+	if (!ap->has_animation(target)) {
+		return false;
+	}
+	Ref<Animation> anim = ap->get_animation(target);
+	if (anim.is_valid()) {
+		anim->set_loop_mode(p_loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	}
+	ap->play(target, -1.0, p_speed_scale, false);
+	return true;
+}
+
 } // namespace vltr
 
 #endif // __cplusplus

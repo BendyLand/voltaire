@@ -3235,6 +3235,25 @@ void AnimationMixer::_animation_changed(const String& p_name)
 	}
 }
 
+Error AnimationMixer::add_animation_library(
+	const String& p_name, const Ref<AnimationLibrary>& p_animation_library)
+{
+	ERR_FAIL_COND_V(p_animation_library.is_null(), ERR_INVALID_PARAMETER);
+	for (uint32_t i = 0; i < mx.animation_libraries.size(); i++) {
+		if (mx.animation_libraries[i].first == p_name) {
+			mx.animation_libraries[i].second = p_animation_library;
+			_animation_set_cache_update();
+			return OK;
+		}
+	}
+	AnimationLibraryData ald;
+	ald.first = p_name;
+	ald.second = p_animation_library;
+	mx.animation_libraries.push_back(ald);
+	_animation_set_cache_update();
+	return OK;
+}
+
 void AnimationMixer::get_animation_library_list(LocalVector<String>* p_libraries) const
 {
 	for (const AnimationLibraryData& lib : mx.animation_libraries) {
@@ -3738,6 +3757,7 @@ void AnimationMixer::get_argument_options(
 
 AnimationMixer::AnimationMixer(MixerKind p_kind) : mixer_kind(p_kind)
 {
+	node_type_flags |= NODE_FLAG_ANIMATION_MIXER;
 	mx.root_node = NodePath("..");
 	if (p_kind == MIXER_PLAYER) {
 		player_state = memnew(AnimationPlayerState);
@@ -3757,14 +3777,172 @@ AnimationMixer::~AnimationMixer()
 	tree_state = nullptr;
 }
 
-void AnimationMixer::_animation_set_cache_update() {}
+void AnimationMixer::_animation_set_cache_update()
+{
+	mx.animation_set.clear();
+	for (const AnimationLibraryData& lib : mx.animation_libraries) {
+		if (lib.second.is_null()) {
+			continue;
+		}
+		for (const KeyValue<String, Ref<Animation>>& kv : lib.second->animations) {
+			if (kv.value.is_null()) {
+				continue;
+			}
+			String full_name = lib.first.is_empty() ? kv.key : (lib.first + "/" + kv.key);
+			AnimationData ad;
+			ad.first = kv.value;
+			ad.second = lib.first;
+			mx.animation_set[full_name] = ad;
+		}
+	}
+}
 
 void AnimationMixer::_remove_animation(const String& p_name) { (void)p_name; }
 
+static void _apply_animation_3d_tracks(Node* p_base_root, const Ref<Animation>& p_anim,
+	double p_time, bool p_backward, float p_weight)
+{
+	if (!p_base_root || p_anim.is_null() || p_weight <= 0.0f) {
+		return;
+	}
+	const int tc = p_anim->get_track_count();
+	for (int t = 0; t < tc; t++) {
+		if (!p_anim->track_is_enabled(t)) {
+			continue;
+		}
+		const NodePath np = p_anim->track_get_path(t);
+		String subname;
+		if (np.get_subname_count() > 0) {
+			subname = np.get_subname(0);
+		}
+		NodePath node_only(np.get_names(), false);
+		Node* target = node_only.is_empty() ? p_base_root : p_base_root->get_node_or_null(node_only);
+		if (!target) {
+			continue;
+		}
+
+		const Animation::TrackType ttype = p_anim->track_get_type(t);
+		switch (ttype) {
+		case Animation::TYPE_POSITION_3D: {
+			Vector3 pos;
+			if (p_anim->try_position_track_interpolate(t, p_time, &pos, p_backward) == OK) {
+				if (!subname.is_empty()) {
+					if (Skeleton3D* sk = node_as_skeleton_3d(target)) {
+						int bidx = sk->find_bone(subname);
+						if (bidx >= 0) {
+							Vector3 cur = sk->get_bone_pose_position(bidx);
+							sk->set_bone_pose_position(
+								bidx, p_weight >= 0.999f ? pos : cur.lerp(pos, p_weight));
+						}
+					}
+				} else if (Node3D* n3 = node_as_node_3d(target)) {
+					Vector3 cur = n3->get_position();
+					n3->set_position(p_weight >= 0.999f ? pos : cur.lerp(pos, p_weight));
+				}
+			}
+		} break;
+		case Animation::TYPE_ROTATION_3D: {
+			Quaternion rot;
+			if (p_anim->try_rotation_track_interpolate(t, p_time, &rot, p_backward) == OK) {
+				rot.normalize();
+				if (!subname.is_empty()) {
+					if (Skeleton3D* sk = node_as_skeleton_3d(target)) {
+						int bidx = sk->find_bone(subname);
+						if (bidx >= 0) {
+							Quaternion cur = sk->get_bone_pose_rotation(bidx);
+							sk->set_bone_pose_rotation(
+								bidx, p_weight >= 0.999f ? rot : cur.slerp(rot, p_weight));
+						}
+					}
+				} else if (Node3D* n3 = node_as_node_3d(target)) {
+					Quaternion cur = n3->get_quaternion();
+					n3->set_quaternion(p_weight >= 0.999f ? rot : cur.slerp(rot, p_weight));
+				}
+			}
+		} break;
+		case Animation::TYPE_SCALE_3D: {
+			Vector3 sc;
+			if (p_anim->try_scale_track_interpolate(t, p_time, &sc, p_backward) == OK) {
+				if (!subname.is_empty()) {
+					if (Skeleton3D* sk = node_as_skeleton_3d(target)) {
+						int bidx = sk->find_bone(subname);
+						if (bidx >= 0) {
+							Vector3 cur = sk->get_bone_pose_scale(bidx);
+							sk->set_bone_pose_scale(
+								bidx, p_weight >= 0.999f ? sc : cur.lerp(sc, p_weight));
+						}
+					}
+				} else if (Node3D* n3 = node_as_node_3d(target)) {
+					Vector3 cur = n3->get_scale();
+					n3->set_scale(p_weight >= 0.999f ? sc : cur.lerp(sc, p_weight));
+				}
+			}
+		} break;
+		case Animation::TYPE_BLEND_SHAPE: {
+			float bw = 0.0f;
+			if (p_anim->try_blend_shape_track_interpolate(t, p_time, &bw, p_backward) == OK) {
+				if (MeshInstance3D* mi = node_as_mesh_instance_3d(target)) {
+					int bs_idx = !subname.is_empty() ? mi->find_blend_shape_by_name(subname) : 0;
+					if (bs_idx >= 0 && bs_idx < mi->get_blend_shape_count()) {
+						float cur = mi->get_blend_shape_value(bs_idx);
+						mi->set_blend_shape_value(
+							bs_idx, p_weight >= 0.999f ? bw : Math::lerp(cur, bw, p_weight));
+					}
+				}
+			}
+		} break;
+		default:
+			break;
+		}
+	}
+}
+
 void AnimationMixer::_process_animation(double p_delta, bool p_update_only)
 {
-	(void)p_delta;
 	(void)p_update_only;
+	if (!is_inside_tree() || !mx.active) {
+		return;
+	}
+	Node* base_root = mx.root_node.is_empty() ? static_cast<Node*>(this) : get_node_or_null(mx.root_node);
+	if (!base_root) {
+		base_root = get_parent() ? get_parent() : static_cast<Node*>(this);
+	}
+
+	if (mixer_kind == MIXER_PLAYER) {
+		AnimationPlayerState* ps = _ensure_player_state();
+		if (!ps->pb_is_enabled || !mx.animation_set.has(ps->pb_animation_name)) {
+			_set_process(false);
+			return;
+		}
+
+		mx.animation_instances.clear();
+		bool started = ps->playback_started;
+		ps->playback_started = false;
+		ps->end_reached = false;
+		ps->end_notify = false;
+		_blend_playback_data(ps->playing ? p_delta : 0.0, started);
+
+		for (const AnimationInstance& ai : mx.animation_instances) {
+			double pos = tuple_get<0>(ai.second);
+			double delta = tuple_get<1>(ai.second);
+			float weight = (float)tuple_get<7>(ai.second);
+			_apply_animation_3d_tracks(base_root, ai.first, pos, std::signbit(delta), weight);
+		}
+		mx.animation_instances.clear();
+
+		if (ps->end_reached) {
+			if (!ps->playback_queue.is_empty()) {
+				String next = ps->playback_queue.front()->get();
+				ps->playback_queue.pop_front();
+				play(next);
+			} else if (ps->animation_next_set.has(ps->pb_animation_name)) {
+				play(ps->animation_next_set[ps->pb_animation_name]);
+			} else {
+				ps->playing = false;
+				_set_process(false);
+			}
+		}
+	}
 }
 
 void AnimationMixer::_animation_renamed(
@@ -4347,13 +4525,70 @@ void AnimationMixer::_capture(
 {
 }
 
-void AnimationMixer::_stop_internal(bool, bool) {}
+void AnimationMixer::_stop_internal(bool p_reset, bool p_keep_state)
+{
+	AnimationPlayerState* ps = _ensure_player_state();
+	ps->playing = false;
+	_set_process(false);
+	if (p_reset) {
+		ps->pb_pos = ps->pb_get_start_time();
+		if (!p_keep_state && ps->pb_is_enabled && is_inside_tree()) {
+			_process_animation(0.0, true);
+		}
+		ps->pb_is_enabled = false;
+		ps->playback_queue.clear();
+	}
+}
 
-void AnimationMixer::play_section(String const&, double, double, double, float, bool) {}
+void AnimationMixer::play_section(const String& p_name, double p_start_time,
+	double p_end_time, double p_custom_blend, float p_custom_scale, bool p_from_end)
+{
+	(void)p_custom_blend;
+	AnimationPlayerState* ps = _ensure_player_state();
+	String name = p_name.is_empty() ? ps->playback_assigned : p_name;
+	ERR_FAIL_COND_MSG(name.is_empty(), "No animation name specified for AnimationPlayer::play.");
+	AnimationData* ad = mx.animation_set.getptr(name);
+	ERR_FAIL_NULL_MSG(ad, vformat("Animation not found: %s.", name));
 
-void AnimationMixer::set_current_animation(String const&) {}
+	ps->pb_is_enabled = true;
+	ps->pb_animation_name = name;
+	ps->playback_assigned = name;
+	ps->pb_animation_length = ad->first->get_length();
+	ps->pb_start_time = p_start_time;
+	ps->pb_end_time = p_end_time;
+	ps->pb_speed_scale = p_custom_scale;
+	ps->pb_pos = p_from_end ? ps->pb_get_end_time() : ps->pb_get_start_time();
+	ps->playback_started = true;
+	ps->end_reached = false;
+	ps->end_notify = false;
+	ps->playing = true;
+	_set_process(true);
+	if (is_inside_tree()) {
+		_process_animation(0.0);
+	}
+}
 
-void AnimationMixer::set_assigned_animation(String const&) {}
+void AnimationMixer::set_current_animation(const String& p_animation)
+{
+	if (p_animation.is_empty() || p_animation == "[stop]") {
+		stop();
+	} else if (!is_playing()) {
+		set_assigned_animation(p_animation);
+	} else if (_ensure_player_state()->playback_assigned != p_animation) {
+		play(p_animation);
+	}
+}
+
+void AnimationMixer::set_assigned_animation(const String& p_animation)
+{
+	AnimationPlayerState* ps = _ensure_player_state();
+	ERR_FAIL_COND(!mx.animation_set.has(p_animation));
+	ps->playback_assigned = p_animation;
+	ps->pb_animation_name = p_animation;
+	ps->pb_animation_length = mx.animation_set[p_animation].first->get_length();
+	ps->pb_is_enabled = true;
+	ps->pb_pos = 0.0;
+}
 
 void AnimationMixer::set_root_animation_node(const Ref<AnimationNode>& p_animation_node)
 {

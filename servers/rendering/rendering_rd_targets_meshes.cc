@@ -4315,9 +4315,143 @@ void RendererRD::MeshStorage::_update_dirty_multimeshes()
 	multimesh_dirty_list = nullptr;
 }
 
-void RendererRD::MeshStorage::_update_dirty_skeletons() {}
+void RendererRD::MeshStorage::_update_dirty_skeletons()
+{
+	while (skeleton_dirty_list) {
+		Skeleton* skeleton = skeleton_dirty_list;
+		if (skeleton->size && skeleton->buffer.is_valid()) {
+			RD::buffer_update(
+				skeleton->buffer, 0, skeleton->data.size() * sizeof(float), skeleton->data.ptr());
+		}
+		skeleton_dirty_list = skeleton->dirty_list;
+		skeleton->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_SKELETON_BONES);
+		skeleton->version++;
+		skeleton->dirty = false;
+		skeleton->dirty_list = nullptr;
+	}
+	skeleton_dirty_list = nullptr;
+}
 
-void RendererRD::MeshStorage::update_mesh_instances() {}
+void RendererRD::MeshStorage::update_mesh_instances()
+{
+	while (dirty_mesh_instance_weights.first()) {
+		MeshInstance* mi = dirty_mesh_instance_weights.first()->self();
+		if (mi->blend_weights_buffer.is_valid() && !mi->blend_weights.is_empty()) {
+			RD::buffer_update(mi->blend_weights_buffer, 0,
+				mi->blend_weights.size() * sizeof(float), mi->blend_weights.ptr());
+		}
+		dirty_mesh_instance_weights.remove(&mi->weight_update_list);
+		mi->weights_dirty = false;
+	}
+
+	if (dirty_mesh_instance_arrays.first() == nullptr) {
+		return;
+	}
+
+	struct SkeletonComputePushConstant
+	{
+		uint32_t has_normal;
+		uint32_t has_tangent;
+		uint32_t has_skeleton;
+		uint32_t has_blend_shape;
+
+		uint32_t vertex_count;
+		uint32_t vertex_stride;
+		uint32_t skin_stride;
+		uint32_t skin_weight_offset;
+
+		uint32_t blend_shape_count;
+		uint32_t normalized_blend_shapes;
+		uint32_t normal_tangent_stride;
+		uint32_t pad1;
+
+		float skeleton_transform_x[2];
+		float skeleton_transform_y[2];
+		float skeleton_transform_offset[2];
+		float inverse_transform_x[2];
+		float inverse_transform_y[2];
+		float inverse_transform_offset[2];
+	};
+
+	RD::ComputeListID compute_list = RD::compute_list_begin();
+
+	while (dirty_mesh_instance_arrays.first()) {
+		MeshInstance* mi = dirty_mesh_instance_arrays.first()->self();
+		Skeleton* sk = skeleton_owner.get_or_null(mi->skeleton);
+
+		for (uint32_t i = 0; i < mi->surfaces.size(); i++) {
+			if (i >= mi->mesh->surface_count) {
+				continue;
+			}
+			MeshInstance::Surface& mis = mi->surfaces[i];
+			Mesh::Surface* s = mi->mesh->surfaces[i];
+			uint32_t curr_buf = mis.current_buffer;
+			if (mis.uniform_set[curr_buf].is_null() || s->uniform_set.is_null() || s->vertex_count == 0) {
+				continue;
+			}
+
+			const bool is_2d = (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) != 0;
+			const bool can_use_skeleton = sk != nullptr && sk->uniform_set_mi.is_valid() &&
+										  sk->use_2d == is_2d &&
+										  (s->format & RSE::ARRAY_FORMAT_BONES) != 0 &&
+										  (s->format & RSE::ARRAY_FORMAT_WEIGHTS) != 0;
+			const bool use_8_weights = (s->format & RSE::ARRAY_FLAG_USE_8_BONE_WEIGHTS) != 0;
+			const bool has_normal = !is_2d && (s->format & RSE::ARRAY_FORMAT_NORMAL) != 0;
+			const bool has_tangent = !is_2d && (s->format & RSE::ARRAY_FORMAT_TANGENT) != 0;
+
+			SkeletonComputePushConstant pc;
+			memset(&pc, 0, sizeof(pc));
+			pc.has_normal = has_normal ? 1u : 0u;
+			pc.has_tangent = has_tangent ? 1u : 0u;
+			pc.has_skeleton = can_use_skeleton ? 1u : 0u;
+			pc.has_blend_shape = (mi->mesh->blend_shape_count > 0) ? 1u : 0u;
+			pc.vertex_count = s->vertex_count;
+			pc.vertex_stride = is_2d ? 2u : 3u;
+			pc.skin_stride = use_8_weights ? 8u : 4u;
+			pc.skin_weight_offset = use_8_weights ? 4u : 2u;
+			pc.blend_shape_count = mi->mesh->blend_shape_count;
+			pc.normalized_blend_shapes =
+				(mi->mesh->blend_shape_mode == RSE::BLEND_SHAPE_MODE_NORMALIZED) ? 1u : 0u;
+			pc.normal_tangent_stride = (has_normal ? 1u : 0u) + (has_tangent ? 1u : 0u);
+
+			if (is_2d && sk != nullptr) {
+				Transform2D inv = mi->canvas_item_transform_2d.affine_inverse();
+				pc.skeleton_transform_x[0] = sk->base_transform_2d.columns[0][0];
+				pc.skeleton_transform_x[1] = sk->base_transform_2d.columns[0][1];
+				pc.skeleton_transform_y[0] = sk->base_transform_2d.columns[1][0];
+				pc.skeleton_transform_y[1] = sk->base_transform_2d.columns[1][1];
+				pc.skeleton_transform_offset[0] = sk->base_transform_2d.columns[2][0];
+				pc.skeleton_transform_offset[1] = sk->base_transform_2d.columns[2][1];
+				pc.inverse_transform_x[0] = inv.columns[0][0];
+				pc.inverse_transform_x[1] = inv.columns[0][1];
+				pc.inverse_transform_y[0] = inv.columns[1][0];
+				pc.inverse_transform_y[1] = inv.columns[1][1];
+				pc.inverse_transform_offset[0] = inv.columns[2][0];
+				pc.inverse_transform_offset[1] = inv.columns[2][1];
+			}
+
+			int mode = is_2d ? SKELETON_SHADER_MODE_2D : SKELETON_SHADER_MODE_3D;
+			RD::compute_list_bind_compute_pipeline(compute_list, skeleton_shader_pipeline[mode]);
+			RD::compute_list_bind_uniform_set(
+				compute_list, mis.uniform_set[curr_buf], SKELETON_UNIFORM_SET_INSTANCE);
+			RD::compute_list_bind_uniform_set(
+				compute_list, s->uniform_set, SKELETON_UNIFORM_SET_SURFACE);
+			RD::compute_list_bind_uniform_set(compute_list,
+				can_use_skeleton ? sk->uniform_set_mi : skeleton_shader_default_uniform_set,
+				SKELETON_UNIFORM_SET_SKELETON);
+			RD::compute_list_set_push_constant(compute_list, &pc, sizeof(pc));
+			RD::compute_list_dispatch_threads(compute_list, s->vertex_count, 1, 1);
+		}
+
+		mi->dirty = false;
+		if (sk) {
+			mi->skeleton_version = sk->version;
+		}
+		dirty_mesh_instance_arrays.remove(&mi->array_update_list);
+	}
+
+	RD::compute_list_end();
+}
 
 void RendererRD::MeshStorage::_multimesh_set_visible_instances(RID p_multimesh, int p_visible)
 {

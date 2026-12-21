@@ -1200,6 +1200,8 @@ public:
 		NODE_FLAG_XR_ORIGIN_3D       = 1u << 21,
 		NODE_FLAG_SPRING_BONE_3D     = 1u << 22,
 		NODE_FLAG_PHYSICAL_BONE_3D   = 1u << 23,
+		NODE_FLAG_SKELETON_3D        = 1u << 24,
+		NODE_FLAG_ANIMATION_MIXER    = 1u << 25,
 	};
 	uint32_t node_type_flags = 0;
 	bool has_node_flag(uint32_t p_flag) const { return (node_type_flags & p_flag) != 0; }

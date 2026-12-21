@@ -496,6 +496,37 @@ public:
 #endif
 };
 
+#ifndef _3D_DISABLED
+namespace ModelImporter3D
+{
+	struct ModelSummary
+	{
+		String format;
+		int node_count = 0;
+		int mesh_count = 0;
+		int surface_count = 0;
+		int vertex_count = 0;
+		int triangle_count = 0;
+		int material_count = 0;
+		int texture_count = 0;
+		int bone_count = 0;
+		int animation_count = 0;
+		AABB bounds;
+		Vector<String> animation_names;
+	};
+
+	bool is_supported_extension(const String& p_ext_or_path);
+	String resolve_model_path(const String& p_path);
+	Ref<ArrayMesh> load_mesh(const String& p_path, Error* r_error = nullptr);
+	Node3D* instantiate_scene(const String& p_path, Error* r_error = nullptr);
+	bool inspect_model(const String& p_path, ModelSummary& r_summary, Error* r_error = nullptr);
+	void clear_cache();
+
+	void register_format_loader();
+	void unregister_format_loader();
+} // namespace ModelImporter3D
+#endif
+
 
 void register_scene_types();
 void unregister_scene_types();

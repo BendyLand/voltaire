@@ -368,13 +368,16 @@ void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_re
 				fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
 		}
 		if (p_font.is_valid() && p_fs_rect.size.x > 28.0f) {
+			const bool is_3d_asset = !fe.is_dir && ModelImporter3D::is_supported_extension(fe.name);
 			String disp = fe.is_dir
 				? (fe.name == ".." ? String("[..]  Parent Folder") : ("[DIR] " + fe.name))
-				: fe.name;
+				: (is_3d_asset ? ("[3D] " + fe.name) : fe.name);
+			Color row_col = fe.is_dir
+								? p_col_accent
+								: (is_3d_asset ? Color(0.45f, 0.90f, 0.78f, 1.0f) : p_col_text);
 			p_font->draw_string(p_ci,
 				Point2(p_fs_rect.position.x + 12.0f, UIDraw::centered_baseline_y(p_font, frect, p_dock_font)),
-				disp, HORIZONTAL_ALIGNMENT_LEFT, p_fs_rect.size.x - 24.0f, p_dock_font,
-				fe.is_dir ? p_col_accent : p_col_text);
+				disp, HORIZONTAL_ALIGNMENT_LEFT, p_fs_rect.size.x - 24.0f, p_dock_font, row_col);
 		}
 		fy += fs_row_h + 1.0f;
 	}
@@ -4879,6 +4882,11 @@ static const PrimCatalogItem k_prim_catalog[] = {
 	  "local ball = vltr.spawn_body2d(\"rigid\", \"Ball2D\", 420, 100, 48, 48, \"circle\")" },
 
 	// --- Tab 1: 3D Shapes & Physics ---
+	{ PRIM_TAB_3D, "Model3D", "Imported 3D model (.glb/.fbx/.obj/.stl/.ply)", "Model3D", "Model3D", 160.0f, 120.0f, 0.45f, 0.92f, 0.78f, true,
+	  "VltrNode mdl = vltr_model3d_instantiate(\"Model3D\", \"res://assets/model.glb\", root);\nvltr_node3d_set_position(mdl, 0.0f, 0.0f, 0.0f);",
+	  "Node3D* mdl = vltr::spawn_model_3d(root, \"Model3D\", \"res://assets/model.glb\", Vector3(0, 0, 0));",
+	  "let mdl = (api.vltr_model3d_instantiate)(c\"Model3D\".as_ptr(), c\"res://assets/model.glb\".as_ptr(), root);",
+	  "local mdl = vltr.spawn_model3d(\"Model3D\", \"res://assets/model.glb\", 0, 0, 0)" },
 	{ PRIM_TAB_3D, "Box3D", "3D PBR box mesh", "Box3D", "Box3D", 140.0f, 100.0f, 0.24f, 0.78f, 0.96f, true,
 	  "VltrNode box = vltr_mesh3d_create_box(\"Box3D\", 1.6f, 1.6f, 1.6f, mat, root);\nvltr_node3d_set_position(box, 0.0f, 1.0f, 0.0f);",
 	  "MeshInstance3D* box = vltr::spawn_box_3d(root, \"Box3D\", Vector3(0, 1, 0), Vector3(1.6f, 1.6f, 1.6f), Color(0.24f, 0.78f, 0.96f));",

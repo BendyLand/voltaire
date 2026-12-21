@@ -1192,6 +1192,13 @@ void CollisionState3D::init(bool p_area, PS3DE::BodyMode p_mode) {
 
 void CollisionState3D::free_rid() {
 	clear_debug_shapes();
+	for (KeyValue<uint32_t, ShapeData> &E : shapes) {
+		if (CollisionShape3D *cs = node_as_collision_shape_3d(E.value.first.second)) {
+			cs->_detach_collision_state();
+		}
+	}
+	shapes.clear();
+	inline_shapes.clear();
 	if (rid.is_valid() && PhysicsServer3D::is_initialized()) {
 		PhysicsServer3D::free_rid(rid);
 	}

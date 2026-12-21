@@ -4083,6 +4083,7 @@ void initialize_jpg_module(ModuleInitializationLevel p_level) {
 		} break;
 
 		case MODULE_INITIALIZATION_LEVEL_SCENE: {
+			Image::_jpg_mem_loader_func = _jpeg_turbo_mem_loader_func;
 			image_loader_libjpeg_turbo = Ref<ImageFormatLoader>(memnew(ImageFormatLoader(_jpg_load_image, _jpg_exts)));
 			ImageLoader::add_image_format_loader(image_loader_libjpeg_turbo);
 		} break;
@@ -4095,6 +4096,7 @@ void initialize_jpg_module(ModuleInitializationLevel p_level) {
 void uninitialize_jpg_module(ModuleInitializationLevel p_level) {
 	switch (p_level) {
 		case MODULE_INITIALIZATION_LEVEL_SCENE: {
+			Image::_jpg_mem_loader_func = nullptr;
 			ImageLoader::remove_image_format_loader(image_loader_libjpeg_turbo);
 			image_loader_libjpeg_turbo.unref();
 		} break;

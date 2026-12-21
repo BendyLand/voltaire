@@ -187,6 +187,10 @@ void SceneTree::finalize_tree()
 		tween->clear();
 	}
 	data->tweens.clear();
+
+#ifndef _3D_DISABLED
+	ModelImporter3D::clear_cache();
+#endif
 }
 
 SceneTreeGroup* SceneTree::add_to_group(const String& p_group, Node* p_node)
@@ -1675,6 +1679,29 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 										 : &_draw_vscn_box_item;
 			}
 			created = body;
+		} else if (type_name == "Model3D" || type_name == "Mesh3D" ||
+				   (!tex_path.is_empty() && ModelImporter3D::is_supported_extension(tex_path) &&
+					type_name != "StaticBody3D" && type_name != "RigidBody3D" && type_name != "CharacterBody3D")) {
+			any_3d_spawned = true;
+			if (type_name == "Mesh3D") {
+				Ref<ArrayMesh> loaded_m = ModelImporter3D::load_mesh(tex_path);
+				MeshInstance3D* mi = memnew(MeshInstance3D);
+				if (loaded_m.is_valid()) {
+					mi->set_mesh(loaded_m);
+				}
+				if (tex.is_valid()) {
+					mi->set_material_override(_make_vscn_material3d(col, tex));
+				}
+				mi->set_position(Vector3(cx3, 0.0f, cz3));
+				created = mi;
+			} else {
+				Node3D* model_inst = ModelImporter3D::instantiate_scene(tex_path);
+				if (!model_inst) {
+					model_inst = memnew(Node3D);
+				}
+				model_inst->set_position(Vector3(cx3, 0.0f, cz3));
+				created = model_inst;
+			}
 		} else if (type_name == "Box3D" || type_name == "Sphere3D" || type_name == "Capsule3D" ||
 				   type_name == "Cylinder3D" || type_name == "Cone3D" || type_name == "Prism3D" ||
 				   type_name == "Torus3D" || type_name == "Plane3D" || type_name == "Text3D") {
@@ -1730,23 +1757,43 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 				m3 = PhysicsBody3D::MODE_CHARACTER;
 			}
 			PhysicsBody3D* b3 = memnew(PhysicsBody3D(m3));
-			const float sy3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? 0.5f : (hh3 * 2.0f);
-			const float py3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? -0.25f : (hh3 + (m3 == PhysicsBody3D::MODE_RIGID ? 2.5f : 0.0f));
-			const Vector3 bsz(hw3 * 2.0f, sy3, hw3 * 2.0f);
-			b3->set_position(Vector3(cx3, py3, cz3));
-			CollisionShape3D* cs3 = memnew(CollisionShape3D);
-			Ref<Shape3D> box3 = memnew(Shape3D(Shape3D::SHAPE_BOX));
-			box3->set_size(bsz);
-			cs3->set_shape(box3);
-			b3->add_child(cs3);
+			Ref<ArrayMesh> custom_mesh;
+			if (!tex_path.is_empty() && ModelImporter3D::is_supported_extension(tex_path)) {
+				custom_mesh = ModelImporter3D::load_mesh(tex_path);
+			}
+			if (custom_mesh.is_valid()) {
+				b3->set_position(Vector3(cx3, (m3 == PhysicsBody3D::MODE_RIGID ? 2.5f : 0.0f), cz3));
+				Ref<Shape3D> mshape = (m3 == PhysicsBody3D::MODE_STATIC)
+										  ? custom_mesh->create_trimesh_shape()
+										  : custom_mesh->create_convex_shape();
+				if (mshape.is_valid()) {
+					CollisionShape3D* cs3 = memnew(CollisionShape3D);
+					cs3->set_shape(mshape);
+					b3->add_child(cs3);
+				}
+				MeshInstance3D* vis3 = memnew(MeshInstance3D);
+				vis3->set_name("Mesh");
+				vis3->set_mesh(custom_mesh);
+				b3->add_child(vis3);
+			} else {
+				const float sy3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? 0.5f : (hh3 * 2.0f);
+				const float py3 = (m3 == PhysicsBody3D::MODE_STATIC && w >= 240.0f) ? -0.25f : (hh3 + (m3 == PhysicsBody3D::MODE_RIGID ? 2.5f : 0.0f));
+				const Vector3 bsz(hw3 * 2.0f, sy3, hw3 * 2.0f);
+				b3->set_position(Vector3(cx3, py3, cz3));
+				CollisionShape3D* cs3 = memnew(CollisionShape3D);
+				Ref<Shape3D> box3 = memnew(Shape3D(Shape3D::SHAPE_BOX));
+				box3->set_size(bsz);
+				cs3->set_shape(box3);
+				b3->add_child(cs3);
 
-			MeshInstance3D* vis3 = memnew(MeshInstance3D);
-			vis3->set_name("Mesh");
-			Ref<PrimitiveMesh> pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
-			pm->set_size(bsz);
-			vis3->set_mesh(pm);
-			vis3->set_material_override(_make_vscn_material3d(col, tex));
-			b3->add_child(vis3);
+				MeshInstance3D* vis3 = memnew(MeshInstance3D);
+				vis3->set_name("Mesh");
+				Ref<PrimitiveMesh> pm = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+				pm->set_size(bsz);
+				vis3->set_mesh(pm);
+				vis3->set_material_override(_make_vscn_material3d(col, tex));
+				b3->add_child(vis3);
+			}
 			created = b3;
 		} else if (type_name == "DirectionalLight3D" || type_name == "OmniLight3D" || type_name == "SpotLight3D") {
 			any_3d_spawned = true;
@@ -8856,9 +8903,32 @@ void Viewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool
 static Ref<ResourceFormatSaver> resource_saver_text;
 static Ref<ResourceFormatLoader> resource_loader_text;
 
-void unregister_scene_types() { SceneStrings::finalize(); }
+#if !defined(_3D_DISABLED) && defined(MODULE_MESHOPTIMIZER_ENABLED)
+void initialize_meshoptimizer_module(ModuleInitializationLevel p_level);
+void uninitialize_meshoptimizer_module(ModuleInitializationLevel p_level);
+#endif
 
-void register_scene_types() { SceneStrings::initialize(); }
+void unregister_scene_types()
+{
+#ifndef _3D_DISABLED
+	ModelImporter3D::unregister_format_loader();
+#if defined(MODULE_MESHOPTIMIZER_ENABLED)
+	uninitialize_meshoptimizer_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#endif
+	SceneStrings::finalize();
+}
+
+void register_scene_types()
+{
+	SceneStrings::initialize();
+#ifndef _3D_DISABLED
+#if defined(MODULE_MESHOPTIMIZER_ENABLED)
+	initialize_meshoptimizer_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+	ModelImporter3D::register_format_loader();
+#endif
+}
 
 void register_scene_singletons() {}
 

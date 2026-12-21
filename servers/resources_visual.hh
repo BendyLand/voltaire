@@ -3518,7 +3518,7 @@ public:
 	int get_surface_count() const;
 	int surface_get_array_len(int p_idx) const;
 	int surface_get_array_index_len(int p_idx) const;
-	uint32_t surface_get_format(int p_idx) const;
+	uint64_t surface_get_format(int p_idx) const;
 	PrimitiveType surface_get_primitive_type(int p_idx) const;
 	void surface_set_material(int p_idx, const Ref<Material>& p_material);
 	Ref<Material> surface_get_material(int p_idx) const;
@@ -3566,7 +3566,7 @@ public:
 	AABB get_custom_aabb() const;
 
 	// KIND_ARRAY API
-	void add_surface(uint32_t p_format, PrimitiveType p_primitive,
+	void add_surface(uint64_t p_format, PrimitiveType p_primitive,
 		const Vector<uint8_t>& p_array, const Vector<uint8_t>& p_attribute_array,
 		const Vector<uint8_t>& p_skin_array, int p_vertex_count,
 		const Vector<uint8_t>& p_index_array, int p_index_count, const AABB& p_aabb,

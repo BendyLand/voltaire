@@ -549,6 +549,9 @@ VLTR_API void vltr_material3d_set_roughness_metallic(
 	VltrResource mat, float roughness, float metallic);
 VLTR_API void vltr_material3d_set_emission(VltrResource mat, float r, float g, float b, float energy);
 VLTR_API void vltr_material3d_set_texture(VltrResource mat, VltrResource texture2d, bool nearest_filter);
+VLTR_API void vltr_material3d_set_normal_map(VltrResource mat, VltrResource normal_texture2d, float scale);
+VLTR_API void vltr_material3d_set_emission_texture(VltrResource mat, VltrResource emission_texture2d);
+VLTR_API void vltr_material3d_set_ao_texture(VltrResource mat, VltrResource ao_texture2d, float light_affect);
 VLTR_API void vltr_material3d_set_uv_scale(
 	VltrResource mat, float u_scale, float v_scale, float u_offset, float v_offset);
 VLTR_API void vltr_material3d_set_transparency(
@@ -599,6 +602,30 @@ VLTR_API bool vltr_mesh3d_update_custom(VltrNode custom_mesh_node, int32_t primi
 	const float* colors_rgba, int32_t vertex_count,
 	const int32_t* indices, int32_t index_count);
 
+/* Imported 3D Complex Meshes & Full DCC Models (.glb, .gltf, .fbx, .obj + .mtl, .stl, .ply):
+ * - `vltr_mesh3d_load`: loads & caches a multi-surface 3D Mesh resource (with embedded PBR materials)
+ * - `vltr_mesh3d_create_instance`: spawns a MeshInstance3D displaying a loaded `VltrResource` mesh
+ * - `vltr_model3d_instantiate`: spawns the full hierarchical 3D scene (nodes, PBR materials/textures,
+ *   Skeleton3D + Skin, blend shapes, lights, cameras, AnimationPlayer, and `-col`/`-convcol` colliders) */
+VLTR_API VltrResource vltr_mesh3d_load(const char* res_or_abs_path);
+VLTR_API int32_t vltr_mesh3d_get_surface_count(VltrResource mesh);
+VLTR_API bool vltr_mesh3d_get_bounds(VltrResource mesh, float r_min_xyz[3], float r_max_xyz[3]);
+VLTR_API VltrNode vltr_mesh3d_create_instance(
+	const char* name, VltrResource mesh, VltrResource mat_override_or_zero, VltrNode parent);
+VLTR_API void vltr_mesh3d_set_surface_material(
+	VltrNode mesh_instance, int32_t surface_index, VltrResource mat);
+VLTR_API void vltr_mesh3d_set_blend_shape(
+	VltrNode mesh_or_model, const char* shape_name, float weight);
+
+VLTR_API VltrNode vltr_model3d_instantiate(
+	const char* name, const char* res_or_abs_path, VltrNode parent);
+VLTR_API int32_t vltr_model3d_get_animation_count(VltrNode model_root);
+VLTR_API int32_t vltr_model3d_get_animation_name(
+	VltrNode model_root, int32_t index, char* out_buf, int32_t buf_cap);
+VLTR_API bool vltr_model3d_play_animation(
+	VltrNode model_root, const char* anim_name_or_empty, float speed_scale, bool loop);
+VLTR_API void vltr_model3d_stop_animation(VltrNode model_root);
+
 /* Bulk hardware-instanced 3D MultiMesh API:
  * Buffer layout per instance is 12 floats (row-major 3x4 affine transform:
  *   basis_xx, basis_xy, basis_xz, origin_x,
@@ -616,6 +643,8 @@ VLTR_API VltrNode vltr_multimesh3d_create_cylinder(const char* name, int32_t max
 	bool use_colors, VltrResource mat, VltrNode parent);
 VLTR_API VltrNode vltr_multimesh3d_create_quad(const char* name, int32_t max_instances,
 	float width, float height, bool use_colors, VltrResource mat, VltrNode parent);
+VLTR_API VltrNode vltr_multimesh3d_create_from_mesh(const char* name, int32_t max_instances,
+	VltrResource mesh, bool use_colors, VltrResource mat_override_or_zero, VltrNode parent);
 VLTR_API void vltr_multimesh3d_set_visible_count(VltrNode multimesh_node, int32_t visible_count);
 VLTR_API void vltr_multimesh3d_set_buffer(
 	VltrNode multimesh_node, const float* buffer_data, int32_t float_count);
@@ -635,6 +664,9 @@ VLTR_API VltrNode vltr_body3d_create_convex(const char* name, int32_t body_mode,
 VLTR_API VltrNode vltr_body3d_create_trimesh(const char* name, int32_t body_mode,
 	float x, float y, float z, const float* triangle_vertices_xyz, int32_t vertex_count,
 	VltrResource mat, VltrNode parent);
+VLTR_API VltrNode vltr_body3d_create_mesh_collider(const char* name, int32_t body_mode,
+	float x, float y, float z, VltrResource mesh, bool convex_hull,
+	VltrResource mat_override_or_zero, VltrNode parent);
 VLTR_API void vltr_body3d_add_box_shape(
 	VltrNode body, float local_x, float local_y, float local_z, float sx, float sy, float sz);
 VLTR_API void vltr_body3d_add_sphere_shape(

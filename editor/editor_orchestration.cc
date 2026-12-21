@@ -37,47 +37,47 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-
-#include "core/typedefs.hh"
-#include "core/version_generated.gen.h"
+#include "core/io/file_access.hh"
+#include "core/io/ip.hh"
+#include "core/io/net_socket.hh"
+#include "core/io/resource_io.hh"
+#include "core/math/vector2.hh"
+#include "core/os/condition_variable.hh"
 #include "core/os/memory.hh"
 #include "core/os/mutex.hh"
-#include "core/os/condition_variable.hh"
 #include "core/os/os.hh"
 #include "core/string/ustring.hh"
-#include "core/math/vector2.hh"
 #include "core/templates/rb_set.hh"
-#include "core/io/file_access.hh"
-#include "core/io/resource_io.hh"
-#include "core/io/net_socket.hh"
-#include "core/io/ip.hh"
-#include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
+#include "core/typedefs.hh"
+#include "core/version_generated.gen.h"
 #include "editor/editor_orchestration.hh"
-
+#include "scene/main/scene_tree.hh"
+#include "servers/display/display_server.hh"
 #ifdef TOOLS_ENABLED
 #define EditorString(m_name) SceneStrings::_get_data()->m_name
 
 // ---------------------------------------------------------------------------
 // Project Build & Starter Template Helpers
 // ---------------------------------------------------------------------------
-
 namespace
 {
 bool _project_3d(
-	const Vector3& p_pt, float p_yaw, float p_pitch, const Rect2& p_vp, Point2& r_screen)
+	const Vector3& p_pt,
+	float p_yaw,
+	float p_pitch,
+	const Rect2& p_vp,
+	Point2& r_screen
+)
 {
 	const float cy = Math::cos(p_yaw);
 	const float sy = Math::sin(p_yaw);
 	const float cp = Math::cos(p_pitch);
 	const float sp = Math::sin(p_pitch);
-
 	// Orbit around origin at distance 9.0
 	float x1 = p_pt.x * cy - p_pt.z * sy;
 	float z1 = p_pt.x * sy + p_pt.z * cy;
 	float y2 = p_pt.y * cp - z1 * sp;
 	float z2 = p_pt.y * sp + z1 * cp + 9.0f;
-
 	if (z2 <= 0.4f) {
 		return false;
 	}
@@ -92,117 +92,114 @@ bool _project_3d(
 // ---------------------------------------------------------------------------
 // Project Manager
 // ---------------------------------------------------------------------------
-
 namespace ProjectManager
 {
-	inline bool _initialized = false;
+inline bool _initialized = false;
 
-	enum ModalMode
-	{
-		MODAL_NONE = 0,
-		MODAL_NEW_PROJECT,
-		MODAL_IMPORT_PROJECT,
-		MODAL_SCAN_PROJECTS,
-	};
+enum ModalMode
+{
+	MODAL_NONE = 0,
+	MODAL_NEW_PROJECT,
+	MODAL_IMPORT_PROJECT,
+	MODAL_SCAN_PROJECTS,
+};
 
-	enum ActiveField
-	{
-		FIELD_NONE = 0,
-		FIELD_SEARCH,
-		FIELD_MODAL_PRIMARY,
-		FIELD_MODAL_SECONDARY,
-	};
+enum ActiveField
+{
+	FIELD_NONE = 0,
+	FIELD_SEARCH,
+	FIELD_MODAL_PRIMARY,
+	FIELD_MODAL_SECONDARY,
+};
 
-	/* Registered project card state in the Project Manager list. */
-	struct ProjectEntry
-	{
-		String name;
-		String path;
-		bool favorite = false;
-		bool missing = false;
-		Rect2 card_rect;
-		bool hovered = false;
-	};
+/* Registered project card state in the Project Manager list. */
+struct ProjectEntry
+{
+	String name;
+	String path;
+	bool favorite = false;
+	bool missing = false;
+	Rect2 card_rect;
+	bool hovered = false;
+};
 
-	struct Data
-	{
-		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui = make_ui_context();
-		UISplitLayout layout;
-		UIScrollView list_scroll;
-		UIButtonGroup buttons;
-		UIButtonGroup sidebar_buttons;
-		UIButtonGroup modal_buttons;
-		UITextField search_field;
-		UITextField modal_primary_field;
-		UITextField modal_secondary_field;
+struct Data
+{
+	// Composed shared Canvas UI context, layout & widgets
+	UIContext ui = make_ui_context();
+	UISplitLayout layout;
+	UIScrollView list_scroll;
+	UIButtonGroup buttons;
+	UIButtonGroup sidebar_buttons;
+	UIButtonGroup modal_buttons;
+	UITextField search_field;
+	UITextField modal_primary_field;
+	UITextField modal_secondary_field;
+	String status_text = "Voltaire Project Manager ready.";
+	String config_path;
+	LocalVector<ProjectEntry> projects;
+	LocalVector<int> filtered_indices;
+	int selected_project_idx = -1;
+	int hovered_project_idx = -1;
+	Rect2 clear_search_rect;
+	bool clear_search_hovered = false;
+	ModalMode modal_mode = MODAL_NONE;
+	ActiveField active_field = FIELD_NONE;
+	String modal_error_text;
+	Rect2 modal_panel_rect;
+	String pending_open_path;
+	String pending_open_name;
+	bool pending_open_play = false;
+	ProcessID build_pid = 0;
+	String build_project_name;
+	String build_log_path;
+	int64_t build_log_offset = 0;
+	uint64_t build_start_msec = 0;
+};
 
-		String status_text = "Voltaire Project Manager ready.";
-		String config_path;
+inline Data* data = nullptr;
 
-		LocalVector<ProjectEntry> projects;
-		LocalVector<int> filtered_indices;
-		int selected_project_idx = -1;
-		int hovered_project_idx = -1;
+// Lifecycle & Frame Hooks
+bool is_initialized()
+{
+	return _initialized;
+}
 
-		Rect2 clear_search_rect;
-		bool clear_search_hovered = false;
-
-		ModalMode modal_mode = MODAL_NONE;
-		ActiveField active_field = FIELD_NONE;
-		String modal_error_text;
-		Rect2 modal_panel_rect;
-
-		String pending_open_path;
-		String pending_open_name;
-		bool pending_open_play = false;
-
-		ProcessID build_pid = 0;
-		String build_project_name;
-		String build_log_path;
-		int64_t build_log_offset = 0;
-		uint64_t build_start_msec = 0;
-	};
-
-	inline Data* data = nullptr;
-
-	// Lifecycle & Frame Hooks
-	bool is_initialized() { return _initialized; }
-
-	void initialize(RID p_viewport_rid, Size2i p_size);
-	void poll();
-	void process_and_draw();
-	void finalize();
-
-	void handle_input_event(const InputEvent& p_event);
-	void load_projects();
-	void save_projects();
-	void rebuild_filtered_list();
-
-	// Button callbacks
-	void _new_project();
-	void _import_project();
-	void _scan_projects();
-	void _open_display_scale_modal();
-	void _open_donate_page();
-	void _edit_selected_project();
-	void _run_selected_project();
-	void _build_selected_project();
-	void _open_selected_folder();
-	void _toggle_favorite_selected();
-	void _remove_selected_project();
-	void _quit_manager();
-	void _cancel_modal();
-	void _confirm_modal();
-	void _confirm_modal_and_edit();
-
-	bool _has_valid_selected_project();
-	bool _has_any_selected_project();
-	bool _can_build_selected_project();
-	bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
-	String _get_default_projects_dir();
-	void _scan_dir_for_projects(
-		const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found);
+void initialize(RID p_viewport_rid, Size2i p_size);
+void poll();
+void process_and_draw();
+void finalize();
+void handle_input_event(const InputEvent& p_event);
+void load_projects();
+void save_projects();
+void rebuild_filtered_list();
+// Button callbacks
+void _new_project();
+void _import_project();
+void _scan_projects();
+void _open_display_scale_modal();
+void _open_donate_page();
+void _edit_selected_project();
+void _run_selected_project();
+void _build_selected_project();
+void _open_selected_folder();
+void _toggle_favorite_selected();
+void _remove_selected_project();
+void _quit_manager();
+void _cancel_modal();
+void _confirm_modal();
+void _confirm_modal_and_edit();
+bool _has_valid_selected_project();
+bool _has_any_selected_project();
+bool _can_build_selected_project();
+bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
+String _get_default_projects_dir();
+void _scan_dir_for_projects(
+	const String& p_dir,
+	int p_depth,
+	int p_max_depth,
+	LocalVector<String>& r_found
+);
 
 String _get_default_projects_dir()
 {
@@ -224,7 +221,11 @@ String _get_default_projects_dir()
 }
 
 void _scan_dir_for_projects(
-	const String& p_dir, int p_depth, int p_max_depth, LocalVector<String>& r_found)
+	const String& p_dir,
+	int p_depth,
+	int p_max_depth,
+	LocalVector<String>& r_found
+)
 {
 	if (p_depth > p_max_depth) {
 		return;
@@ -233,14 +234,12 @@ void _scan_dir_for_projects(
 	if (da.is_null()) {
 		return;
 	}
-
 	String cur_dir = da->get_current_dir();
 	VoltaireProjectFile tmp;
 	if (_read_voltaire_project(cur_dir, &tmp)) {
 		r_found.push_back(cur_dir);
 		return;
 	}
-
 	da->list_dir_begin();
 	String item = da->get_next();
 	while (!item.is_empty()) {
@@ -266,12 +265,13 @@ bool _has_valid_selected_project()
 bool _has_any_selected_project()
 {
 	return data && data->selected_project_idx >= 0 &&
-		   data->selected_project_idx < (int)data->projects.size();
+		data->selected_project_idx < (int)data->projects.size();
 }
 
 bool _can_build_selected_project()
 {
-	return GameModule::host_supports_cpp_builds() && _has_valid_selected_project() && data->build_pid == 0;
+	return GameModule::host_supports_cpp_builds() && _has_valid_selected_project() &&
+		data->build_pid == 0;
 }
 
 void load_projects()
@@ -280,7 +280,6 @@ void load_projects()
 		return;
 	}
 	data->projects.clear();
-
 	String data_dir = EditorPaths::get_data_dir();
 	if (data_dir.is_empty()) {
 		data_dir = OS::get_data_path();
@@ -289,7 +288,6 @@ void load_projects()
 		data_dir = _get_default_projects_dir().path_join(".local/share/voltaire");
 	}
 	data->config_path = data_dir.path_join("projects.cfg");
-
 	if (FileAccess::exists(data->config_path)) {
 		Ref<FileAccess> fa = FileAccess::open(data->config_path, FileAccess::READ);
 		if (fa.is_valid()) {
@@ -312,7 +310,6 @@ void load_projects()
 					data->projects.push_back(entry);
 				}
 			};
-
 			while (!fa->eof_reached()) {
 				String line = fa->get_line().strip_edges();
 				if (line.is_empty() || line.begins_with(";") || line.begins_with("#")) {
@@ -331,7 +328,6 @@ void load_projects()
 			flush_section();
 		}
 	}
-
 	rebuild_filtered_list();
 	if (!data->filtered_indices.is_empty()) {
 		data->selected_project_idx = data->filtered_indices[0];
@@ -343,8 +339,7 @@ void load_projects()
 	}
 	else {
 		data->selected_project_idx = -1;
-		data->status_text =
-			"No projects registered yet. Click '+ New Project', 'Import', or 'Scan' to begin.";
+		data->status_text = "No projects registered yet. Click '+ New Project', 'Import', or 'Scan' to begin.";
 	}
 }
 
@@ -376,7 +371,6 @@ void rebuild_filtered_list()
 	}
 	data->filtered_indices.clear();
 	String needle = data->search_field.text.strip_edges().to_lower();
-
 	// Pass 1: favorites first, Pass 2: non-favorites
 	for (int pass = 0; pass < 2; pass++) {
 		const bool want_fav = (pass == 0);
@@ -393,7 +387,6 @@ void rebuild_filtered_list()
 			data->filtered_indices.push_back((int)i);
 		}
 	}
-
 	// Update Favorite button label dynamically based on current selection
 	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
 		if (data->sidebar_buttons[i].on_click == &ProjectManager::_toggle_favorite_selected) {
@@ -414,36 +407,64 @@ void initialize(RID p_viewport_rid, Size2i p_size)
 		return;
 	}
 	data = memnew(Data);
-
-	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-		&ProjectManager::handle_input_event);
-
+	ui_ctx_initialize(
+		data->ui,
+		p_viewport_rid,
+		p_size,
+		Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+		&ProjectManager::handle_input_event
+	);
 	data->search_field.placeholder = "Filter projects by name or path...";
-
 	// Top toolbar buttons
 	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
 	ui_buttons_add(data->buttons, "Import", &ProjectManager::_import_project);
 	ui_buttons_add(data->buttons, "Scan", &ProjectManager::_scan_projects);
-	ui_buttons_add(data->buttons, DisplayScale::format_toolbar_label(), &ProjectManager::_open_display_scale_modal);
+	ui_buttons_add(
+		data->buttons,
+		DisplayScale::format_toolbar_label(),
+		&ProjectManager::_open_display_scale_modal
+	);
 	ui_buttons_add(data->buttons, "Donate", &ProjectManager::_open_donate_page);
-
 	// Right-hand project action sidebar buttons
-	ui_buttons_add(data->sidebar_buttons, "Edit", &ProjectManager::_edit_selected_project,
-		&ProjectManager::_has_valid_selected_project, true);
-	ui_buttons_add(data->sidebar_buttons, "Run", &ProjectManager::_run_selected_project,
-		&ProjectManager::_has_valid_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Build", &ProjectManager::_build_selected_project,
-		&ProjectManager::_can_build_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Open Folder", &ProjectManager::_open_selected_folder,
-		&ProjectManager::_has_valid_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Favorite", &ProjectManager::_toggle_favorite_selected,
-		&ProjectManager::_has_any_selected_project);
-	ui_buttons_add(data->sidebar_buttons, "Remove", &ProjectManager::_remove_selected_project,
-		&ProjectManager::_has_any_selected_project);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Edit",
+		&ProjectManager::_edit_selected_project,
+		&ProjectManager::_has_valid_selected_project,
+		true
+	);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Run",
+		&ProjectManager::_run_selected_project,
+		&ProjectManager::_has_valid_selected_project
+	);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Build",
+		&ProjectManager::_build_selected_project,
+		&ProjectManager::_can_build_selected_project
+	);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Open Folder",
+		&ProjectManager::_open_selected_folder,
+		&ProjectManager::_has_valid_selected_project
+	);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Favorite",
+		&ProjectManager::_toggle_favorite_selected,
+		&ProjectManager::_has_any_selected_project
+	);
+	ui_buttons_add(
+		data->sidebar_buttons,
+		"Remove",
+		&ProjectManager::_remove_selected_project,
+		&ProjectManager::_has_any_selected_project
+	);
 	ui_buttons_add(data->sidebar_buttons, "Quit", &ProjectManager::_quit_manager);
-
 	load_projects();
-
 	_initialized = true;
 	data->ui.needs_redraw = false;
 	process_and_draw();
@@ -455,37 +476,46 @@ void handle_input_event(const InputEvent& p_raw_event)
 		return;
 	}
 	ui_ctx_forward_input(data->ui, p_raw_event, &ProjectManager::handle_input_event);
-
 	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		data->ui.mouse_pos = p_event.mouse_motion.position;
-	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
+	}
+	else if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		data->ui.mouse_pos = p_event.mouse_button.position;
 	}
-
 	if (DisplayScale::is_modal_open()) {
 		bool scales_changed = false;
-		if (DisplayScale::handle_modal_input(
-				p_event, data->ui.mouse_pos, ui_ctx_logical_size(data->ui), scales_changed)) {
+		if (DisplayScale::handle_modal_input(p_event, data->ui.mouse_pos,
+			ui_ctx_logical_size(data->ui), scales_changed)) {
 			if (scales_changed) {
 				ui_ctx_sync_window_size(data->ui);
-				data->status_text = vformat("Display Scale: %d%% (saved per-device)",
-					(int)Math::round(DisplayScale::get_ui_scale() * 100.0f));
+				data->status_text = vformat(
+					"Display Scale: %d%% (saved per-device)",
+					(int)Math::round(DisplayScale::get_ui_scale() * 100.0f)
+				);
 			}
 			data->ui.needs_redraw = true;
 			return;
 		}
 	}
-
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		data->ui.mouse_pos = p_event.mouse_motion.position;
 		bool changed = false;
-
 		DisplayServerEnums::CursorShape desired_cursor = DisplayServerEnums::CURSOR_ARROW;
 		if (data->modal_mode != MODAL_NONE) {
 			changed |= ui_buttons_update_hover(data->modal_buttons, data->ui.mouse_pos);
-			changed |= ui_tf_handle_mouse_motion(data->modal_primary_field, p_event, data->ui.font, 14);
-			changed |= ui_tf_handle_mouse_motion(data->modal_secondary_field, p_event, data->ui.font, 14);
+			changed |= ui_tf_handle_mouse_motion(
+				data->modal_primary_field,
+				p_event,
+				data->ui.font,
+				14
+			);
+			changed |= ui_tf_handle_mouse_motion(
+				data->modal_secondary_field,
+				p_event,
+				data->ui.font,
+				14
+			);
 			if (data->modal_primary_field.hovered ||
 				(data->modal_mode == MODAL_NEW_PROJECT && data->modal_secondary_field.hovered)) {
 				desired_cursor = DisplayServerEnums::CURSOR_IBEAM;
@@ -498,14 +528,12 @@ void handle_input_event(const InputEvent& p_raw_event)
 			changed |= ui_tf_handle_mouse_motion(data->search_field, p_event, data->ui.font, 14);
 			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
 			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
-
 			bool clear_h = !data->search_field.text.is_empty() &&
-						   data->clear_search_rect.has_point(data->ui.mouse_pos);
+				data->clear_search_rect.has_point(data->ui.mouse_pos);
 			if (data->clear_search_hovered != clear_h) {
 				data->clear_search_hovered = clear_h;
 				changed = true;
 			}
-
 			int new_hover_proj = -1;
 			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
@@ -527,10 +555,8 @@ void handle_input_event(const InputEvent& p_raw_event)
 				}
 				changed = true;
 			}
-
-			if (data->clear_search_hovered ||
-				ui_buttons_any_enabled_hovered(data->buttons) ||
-				ui_buttons_any_enabled_hovered(data->sidebar_buttons) ||
+			if (data->clear_search_hovered || ui_buttons_any_enabled_hovered(data->buttons) ||
+				ui_buttons_any_enabled_hovered(data->sidebar_buttons)                       ||
 				data->hovered_project_idx >= 0) {
 				desired_cursor = DisplayServerEnums::CURSOR_POINTING_HAND;
 			}
@@ -538,22 +564,18 @@ void handle_input_event(const InputEvent& p_raw_event)
 				desired_cursor = DisplayServerEnums::CURSOR_IBEAM;
 			}
 		}
-
 		if (DisplayServer::is_initialized()) {
 			DisplayServer::cursor_set_shape(desired_cursor);
 		}
-
 		if (changed) {
 			data->ui.needs_redraw = true;
 		}
 		return;
 	}
-
 	if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		const MouseButton btn = p_event.mouse_button.button_index;
 		const bool is_pressed = p_event.is_pressed();
 		data->ui.mouse_pos = p_event.mouse_button.position;
-
 		if (is_pressed && data->modal_mode == MODAL_NONE &&
 			data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
 			if (ui_scroll_handle_wheel(data->list_scroll, btn, 40.0f)) {
@@ -561,21 +583,20 @@ void handle_input_event(const InputEvent& p_raw_event)
 				return;
 			}
 		}
-
 		if (btn != MouseButton::LEFT) {
 			return;
 		}
-
 		if (data->modal_mode != MODAL_NONE) {
 			if (is_pressed) {
 				bool hit_button = ui_buttons_press(data->modal_buttons, data->ui.mouse_pos);
 				if (!hit_button) {
-					if (ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14)) {
+					if (ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font,
+						14)) {
 						data->active_field = FIELD_MODAL_PRIMARY;
 					}
 					else if (data->modal_mode == MODAL_NEW_PROJECT &&
-							   ui_tf_handle_mouse_button(data->modal_secondary_field, 
-								   p_event, data->ui.font, 14)) {
+						ui_tf_handle_mouse_button(data->modal_secondary_field, p_event,
+							data->ui.font, 14)) {
 						data->active_field = FIELD_MODAL_SECONDARY;
 					}
 					else if (!data->modal_panel_rect.has_point(data->ui.mouse_pos)) {
@@ -588,7 +609,7 @@ void handle_input_event(const InputEvent& p_raw_event)
 			else {
 				ui_tf_handle_mouse_button(data->modal_primary_field, p_event, data->ui.font, 14);
 				ui_tf_handle_mouse_button(data->modal_secondary_field, p_event, data->ui.font, 14);
-				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
+				void(*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_invoke) {
 					to_invoke();
@@ -596,23 +617,31 @@ void handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		// Normal (non-modal) left click press / release
 		if (is_pressed) {
 			if (OS::is_stdout_verbose()) {
 				Rect2 b0 = data->buttons.is_empty() ? Rect2() : data->buttons[0].rect;
-				print_verbose(vformat(
-					"[ProjectManager] LMB down pos=(%.1f, %.1f) win=(%d, %d) btn0=(%.1f, %.1f, %.1f, %.1f) search=(%.1f, %.1f, %.1f, %.1f)",
-					data->ui.mouse_pos.x, data->ui.mouse_pos.y,
-					data->ui.window_size.x, data->ui.window_size.y,
-					b0.position.x, b0.position.y, b0.size.x, b0.size.y,
-					data->search_field.rect.position.x, data->search_field.rect.position.y,
-					data->search_field.rect.size.x, data->search_field.rect.size.y));
+				print_verbose(
+					vformat(
+						"[ProjectManager] LMB down pos=(%.1f, %.1f) win=(%d, %d) btn0=(%.1f, %.1f, %.1f, %.1f) search=(%.1f, %.1f, %.1f, %.1f)",
+						data->ui.mouse_pos.x,
+						data->ui.mouse_pos.y,
+						data->ui.window_size.x,
+						data->ui.window_size.y,
+						b0.position.x,
+						b0.position.y,
+						b0.size.x,
+						b0.size.y,
+						data->search_field.rect.position.x,
+						data->search_field.rect.position.y,
+						data->search_field.rect.size.x,
+						data->search_field.rect.size.y
+					)
+				);
 			}
 			bool hit_btn_group = ui_buttons_press(data->buttons, data->ui.mouse_pos);
 			bool hit_side_group = ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
 			bool hit_ui = hit_btn_group || hit_side_group;
-
 			if (!data->search_field.text.is_empty() &&
 				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
 				data->search_field.text = String();
@@ -621,20 +650,17 @@ void handle_input_event(const InputEvent& p_raw_event)
 				data->ui.needs_redraw = true;
 				return;
 			}
-
 			if (ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14)) {
 				data->active_field = FIELD_SEARCH;
 				data->ui.needs_redraw = true;
 				return;
 			}
-
 			if (!hit_ui) {
 				data->active_field = FIELD_NONE;
 				if (ui_buttons_hit_disabled(data->sidebar_buttons, data->ui.mouse_pos)) {
 					data->status_text = "No project selected -- use '+ New Project', 'Import', or 'Scan' first.";
 				}
 			}
-
 			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
@@ -644,14 +670,16 @@ void handle_input_event(const InputEvent& p_raw_event)
 						const ProjectEntry& sel = data->projects[pidx];
 						bool gen_helper = false;
 						if (!sel.missing) {
-							gen_helper = ProjectBuild::ensure_project_build_script(sel.path, sel.name);
+							gen_helper = ProjectBuild::ensure_project_build_script(
+								sel.path,
+								sel.name
+							);
 						}
-						data->status_text = sel.missing
-												? vformat("Selected missing project: %s", sel.path)
-												: (gen_helper
-													  ? vformat("Selected '%s' (%s) -- generated %s",
-															sel.name, sel.path, GameModule::primary_build_script_name())
-													  : vformat("Selected '%s' (%s)", sel.name, sel.path));
+						data->status_text = sel.missing ? vformat("Selected missing project: %s",
+							sel.path) : (gen_helper ? vformat("Selected '%s' (%s) -- generated %s",
+							sel.name, sel.path,
+							GameModule::primary_build_script_name()) : vformat("Selected '%s' (%s)",
+							sel.name, sel.path));
 						data->ui.needs_redraw = true;
 						if (p_event.mouse_button.double_click && !sel.missing) {
 							_edit_selected_project();
@@ -660,14 +688,13 @@ void handle_input_event(const InputEvent& p_raw_event)
 					}
 				}
 			}
-
 			data->ui.needs_redraw = true;
 		}
 		else {
 			ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14);
-			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
-			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
-			void (*to_invoke)() = c1 ? c1 : c0;
+			void(*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
+			void(*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
+			void(*to_invoke)() = c1 ? c1 : c0;
 			data->ui.needs_redraw = true;
 			if (to_invoke) {
 				to_invoke();
@@ -675,7 +702,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 		}
 		return;
 	}
-
 	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
 		const Key code = p_event.key.keycode;
 		String scale_msg;
@@ -685,7 +711,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		if (code == Key::ESCAPE) {
 			if (data->modal_mode != MODAL_NONE) {
 				_cancel_modal();
@@ -702,7 +727,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		if (code == Key::TAB && data->modal_mode == MODAL_NEW_PROJECT) {
 			if (data->active_field == FIELD_MODAL_PRIMARY) {
 				data->active_field = FIELD_MODAL_SECONDARY;
@@ -715,7 +739,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		if (code == Key::ENTER || code == Key::KP_ENTER) {
 			if (data->modal_mode != MODAL_NONE) {
 				_confirm_modal();
@@ -729,7 +752,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		UITextField* target_field = nullptr;
 		if (data->active_field == FIELD_SEARCH) {
 			target_field = &data->search_field;
@@ -740,7 +762,6 @@ void handle_input_event(const InputEvent& p_raw_event)
 		else if (data->active_field == FIELD_MODAL_SECONDARY) {
 			target_field = &data->modal_secondary_field;
 		}
-
 		if (target_field) {
 			if (ui_tf_handle_key(*target_field, p_event)) {
 				if (data->active_field == FIELD_SEARCH) {
@@ -752,8 +773,8 @@ void handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
-		if (data->modal_mode == MODAL_NONE && !data->filtered_indices.is_empty() &&
+		if (data->modal_mode == MODAL_NONE     &&
+			!data->filtered_indices.is_empty() &&
 			(code == Key::UP || code == Key::DOWN)) {
 			int cur_pos = -1;
 			for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
@@ -790,11 +811,9 @@ void poll()
 	if (!data) {
 		return;
 	}
-
 	if (Input::is_initialized()) {
 		Input::flush_buffered_events();
 	}
-
 	if (!data->pending_open_path.is_empty()) {
 		Size2i win_size = data->ui.window_size;
 		String open_path = data->pending_open_path;
@@ -804,14 +823,16 @@ void poll()
 		EditorUI::initialize(RID(), win_size, open_path, open_name, open_play);
 		return;
 	}
-
 	ui_ctx_sync_window_size(data->ui);
-
 	if (data->build_pid != 0) {
 		Vector<String> build_lines;
 		bool still_running = OS::is_process_running(data->build_pid);
 		ProjectBuild::drain_build_log_lines(
-			data->build_log_path, data->build_log_offset, !still_running, build_lines);
+			data->build_log_path,
+			data->build_log_offset,
+			!still_running,
+			build_lines
+		);
 		if (!build_lines.is_empty()) {
 			data->status_text = "[" + data->build_project_name + "] " + build_lines[build_lines.size() - 1];
 			data->ui.needs_redraw = true;
@@ -828,16 +849,24 @@ void poll()
 			}
 			if (exit_code == 0) {
 				data->status_text = vformat(
-					"Built '%s' (%s) in %.1fs.", data->build_project_name, GameModule::primary_game_module_relpath(), secs);
-			} else {
+					"Built '%s' (%s) in %.1fs.",
+					data->build_project_name,
+					GameModule::primary_game_module_relpath(),
+					secs
+				);
+			}
+			else {
 				String tail = build_lines.is_empty() ? String() : (" -- " + build_lines[build_lines.size() - 1]);
-				data->status_text = vformat("Build failed for '%s' (exit code %d)%s",
-					data->build_project_name, exit_code, tail);
+				data->status_text = vformat(
+					"Build failed for '%s' (exit code %d)%s",
+					data->build_project_name,
+					exit_code,
+					tail
+				);
 			}
 			data->ui.needs_redraw = true;
 		}
 	}
-
 	if (data->ui.needs_redraw) {
 		data->ui.needs_redraw = false;
 		process_and_draw();
@@ -849,12 +878,10 @@ void process_and_draw()
 	if (!data) {
 		return;
 	}
-
 	RID ci = ui_ctx_begin_draw(data->ui);
 	if (!ci.is_valid()) {
 		return;
 	}
-
 	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
 	const float W = logical_sz.x;
 	const float H = logical_sz.y;
@@ -862,7 +889,6 @@ void process_and_draw()
 	const float dock_sc = DisplayScale::get_dock_scale();
 	const float pad = 24.0f;
 	const Ref<Font>& font = data->ui.font;
-
 	// Palette
 	const Color col_bg(0.09f, 0.10f, 0.12f, 1.0f);
 	const Color col_header(0.13f, 0.15f, 0.18f, 1.0f);
@@ -877,26 +903,21 @@ void process_and_draw()
 	const Color col_subtext(0.58f, 0.64f, 0.72f, 1.0f);
 	const Color col_warn(0.95f, 0.45f, 0.40f, 1.0f);
 	const Color col_border(0.18f, 0.21f, 0.26f, 1.0f);
-
 	// 1. Full-window background
 	Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), col_bg);
-
 	const float content_w = MAX(0.0f, W - pad * 2.0f);
 	if (content_w <= 0.0f || H <= 0.0f) {
 		return;
 	}
-
 	// 2. Top Header Bar
 	float y = 20.0f;
 	const float header_h = Math::round(48.0f * btn_sc);
 	Rect2 header_rect(pad, y, content_w, header_h);
 	UIDraw::draw_header_banner(ci, header_rect, col_header, col_accent, 4.0f);
-
 	if (data->buttons.size() >= 4) {
 		data->buttons[3].label = DisplayScale::format_toolbar_label();
 		data->buttons[3].active_tab = DisplayScale::is_modal_open();
 	}
-
 	// 3. Toolbar Buttons aligned to the right of the header bar
 	const uint32_t btn_count = data->buttons.size();
 	float btn_w = Math::round(118.0f * btn_sc);
@@ -911,73 +932,97 @@ void process_and_draw()
 	}
 	float btn_x = (W - pad - 10.0f) - (btn_count * (btn_w + btn_gap)) + btn_gap;
 	const float btn_y = y + (header_h - btn_h) * 0.5f;
-
 	if (font.is_valid()) {
 		const float title_max_w = MAX(0.0f, btn_x - (pad + 28.0f));
 		if (title_max_w > 12.0f) {
 			const float title_base_y = UIDraw::centered_baseline_y(font, header_rect, 16);
-			font->draw_string(ci, Point2(pad + 18.0f, title_base_y), "VOLTAIRE // PROJECT MANAGER",
-				HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 16, col_text);
+			font->draw_string(ci, Point2(pad + 18.0f, title_base_y), "VOLTAIRE // PROJECT MANAGER", HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 16, col_text);
 		}
 	}
-
 	for (uint32_t i = 0; i < btn_count; i++) {
 		UIButton& btn = data->buttons[i];
 		btn.rect = Rect2(btn_x, btn_y, btn_w, btn_h);
 		UIDraw::draw_button(ci, font, btn, 14);
 		btn_x += btn_w + btn_gap;
 	}
-
 	y += header_h + 12.0f;
-
 	// 4. Horizontal Separator
 	Renderer::canvas_item_add_rect(
-		ci, Rect2(pad, y, content_w, 2.0f), Color(0.22f, 0.25f, 0.30f, 1.0f));
+		ci,
+		Rect2(pad, y, content_w, 2.0f),
+		Color(0.22f, 0.25f, 0.30f, 1.0f)
+	);
 	y += 14.0f;
-
 	// 5. Search Bar Box via composed UITextField
 	const float search_h = Math::round(38.0f * btn_sc);
 	data->search_field.rect = Rect2(pad, y, content_w, search_h);
 	const bool has_clear = !data->search_field.text.is_empty() && content_w > 64.0f;
 	const float clear_reserve = has_clear ? 36.0f : 0.0f;
-	ui_tf_draw(data->search_field, ci, font, data->active_field == FIELD_SEARCH, 14, col_search_bg,
-		col_accent, col_border, clear_reserve);
-
+	ui_tf_draw(
+		data->search_field,
+		ci,
+		font,
+		data->active_field == FIELD_SEARCH,
+		14,
+		col_search_bg,
+		col_accent,
+		col_border,
+		clear_reserve
+	);
 	data->clear_search_rect = Rect2();
 	if (has_clear) {
 		const float clr_sz = 24.0f;
-		data->clear_search_rect =
-			Rect2(pad + content_w - clr_sz - 8.0f, y + (search_h - clr_sz) * 0.5f, clr_sz, clr_sz);
-		Renderer::canvas_item_add_rect(ci, data->clear_search_rect,
-			data->clear_search_hovered ? Color(0.30f, 0.36f, 0.45f, 1.0f)
-									   : Color(0.16f, 0.19f, 0.24f, 1.0f));
+		data->clear_search_rect = Rect2(
+			pad + content_w - clr_sz - 8.0f,
+			y + (search_h - clr_sz) * 0.5f,
+			clr_sz,
+			clr_sz
+		);
+		Renderer::canvas_item_add_rect(
+			ci,
+			data->clear_search_rect,
+			data->clear_search_hovered ? Color(0.30f, 0.36f, 0.45f, 1.0f) : Color(
+				0.16f,
+				0.19f,
+				0.24f,
+				1.0f
+			)
+		);
 		if (font.is_valid()) {
-			font->draw_string(ci,
-				Point2(data->clear_search_rect.position.x,
-					UIDraw::centered_baseline_y(font, data->clear_search_rect, 13)),
-				"X", HORIZONTAL_ALIGNMENT_CENTER, clr_sz, 13, col_text);
+			font->draw_string(
+				ci,
+				Point2(
+					data->clear_search_rect.position.x,
+					UIDraw::centered_baseline_y(font, data->clear_search_rect, 13)
+				),
+				"X",
+				HORIZONTAL_ALIGNMENT_CENTER,
+				clr_sz,
+				13,
+				col_text
+			);
 		}
 	}
 	y += search_h + 14.0f;
-
 	// 6. Bottom Status Bar reservation & Main Workspace Split via composed UISplitLayout
 	const float status_h = 30.0f;
 	const float workspace_h = MAX(0.0f, H - y - pad - status_h - 10.0f);
-
 	for (uint32_t i = 0; i < data->projects.size(); i++) {
 		data->projects[i].card_rect = Rect2();
 	}
-
 	if (workspace_h > 0.0f) {
-		ui_split_compute_sidebar(data->layout,
-			Rect2(pad, y, content_w, workspace_h), 420.0f, Math::round(180.0f * btn_sc),
-			CLAMP(0.28f * btn_sc, 0.22f, 0.42f), 14.0f);
+		ui_split_compute_sidebar(
+			data->layout,
+			Rect2(pad, y, content_w, workspace_h),
+			420.0f,
+			Math::round(180.0f * btn_sc),
+			CLAMP(0.28f * btn_sc, 0.22f, 0.42f),
+			14.0f
+		);
 		const Rect2 list_rect = data->layout.primary_rect;
 		const Rect2 sidebar_rect = data->layout.sidebar_rect;
-
 		data->list_scroll.bounds = list_rect;
 		Renderer::canvas_item_add_rect(ci, list_rect, col_workspace);
-
 		// Project cards inside list_scroll.bounds
 		const float list_pad = 12.0f;
 		const float card_h = Math::round(66.0f * dock_sc);
@@ -985,25 +1030,25 @@ void process_and_draw()
 		const float inner_h = MAX(0.0f, workspace_h - list_pad * 2.0f);
 		const float card_w = MAX(0.0f, list_rect.size.x - list_pad * 2.0f - 8.0f);
 		const uint32_t vis_count = data->filtered_indices.size();
-		const float total_list_h =
-			vis_count > 0 ? vis_count * card_h + (vis_count - 1) * card_gap : 0.0f;
-
+		const float total_list_h = vis_count > 0 ? vis_count * card_h + (vis_count - 1) * card_gap : 0.0f;
 		ui_scroll_update_metrics(data->list_scroll, total_list_h, inner_h);
-
 		if (vis_count == 0) {
 			if (font.is_valid() && card_w > 24.0f && inner_h > 30.0f) {
-				String empty_msg =
-					data->projects.is_empty()
-						? "No projects yet. Use '+ New Project', 'Import', or 'Scan'."
-						: "No projects match the current filter.";
-				font->draw_string(ci, Point2(pad + list_pad, y + workspace_h * 0.5f), empty_msg,
-					HORIZONTAL_ALIGNMENT_CENTER, card_w, 15, col_subtext);
+				String empty_msg = data->projects.is_empty() ? "No projects yet. Use '+ New Project', 'Import', or 'Scan'." : "No projects match the current filter.";
+				font->draw_string(
+					ci,
+					Point2(pad + list_pad, y + workspace_h * 0.5f),
+					empty_msg,
+					HORIZONTAL_ALIGNMENT_CENTER,
+					card_w,
+					15,
+					col_subtext
+				);
 			}
 		}
 		else if (card_w > 16.0f && inner_h > 16.0f) {
 			const float top_clip = y + list_pad;
 			const float bot_clip = y + workspace_h - list_pad;
-
 			for (uint32_t i = 0; i < vis_count; i++) {
 				int pidx = data->filtered_indices[i];
 				ProjectEntry& proj = data->projects[pidx];
@@ -1017,19 +1062,13 @@ void process_and_draw()
 				if (draw_h <= 4.0f) {
 					continue;
 				}
-
 				Rect2 crect(pad + list_pad, draw_y, card_w, draw_h);
 				proj.card_rect = crect;
-
 				const bool is_sel = (pidx == data->selected_project_idx);
 				Color cbg = is_sel ? col_card_selected : (proj.hovered ? col_card_hover : col_card);
-				Color strip_col =
-					proj.missing ? col_warn
-								 : (is_sel ? col_accent
-										   : (proj.favorite ? Color(0.95f, 0.78f, 0.20f, 1.0f)
-															: Color(0.26f, 0.31f, 0.38f, 1.0f)));
+				Color strip_col = proj.missing ? col_warn : (is_sel ? col_accent : (proj.favorite ? Color(0.95f,
+					0.78f, 0.20f, 1.0f) : Color(0.26f, 0.31f, 0.38f, 1.0f)));
 				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
-
 				if (font.is_valid() && draw_h >= 40.0f && card_w > 32.0f) {
 					String title = proj.favorite ? (String::utf8("[★] ") + proj.name) : proj.name;
 					if (proj.missing) {
@@ -1037,31 +1076,54 @@ void process_and_draw()
 					}
 					const int ct_fs = CLAMP((int)Math::round(15.0f * dock_sc), 11, 28);
 					const int cp_fs = CLAMP((int)Math::round(12.0f * dock_sc), 9, 22);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.41f), title,
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, ct_fs,
-						proj.missing ? col_warn : col_text);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.77f), proj.path,
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, cp_fs, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(crect.position.x + 16.0f, cy + card_h * 0.41f),
+						title,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						card_w - 28.0f,
+						ct_fs,
+						proj.missing ? col_warn : col_text
+					);
+					font->draw_string(
+						ci,
+						Point2(crect.position.x + 16.0f, cy + card_h * 0.77f),
+						proj.path,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						card_w - 28.0f,
+						cp_fs,
+						col_subtext
+					);
 				}
 			}
-
-			ui_scroll_draw(data->list_scroll, 
-				ci, pad + list_rect.size.x - 8.0f, top_clip, inner_h, total_list_h, col_accent);
+			ui_scroll_draw(
+				data->list_scroll,
+				ci,
+				pad + list_rect.size.x - 8.0f,
+				top_clip,
+				inner_h,
+				total_list_h,
+				col_accent
+			);
 		}
-
 		// Right Action Sidebar
 		if (data->layout.show_sidebar) {
 			const float sx = sidebar_rect.position.x;
 			const float sidebar_w = sidebar_rect.size.x;
 			Renderer::canvas_item_add_rect(ci, sidebar_rect, col_sidebar);
-
 			float sy = y + 12.0f;
 			if (font.is_valid() && sidebar_w > 24.0f) {
-				font->draw_string(ci, Point2(sx + 12.0f, sy + 14.0f), "ACTIONS",
-					HORIZONTAL_ALIGNMENT_LEFT, sidebar_w - 24.0f, 12, col_subtext);
+				font->draw_string(
+					ci,
+					Point2(sx + 12.0f, sy + 14.0f),
+					"ACTIONS",
+					HORIZONTAL_ALIGNMENT_LEFT,
+					sidebar_w - 24.0f,
+					12,
+					col_subtext
+				);
 				sy += 24.0f;
 			}
-
 			const float sbtn_h = Math::round(34.0f * btn_sc);
 			const float sbtn_gap = 8.0f;
 			const float sbtn_w = MAX(0.0f, sidebar_w - 24.0f);
@@ -1087,40 +1149,57 @@ void process_and_draw()
 			ui_buttons_clear_rects(data->sidebar_buttons);
 		}
 	}
-
 	// 8. Bottom Status Bar
 	const float status_y = H - pad - status_h;
 	if (status_y > y) {
 		Rect2 status_rect(pad, status_y, content_w, status_h);
 		UIDraw::draw_header_banner(ci, status_rect, col_header, col_accent, 3.0f);
 		if (font.is_valid() && content_w > 24.0f) {
-			String count_badge =
-				vformat("%d / %d projects", data->filtered_indices.size(), data->projects.size());
+			String count_badge = vformat(
+				"%d / %d projects",
+				data->filtered_indices.size(),
+				data->projects.size()
+			);
 			float badge_w = MIN(160.0f, content_w * 0.3f);
 			float msg_w = MAX(0.0f, content_w - badge_w - 32.0f);
 			float sbase_y = UIDraw::centered_baseline_y(font, status_rect, 13);
 			if (msg_w > 16.0f) {
-				font->draw_string(ci, Point2(pad + 14.0f, sbase_y), data->status_text,
-					HORIZONTAL_ALIGNMENT_LEFT, msg_w, 13, col_text);
+				font->draw_string(
+					ci,
+					Point2(pad + 14.0f, sbase_y),
+					data->status_text,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					msg_w,
+					13,
+					col_text
+				);
 			}
-			font->draw_string(ci, Point2(pad + content_w - badge_w - 12.0f, sbase_y), count_badge,
-				HORIZONTAL_ALIGNMENT_RIGHT, badge_w, 13, col_subtext);
+			font->draw_string(
+				ci,
+				Point2(pad + content_w - badge_w - 12.0f, sbase_y),
+				count_badge,
+				HORIZONTAL_ALIGNMENT_RIGHT,
+				badge_w,
+				13,
+				col_subtext
+			);
 		}
 	}
-
 	// 9. Inline Modal Dialog Overlay (New Project / Import / Scan)
 	if (data->modal_mode != MODAL_NONE) {
 		Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), Color(0.03f, 0.04f, 0.06f, 0.72f));
-
 		const float mw = MIN(540.0f, MAX(240.0f, content_w - 24.0f));
 		const float mh = (data->modal_mode == MODAL_NEW_PROJECT) ? 268.0f : 204.0f;
 		const float mx = (W - mw) * 0.5f;
 		const float my = MAX(20.0f, (H - mh) * 0.5f);
 		data->modal_panel_rect = Rect2(mx, my, mw, mh);
-
 		UIDraw::draw_bordered_rect(
-			ci, data->modal_panel_rect, Color(0.13f, 0.15f, 0.19f, 1.0f), col_accent, 2.0f);
-
+			ci,
+			data->modal_panel_rect,
+			Color(0.13f, 0.15f, 0.19f, 1.0f),
+			col_accent,
+			2.0f
+		);
 		String modal_title;
 		String label_1;
 		String label_2;
@@ -1137,67 +1216,118 @@ void process_and_draw()
 			modal_title = "SCAN DIRECTORY FOR PROJECTS";
 			label_1 = "Directory to Scan Recursively:";
 		}
-
 		float cy = my + 16.0f;
 		const float inner_w = MAX(0.0f, mw - 36.0f);
 		if (font.is_valid() && inner_w > 20.0f) {
-			font->draw_string(ci, Point2(mx + 18.0f, cy + 16.0f), modal_title,
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, col_text);
+			font->draw_string(
+				ci,
+				Point2(mx + 18.0f, cy + 16.0f),
+				modal_title,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				inner_w,
+				15,
+				col_text
+			);
 		}
 		cy += 28.0f;
 		const Color modal_field_border(0.24f, 0.28f, 0.34f, 1.0f);
 		Renderer::canvas_item_add_rect(
-			ci, Rect2(mx + 18.0f, cy, inner_w, 1.0f), modal_field_border);
+			ci,
+			Rect2(mx + 18.0f, cy, inner_w, 1.0f),
+			modal_field_border
+		);
 		cy += 14.0f;
-
 		// Primary Field
 		if (font.is_valid() && inner_w > 20.0f) {
-			font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_1,
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
+			font->draw_string(
+				ci,
+				Point2(mx + 18.0f, cy + 12.0f),
+				label_1,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				inner_w,
+				13,
+				col_subtext
+			);
 		}
 		cy += 18.0f;
 		data->modal_primary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-		ui_tf_draw(data->modal_primary_field, ci, font, data->active_field == FIELD_MODAL_PRIMARY, 14,
-			col_search_bg, col_accent, modal_field_border);
+		ui_tf_draw(
+			data->modal_primary_field,
+			ci,
+			font,
+			data->active_field == FIELD_MODAL_PRIMARY,
+			14,
+			col_search_bg,
+			col_accent,
+			modal_field_border
+		);
 		cy += 44.0f;
-
 		// Secondary Field (New Project parent directory)
 		if (data->modal_mode == MODAL_NEW_PROJECT) {
 			if (font.is_valid() && inner_w > 20.0f) {
-				font->draw_string(ci, Point2(mx + 18.0f, cy + 12.0f), label_2,
-					HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
+				font->draw_string(
+					ci,
+					Point2(mx + 18.0f, cy + 12.0f),
+					label_2,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					inner_w,
+					13,
+					col_subtext
+				);
 			}
 			cy += 18.0f;
 			data->modal_secondary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-			ui_tf_draw(data->modal_secondary_field, ci, font, data->active_field == FIELD_MODAL_SECONDARY,
-				14, col_search_bg, col_accent, modal_field_border);
+			ui_tf_draw(
+				data->modal_secondary_field,
+				ci,
+				font,
+				data->active_field == FIELD_MODAL_SECONDARY,
+				14,
+				col_search_bg,
+				col_accent,
+				modal_field_border
+			);
 			cy += 42.0f;
 		}
 		else {
 			data->modal_secondary_field.rect = Rect2();
 		}
-
 		// Modal error or target preview hint
 		const float mbtn_w = 108.0f;
 		const float mbtn_h = 34.0f;
 		const float mbtn_gap = 8.0f;
 		const float total_mbtns_w = data->modal_buttons.size() * (mbtn_w + mbtn_gap) - mbtn_gap;
-
 		if (font.is_valid() && inner_w > 20.0f) {
 			float hint_max_w = MAX(20.0f, inner_w - total_mbtns_w - 14.0f);
 			if (!data->modal_error_text.is_empty()) {
-				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), data->modal_error_text,
-					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_warn);
+				font->draw_string(
+					ci,
+					Point2(mx + 18.0f, my + mh - 24.0f),
+					data->modal_error_text,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					hint_max_w,
+					12,
+					col_warn
+				);
 			}
 			else if (data->modal_mode == MODAL_NEW_PROJECT) {
 				String folder_slug = data->modal_primary_field.text.strip_edges();
-				String preview =
-					data->modal_secondary_field.text.strip_edges().path_join(folder_slug);
-				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), preview,
-					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_subtext);
+				String preview = data
+					->modal_secondary_field
+					.text
+					.strip_edges()
+					.path_join(folder_slug);
+				font->draw_string(
+					ci,
+					Point2(mx + 18.0f, my + mh - 24.0f),
+					preview,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					hint_max_w,
+					12,
+					col_subtext
+				);
 			}
 		}
-
 		// Modal Action Buttons (bottom-right)
 		float mbtn_x = mx + mw - 18.0f - total_mbtns_w;
 		float mbtn_y = my + mh - 16.0f - mbtn_h;
@@ -1207,7 +1337,6 @@ void process_and_draw()
 			mbtn_x += mbtn_w + mbtn_gap;
 		}
 	}
-
 	DisplayScale::draw_modal(ci, font, Size2(W, H));
 }
 
@@ -1235,8 +1364,13 @@ void _new_project()
 	data->modal_buttons.clear();
 	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
 	ui_buttons_add(data->modal_buttons, "Create", &ProjectManager::_confirm_modal);
-	ui_buttons_add(data->modal_buttons, 
-		"Create & Edit", &ProjectManager::_confirm_modal_and_edit, nullptr, true);
+	ui_buttons_add(
+		data->modal_buttons,
+		"Create & Edit",
+		&ProjectManager::_confirm_modal_and_edit,
+		nullptr,
+		true
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -1268,7 +1402,13 @@ void _scan_projects()
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
 	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
-	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
+	ui_buttons_add(
+		data->modal_buttons,
+		"Scan Folder",
+		&ProjectManager::_confirm_modal,
+		nullptr,
+		true
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -1287,8 +1427,7 @@ void _open_donate_page()
 {
 	Error err = OS::shell_open("https://ko-fi.com/bendyland");
 	if (data) {
-		data->status_text = (err == OK) ? "Opened support page in browser."
-										: "Support URL: https://ko-fi.com/bendyland";
+		data->status_text = (err == OK) ? "Opened support page in browser." : "Support URL: https://ko-fi.com/bendyland";
 		data->ui.needs_redraw = true;
 	}
 }
@@ -1311,7 +1450,10 @@ void _run_selected_project()
 		return;
 	}
 	if (data->build_pid != 0) {
-		data->status_text = vformat("Build in progress -- wait for %s to finish before running.", GameModule::primary_build_script_name());
+		data->status_text = vformat(
+			"Build in progress -- wait for %s to finish before running.",
+			GameModule::primary_build_script_name()
+		);
 		data->ui.needs_redraw = true;
 		return;
 	}
@@ -1331,8 +1473,8 @@ void _build_selected_project()
 	String err_msg;
 	ProcessID pid = 0;
 	String log_path;
-	if (!ProjectBuild::start_project_build_process(
-			proj.path, proj.name, &pid, &log_path, &err_msg)) {
+	if (!ProjectBuild::start_project_build_process(proj.path, proj.name, &pid, &log_path,
+		&err_msg)) {
 		data->status_text = "Build error: " + err_msg;
 		data->ui.needs_redraw = true;
 		return;
@@ -1342,7 +1484,11 @@ void _build_selected_project()
 	data->build_log_path = log_path;
 	data->build_log_offset = 0;
 	data->build_start_msec = OS::get_ticks_msec();
-	data->status_text = vformat("Building '%s' via %s ...", data->build_project_name, GameModule::primary_build_script_name());
+	data->status_text = vformat(
+		"Building '%s' via %s ...",
+		data->build_project_name,
+		GameModule::primary_build_script_name()
+	);
 	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
 		if (data->sidebar_buttons[i].on_click == &ProjectManager::_build_selected_project) {
 			data->sidebar_buttons[i].label = "Building...";
@@ -1360,8 +1506,10 @@ void _open_selected_folder()
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
 	ProjectBuild::ensure_project_build_script(proj.path, proj.name);
 	Error err = OS::shell_show_in_file_manager(proj.path, true);
-	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path)
-									: vformat("Could not open folder: %s", proj.path);
+	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path) : vformat(
+		"Could not open folder: %s",
+		proj.path
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -1381,8 +1529,10 @@ void _toggle_favorite_selected()
 			break;
 		}
 	}
-	data->status_text = proj.favorite ? vformat("Pinned '%s' to favorites.", proj.name)
-									  : vformat("Unpinned '%s' from favorites.", proj.name);
+	data->status_text = proj.favorite ? vformat("Pinned '%s' to favorites.", proj.name) : vformat(
+		"Unpinned '%s' from favorites.",
+		proj.name
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -1438,7 +1588,6 @@ void _confirm_modal()
 	if (!data) {
 		return;
 	}
-
 	auto register_project_dir = [&](const String& p_dir) -> int {
 		String clean = p_dir.simplify_path();
 		for (uint32_t i = 0; i < data->projects.size(); i++) {
@@ -1469,7 +1618,6 @@ void _confirm_modal()
 		data->projects.push_back(entry);
 		return (int)data->projects.size() - 1;
 	};
-
 	if (data->modal_mode == MODAL_NEW_PROJECT) {
 		String proj_name = data->modal_primary_field.text.strip_edges();
 		String parent_dir = data->modal_secondary_field.text.strip_edges().simplify_path();
@@ -1502,7 +1650,6 @@ void _confirm_modal()
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		VoltaireProjectFile new_proj;
 		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://main.vscn");
 		new_proj.header.flags |= PROJECT_FLAG_USE_3D;
@@ -1510,18 +1657,15 @@ void _confirm_modal()
 		fa->close();
 		ProjectBuild::ensure_project_build_script(target_dir, proj_name);
 		ProjectBuild::ensure_project_starter_game_source(target_dir, proj_name);
-
 		int idx = register_project_dir(target_dir);
 		save_projects();
 		rebuild_filtered_list();
 		data->selected_project_idx = idx;
 		rebuild_filtered_list();
-
 		data->status_text = vformat("Created project '%s' at %s", proj_name, target_dir);
 		_cancel_modal();
 		return;
 	}
-
 	if (data->modal_mode == MODAL_IMPORT_PROJECT) {
 		VoltaireProjectFile tmp;
 		String raw_path = data->modal_primary_field.text.strip_edges().simplify_path();
@@ -1540,7 +1684,6 @@ void _confirm_modal()
 		_cancel_modal();
 		return;
 	}
-
 	if (data->modal_mode == MODAL_SCAN_PROJECTS) {
 		String scan_dir = data->modal_primary_field.text.strip_edges().simplify_path();
 		if (scan_dir.is_empty() || !DirAccess::dir_exists_absolute(scan_dir)) {
@@ -1565,8 +1708,12 @@ void _confirm_modal()
 			data->selected_project_idx = last_idx;
 			rebuild_filtered_list();
 		}
-		data->status_text =
-			vformat("Scanned %s: %d project(s) found (%d new).", scan_dir, found.size(), added);
+		data->status_text = vformat(
+			"Scanned %s: %d project(s) found (%d new).",
+			scan_dir,
+			found.size(),
+			added
+		);
 		_cancel_modal();
 		return;
 	}
@@ -1576,276 +1723,279 @@ bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out)
 {
 	return ProjectBuild::read_voltaire_project(p_dir, r_out);
 }
+
 } // namespace ProjectManager
 
 // ---------------------------------------------------------------------------
 // EditorUI: State & Declarations
 // ---------------------------------------------------------------------------
-
 namespace EditorUI
 {
-	inline bool _initialized = false;
+inline bool _initialized = false;
+inline constexpr int DEFAULT_WINDOW_WIDTH = 1280;
+inline constexpr int DEFAULT_WINDOW_HEIGHT = 720;
 
-	inline constexpr int DEFAULT_WINDOW_WIDTH = 1280;
-	inline constexpr int DEFAULT_WINDOW_HEIGHT = 720;
+enum ViewMode
+{
+	VIEW_2D = 0,
+	VIEW_3D = 1,
+	VIEW_SCRIPT = 2,
+	VIEW_IMAGE = 3,
+};
 
-	enum ViewMode
-	{
-		VIEW_2D = 0,
-		VIEW_3D = 1,
-		VIEW_SCRIPT = 2,
-		VIEW_IMAGE = 3,
-	};
+enum FocusField
+{
+	FOCUS_NONE = 0,
+	FOCUS_NODE_NAME,
+	FOCUS_SCRIPT_EDITOR,
+	FOCUS_PS_NAME,
+	FOCUS_PS_MAIN_SCENE,
+	FOCUS_FS_SEARCH,
+};
 
-	enum FocusField
-	{
-		FOCUS_NONE = 0,
-		FOCUS_NODE_NAME,
-		FOCUS_SCRIPT_EDITOR,
-		FOCUS_PS_NAME,
-		FOCUS_PS_MAIN_SCENE,
-		FOCUS_FS_SEARCH,
-	};
+/* Lightweight 2D editor scene entity state for .vscn scenes and runtime simulation. */
+struct SceneEntity
+{
+	String name;
+	String type = "Node2D";
+	Vector2 position;
+	Size2 size = Size2(96.0f, 64.0f);
+	Color color = Color(0.0f, 0.75f, 0.95f, 1.0f);
+	Vector2 sim_pos;
+	Vector2 sim_vel = Vector2(140.0f, 95.0f);
+	Rect2 tree_row_rect;
+	bool hovered = false;
+	String texture_path;
+	Ref<Texture2D> texture;
+	String script_path;
+};
 
-	/* Lightweight 2D editor scene entity state for .vscn scenes and runtime simulation. */
-	struct SceneEntity
-	{
-		String name;
-		String type = "Node2D";
-		Vector2 position;
-		Size2 size = Size2(96.0f, 64.0f);
-		Color color = Color(0.0f, 0.75f, 0.95f, 1.0f);
-		Vector2 sim_pos;
-		Vector2 sim_vel = Vector2(140.0f, 95.0f);
-		Rect2 tree_row_rect;
-		bool hovered = false;
-		String texture_path;
-		Ref<Texture2D> texture;
-		String script_path;
-	};
-	inline SceneEntity make_scene_entity()
-	{
-		return SceneEntity{};
-	}
+inline SceneEntity make_scene_entity()
+{
+	return SceneEntity{};
+}
 
-	/* Clickable color palette swatch in the Inspector dock. */
-	struct ColorSwatch
-	{
-		Color color;
-		Rect2 rect;
-		bool hovered = false;
-	};
+/* Clickable color palette swatch in the Inspector dock. */
+struct ColorSwatch
+{
+	Color color;
+	Rect2 rect;
+	bool hovered = false;
+};
 
-	/* Live C++ preview SceneTree hierarchy row state. */
-	struct CppNodeEntry
-	{
-		Node* node = nullptr;
-		String display_name;
-		String type_label;
-		int depth = 0;
-		Color badge_color;
-		Rect2 row_rect;
-		Rect2 arrow_rect;
-		bool hovered = false;
-		bool has_children = false;
-	};
+/* Live C++ preview SceneTree hierarchy row state. */
+struct CppNodeEntry
+{
+	Node* node = nullptr;
+	String display_name;
+	String type_label;
+	int depth = 0;
+	Color badge_color;
+	Rect2 row_rect;
+	Rect2 arrow_rect;
+	bool hovered = false;
+	bool has_children = false;
+};
 
-	struct Data
-	{
-		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui = make_ui_context();
-		UISplitLayout layout;
-		UIButtonGroup top_buttons;
-		UIButtonGroup dock_buttons;
-		UIButtonGroup inspector_buttons;
-		UIButtonGroup runtime_buttons;
-		UITextField inspector_name_field;
-		VoltaireProjectFile project_data;
-		bool show_project_settings = false;
-		VoltaireProjectFile ps_draft;
-		UITextField ps_name_field;
-		UITextField ps_main_scene_field;
-		UIButtonGroup ps_buttons;
+struct Data
+{
+	// Composed shared Canvas UI context, layout & widgets
+	UIContext ui = make_ui_context();
+	UISplitLayout layout;
+	UIButtonGroup top_buttons;
+	UIButtonGroup dock_buttons;
+	UIButtonGroup inspector_buttons;
+	UIButtonGroup runtime_buttons;
+	UITextField inspector_name_field;
+	VoltaireProjectFile project_data;
+	bool show_project_settings = false;
+	VoltaireProjectFile ps_draft;
+	UITextField ps_name_field;
+	UITextField ps_main_scene_field;
+	UIButtonGroup ps_buttons;
+	String project_path;
+	String project_name = "Untitled Project";
+	ViewMode view_mode = VIEW_2D;
+	FocusField focus_field = FOCUS_NONE;
+	bool playing = false;
+	bool live_scenetree_active = false;
+	bool launched_directly_to_play = false;
+	ProcessID game_pid = 0;
+	double play_time = 0.0;
+	double fps_accum = 0.0;
+	int fps_frames = 0;
+	int display_fps = 60;
+	// Viewport interaction state
+	Rect2 center_viewport_rect;
+	Vector2 pan_2d = Vector2(0.0f, 0.0f);
+	float zoom_2d = 0.58f;
+	bool zoom_2d_auto = true;
+	bool dragging_node_2d = false;
+	Vector2 drag_node_offset;
+	bool panning_viewport = false;
+	bool panning_3d_target = false;
+	bool freelook_3d = false;
+	bool vp_pick_pending_3d = false;
+	bool vp_dragged_3d = false;
+	Point2 vp_press_pos_3d;
+	float orbit_yaw = 0.65f;
+	float orbit_pitch = 0.42f;
+	float orbit_distance = 10.5f;
+	Vector3 orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+	float default_orbit_yaw = 0.65f;
+	float default_orbit_pitch = 0.42f;
+	float default_orbit_distance = 10.5f;
+	Vector3 default_orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+	// Live C++ GameModule offscreen preview state
+	bool cpp_preview_active = false;
+	bool cpp_has_3d_content = false;
+	bool cpp_has_2d_content = false;
+	bool use_game_cam_3d = false;
+	Size2i preview_vp_size;
+	Camera3D* editor_cam_3d = nullptr;
+	Camera3D* game_cam_3d = nullptr;
+	Light3D* editor_fallback_light = nullptr;
+	WorldEnvironment* editor_fallback_env = nullptr;
+	LocalVector<CppNodeEntry> cpp_nodes;
+	HashSet<String> expanded_cpp_paths;
+	String selected_cpp_path;
+	int selected_cpp_idx = 0;
+	bool dragging_cpp_node_2d = false;
+	Vector2 drag_cpp_offset_2d;
+	Point2 drag_cpp_start_local_2d;
+	Point2 drag_cpp_start_global_2d;
+	bool play_after_build = false;
+	// Dock scroll & hit-testing rects
+	int scene_scroll_idx = 0;
+	int fs_scroll_idx = 0;
+	Rect2 scene_dock_rect;
+	Rect2 fs_dock_rect;
+	// Scene & Inspector state
+	LocalVector<SceneEntity> entities;
+	int selected_entity_idx = 0;
+	int next_entity_serial = 1;
+	bool scene_dirty = false;
+	LocalVector<ColorSwatch> swatches;
+	// FileSystem & Script editor state
+	LocalVector<FileEntry> files;
+	int selected_file_idx = -1;
+	String open_file_path;
+	String open_file_name;
+	Vector<String> script_lines;
+	int caret_line = 0;
+	int script_scroll_line = 0;
+	bool script_dirty = false;
+	// Output log
+	Vector<String> logs;
+	// Asynchronous build_game.sh runner state
+	ProcessID build_pid = 0;
+	String build_log_path;
+	int64_t build_log_offset = 0;
+	uint64_t build_start_msec = 0;
+	bool pending_return_to_pm = false;
+	uint32_t prewarm_frames = 0;
+	uint32_t preview_settle_frames = 0;
+};
 
-		String project_path;
-		String project_name = "Untitled Project";
+inline Data* data = nullptr;
 
-		ViewMode view_mode = VIEW_2D;
-		FocusField focus_field = FOCUS_NONE;
+bool is_initialized()
+{
+	return _initialized;
+}
 
-		bool playing = false;
-		bool live_scenetree_active = false;
-		bool launched_directly_to_play = false;
-		ProcessID game_pid = 0;
-		double play_time = 0.0;
-		double fps_accum = 0.0;
-		int fps_frames = 0;
-		int display_fps = 60;
+bool is_playing_live()
+{
+	return _initialized && data && data->playing && data->live_scenetree_active;
+}
 
-		// Viewport interaction state
-		Rect2 center_viewport_rect;
-		Vector2 pan_2d = Vector2(0.0f, 0.0f);
-		float zoom_2d = 0.58f;
-		bool zoom_2d_auto = true;
-		bool dragging_node_2d = false;
-		Vector2 drag_node_offset;
-		bool panning_viewport = false;
-		bool panning_3d_target = false;
-		bool freelook_3d = false;
-		bool vp_pick_pending_3d = false;
-		bool vp_dragged_3d = false;
-		Point2 vp_press_pos_3d;
-		float orbit_yaw = 0.65f;
-		float orbit_pitch = 0.42f;
-		float orbit_distance = 10.5f;
-		Vector3 orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
-		float default_orbit_yaw = 0.65f;
-		float default_orbit_pitch = 0.42f;
-		float default_orbit_distance = 10.5f;
-		Vector3 default_orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
-
-		// Live C++ GameModule offscreen preview state
-		bool cpp_preview_active = false;
-		bool cpp_has_3d_content = false;
-		bool cpp_has_2d_content = false;
-		bool use_game_cam_3d = false;
-		Size2i preview_vp_size;
-		Camera3D* editor_cam_3d = nullptr;
-		Camera3D* game_cam_3d = nullptr;
-		Light3D* editor_fallback_light = nullptr;
-		WorldEnvironment* editor_fallback_env = nullptr;
-		LocalVector<CppNodeEntry> cpp_nodes;
-		HashSet<String> expanded_cpp_paths;
-		String selected_cpp_path;
-		int selected_cpp_idx = 0;
-		bool dragging_cpp_node_2d = false;
-		Vector2 drag_cpp_offset_2d;
-		Point2 drag_cpp_start_local_2d;
-		Point2 drag_cpp_start_global_2d;
-		bool play_after_build = false;
-
-		// Dock scroll & hit-testing rects
-		int scene_scroll_idx = 0;
-		int fs_scroll_idx = 0;
-		Rect2 scene_dock_rect;
-		Rect2 fs_dock_rect;
-
-		// Scene & Inspector state
-		LocalVector<SceneEntity> entities;
-		int selected_entity_idx = 0;
-		int next_entity_serial = 1;
-		bool scene_dirty = false;
-		LocalVector<ColorSwatch> swatches;
-
-		// FileSystem & Script editor state
-		LocalVector<FileEntry> files;
-		int selected_file_idx = -1;
-		String open_file_path;
-		String open_file_name;
-		Vector<String> script_lines;
-		int caret_line = 0;
-		int script_scroll_line = 0;
-		bool script_dirty = false;
-
-		// Output log
-		Vector<String> logs;
-
-		// Asynchronous build_game.sh runner state
-		ProcessID build_pid = 0;
-		String build_log_path;
-		int64_t build_log_offset = 0;
-		uint64_t build_start_msec = 0;
-
-		bool pending_return_to_pm = false;
-		uint32_t prewarm_frames = 0;
-		uint32_t preview_settle_frames = 0;
-	};
-
-	inline Data* data = nullptr;
-
-	bool is_initialized() { return _initialized; }
-	bool is_playing_live() { return _initialized && data && data->playing && data->live_scenetree_active; }
-
-	void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
-		const String& p_project_name, bool p_start_playing);
-	void poll(double p_delta);
-	void process_and_draw();
-	void finalize();
-
-	void handle_input_event(const InputEvent& p_event);
-	void add_log(const String& p_msg);
-	void scan_project_files();
-	void load_scene();
-	void save_scene();
-	void open_text_file(const String& p_path);
-	void save_open_text_file();
-	void start_play();
-	void stop_play();
-	bool refresh_cpp_preview(bool p_reset_camera = false);
-	void teardown_cpp_preview();
-	void rebuild_cpp_node_list();
-	void sync_preview_camera_and_viewport(const Rect2& p_vp_rect);
-	void sync_cpp_selected_node_position(Node* p_node, bool p_is_3d, const Vector3& p_old_local,
-		const Vector3& p_new_local, const Vector3& p_old_global, const Vector3& p_new_global);
-	void sync_cpp_selected_node_color(Node* p_node, const Color& p_old_col, const Color& p_new_col);
-
-	// Button callbacks
-	void _back_to_project_list();
-	void _switch_view_2d();
-	void _switch_view_3d();
-	void _switch_view_script();
-	void _switch_view_image();
-	void _add_node();
-	void _save_all();
-	void _build_game();
-	void _toggle_play();
-	void _stop_and_edit();
-	void _reset_simulation();
-	void _reset_camera_view();
-	void _focus_selected_node();
-	void _toggle_preview_camera_mode();
-	void _reload_cpp_preview();
-	void _find_selected_in_cpp();
-	void _refresh_files();
-	void _new_script_file();
-	void _new_image_file();
-	void _clear_output();
-	void _duplicate_selected_node();
-	void _delete_selected_node();
-	void _nudge_pos_x_neg();
-	void _nudge_pos_x_pos();
-	void _nudge_pos_y_neg();
-	void _nudge_pos_y_pos();
-	void _nudge_pos_z_neg();
-	void _nudge_pos_z_pos();
-	void _nudge_size_w_neg();
-	void _nudge_size_w_pos();
-	void _nudge_size_h_neg();
-	void _nudge_size_h_pos();
-	void _open_project_settings();
-	void _open_display_scale_modal();
-	void _close_project_settings();
-	void _save_project_settings();
-	void _ps_width_dec();
-	void _ps_width_inc();
-	void _ps_height_dec();
-	void _ps_height_inc();
-	void _ps_ticks_dec();
-	void _ps_ticks_inc();
-	void _ps_toggle_vsync();
-	void _ps_toggle_resizable();
-	void _ps_toggle_borderless();
-	void _ps_toggle_use_3d();
-
-	bool _can_modify_selected_node();
-	bool _can_delete_selected_node();
-	bool _can_build_game();
+void initialize(
+	RID p_viewport_rid,
+	Size2i p_size,
+	const String& p_project_path,
+	const String& p_project_name,
+	bool p_start_playing
+);
+void poll(double p_delta);
+void process_and_draw();
+void finalize();
+void handle_input_event(const InputEvent& p_event);
+void add_log(const String& p_msg);
+void scan_project_files();
+void load_scene();
+void save_scene();
+void open_text_file(const String& p_path);
+void save_open_text_file();
+void start_play();
+void stop_play();
+bool refresh_cpp_preview(bool p_reset_camera = false);
+void teardown_cpp_preview();
+void rebuild_cpp_node_list();
+void sync_preview_camera_and_viewport(const Rect2& p_vp_rect);
+void sync_cpp_selected_node_position(
+	Node* p_node,
+	bool p_is_3d,
+	const Vector3& p_old_local,
+	const Vector3& p_new_local,
+	const Vector3& p_old_global,
+	const Vector3& p_new_global
+);
+void sync_cpp_selected_node_color(Node* p_node, const Color& p_old_col, const Color& p_new_col);
+// Button callbacks
+void _back_to_project_list();
+void _switch_view_2d();
+void _switch_view_3d();
+void _switch_view_script();
+void _switch_view_image();
+void _add_node();
+void _save_all();
+void _build_game();
+void _toggle_play();
+void _stop_and_edit();
+void _reset_simulation();
+void _reset_camera_view();
+void _focus_selected_node();
+void _toggle_preview_camera_mode();
+void _reload_cpp_preview();
+void _find_selected_in_cpp();
+void _refresh_files();
+void _new_script_file();
+void _new_image_file();
+void _clear_output();
+void _duplicate_selected_node();
+void _delete_selected_node();
+void _nudge_pos_x_neg();
+void _nudge_pos_x_pos();
+void _nudge_pos_y_neg();
+void _nudge_pos_y_pos();
+void _nudge_pos_z_neg();
+void _nudge_pos_z_pos();
+void _nudge_size_w_neg();
+void _nudge_size_w_pos();
+void _nudge_size_h_neg();
+void _nudge_size_h_pos();
+void _open_project_settings();
+void _open_display_scale_modal();
+void _close_project_settings();
+void _save_project_settings();
+void _ps_width_dec();
+void _ps_width_inc();
+void _ps_height_dec();
+void _ps_height_inc();
+void _ps_ticks_dec();
+void _ps_ticks_inc();
+void _ps_toggle_vsync();
+void _ps_toggle_resizable();
+void _ps_toggle_borderless();
+void _ps_toggle_use_3d();
+bool _can_modify_selected_node();
+bool _can_delete_selected_node();
+bool _can_build_game();
 } // namespace EditorUI
 
 // ---------------------------------------------------------------------------
 // EditorUI: Scene Tree & Inspector
 // ---------------------------------------------------------------------------
-
 namespace
 {
 static const char* const k_editor_preview_cam_name = "__voltaire_editor_preview_cam__";
@@ -1859,7 +2009,7 @@ bool _is_editor_preview_helper_node(const Node* p_node)
 	}
 	String nm = String(p_node->get_name());
 	return nm == k_editor_preview_cam_name || nm == k_editor_preview_light_name ||
-		   nm == k_editor_preview_env_name;
+		nm == k_editor_preview_env_name;
 }
 
 bool _is_project_cpp_build_stale(const String& p_project_dir)
@@ -1869,13 +2019,12 @@ bool _is_project_cpp_build_stale(const String& p_project_dir)
 		return false;
 	}
 #if defined(WINDOWS_ENABLED)
-	const char* lib_cands[] = { "bin/game.dll", "bin/libgame.dll", "game.dll", "libgame.dll" };
+	const char* lib_cands[] = {"bin/game.dll", "bin/libgame.dll", "game.dll", "libgame.dll"};
 #elif defined(MACOS_ENABLED)
 	const char* lib_cands[] = {
-		"bin/libgame.dylib", "libgame.dylib", "bin/game.dylib", "bin/libgame.so"
-	};
+		"bin/libgame.dylib", "libgame.dylib", "bin/game.dylib", "bin/libgame.so"};
 #else
-	const char* lib_cands[] = { "bin/libgame.so", "libgame.so" };
+	const char* lib_cands[] = {"bin/libgame.so", "libgame.so"};
 #endif
 	uint64_t lib_mtime = 0;
 	for (size_t i = 0; i < sizeof(lib_cands) / sizeof(lib_cands[0]); i++) {
@@ -1888,8 +2037,7 @@ bool _is_project_cpp_build_stale(const String& p_project_dir)
 	if (lib_mtime == 0) {
 		return true;
 	}
-
-	const String dirs_to_check[2] = { p_project_dir, p_project_dir.path_join("src") };
+	const String dirs_to_check[2] = {p_project_dir, p_project_dir.path_join("src")};
 	for (int d = 0; d < 2; d++) {
 		if (!DirAccess::dir_exists_absolute(dirs_to_check[d])) {
 			continue;
@@ -1946,7 +2094,8 @@ bool _extract_node3d_material_color(Node* p_node, Color& r_col)
 		if (mat.is_null() && mi->get_mesh().is_valid() && mi->get_mesh()->get_surface_count() > 0) {
 			mat = mi->get_mesh()->surface_get_material(0);
 		}
-		if (StandardMaterial3D* sm = (mat.is_valid() && mat->is_standard_material_3d()) ? mat.ptr() : nullptr) {
+		if (StandardMaterial3D* sm = (mat.is_valid() &&
+			mat->is_standard_material_3d()) ? mat.ptr() : nullptr) {
 			r_col = sm->get_albedo();
 			r_col.a = 1.0f;
 			return true;
@@ -1972,7 +2121,8 @@ void _apply_node3d_material_color(Node* p_node, const Color& p_col)
 		Ref<StandardMaterial3D> dup;
 		dup.instantiate();
 		Ref<Material> cur = mi->get_material_override();
-		if (StandardMaterial3D* sm = (cur.is_valid() && cur->is_standard_material_3d()) ? cur.ptr() : nullptr) {
+		if (StandardMaterial3D* sm = (cur.is_valid() &&
+			cur->is_standard_material_3d()) ? cur.ptr() : nullptr) {
 			dup->set_roughness(sm->get_roughness());
 			dup->set_metallic(sm->get_metallic());
 		}
@@ -1999,9 +2149,7 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 	}
 	if (Light3D* lt = node_as_light_3d(p_node)) {
 		RSE::LightType ltype = lt->get_light_type();
-		r_type = (ltype == RSE::LIGHT_DIRECTIONAL)
-					 ? "DirectionalLight3D"
-					 : ((ltype == RSE::LIGHT_OMNI) ? "OmniLight3D" : "SpotLight3D");
+		r_type = (ltype == RSE::LIGHT_DIRECTIONAL) ? "DirectionalLight3D" : ((ltype == RSE::LIGHT_OMNI) ? "OmniLight3D" : "SpotLight3D");
 		r_col = lt->get_color();
 		r_col.a = 1.0f;
 		return;
@@ -2053,7 +2201,12 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 	if (Sprite2D* sp = node_as_sprite_2d(p_node)) {
 		r_type = "Sprite2D";
 		Color sm = sp->get_self_modulate();
-		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.20f, 0.82f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
+		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.20f, 0.82f, 0.98f, 1.0f) : Color(
+			sm.r,
+			sm.g,
+			sm.b,
+			1.0f
+		);
 		return;
 	}
 	if (PhysicsBody2D* pb2 = node_as_physics_body_2d(p_node)) {
@@ -2081,7 +2234,12 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 	if (Node2D* n2 = node_as_node_2d(p_node)) {
 		r_type = "Node2D";
 		Color sm = n2->get_self_modulate();
-		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.36f, 0.74f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
+		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.36f, 0.74f, 0.98f, 1.0f) : Color(
+			sm.r,
+			sm.g,
+			sm.b,
+			1.0f
+		);
 		return;
 	}
 	if (node_as_control(p_node)) {
@@ -2095,6 +2253,7 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 		return;
 	}
 }
+
 } // namespace
 
 static bool _node_has_visible_cpp_children(Node* p_node)
@@ -2118,8 +2277,13 @@ static bool _node_has_visible_cpp_children(Node* p_node)
 	return false;
 }
 
-static void _collect_cpp_tree_entries(Node* p_node, Node* p_root, int p_depth,
-	const HashSet<String>& p_expanded, LocalVector<EditorUI::CppNodeEntry>& r_out)
+static void _collect_cpp_tree_entries(
+	Node* p_node,
+	Node* p_root,
+	int p_depth,
+	const HashSet<String>& p_expanded,
+	LocalVector<EditorUI::CppNodeEntry>& r_out
+)
 {
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
@@ -2129,25 +2293,34 @@ static void _collect_cpp_tree_entries(Node* p_node, Node* p_root, int p_depth,
 	if (is_auto_unnamed && p_depth > 0) {
 		// Fold auto-unnamed sub-parts (e.g. @CollisionShape3D@4) into their named parent
 		for (int i = 0; i < p_node->get_child_count(false); i++) {
-			_collect_cpp_tree_entries(p_node->get_child(i, false), p_root, p_depth, p_expanded, r_out);
+			_collect_cpp_tree_entries(
+				p_node->get_child(i, false),
+				p_root,
+				p_depth,
+				p_expanded,
+				r_out
+			);
 		}
 		return;
 	}
-
 	String type_lbl;
 	Color badge_col;
 	_describe_cpp_node(p_node, type_lbl, badge_col);
 	String disp_name = is_auto_unnamed ? type_lbl : raw_name;
 	const bool has_kids = _node_has_visible_cpp_children(p_node);
 	String rel_path = _cpp_node_rel_path(p_node, p_root);
-
 	r_out.push_back(
-		{p_node, disp_name, type_lbl, p_depth, badge_col, Rect2(), Rect2(), false, has_kids});
-
+		{p_node, disp_name, type_lbl, p_depth, badge_col, Rect2(), Rect2(), false, has_kids}
+	);
 	if (has_kids && p_expanded.has(rel_path)) {
 		for (int i = 0; i < p_node->get_child_count(false); i++) {
 			_collect_cpp_tree_entries(
-				p_node->get_child(i, false), p_root, p_depth + 1, p_expanded, r_out);
+				p_node->get_child(i, false),
+				p_root,
+				p_depth + 1,
+				p_expanded,
+				r_out
+			);
 		}
 	}
 }
@@ -2164,7 +2337,12 @@ void EditorUI::rebuild_cpp_node_list()
 	}
 	for (int i = 0; i < root->get_child_count(false); i++) {
 		_collect_cpp_tree_entries(
-			root->get_child(i, false), root, 0, data->expanded_cpp_paths, data->cpp_nodes);
+			root->get_child(i, false),
+			root,
+			0,
+			data->expanded_cpp_paths,
+			data->cpp_nodes
+		);
 	}
 	int matched_idx = -1;
 	if (!data->selected_cpp_path.is_empty()) {
@@ -2177,18 +2355,30 @@ void EditorUI::rebuild_cpp_node_list()
 	}
 	if (matched_idx >= 0) {
 		data->selected_cpp_idx = matched_idx;
-	} else if (!data->cpp_nodes.is_empty()) {
+	}
+	else if (!data->cpp_nodes.is_empty()) {
 		data->selected_cpp_idx = CLAMP(data->selected_cpp_idx, 0, (int)data->cpp_nodes.size() - 1);
-		data->selected_cpp_path =
-			_cpp_node_rel_path(data->cpp_nodes[data->selected_cpp_idx].node, root);
-	} else {
+		data->selected_cpp_path = _cpp_node_rel_path(
+			data->cpp_nodes[data->selected_cpp_idx].node,
+			root
+		);
+	}
+	else {
 		data->selected_cpp_idx = 0;
 	}
 }
 
-static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
-	bool& r_has_3d, bool& r_has_2d, bool& r_has_light3d, bool& r_has_env3d,
-	Camera3D*& r_game_cam, HashSet<String>& r_default_expanded, bool p_seed_expanded)
+static void _scan_cpp_scene_capabilities(
+	Node* p_node,
+	Node* p_root,
+	bool& r_has_3d,
+	bool& r_has_2d,
+	bool& r_has_light3d,
+	bool& r_has_env3d,
+	Camera3D*& r_game_cam,
+	HashSet<String>& r_default_expanded,
+	bool p_seed_expanded
+)
 {
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
@@ -2228,8 +2418,17 @@ static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
 		}
 	}
 	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		_scan_cpp_scene_capabilities(p_node->get_child(i, false), p_root, r_has_3d, r_has_2d,
-			r_has_light3d, r_has_env3d, r_game_cam, r_default_expanded, p_seed_expanded);
+		_scan_cpp_scene_capabilities(
+			p_node->get_child(i, false),
+			p_root,
+			r_has_3d,
+			r_has_2d,
+			r_has_light3d,
+			r_has_env3d,
+			r_game_cam,
+			r_default_expanded,
+			p_seed_expanded
+		);
 	}
 }
 
@@ -2239,12 +2438,11 @@ bool EditorUI::_can_modify_selected_node()
 		return false;
 	}
 	if (data->cpp_preview_active) {
-		return data->selected_cpp_idx >= 0 &&
-			   data->selected_cpp_idx < (int)data->cpp_nodes.size() &&
-			   data->cpp_nodes[data->selected_cpp_idx].node != nullptr;
+		return data->selected_cpp_idx >= 0                       &&
+			data->selected_cpp_idx < (int)data->cpp_nodes.size() &&
+			data->cpp_nodes[data->selected_cpp_idx].node != nullptr;
 	}
-	return data->selected_entity_idx >= 0 &&
-		   data->selected_entity_idx < (int)data->entities.size();
+	return data->selected_entity_idx >= 0 && data->selected_entity_idx < (int)data->entities.size();
 }
 
 bool EditorUI::_can_delete_selected_node()
@@ -2253,14 +2451,13 @@ bool EditorUI::_can_delete_selected_node()
 		return false;
 	}
 	// Keep index 0 (Root) so scene always has a root node
-	return data->selected_entity_idx > 0 &&
-		   data->selected_entity_idx < (int)data->entities.size();
+	return data->selected_entity_idx > 0 && data->selected_entity_idx < (int)data->entities.size();
 }
 
 bool EditorUI::_can_build_game()
 {
-	return GameModule::host_supports_cpp_builds() && data && !data->playing && data->build_pid == 0 &&
-		   !data->project_path.is_empty();
+	return GameModule::host_supports_cpp_builds() && data && !data->playing &&
+		data->build_pid == 0 && !data->project_path.is_empty();
 }
 
 void EditorUI::add_log(const String& p_msg)
@@ -2283,7 +2480,10 @@ void EditorUI::scan_project_files()
 	editor_fs_scan(data->project_path, data->files, data->selected_file_idx, data->fs_scroll_idx);
 }
 
-static String _resolve_editor_scene_file(const String& p_project_path, const VoltaireProjectFile& p_proj)
+static String _resolve_editor_scene_file(
+	const String& p_project_path,
+	const VoltaireProjectFile& p_proj
+)
 {
 	String cfg_scene = String::utf8(p_proj.config.main_scene).strip_edges();
 	if (cfg_scene.begins_with("res://")) {
@@ -2298,7 +2498,10 @@ static String _resolve_editor_scene_file(const String& p_project_path, const Vol
 	return p_project_path.path_join("main.vscn");
 }
 
-static Ref<Texture2D> _load_editor_entity_texture(const String& p_project_path, const String& p_tex_res)
+static Ref<Texture2D> _load_editor_entity_texture(
+	const String& p_project_path,
+	const String& p_tex_res
+)
 {
 	if (p_tex_res.is_empty()) {
 		return Ref<Texture2D>();
@@ -2325,7 +2528,6 @@ void EditorUI::load_scene()
 		return;
 	}
 	data->entities.clear();
-
 	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
 	if (FileAccess::exists(scene_path)) {
 		Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::READ);
@@ -2341,15 +2543,26 @@ void EditorUI::load_scene()
 					ent.name = parts[0];
 					ent.type = parts[1];
 					ent.position = Vector2(parts[2].to_float(), parts[3].to_float());
-					ent.size =
-						Size2(MAX(8.0f, parts[4].to_float()), MAX(8.0f, parts[5].to_float()));
-					ent.color =
-						Color(parts[6].to_float(), parts[7].to_float(), parts[8].to_float(), 1.0f);
-					ent.sim_vel = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
-						95.0f + 20.0f * (data->entities.size() % 2));
+					ent.size = Size2(
+						MAX(8.0f, parts[4].to_float()),
+						MAX(8.0f, parts[5].to_float())
+					);
+					ent.color = Color(
+						parts[6].to_float(),
+						parts[7].to_float(),
+						parts[8].to_float(),
+						1.0f
+					);
+					ent.sim_vel = Vector2(
+						130.0f + 25.0f * (data->entities.size() % 3),
+						95.0f + 20.0f * (data->entities.size() % 2)
+					);
 					if (parts.size() >= 10 && !parts[9].strip_edges().is_empty()) {
 						ent.texture_path = parts[9].strip_edges();
-						ent.texture = _load_editor_entity_texture(data->project_path, ent.texture_path);
+						ent.texture = _load_editor_entity_texture(
+							data->project_path,
+							ent.texture_path
+						);
 					}
 					if (parts.size() >= 11 && !parts[10].strip_edges().is_empty()) {
 						ent.script_path = parts[10].strip_edges();
@@ -2359,7 +2572,6 @@ void EditorUI::load_scene()
 			}
 		}
 	}
-
 	if (data->entities.is_empty()) {
 		SceneEntity root = make_scene_entity();
 		root.name = "MainScene";
@@ -2368,7 +2580,6 @@ void EditorUI::load_scene()
 		root.size = Size2(48.0f, 48.0f);
 		root.color = Color(0.55f, 0.65f, 0.78f, 1.0f);
 		data->entities.push_back(root);
-
 		SceneEntity player = make_scene_entity();
 		player.name = "Player";
 		player.type = "Sprite2D";
@@ -2377,7 +2588,6 @@ void EditorUI::load_scene()
 		player.color = Color(0.0f, 0.75f, 0.95f, 1.0f);
 		player.sim_vel = Vector2(170.0f, 125.0f);
 		data->entities.push_back(player);
-
 		SceneEntity platform = make_scene_entity();
 		platform.name = "GroundPlatform";
 		platform.type = "StaticBody2D";
@@ -2387,7 +2597,6 @@ void EditorUI::load_scene()
 		platform.sim_vel = Vector2(-95.0f, 65.0f);
 		data->entities.push_back(platform);
 	}
-
 	data->selected_entity_idx = data->entities.size() > 1 ? 1 : 0;
 	data->next_entity_serial = (int)data->entities.size();
 	data->scene_dirty = false;
@@ -2408,10 +2617,18 @@ void EditorUI::save_scene()
 	fa->store_line("# Voltaire Scene v1");
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		const SceneEntity& e = data->entities[i];
-		String base = vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f",
-			e.name.replace("|", "_"), e.type.replace("|", "_"),
-			e.position.x, e.position.y, e.size.x, e.size.y,
-			e.color.r, e.color.g, e.color.b);
+		String base = vformat(
+			"%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f",
+			e.name.replace("|", "_"),
+			e.type.replace("|", "_"),
+			e.position.x,
+			e.position.y,
+			e.size.x,
+			e.size.y,
+			e.color.r,
+			e.color.g,
+			e.color.b
+		);
 		if (!e.texture_path.is_empty() || !e.script_path.is_empty()) {
 			base += "|" + e.texture_path.replace("|", "_") + "|" + e.script_path.replace("|", "_");
 		}
@@ -2420,7 +2637,9 @@ void EditorUI::save_scene()
 	fa->close();
 	data->scene_dirty = false;
 	scan_project_files();
-	add_log("Saved scene: res://" + scene_path.get_file() + " (" + itos(data->entities.size()) + " nodes)");
+	add_log(
+		"Saved scene: res://" + scene_path.get_file() + " (" + itos(data->entities.size()) + " nodes)"
+	);
 }
 
 void EditorUI::open_text_file(const String& p_path)
@@ -2433,19 +2652,18 @@ void EditorUI::open_text_file(const String& p_path)
 		_open_project_settings();
 		return;
 	}
-	if (lower_name.ends_with(".so") || lower_name.ends_with(".dll") ||
-		lower_name.ends_with(".dylib") || lower_name.ends_with(".o") ||
-		lower_name.ends_with(".a") || lower_name.ends_with(".spv") ||
-		lower_name.ends_with(".pck") || lower_name.ends_with(".png") ||
+	if (lower_name.ends_with(".so") || lower_name.ends_with(".dll")   ||
+		lower_name.ends_with(".dylib") || lower_name.ends_with(".o")  ||
+		lower_name.ends_with(".a") || lower_name.ends_with(".spv")    ||
+		lower_name.ends_with(".pck") || lower_name.ends_with(".png")  ||
 		lower_name.ends_with(".jpg") || lower_name.ends_with(".jpeg") ||
 		lower_name.ends_with(".webp") || lower_name.ends_with(".bmp") ||
-		lower_name.ends_with(".tga") || lower_name.ends_with(".wav") ||
-		lower_name.ends_with(".ogg") || lower_name.ends_with(".mp3") ||
+		lower_name.ends_with(".tga") || lower_name.ends_with(".wav")  ||
+		lower_name.ends_with(".ogg") || lower_name.ends_with(".mp3")  ||
 		lower_name.ends_with(".ttf") || lower_name.ends_with(".otf")) {
 		add_log("Binary file (not editable as text): res://" + p_path.get_file());
 		return;
 	}
-
 	Error err = OK;
 	Vector<uint8_t> raw = FileAccess::get_file_as_bytes(p_path, &err);
 	if (err != OK) {
@@ -2460,12 +2678,10 @@ void EditorUI::open_text_file(const String& p_path)
 			return;
 		}
 	}
-
 	const String prev_path = data->open_file_path;
 	const Vector<String> prev_lines = data->script_lines;
 	const bool prev_dirty = data->script_dirty;
 	const int prev_caret = data->caret_line;
-
 	data->script_lines.clear();
 	if (n > 0) {
 		String text = String::utf8((const char*)ptr, n);
@@ -2484,14 +2700,19 @@ void EditorUI::open_text_file(const String& p_path)
 	}
 	const bool same_path = (!prev_path.is_empty() && prev_path == p_path);
 	data->open_file_path = p_path;
-	data->open_file_name = (!data->project_path.is_empty() && p_path.begins_with(data->project_path + "/"))
-		? p_path.trim_prefix(data->project_path + "/")
-		: p_path.get_file();
+	data->open_file_name = (!data->project_path.is_empty() &&
+		p_path.begins_with(data->project_path + "/")) ? p_path.trim_prefix(data->project_path + "/") : p_path.get_file();
 	data->caret_line = same_path ? CLAMP(prev_caret, 0, (int)data->script_lines.size() - 1) : 0;
 	data->script_scroll_line = 0;
 	data->script_dirty = false;
 	editor_script_reset_file(
-		p_path, prev_lines, prev_dirty, prev_caret, same_path, data->script_lines);
+		p_path,
+		prev_lines,
+		prev_dirty,
+		prev_caret,
+		same_path,
+		data->script_lines
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -2513,9 +2734,11 @@ void EditorUI::save_open_text_file()
 	add_log("Saved file: res://" + data->open_file_name);
 }
 
-
 static void _apply_editor_cpp_sync_ui_feedback(
-	const String& p_node_nm, const String& p_mod_file, int p_mod_line)
+	const String& p_node_nm,
+	const String& p_mod_file,
+	int p_mod_line
+)
 {
 	if (!EditorUI::data || p_mod_file.is_empty()) {
 		return;
@@ -2526,23 +2749,30 @@ static void _apply_editor_cpp_sync_ui_feedback(
 		bool was_script_view = (d->view_mode == EditorUI::VIEW_SCRIPT);
 		EditorUI::open_text_file(p_mod_file);
 		EditorUI::editor_script_set_caret(d->script_lines, d->caret_line, p_mod_line, 0);
-		d->script_scroll_line = was_script_view
-									? CLAMP(prev_scroll, 0, MAX(0, (int)d->script_lines.size() - 1))
-									: MAX(0, d->caret_line - 6);
+		d->script_scroll_line = was_script_view ? CLAMP(prev_scroll, 0, MAX(0, (int)d->script_lines.size() - 1)) : MAX(
+			0,
+			d->caret_line - 6
+		);
 	}
 	String prefix = "Auto-updated '" + p_node_nm + "' in res://";
 	String msg = vformat("%s%s:%d", prefix, p_mod_file.get_file(), p_mod_line + 1);
 	if (!d->logs.is_empty() && d->logs[d->logs.size() - 1].begins_with(prefix)) {
 		d->logs.write[d->logs.size() - 1] = msg;
 		d->ui.needs_redraw = true;
-	} else {
+	}
+	else {
 		EditorUI::add_log(msg);
 	}
 }
 
-void EditorUI::sync_cpp_selected_node_position(Node* p_node, bool p_is_3d,
-	const Vector3& p_old_local, const Vector3& p_new_local, const Vector3& p_old_global,
-	const Vector3& p_new_global)
+void EditorUI::sync_cpp_selected_node_position(
+	Node* p_node,
+	bool p_is_3d,
+	const Vector3& p_old_local,
+	const Vector3& p_new_local,
+	const Vector3& p_old_global,
+	const Vector3& p_new_global
+)
 {
 	if (!data || !p_node || data->project_path.is_empty()) {
 		return;
@@ -2553,14 +2783,18 @@ void EditorUI::sync_cpp_selected_node_position(Node* p_node, bool p_is_3d,
 	String raw_nm = String(p_node->get_name());
 	String mod_file;
 	int mod_line = 0;
-	if (EditorSourceSync::sync_cpp_node_position_in_project(data->project_path, data->open_file_path, raw_nm,
-			p_is_3d, p_old_local, p_new_local, p_old_global, p_new_global, &mod_file, &mod_line)) {
+	if (EditorSourceSync::sync_cpp_node_position_in_project(data->project_path,
+		data->open_file_path, raw_nm, p_is_3d, p_old_local, p_new_local, p_old_global, p_new_global,
+		&mod_file, &mod_line)) {
 		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
 	}
 }
 
 void EditorUI::sync_cpp_selected_node_color(
-	Node* p_node, const Color& p_old_col, const Color& p_new_col)
+	Node* p_node,
+	const Color& p_old_col,
+	const Color& p_new_col
+)
 {
 	if (!data || !p_node || data->project_path.is_empty()) {
 		return;
@@ -2573,13 +2807,14 @@ void EditorUI::sync_cpp_selected_node_color(
 	Vector3 loc_pos;
 	if (Node3D* n3 = node_as_node_3d(p_node)) {
 		loc_pos = n3->get_position();
-	} else if (Node2D* n2 = node_as_node_2d(p_node)) {
+	}
+	else if (Node2D* n2 = node_as_node_2d(p_node)) {
 		loc_pos = Vector3(n2->get_position().x, n2->get_position().y, 0.0f);
 	}
 	String mod_file;
 	int mod_line = 0;
-	if (EditorSourceSync::sync_cpp_node_color_in_project(data->project_path, data->open_file_path, raw_nm, is_3d,
-			loc_pos, p_old_col, p_new_col, &mod_file, &mod_line)) {
+	if (EditorSourceSync::sync_cpp_node_color_in_project(data->project_path, data->open_file_path,
+		raw_nm, is_3d, loc_pos, p_old_col, p_new_col, &mod_file, &mod_line)) {
 		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
 	}
 }
@@ -2587,7 +2822,6 @@ void EditorUI::sync_cpp_selected_node_color(
 // ---------------------------------------------------------------------------
 // EditorUI: 2D/3D Viewport & Gizmos
 // ---------------------------------------------------------------------------
-
 namespace
 {
 bool _shape3d_local_aabb(const Ref<Shape3D>& p_shape, AABB& r_aabb)
@@ -2630,18 +2864,21 @@ void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
 			if (!r_found) {
 				r_aabb = world_box;
 				r_found = true;
-			} else {
+			}
+			else {
 				r_aabb.merge_with(world_box);
 			}
 		}
-	} else if (CollisionShape3D* cs = node_as_collision_shape_3d(p_node)) {
+	}
+	else if (CollisionShape3D* cs = node_as_collision_shape_3d(p_node)) {
 		AABB local_box;
 		if (_shape3d_local_aabb(cs->get_shape(), local_box)) {
 			AABB world_box = cs->get_global_transform().xform(local_box);
 			if (!r_found) {
 				r_aabb = world_box;
 				r_found = true;
-			} else {
+			}
+			else {
 				r_aabb.merge_with(world_box);
 			}
 		}
@@ -2689,7 +2926,7 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 			tsz = sp->get_texture()->get_size();
 		}
 		Vector2 sc = sp->get_global_scale().abs();
-		Size2 wsz(MAX(8.0f, tsz.x * sc.x), MAX(8.0f, tsz.y * sc.y));
+		Size2 wsz(MAX(8.0f, tsz.x* sc.x), MAX(8.0f, tsz.y* sc.y));
 		Point2 tl = sp->is_centered() ? (gp - wsz * 0.5f) : gp;
 		tl += sp->get_offset() * sc;
 		r_rect = Rect2(tl, wsz);
@@ -2712,7 +2949,8 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 				merged = has_sub ? merged.merge(sr) : sr;
 				has_sub = true;
 			}
-		} else if (Sprite2D* sp2 = node_as_sprite_2d(ch)) {
+		}
+		else if (Sprite2D* sp2 = node_as_sprite_2d(ch)) {
 			Rect2 sr;
 			if (_compute_node2d_world_rect(sp2, p_canvas_sz, sr)) {
 				merged = has_sub ? merged.merge(sr) : sr;
@@ -2730,7 +2968,8 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 		(nm_low.contains("backdrop") || nm_low.contains("layer") || nm_low.contains("hud"))) {
 		if (nm_low.contains("hud")) {
 			r_rect = Rect2(Point2(0.0f, 0.0f), Size2(p_canvas_sz.x, MIN(64.0f, p_canvas_sz.y)));
-		} else {
+		}
+		else {
 			r_rect = Rect2(Point2(0.0f, 0.0f), p_canvas_sz);
 		}
 		return true;
@@ -2739,9 +2978,17 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 	return true;
 }
 
-bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
-	const Rect2& p_dest_rect, const Rect2& p_clip_rect, Vector3 p_a, Vector3 p_b,
-	const Color& p_col, float p_width = 1.5f)
+bool _draw_cam3d_segment(
+	RID p_ci,
+	Camera3D* p_cam,
+	const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect,
+	const Rect2& p_clip_rect,
+	Vector3 p_a,
+	Vector3 p_b,
+	const Color& p_col,
+	float p_width = 1.5f
+)
 {
 	if (!p_cam || p_cam_vp_size.x <= 0 || p_cam_vp_size.y <= 0) {
 		return false;
@@ -2757,7 +3004,8 @@ bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
 		float t = (-z_near - la.z) / (lb.z - la.z);
 		la = la.lerp(lb, CLAMP(t, 0.0f, 1.0f));
 		p_a = cam_xf.xform(la);
-	} else if (lb.z > -z_near) {
+	}
+	else if (lb.z > -z_near) {
 		float t = (-z_near - lb.z) / (la.z - lb.z);
 		lb = lb.lerp(la, CLAMP(t, 0.0f, 1.0f));
 		p_b = cam_xf.xform(lb);
@@ -2766,37 +3014,45 @@ bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
 	Point2 ub = p_cam->unproject_position(p_b);
 	const Vector2 scale(
 		p_dest_rect.size.x / (float)p_cam_vp_size.x,
-		p_dest_rect.size.y / (float)p_cam_vp_size.y);
+		p_dest_rect.size.y / (float)p_cam_vp_size.y
+	);
 	Point2 sa = p_dest_rect.position + ua * scale;
 	Point2 sb = p_dest_rect.position + ub * scale;
 	UIDraw::draw_clipped_line(p_ci, p_clip_rect, sa, sb, p_col, p_width);
 	return true;
 }
 
-void _draw_cam3d_aabb(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
-	const Rect2& p_dest_rect, const Rect2& p_clip_rect, const AABB& p_box,
-	const Color& p_col, float p_width = 1.8f)
+void _draw_cam3d_aabb(
+	RID p_ci,
+	Camera3D* p_cam,
+	const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect,
+	const Rect2& p_clip_rect,
+	const AABB& p_box,
+	const Color& p_col,
+	float p_width = 1.8f
+)
 {
 	const Vector3 p = p_box.position;
 	const Vector3 s = p_box.size;
 	const Vector3 c[8] = {
-		p,
-		p + Vector3(s.x, 0, 0),
-		p + Vector3(s.x, 0, s.z),
-		p + Vector3(0, 0, s.z),
-		p + Vector3(0, s.y, 0),
-		p + Vector3(s.x, s.y, 0),
-		p + Vector3(s.x, s.y, s.z),
-		p + Vector3(0, s.y, s.z),
-	};
-	const int edges[12][2] = {
-		{0, 1}, {1, 2}, {2, 3}, {3, 0},
-		{4, 5}, {5, 6}, {6, 7}, {7, 4},
-		{0, 4}, {1, 5}, {2, 6}, {3, 7},
-	};
+		p, p + Vector3(s.x, 0, 0), p + Vector3(s.x, 0, s.z), p + Vector3(0, 0, s.z),
+		p + Vector3(0, s.y, 0), p + Vector3(s.x, s.y, 0), p + Vector3(s.x, s.y, s.z),
+		p + Vector3(0, s.y, s.z)};
+	const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4},
+		{0, 4}, {1, 5}, {2, 6}, {3, 7}, };
 	for (int e = 0; e < 12; e++) {
-		_draw_cam3d_segment(p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect,
-			c[edges[e][0]], c[edges[e][1]], p_col, p_width);
+		_draw_cam3d_segment(
+			p_ci,
+			p_cam,
+			p_cam_vp_size,
+			p_dest_rect,
+			p_clip_rect,
+			c[edges[e][0]],
+			c[edges[e][1]],
+			p_col,
+			p_width
+		);
 	}
 }
 
@@ -2818,8 +3074,14 @@ bool _node_subtree_has_mesh3d(Node* p_node)
 	return false;
 }
 
-void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
-	const Size2i& p_cam_vp_size, const Rect2& p_dest_rect, const Rect2& p_clip_rect)
+void _draw_meshless_collision3d_gizmos(
+	RID p_ci,
+	Node* p_node,
+	Camera3D* p_cam,
+	const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect,
+	const Rect2& p_clip_rect
+)
 {
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
@@ -2828,19 +3090,37 @@ void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
 		if (!_node_subtree_has_mesh3d(pb)) {
 			AABB box;
 			if (_compute_node3d_world_aabb(pb, box)) {
-				Color col = (pb->get_body_mode() == PhysicsBody3D::MODE_STATIC)
-								? Color(0.28f, 0.80f, 0.62f, 0.85f)
-								: Color(0.74f, 0.54f, 0.98f, 0.90f);
+				Color col = (pb->get_body_mode() == PhysicsBody3D::MODE_STATIC) ? Color(0.28f, 0.80f, 0.62f, 0.85f) : Color(
+					0.74f,
+					0.54f,
+					0.98f,
+					0.90f
+				);
 				_draw_cam3d_aabb(
-					p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect, box, col, 1.5f);
+					p_ci,
+					p_cam,
+					p_cam_vp_size,
+					p_dest_rect,
+					p_clip_rect,
+					box,
+					col,
+					1.5f
+				);
 			}
 		}
 	}
 	for (int i = 0; i < p_node->get_child_count(false); i++) {
 		_draw_meshless_collision3d_gizmos(
-			p_ci, p_node->get_child(i, false), p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect);
+			p_ci,
+			p_node->get_child(i, false),
+			p_cam,
+			p_cam_vp_size,
+			p_dest_rect,
+			p_clip_rect
+		);
 	}
 }
+
 } // namespace
 
 void EditorUI::teardown_cpp_preview()
@@ -2860,7 +3140,6 @@ void EditorUI::teardown_cpp_preview()
 	data->dragging_cpp_node_2d = false;
 	data->cpp_preview_active = false;
 	data->preview_vp_size = Size2i();
-
 	if (data->ui.viewport_rid.is_valid()) {
 		Renderer::viewport_set_parent_viewport(data->ui.viewport_rid, RID());
 	}
@@ -2869,11 +3148,13 @@ void EditorUI::teardown_cpp_preview()
 	GameModule::unload();
 	SceneTree::clear_quit_request();
 	SceneTree::set_editor_preview(false);
-
 	if (Window* root = SceneTree::get_root()) {
 		Renderer::viewport_set_disable_2d(root->get_viewport_rid(), false);
 		Renderer::viewport_attach_to_screen(
-			root->get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+			root->get_viewport_rid(),
+			Rect2(),
+			DisplayServerEnums::INVALID_WINDOW_ID
+		);
 		Renderer::viewport_set_active(root->get_viewport_rid(), false);
 	}
 }
@@ -2887,22 +3168,23 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 	if (!root) {
 		return;
 	}
-
 	Size2i target_sz;
 	bool disable_2d = false;
 	const float ui_sc = DisplayScale::get_ui_scale();
 	if (data->view_mode == VIEW_3D) {
 		target_sz = Size2i(
 			MAX(64, (int)Math::round((p_vp_rect.size.x - 2.0f) * ui_sc)),
-			MAX(64, (int)Math::round((p_vp_rect.size.y - 2.0f) * ui_sc)));
+			MAX(64, (int)Math::round((p_vp_rect.size.y - 2.0f) * ui_sc))
+		);
 		disable_2d = !data->use_game_cam_3d;
-	} else {
+	}
+	else {
 		target_sz = Size2i(
 			MAX(320, (int)data->project_data.config.window_width),
-			MAX(240, (int)data->project_data.config.window_height));
+			MAX(240, (int)data->project_data.config.window_height)
+		);
 		disable_2d = false;
 	}
-
 	if (target_sz != data->preview_vp_size) {
 		data->preview_vp_size = target_sz;
 		root->activate_offscreen_preview(target_sz, data->ui.viewport_rid);
@@ -2911,23 +3193,24 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 	root->set_msaa_3d(data->view_mode == VIEW_3D ? Viewport::MSAA_2X : Viewport::MSAA_DISABLED);
 	Renderer::viewport_set_disable_2d(root->get_viewport_rid(), disable_2d);
 	Renderer::viewport_set_update_mode(root->get_viewport_rid(), RSE::VIEWPORT_UPDATE_ONCE);
-
 	if (data->editor_cam_3d && data->editor_cam_3d->is_inside_tree()) {
 		const bool want_game_cam = (data->view_mode == VIEW_2D) || data->use_game_cam_3d;
 		if (want_game_cam && data->game_cam_3d && data->game_cam_3d->is_inside_tree()) {
 			if (!data->game_cam_3d->is_current()) {
 				data->game_cam_3d->make_current();
 			}
-		} else {
+		}
+		else {
 			if (data->view_mode == VIEW_3D) {
 				data->use_game_cam_3d = false;
 			}
 			const float dist = CLAMP(data->orbit_distance, 0.8f, 300.0f);
 			const float cp = Math::cos(data->orbit_pitch);
 			Vector3 offset(
-				Math::sin(data->orbit_yaw) * cp * dist,
+				Math::sin(data->orbit_yaw) * cp* dist,
 				Math::sin(data->orbit_pitch) * dist,
-				Math::cos(data->orbit_yaw) * cp * dist);
+				Math::cos(data->orbit_yaw) * cp* dist
+			);
 			Vector3 cam_pos = data->orbit_target_3d + offset;
 			data->editor_cam_3d->look_at_from_position(cam_pos, data->orbit_target_3d);
 			if (!data->editor_cam_3d->is_current()) {
@@ -2947,26 +3230,22 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	if (!root) {
 		return false;
 	}
-
 	const bool first_seed = data->expanded_cpp_paths.is_empty();
 	teardown_cpp_preview();
-
 	const bool has_native = GameModule::try_autoload_for_project(data->project_path);
 	const bool has_lua = LuaScripting::project_has_entry_script(data->project_path);
 	if (!has_native && !has_lua) {
 		return false;
 	}
-
 	const float* cc = data->project_data.config.clear_color;
 	Renderer::set_default_clear_color(Color(cc[0], cc[1], cc[2], cc[3]));
-
 	SceneTree::set_editor_preview(true);
 	Size2i init_sz(
 		MAX(320, (int)data->project_data.config.window_width),
-		MAX(240, (int)data->project_data.config.window_height));
+		MAX(240, (int)data->project_data.config.window_height)
+	);
 	data->preview_vp_size = init_sz;
 	root->activate_offscreen_preview(init_sz, data->ui.viewport_rid);
-
 	if (has_native) {
 		GameModule::initialize_root(root);
 	}
@@ -2975,12 +3254,12 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	}
 	SceneTree::flush_transform_notifications();
 	SceneTree::clear_quit_request();
-
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
-			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
+			data->project_name + " - Voltaire Editor",
+			DisplayServerEnums::MAIN_WINDOW_ID
+		);
 	}
-
 	data->cpp_preview_active = true;
 	data->cpp_has_3d_content = false;
 	data->cpp_has_2d_content = false;
@@ -2988,11 +3267,18 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	bool has_light3d = false;
 	bool has_env3d = false;
 	for (int i = 0; i < root->get_child_count(false); i++) {
-		_scan_cpp_scene_capabilities(root->get_child(i, false), root, data->cpp_has_3d_content,
-			data->cpp_has_2d_content, has_light3d, has_env3d, data->game_cam_3d,
-			data->expanded_cpp_paths, first_seed);
+		_scan_cpp_scene_capabilities(
+			root->get_child(i, false),
+			root,
+			data->cpp_has_3d_content,
+			data->cpp_has_2d_content,
+			has_light3d,
+			has_env3d,
+			data->game_cam_3d,
+			data->expanded_cpp_paths,
+			first_seed
+		);
 	}
-
 	if (!has_env3d) {
 		Ref<Environment> fenv;
 		fenv.instantiate();
@@ -3012,10 +3298,11 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 		data->editor_fallback_light->set_color(Color(1.0f, 0.97f, 0.92f, 1.0f));
 		data->editor_fallback_light->set_param(Light3D::PARAM_ENERGY, 1.25f);
 		data->editor_fallback_light->look_at_from_position(
-			Vector3(10.0f, 18.0f, 12.0f), Vector3(0.0f, 0.0f, 0.0f));
+			Vector3(10.0f, 18.0f, 12.0f),
+			Vector3(0.0f, 0.0f, 0.0f)
+		);
 		root->add_child(data->editor_fallback_light);
 	}
-
 	data->editor_cam_3d = memnew(Camera3D);
 	data->editor_cam_3d->set_name(k_editor_preview_cam_name);
 	float fov = 66.0f;
@@ -3028,11 +3315,12 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	}
 	data->editor_cam_3d->set_perspective(fov, znear, zfar);
 	root->add_child(data->editor_cam_3d);
-
 	if (p_reset_camera) {
-		if (data->cpp_has_3d_content && (data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0) {
+		if (data->cpp_has_3d_content &&
+			(data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0) {
 			data->view_mode = VIEW_3D;
-		} else if (data->cpp_has_3d_content && !data->cpp_has_2d_content) {
+		}
+		else if (data->cpp_has_3d_content && !data->cpp_has_2d_content) {
 			data->view_mode = VIEW_3D;
 		}
 		if (data->game_cam_3d) {
@@ -3044,7 +3332,8 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 			data->orbit_distance = dist;
 			data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
 			data->orbit_yaw = std::atan2(gback.x, gback.z);
-		} else {
+		}
+		else {
 			data->orbit_target_3d = Vector3(0.0f, 2.0f, 0.0f);
 			data->orbit_distance = 16.0f;
 			data->orbit_yaw = 0.62f;
@@ -3055,13 +3344,11 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 		data->default_orbit_yaw = data->orbit_yaw;
 		data->default_orbit_pitch = data->orbit_pitch;
 	}
-
 	rebuild_cpp_node_list();
 	if (p_reset_camera && data->cpp_nodes.size() > 1) {
 		// Default-select the first meaningful child node rather than the outer world container
 		data->selected_cpp_idx = 1;
-		data->selected_cpp_path =
-			_cpp_node_rel_path(data->cpp_nodes[1].node, root);
+		data->selected_cpp_path = _cpp_node_rel_path(data->cpp_nodes[1].node, root);
 	}
 	data->preview_settle_frames = 3;
 	data->ui.needs_redraw = true;
@@ -3093,16 +3380,17 @@ void EditorUI::start_play()
 		add_log("Build in progress -- will launch Play automatically once build finishes.");
 		return;
 	}
-
 	if (!data->project_path.is_empty()) {
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
 	LuaScripting::set_log_callback(&EditorUI::add_log);
 	editor_img_hide_overlays();
 	if (editor_img_is_dirty()) {
-		String saved_img, img_msg;
+		String saved_img;
+		String img_msg;
 		bool created_new = false;
-		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_img, created_new, img_msg)) {
+		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_img,
+			created_new, img_msg)) {
 			if (created_new) {
 				scan_project_files();
 			}
@@ -3124,21 +3412,20 @@ void EditorUI::start_play()
 		}
 		data->play_after_build = false;
 	}
-
 	teardown_cpp_preview();
 	SceneTree::set_editor_preview(false);
-
 	const float* cc = data->project_data.config.clear_color;
 	Renderer::set_default_clear_color(Color(cc[0], cc[1], cc[2], cc[3]));
-
 	Window* root = SceneTree::get_root();
 	if (root) {
 		if (data->ui.viewport_rid.is_valid()) {
 			Renderer::viewport_attach_to_screen(
-				data->ui.viewport_rid, Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+				data->ui.viewport_rid,
+				Rect2(),
+				DisplayServerEnums::INVALID_WINDOW_ID
+			);
 			Renderer::viewport_set_active(data->ui.viewport_rid, false);
 		}
-
 		Size2i run_size = data->ui.window_size;
 		if (DisplayServer::is_initialized()) {
 			Size2i ds_sz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
@@ -3146,26 +3433,30 @@ void EditorUI::start_play()
 				run_size = ds_sz;
 			}
 		}
-
 		SceneTree::clear_quit_request();
 		SceneTree::clear_runtime_children();
 		root->activate_standalone_viewport(run_size);
-
 		bool loaded_native = GameModule::try_autoload_for_project(data->project_path);
 		bool has_lua = LuaScripting::project_has_entry_script(data->project_path);
 		if (loaded_native) {
 			GameModule::initialize_root(root);
 			if (has_lua && LuaScripting::start_project(data->project_path, root, false)) {
 				add_log("Running C++ GameModule + Lua prototype (F6 Hot-Reload, ESC/F8 Stop).");
-			} else {
+			}
+			else {
 				add_log("Running native C++ GameModule (ESC or F8 to stop).");
 			}
-		} else if (has_lua) {
+		}
+		else if (has_lua) {
 			if ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
-				data->project_data.config.window_width > 0 &&
+				data->project_data.config.window_width > 0                   &&
 				data->project_data.config.window_height > 0) {
-				root->set_content_scale_size(Size2i((int)data->project_data.config.window_width,
-					(int)data->project_data.config.window_height));
+				root->set_content_scale_size(
+					Size2i(
+						(int)data->project_data.config.window_width,
+						(int)data->project_data.config.window_height
+					)
+				);
 				root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
 				root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
 			}
@@ -3175,16 +3466,26 @@ void EditorUI::start_play()
 			}
 			LuaScripting::start_project(data->project_path, root, false);
 			add_log("Running Lua prototype (F6 Hot-Reload, ESC/F8 Stop).");
-		} else {
+		}
+		else {
 			if (ProjectBuild::project_has_cpp_sources(data->project_path)) {
-				add_log(vformat("Note: C++ source found without %s. Run %s to compile native module.",
-					GameModule::primary_game_module_relpath(), GameModule::primary_build_script_name()));
+				add_log(
+					vformat(
+						"Note: C++ source found without %s. Run %s to compile native module.",
+						GameModule::primary_game_module_relpath(),
+						GameModule::primary_build_script_name()
+					)
+				);
 			}
 			if ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
-				data->project_data.config.window_width > 0 &&
+				data->project_data.config.window_width > 0                   &&
 				data->project_data.config.window_height > 0) {
-				root->set_content_scale_size(Size2i((int)data->project_data.config.window_width,
-					(int)data->project_data.config.window_height));
+				root->set_content_scale_size(
+					Size2i(
+						(int)data->project_data.config.window_width,
+						(int)data->project_data.config.window_height
+					)
+				);
 				root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
 				root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
 			}
@@ -3200,8 +3501,11 @@ void EditorUI::start_play()
 					Point2 center = e.position + e.size * 0.5f;
 					String tname = e.type;
 					if (tname == "StaticBody2D" || tname == "RigidBody2D") {
-						PhysicsBody2D* b = memnew(PhysicsBody2D(
-							tname == "RigidBody2D" ? PhysicsBody2D::MODE_RIGID : PhysicsBody2D::MODE_STATIC));
+						PhysicsBody2D* b = memnew(
+							PhysicsBody2D(
+								tname == "RigidBody2D" ? PhysicsBody2D::MODE_RIGID : PhysicsBody2D::MODE_STATIC
+							)
+						);
 						b->set_name(e.name);
 						b->set_position(center);
 						CollisionShape2D* cs = memnew(CollisionShape2D);
@@ -3214,16 +3518,23 @@ void EditorUI::start_play()
 						b->draw_callback = &_draw_fallback_editor_entity_node;
 						container->add_child(b);
 						b->queue_redraw();
-					} else {
+					}
+					else {
 						Node2D* n = memnew(Node2D);
 						n->set_name(e.name);
 						n->set_position(center);
 						n->set_custom_draw_size(e.size);
 						n->set_self_modulate(e.color);
 						n->draw_callback = &_draw_fallback_editor_entity_node;
-						n->set_script_source(vformat("velocity %.1f %.1f\nbounce_bounds 32 32 %d %d\n",
-							e.sim_vel.x, e.sim_vel.y,
-							MAX(128, run_size.x - 32), MAX(128, run_size.y - 32)));
+						n->set_script_source(
+							vformat(
+								"velocity %.1f %.1f\nbounce_bounds 32 32 %d %d\n",
+								e.sim_vel.x,
+								e.sim_vel.y,
+								MAX(128, run_size.x - 32),
+								MAX(128, run_size.y - 32)
+							)
+						);
 						container->add_child(n);
 						n->queue_redraw();
 					}
@@ -3232,14 +3543,14 @@ void EditorUI::start_play()
 			add_log("Running live SceneTree scene (ESC or F8 to stop).");
 		}
 		SceneTree::flush_transform_notifications();
-
 		data->playing = true;
 		data->live_scenetree_active = true;
 		data->play_time = 0.0;
 		if (DisplayServer::is_initialized()) {
 			DisplayServer::window_set_title(
 				data->project_name + " (Running - ESC/F8 to Stop) - Voltaire",
-				DisplayServerEnums::MAIN_WINDOW_ID);
+				DisplayServerEnums::MAIN_WINDOW_ID
+			);
 		}
 		return;
 	}
@@ -3256,29 +3567,38 @@ void EditorUI::stop_play()
 		SceneTree::clear_quit_request();
 		if (Window* root = SceneTree::get_root()) {
 			Renderer::viewport_attach_to_screen(
-				root->get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+				root->get_viewport_rid(),
+				Rect2(),
+				DisplayServerEnums::INVALID_WINDOW_ID
+			);
 			Renderer::viewport_set_active(root->get_viewport_rid(), false);
 		}
 		data->live_scenetree_active = false;
 	}
 	data->playing = false;
-
 	if (data->launched_directly_to_play) {
 		data->pending_return_to_pm = true;
 		return;
 	}
-
 	if (data->ui.viewport_rid.is_valid()) {
 		ui_ctx_sync_window_size(data->ui);
-		Renderer::viewport_set_size(data->ui.viewport_rid, data->ui.window_size.x, data->ui.window_size.y);
+		Renderer::viewport_set_size(
+			data->ui.viewport_rid,
+			data->ui.window_size.x,
+			data->ui.window_size.y
+		);
 		Renderer::viewport_set_active(data->ui.viewport_rid, true);
-		Renderer::viewport_attach_to_screen(data->ui.viewport_rid,
+		Renderer::viewport_attach_to_screen(
+			data->ui.viewport_rid,
 			Rect2(0, 0, data->ui.window_size.x, data->ui.window_size.y),
-			DisplayServerEnums::MAIN_WINDOW_ID);
+			DisplayServerEnums::MAIN_WINDOW_ID
+		);
 	}
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
-			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
+			data->project_name + " - Voltaire Editor",
+			DisplayServerEnums::MAIN_WINDOW_ID
+		);
 	}
 	refresh_cpp_preview(false);
 	add_log("Stopped live game session.");
@@ -3293,7 +3613,11 @@ static void _detach_game_cam_3d_if_needed()
 		Vector3 gback = gxf.basis.get_column(2).normalized();
 		EditorUI::data->orbit_distance = 11.5f;
 		EditorUI::data->orbit_target_3d = gxf.origin - gback * EditorUI::data->orbit_distance;
-		EditorUI::data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
+		EditorUI::data->orbit_pitch = CLAMP(
+			std::asin(CLAMP(gback.y, -0.98f, 0.98f)),
+			-1.35f,
+			1.35f
+		);
 		EditorUI::data->orbit_yaw = std::atan2(gback.x, gback.z);
 		EditorUI::data->use_game_cam_3d = false;
 	}
@@ -3305,18 +3629,21 @@ static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
 	if (!d || !d->cpp_preview_active) {
 		return;
 	}
-	Camera3D* active_cam = (d->use_game_cam_3d && d->game_cam_3d) ? d->game_cam_3d : d->editor_cam_3d;
+	Camera3D* active_cam = (d->use_game_cam_3d &&
+		d->game_cam_3d) ? d->game_cam_3d : d->editor_cam_3d;
 	Window* root = SceneTree::get_root();
 	if (!active_cam || !root || d->preview_vp_size.x <= 0 || d->preview_vp_size.y <= 0) {
 		return;
 	}
 	Rect2 inner_vp(
 		d->center_viewport_rect.position + Vector2(1.0f, 1.0f),
-		d->center_viewport_rect.size - Vector2(2.0f, 2.0f));
+		d->center_viewport_rect.size - Vector2(2.0f, 2.0f)
+	);
 	Point2 rel = p_screen_pt - inner_vp.position;
 	Point2 cam_pt(
-		rel.x * ((float)d->preview_vp_size.x / MAX(1.0f, inner_vp.size.x)),
-		rel.y * ((float)d->preview_vp_size.y / MAX(1.0f, inner_vp.size.y)));
+		rel.x* ((float)d->preview_vp_size.x / MAX(1.0f, inner_vp.size.x)),
+		rel.y* ((float)d->preview_vp_size.y / MAX(1.0f, inner_vp.size.y))
+	);
 	Vector3 ray_org = active_cam->project_ray_origin(cam_pt);
 	Vector3 ray_dir = active_cam->project_ray_normal(cam_pt);
 	int best_idx = -1;
@@ -3341,7 +3668,8 @@ static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
 		if (pick_box.find_intersects_ray(ray_org, ray_dir, inside, &hit_pt)) {
 			float dist = inside ? 0.0f : ray_org.distance_to(hit_pt);
 			float vol = MAX(0.01f, box.get_volume());
-			if (dist + 0.05f < best_dist || (Math::abs(dist - best_dist) <= 0.25f && vol < best_vol)) {
+			if (dist + 0.05f < best_dist ||
+				(Math::abs(dist - best_dist) <= 0.25f && vol < best_vol)) {
 				best_dist = dist;
 				best_vol = vol;
 				best_idx = (int)i;
@@ -3357,9 +3685,13 @@ static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
 // ---------------------------------------------------------------------------
 // EditorUI: Editor Lifecycle, Workspace Rendering & Actions
 // ---------------------------------------------------------------------------
-
-void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
-	const String& p_project_name, bool p_start_playing)
+void EditorUI::initialize(
+	RID p_viewport_rid,
+	Size2i p_size,
+	const String& p_project_path,
+	const String& p_project_name,
+	bool p_start_playing
+)
 {
 	if (data) {
 		return;
@@ -3372,8 +3704,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 			data->project_path = da->get_current_dir();
 		}
 	}
-	data->project_name =
-		p_project_name.is_empty() ? ProjectBuild::read_project_name(data->project_path) : p_project_name;
+	data->project_name = p_project_name.is_empty() ? ProjectBuild::read_project_name(data->project_path) : p_project_name;
 	if (data->project_name.is_empty()) {
 		data->project_name = "Voltaire Project";
 	}
@@ -3384,26 +3715,31 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	editor_fs_reset();
 	editor_img_reset();
 	editor_prim_reset();
-
-	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-		&EditorUI::handle_input_event);
-
+	ui_ctx_initialize(
+		data->ui,
+		p_viewport_rid,
+		p_size,
+		Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+		&EditorUI::handle_input_event
+	);
 	data->inspector_name_field.placeholder = "Node";
-
 	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
 	// [4]=Scale, [5]=Project, [6]=+ Add Node, [7]=Save, [8]=Build, [9]=Play
 	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
 	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
 	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
 	ui_buttons_add(data->top_buttons, "Script", &EditorUI::_switch_view_script);
-	ui_buttons_add(data->top_buttons, DisplayScale::format_toolbar_label(), &EditorUI::_open_display_scale_modal);
+	ui_buttons_add(
+		data->top_buttons,
+		DisplayScale::format_toolbar_label(),
+		&EditorUI::_open_display_scale_modal
+	);
 	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
 	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
 	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
 	ui_buttons_add(data->top_buttons, "Build", &EditorUI::_build_game, &EditorUI::_can_build_game);
 	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
 	ui_buttons_add(data->top_buttons, "Image", &EditorUI::_switch_view_image);
-
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
 	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++, [8]=+ PNG
 	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
@@ -3411,41 +3747,101 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
 	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
 	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
-	ui_buttons_add(data->dock_buttons, "Focus", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(
+		data->dock_buttons,
+		"Focus",
+		&EditorUI::_focus_selected_node,
+		&EditorUI::_can_modify_selected_node
+	);
 	ui_buttons_add(data->dock_buttons, "Cam: Free", &EditorUI::_toggle_preview_camera_mode);
 	ui_buttons_add(data->dock_buttons, "Reload", &EditorUI::_reload_cpp_preview);
 	ui_buttons_add(data->dock_buttons, "+ PNG", &EditorUI::_new_image_file);
-
 	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node,
 	// [10..11]=pos Z nudges, [12]=Focus Node, [13]=Find in C++
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_pos_x_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_pos_x_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_pos_y_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_pos_y_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_size_w_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_size_w_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"-10", &EditorUI::_nudge_size_h_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"+10", &EditorUI::_nudge_size_h_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"Duplicate", &EditorUI::_duplicate_selected_node, &EditorUI::_can_delete_selected_node);
-	ui_buttons_add(data->inspector_buttons, 
-		"Delete Node", &EditorUI::_delete_selected_node, &EditorUI::_can_delete_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"-0.5", &EditorUI::_nudge_pos_z_neg, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"+0.5", &EditorUI::_nudge_pos_z_pos, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"Focus Node", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
-	ui_buttons_add(data->inspector_buttons,
-		"Find in C++", &EditorUI::_find_selected_in_cpp, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"-10",
+		&EditorUI::_nudge_pos_x_neg,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"+10",
+		&EditorUI::_nudge_pos_x_pos,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"-10",
+		&EditorUI::_nudge_pos_y_neg,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"+10",
+		&EditorUI::_nudge_pos_y_pos,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"-10",
+		&EditorUI::_nudge_size_w_neg,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"+10",
+		&EditorUI::_nudge_size_w_pos,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"-10",
+		&EditorUI::_nudge_size_h_neg,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"+10",
+		&EditorUI::_nudge_size_h_pos,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"Duplicate",
+		&EditorUI::_duplicate_selected_node,
+		&EditorUI::_can_delete_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"Delete Node",
+		&EditorUI::_delete_selected_node,
+		&EditorUI::_can_delete_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"-0.5",
+		&EditorUI::_nudge_pos_z_neg,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"+0.5",
+		&EditorUI::_nudge_pos_z_pos,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"Focus Node",
+		&EditorUI::_focus_selected_node,
+		&EditorUI::_can_modify_selected_node
+	);
+	ui_buttons_add(
+		data->inspector_buttons,
+		"Find in C++",
+		&EditorUI::_find_selected_in_cpp,
+		&EditorUI::_can_modify_selected_node
+	);
 		// Project Settings modal buttons:
 	// [0..1]=Width -/+, [2..3]=Height -/+, [4..5]=Physics Ticks -/+,
 	// [6]=VSync, [7]=Resizable, [8]=Borderless, [9]=Use 3D, [10]=Cancel, [11]=Save & Close
@@ -3460,11 +3856,15 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->ps_buttons, "Borderless: OFF", &EditorUI::_ps_toggle_borderless);
 	ui_buttons_add(data->ps_buttons, "3D Mode: OFF", &EditorUI::_ps_toggle_use_3d);
 	ui_buttons_add(data->ps_buttons, "Cancel", &EditorUI::_close_project_settings);
-	ui_buttons_add(data->ps_buttons, "Save & Close", &EditorUI::_save_project_settings, nullptr, true);
-
+	ui_buttons_add(
+		data->ps_buttons,
+		"Save & Close",
+		&EditorUI::_save_project_settings,
+		nullptr,
+		true
+	);
 	data->ps_name_field.placeholder = "Project Name";
 	data->ps_main_scene_field.placeholder = "res://main.vscn";
-
 	vltr_project_init(&data->project_data, data->project_name.utf8().get_data(), "res://main.vscn");
 	String proj_path = data->project_path.path_join("project.vltr");
 	Ref<FileAccess> fa = FileAccess::open(proj_path, FileAccess::READ);
@@ -3481,65 +3881,79 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 			}
 		}
 	}
-
 	// Inspector color swatches
 	data->swatches.push_back({Color(0.0f, 0.75f, 0.95f, 1.0f), Rect2(), false});
 	data->swatches.push_back({Color(0.95f, 0.40f, 0.42f, 1.0f), Rect2(), false});
 	data->swatches.push_back({Color(0.95f, 0.75f, 0.22f, 1.0f), Rect2(), false});
 	data->swatches.push_back({Color(0.22f, 0.80f, 0.55f, 1.0f), Rect2(), false});
 	data->swatches.push_back({Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2(), false});
-
 	// Runtime preview toolbar buttons: [0]=Reset Sim, [1]=Open in Editor, [2]=Stop
 	ui_buttons_add(data->runtime_buttons, "Reset Sim", &EditorUI::_reset_simulation);
 	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
 	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
-
-	bool generated_build_helper = ProjectBuild::ensure_project_build_script(data->project_path, data->project_name);
+	bool generated_build_helper = ProjectBuild::ensure_project_build_script(
+		data->project_path,
+		data->project_name
+	);
 	bool generated_starter_cpp = false;
 	if (!FileAccess::exists(_resolve_editor_scene_file(data->project_path, data->project_data))) {
-		generated_starter_cpp = ProjectBuild::ensure_project_starter_game_source(data->project_path, data->project_name);
+		generated_starter_cpp = ProjectBuild::ensure_project_starter_game_source(
+			data->project_path,
+			data->project_name
+		);
 	}
 	load_scene();
 	scan_project_files();
-
 	// Preload the project's primary script or C++ module source so the Script tab shows real code immediately
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		if (!data->files[i].is_dir) {
 			String fn = data->files[i].name.to_lower();
-			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || ProjectBuild::is_native_module_source_name(fn) || fn.ends_with(".gd")) {
+			if (fn.ends_with(".lua") || fn.ends_with(".vscript") ||
+				ProjectBuild::is_native_module_source_name(fn) || fn.ends_with(".gd")) {
 				open_text_file(data->files[i].path);
 				break;
 			}
 		}
 	}
-
 	add_log(vformat("Opened project '%s' (%s)", data->project_name, data->project_path));
 	if (generated_build_helper) {
-		add_log(String("Generated helper script: res://") + GameModule::primary_build_script_name());
+		add_log(
+			String("Generated helper script: res://") + GameModule::primary_build_script_name()
+		);
 	}
 	if (generated_starter_cpp) {
-		add_log(vformat("Generated starter module: res://game.cc (compile with %s)",
-			GameModule::primary_build_script_name()));
+		add_log(
+			vformat(
+				"Generated starter module: res://game.cc (compile with %s)",
+				GameModule::primary_build_script_name()
+			)
+		);
 	}
-
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
 			data->project_name + (p_start_playing ? " (Running - ESC/F8 to Stop) - Voltaire" : " - Voltaire Editor"),
-			DisplayServerEnums::MAIN_WINDOW_ID);
+			DisplayServerEnums::MAIN_WINDOW_ID
+		);
 	}
-
 	_initialized = true;
 	if (p_start_playing) {
 		data->launched_directly_to_play = true;
 		start_play();
-	} else {
+	}
+	else {
 		bool loaded_preview = refresh_cpp_preview(true);
-		if (GameModule::host_supports_cpp_builds() && _is_project_cpp_build_stale(data->project_path)) {
+		if (GameModule::host_supports_cpp_builds() &&
+			_is_project_cpp_build_stale(data->project_path)) {
 			if (!loaded_preview) {
 				add_log("Compiling C++ game module for live editor viewport preview...");
-			} else {
-				add_log(vformat("C++ source is newer than %s -- rebuilding preview...",
-					GameModule::primary_game_module_relpath()));
+			}
+			else {
+				add_log(
+					vformat(
+						"C++ source is newer than %s -- rebuilding preview...",
+						GameModule::primary_game_module_relpath()
+					)
+				);
 			}
 			_build_game();
 		}
@@ -3558,23 +3972,20 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 	if (data->playing && data->live_scenetree_active) {
 		ui_ctx_forward_input(data->ui, p_raw_event, &EditorUI::handle_input_event);
 	}
-
 	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
 	const Point2 prev_mouse = data->ui.mouse_pos;
 	Vector2 motion_delta;
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		data->ui.mouse_pos = p_event.mouse_motion.position;
-		motion_delta = (p_event.mouse_motion.relative.length_squared() > 0.0f)
-			? p_event.mouse_motion.relative
-			: (p_event.mouse_motion.position - prev_mouse);
-	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		motion_delta = (p_event.mouse_motion.relative.length_squared() > 0.0f) ? p_event.mouse_motion.relative : (p_event.mouse_motion.position - prev_mouse);
+	}
+	else if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		data->ui.mouse_pos = p_event.mouse_button.position;
 	}
-
 	if (!data->playing && DisplayScale::is_modal_open()) {
 		bool scales_changed = false;
-		if (DisplayScale::handle_modal_input(
-				p_event, data->ui.mouse_pos, ui_ctx_logical_size(data->ui), scales_changed)) {
+		if (DisplayScale::handle_modal_input(p_event, data->ui.mouse_pos,
+			ui_ctx_logical_size(data->ui), scales_changed)) {
 			if (scales_changed) {
 				ui_ctx_sync_window_size(data->ui);
 				data->preview_settle_frames = 2;
@@ -3583,24 +3994,20 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			return;
 		}
 	}
-
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		Vector2 delta = motion_delta;
-
 		if (data->playing) {
 			if (ui_buttons_update_hover(data->runtime_buttons, data->ui.mouse_pos)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		if (editor_prim_is_open()) {
 			if (editor_prim_handle_mouse_motion(data->ui.mouse_pos)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		if (data->show_project_settings) {
 			if (data->ps_name_field.mouse_selecting) {
 				if (ui_tf_handle_mouse_motion(data->ps_name_field, p_event, data->ui.font, 13)) {
@@ -3609,7 +4016,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				return;
 			}
 			if (data->ps_main_scene_field.mouse_selecting) {
-				if (ui_tf_handle_mouse_motion(data->ps_main_scene_field, p_event, data->ui.font, 13)) {
+				if (ui_tf_handle_mouse_motion(data->ps_main_scene_field, p_event, data->ui.font,
+					13)) {
 					data->ui.needs_redraw = true;
 				}
 				return;
@@ -3619,35 +4027,31 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		if (data->inspector_name_field.mouse_selecting) {
 			if (ui_tf_handle_mouse_motion(data->inspector_name_field, p_event, data->ui.font, 13)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		if (data->view_mode == VIEW_IMAGE) {
 			if (editor_img_handle_mouse_motion(p_event, delta, data->center_viewport_rect,
-					data->layout.right_rect, data->layout.show_right)) {
+				data->layout.right_rect, data->layout.show_right)) {
 				data->ui.needs_redraw = true;
 			}
 		}
-
 		if (editor_script_is_dragging()) {
 			if (editor_script_handle_mouse_motion(p_event, data->ui.font,
-					data->center_viewport_rect, DisplayScale::script_gutter_width(),
-					DisplayScale::script_line_height(), data->script_lines,
-					data->script_scroll_line, data->caret_line)) {
+				data->center_viewport_rect, DisplayScale::script_gutter_width(),
+				DisplayScale::script_line_height(), data->script_lines, data->script_scroll_line,
+				data->caret_line)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
 			const float z = MAX(0.15f, data->zoom_2d);
-			Vector2 vp_origin =
-				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
+			Vector2 vp_origin = data->center_viewport_rect.position + Vector2(20.0f,
+				36.0f) + data->pan_2d;
 			Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
 			if (Node2D* n2 = node_as_node_2d(sel_n)) {
 				Point2 new_gp = ((data->ui.mouse_pos - vp_origin - data->drag_cpp_offset_2d) / z).round();
@@ -3657,19 +4061,16 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		if (data->dragging_node_2d && !data->cpp_preview_active && _can_modify_selected_node()) {
 			const float z = MAX(0.15f, data->zoom_2d);
-			Vector2 vp_origin =
-				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
+			Vector2 vp_origin = data->center_viewport_rect.position + Vector2(20.0f,
+				36.0f) + data->pan_2d;
 			SceneEntity& ent = data->entities[data->selected_entity_idx];
-			ent.position =
-				((data->ui.mouse_pos - vp_origin - data->drag_node_offset) / z).round();
+			ent.position = ((data->ui.mouse_pos - vp_origin - data->drag_node_offset) / z).round();
 			data->scene_dirty = true;
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		if (data->panning_viewport) {
 			if (data->vp_pick_pending_3d &&
 				data->ui.mouse_pos.distance_to(data->vp_press_pos_3d) > 3.5f) {
@@ -3684,29 +4085,30 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				if (data->freelook_3d) {
 					const float dist = CLAMP(data->orbit_distance, 0.8f, 300.0f);
 					const float old_cp = Math::cos(data->orbit_pitch);
-					Vector3 cam_pos = data->orbit_target_3d + Vector3(
-						Math::sin(data->orbit_yaw) * old_cp,
-						Math::sin(data->orbit_pitch),
-						Math::cos(data->orbit_yaw) * old_cp) * dist;
+					Vector3 cam_pos = data->orbit_target_3d + Vector3(Math::sin(data->orbit_yaw) * old_cp,
+						Math::sin(data->orbit_pitch), Math::cos(data->orbit_yaw) * old_cp) * dist;
 					data->orbit_yaw -= delta.x * 0.0058f;
 					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0058f, -1.45f, 1.45f);
 					const float new_cp = Math::cos(data->orbit_pitch);
 					Vector3 new_back(
 						Math::sin(data->orbit_yaw) * new_cp,
 						Math::sin(data->orbit_pitch),
-						Math::cos(data->orbit_yaw) * new_cp);
+						Math::cos(data->orbit_yaw) * new_cp
+					);
 					data->orbit_target_3d = cam_pos - new_back * dist;
-				} else if (data->panning_3d_target || p_event.is_shift_pressed()) {
+				}
+				else if (data->panning_3d_target || p_event.is_shift_pressed()) {
 					float pan_scale = MAX(0.003f, data->orbit_distance * 0.0018f);
 					float cy = Math::cos(data->orbit_yaw);
 					float sy = Math::sin(data->orbit_yaw);
 					float cp = Math::cos(data->orbit_pitch);
 					float sp = Math::sin(data->orbit_pitch);
 					Vector3 cam_right(cy, 0.0f, -sy);
-					Vector3 cam_up(-sy * sp, cp, -cy * sp);
+					Vector3 cam_up(-sy* sp, cp, -cy* sp);
 					data->orbit_target_3d -= cam_right * (delta.x * pan_scale);
 					data->orbit_target_3d += cam_up * (delta.y * pan_scale);
-				} else {
+				}
+				else {
 					data->orbit_yaw -= delta.x * 0.0078f;
 					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0078f, -1.45f, 1.45f);
 				}
@@ -3714,12 +4116,10 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		bool changed = false;
 		changed |= ui_buttons_update_hover(data->top_buttons, data->ui.mouse_pos);
 		changed |= ui_buttons_update_hover(data->dock_buttons, data->ui.mouse_pos);
 		changed |= ui_buttons_update_hover(data->inspector_buttons, data->ui.mouse_pos);
-
 		for (uint32_t i = 0; i < data->swatches.size(); i++) {
 			bool h = data->swatches[i].rect.has_point(data->ui.mouse_pos);
 			if (data->swatches[i].hovered != h) {
@@ -3735,7 +4135,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					changed = true;
 				}
 			}
-		} else {
+		}
+		else {
 			for (uint32_t i = 0; i < data->entities.size(); i++) {
 				bool h = data->entities[i].tree_row_rect.has_point(data->ui.mouse_pos);
 				if (data->entities[i].hovered != h) {
@@ -3744,19 +4145,34 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 			}
 		}
-		const int dock_font_sz = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
-		changed |= ui_tf_handle_mouse_motion(data->inspector_name_field, p_event, data->ui.font, 13);
+		const int dock_font_sz = CLAMP(
+			(int)Math::round(12.0f * DisplayScale::get_dock_scale()),
+			9,
+			24
+		);
+		changed |= ui_tf_handle_mouse_motion(
+			data->inspector_name_field,
+			p_event,
+			data->ui.font,
+			13
+		);
 		changed |= editor_fs_handle_mouse_motion(
-			p_event, data->ui.mouse_pos, data->ui.font, dock_font_sz, data->files);
+			p_event,
+			data->ui.mouse_pos,
+			data->ui.font,
+			dock_font_sz,
+			data->files
+		);
 		if (DisplayServer::is_initialized()) {
 			DisplayServerEnums::CursorShape ed_cursor = DisplayServerEnums::CURSOR_ARROW;
-			if (ui_buttons_any_enabled_hovered(data->top_buttons) ||
+			if (ui_buttons_any_enabled_hovered(data->top_buttons)  ||
 				ui_buttons_any_enabled_hovered(data->dock_buttons) ||
 				ui_buttons_any_enabled_hovered(data->inspector_buttons)) {
 				ed_cursor = DisplayServerEnums::CURSOR_POINTING_HAND;
 			}
 			else if (data->inspector_name_field.hovered ||
-					 (data->view_mode == VIEW_SCRIPT && data->center_viewport_rect.has_point(data->ui.mouse_pos))) {
+				(data->view_mode == VIEW_SCRIPT         &&
+					data->center_viewport_rect.has_point(data->ui.mouse_pos))) {
 				ed_cursor = DisplayServerEnums::CURSOR_IBEAM;
 			}
 			DisplayServer::cursor_set_shape(ed_cursor);
@@ -3766,18 +4182,23 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		}
 		return;
 	}
-
 	if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		const MouseButton btn = p_event.mouse_button.button_index;
 		const bool is_pressed = p_event.is_pressed();
 		data->ui.mouse_pos = p_event.mouse_button.position;
-
 		if (editor_prim_is_open()) {
 			PrimSpawnSpec spawn_spec;
-			String code_snip, prim_msg;
-			int act = editor_prim_handle_mouse_button(p_event, data->project_path,
-				data->cpp_preview_active, !data->open_file_path.is_empty(),
-				spawn_spec, code_snip, prim_msg);
+			String code_snip;
+			String prim_msg;
+			int act = editor_prim_handle_mouse_button(
+				p_event,
+				data->project_path,
+				data->cpp_preview_active,
+				!data->open_file_path.is_empty(),
+				spawn_spec,
+				code_snip,
+				prim_msg
+			);
 			if (!prim_msg.is_empty()) {
 				add_log(prim_msg);
 			}
@@ -3798,27 +4219,32 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					if (!data->cpp_preview_active) {
 						data->view_mode = VIEW_3D;
 					}
-				} else if (!data->cpp_preview_active && data->view_mode != VIEW_2D) {
+				}
+				else if (!data->cpp_preview_active && data->view_mode != VIEW_2D) {
 					data->view_mode = VIEW_2D;
 				}
 				add_log("Added primitive node: " + ent.name + " (" + ent.type + ")");
-			} else if (act == 2 && !code_snip.is_empty() && !data->open_file_path.is_empty()) {
+			}
+			else if (act == 2 && !code_snip.is_empty() && !data->open_file_path.is_empty()) {
 				Vector<String> ins_lines = code_snip.split("\n");
 				int ins_at = CLAMP(data->caret_line + 1, 0, (int)data->script_lines.size());
 				for (int il = 0; il < ins_lines.size(); il++) {
 					data->script_lines.insert(ins_at + il, ins_lines[il]);
 				}
-				data->caret_line = MIN((int)data->script_lines.size() - 1, ins_at + ins_lines.size() - 1);
+				data->caret_line = MIN(
+					(int)data->script_lines.size() - 1,
+					ins_at + ins_lines.size() - 1
+				);
 				data->script_dirty = true;
 				data->view_mode = VIEW_SCRIPT;
 				data->focus_field = FOCUS_SCRIPT_EDITOR;
-			} else if (act == 3) {
+			}
+			else if (act == 3) {
 				scan_project_files();
 			}
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		if (data->show_project_settings) {
 			if (btn != MouseButton::LEFT) {
 				return;
@@ -3836,7 +4262,12 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 				if (ui_tf_has_point(data->ps_main_scene_field, data->ui.mouse_pos)) {
 					data->focus_field = FOCUS_PS_MAIN_SCENE;
-					ui_tf_handle_mouse_button(data->ps_main_scene_field, p_event, data->ui.font, 13);
+					ui_tf_handle_mouse_button(
+						data->ps_main_scene_field,
+						p_event,
+						data->ui.font,
+						13
+					);
 					data->ui.needs_redraw = true;
 					return;
 				}
@@ -3848,9 +4279,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					ui_tf_handle_mouse_button(data->ps_name_field, p_event, data->ui.font, 13);
 				}
 				if (data->ps_main_scene_field.mouse_selecting) {
-					ui_tf_handle_mouse_button(data->ps_main_scene_field, p_event, data->ui.font, 13);
+					ui_tf_handle_mouse_button(
+						data->ps_main_scene_field,
+						p_event,
+						data->ui.font,
+						13
+					);
 				}
-				void (*to_call)() = ui_buttons_release(data->ps_buttons, data->ui.mouse_pos);
+				void(*to_call)() = ui_buttons_release(data->ps_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_call) {
 					to_call();
@@ -3858,9 +4294,10 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		// Scroll wheel in SCENE dock, FILESYSTEM dock, 2D/3D Viewport zoom, or Script view
-		if (is_pressed && !data->playing && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
+		if (is_pressed     &&
+			!data->playing &&
+			(btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
 			const int step_dir = (btn == MouseButton::WHEEL_UP) ? -1 : 1;
 			if (data->scene_dock_rect.has_point(data->ui.mouse_pos)) {
 				int total_rows = data->cpp_preview_active ? (int)data->cpp_nodes.size() : (int)data->entities.size();
@@ -3878,14 +4315,21 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			if (data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
 				if (data->view_mode == VIEW_2D) {
 					data->zoom_2d_auto = false;
-					data->zoom_2d = CLAMP(data->zoom_2d * (btn == MouseButton::WHEEL_UP ? 1.12f : 0.89f), 0.2f, 3.0f);
+					data->zoom_2d = CLAMP(
+						data->zoom_2d * (btn == MouseButton::WHEEL_UP ? 1.12f : 0.89f),
+						0.2f,
+						3.0f
+					);
 					data->ui.needs_redraw = true;
 					return;
 				}
 				if (data->view_mode == VIEW_3D) {
 					_detach_game_cam_3d_if_needed();
 					data->orbit_distance = CLAMP(
-						data->orbit_distance * (btn == MouseButton::WHEEL_UP ? 0.86f : 1.16f), 1.0f, 240.0f);
+						data->orbit_distance * (btn == MouseButton::WHEEL_UP ? 0.86f : 1.16f),
+						1.0f,
+						240.0f
+					);
 					data->ui.needs_redraw = true;
 					return;
 				}
@@ -3893,8 +4337,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					int act_out = 0;
 					String img_msg;
 					if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
-							data->layout.right_rect, data->layout.show_right,
-							data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+						data->layout.right_rect, data->layout.show_right, data->project_path,
+						editor_fs_get_current_subdir(), act_out, img_msg)) {
 						data->ui.needs_redraw = true;
 						return;
 					}
@@ -3902,31 +4346,38 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				if (data->view_mode == VIEW_SCRIPT) {
 					if (p_event.is_ctrl_pressed() || p_event.is_meta_pressed()) {
 						DisplayScale::step_scale(
-							DisplayScale::LAYER_SCRIPT, btn == MouseButton::WHEEL_UP ? 0.10f : -0.10f, true);
-					} else {
+							DisplayScale::LAYER_SCRIPT,
+							btn == MouseButton::WHEEL_UP ? 0.10f : -0.10f,
+							true
+						);
+					}
+					else {
 						int max_sc = MAX(0, (int)data->script_lines.size() - 5);
-						data->script_scroll_line = CLAMP(data->script_scroll_line + step_dir * 3, 0, max_sc);
+						data->script_scroll_line = CLAMP(
+							data->script_scroll_line + step_dir * 3,
+							0,
+							max_sc
+						);
 					}
 					data->ui.needs_redraw = true;
 					return;
 				}
 			}
 		}
-
 		// In VIEW_IMAGE, route middle/right mouse buttons on the center canvas directly to the Image Composer
-		if (data->view_mode == VIEW_IMAGE && !data->playing &&
+		if (data->view_mode == VIEW_IMAGE                             &&
+			!data->playing                                            &&
 			(btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) &&
 			(data->center_viewport_rect.has_point(data->ui.mouse_pos) || !is_pressed)) {
 			int act_out = 0;
 			String img_msg;
 			if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
-					data->layout.right_rect, data->layout.show_right,
-					data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+				data->layout.right_rect, data->layout.show_right, data->project_path,
+				editor_fs_get_current_subdir(), act_out, img_msg)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		// Right mouse freelook (3D) / pan (2D); Middle mouse orbit (or Shift+Middle pan)
 		if (btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) {
 			if (!data->playing && is_pressed &&
@@ -3936,7 +4387,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 				data->panning_viewport = true;
 				data->freelook_3d = (btn == MouseButton::RIGHT);
-				data->panning_3d_target = (btn == MouseButton::MIDDLE) && p_event.is_shift_pressed();
+				data->panning_3d_target = (btn == MouseButton::MIDDLE) &&
+					p_event.is_shift_pressed();
 			}
 			else if (!is_pressed) {
 				data->panning_viewport = false;
@@ -3945,26 +4397,25 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		if (btn != MouseButton::LEFT) {
 			return;
 		}
-
 		if (data->playing) {
 			if (is_pressed) {
 				bool hit_btn = ui_buttons_press(data->runtime_buttons, data->ui.mouse_pos);
 				// Clicking in the runtime arena gives moving entities an interactive bounce impulse
 				if (!hit_btn && data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
 					for (uint32_t i = 1; i < data->entities.size(); i++) {
-						data->entities[i].sim_vel =
-							Vector2(-data->entities[i].sim_vel.y * 1.05f,
-								data->entities[i].sim_vel.x * 1.05f);
+						data->entities[i].sim_vel = Vector2(
+							-data->entities[i].sim_vel.y * 1.05f,
+							data->entities[i].sim_vel.x * 1.05f
+						);
 					}
 				}
 				data->ui.needs_redraw = true;
 			}
 			else {
-				void (*to_call)() = ui_buttons_release(data->runtime_buttons, data->ui.mouse_pos);
+				void(*to_call)() = ui_buttons_release(data->runtime_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_call) {
 					to_call();
@@ -3972,7 +4423,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		// Editor Mode Left Click
 		if (is_pressed) {
 			bool hit_btn = false;
@@ -3984,9 +4434,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				data->ui.needs_redraw = true;
 				return;
 			}
-
 			// Inspector node name box focus
-			if (!data->cpp_preview_active &&
+			if (!data->cpp_preview_active                                       &&
 				ui_tf_has_point(data->inspector_name_field, data->ui.mouse_pos) &&
 				_can_modify_selected_node()) {
 				const String& nm = data->entities[data->selected_entity_idx].name;
@@ -3998,7 +4447,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				data->ui.needs_redraw = true;
 				return;
 			}
-
 			// Color swatches
 			if (_can_modify_selected_node()) {
 				for (uint32_t i = 0; i < data->swatches.size(); i++) {
@@ -4011,12 +4459,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 							cent.badge_color = chosen;
 							if (node_as_node_3d(cn)) {
 								_apply_node3d_material_color(cn, chosen);
-							} else if (CanvasItem* citem = node_as_canvas_item(cn)) {
+							}
+							else if (CanvasItem* citem = node_as_canvas_item(cn)) {
 								citem->set_self_modulate(chosen);
 								citem->queue_redraw();
 							}
 							sync_cpp_selected_node_color(cn, old_col, chosen);
-						} else {
+						}
+						else {
 							data->entities[data->selected_entity_idx].color = chosen;
 							data->scene_dirty = true;
 						}
@@ -4025,7 +4475,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					}
 				}
 			}
-
 			// Scene Tree rows
 			if (data->cpp_preview_active) {
 				Window* root = SceneTree::get_root();
@@ -4035,7 +4484,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 						String rel = _cpp_node_rel_path(cent.node, root);
 						if (data->expanded_cpp_paths.has(rel)) {
 							data->expanded_cpp_paths.erase(rel);
-						} else {
+						}
+						else {
 							data->expanded_cpp_paths.insert(rel);
 						}
 						rebuild_cpp_node_list();
@@ -4054,7 +4504,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 						return;
 					}
 				}
-			} else {
+			}
+			else {
 				for (uint32_t i = 0; i < data->entities.size(); i++) {
 					if (data->entities[i].tree_row_rect.has_point(data->ui.mouse_pos)) {
 						data->selected_entity_idx = (int)i;
@@ -4064,33 +4515,79 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					}
 				}
 			}
-
 			// FileSystem search bar & rows
 			{
-				const int dock_font_sz = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
+				const int dock_font_sz = CLAMP(
+					(int)Math::round(12.0f * DisplayScale::get_dock_scale()),
+					9,
+					24
+				);
 				bool focus_fs = false;
 				String picked_path;
-				int fs_res = editor_fs_handle_mouse_press(p_event, data->ui.mouse_pos,
-					data->ui.font, dock_font_sz, data->project_path, data->files,
-					data->selected_file_idx, data->fs_scroll_idx, focus_fs, picked_path);
+				int fs_res = editor_fs_handle_mouse_press(
+					p_event,
+					data->ui.mouse_pos,
+					data->ui.font,
+					dock_font_sz,
+					data->project_path,
+					data->files,
+					data->selected_file_idx,
+					data->fs_scroll_idx,
+					focus_fs,
+					picked_path
+				);
 				if (fs_res != 0) {
 					data->focus_field = focus_fs ? FOCUS_FS_SEARCH : FOCUS_NONE;
 					if (fs_res == 2 && !picked_path.is_empty()) {
-						String rel = picked_path.begins_with(data->project_path + "/")
-							? picked_path.trim_prefix(data->project_path + "/")
-							: picked_path.get_file();
+						String rel = picked_path.begins_with(data->project_path + "/") ? picked_path.trim_prefix(data->project_path + "/") : picked_path.get_file();
 						if (rel.to_lower().ends_with(".vltr")) {
 							_open_project_settings();
 							add_log("Opened Project Settings (res://" + rel + ")");
-						} else if (editor_img_is_image_file(picked_path)) {
+						}
+						else if (editor_img_is_image_file(picked_path)) {
 							String img_msg;
 							if (editor_img_open_file(picked_path, data->project_path, img_msg)) {
 								_switch_view_image();
 								add_log(img_msg);
-							} else if (!img_msg.is_empty()) {
+							}
+							else if (!img_msg.is_empty()) {
 								add_log(img_msg);
 							}
-						} else {
+						}
+						else if (ModelImporter3D::is_supported_extension(picked_path)) {
+							ModelImporter3D::ModelSummary msum;
+							Error merr = OK;
+							if (ModelImporter3D::inspect_model(picked_path, msum, &merr)) {
+								String extra;
+								if (msum.bone_count > 0) {
+									extra += vformat(", %d bone(s)", msum.bone_count);
+								}
+								if (msum.animation_count > 0) {
+									extra += vformat(", %d anim(s)", msum.animation_count);
+								}
+								add_log(
+									vformat(
+										"3D Asset res://%s [%s]: %d mesh(es), %d surface(s), %d verts, %d tris, %d mat(s), %d tex(s)%s, size=(%.2f x %.2f x %.2f)",
+										rel,
+										msum.format,
+										msum.mesh_count,
+										msum.surface_count,
+										msum.vertex_count,
+										msum.triangle_count,
+										msum.material_count,
+										msum.texture_count,
+										extra,
+										msum.bounds.size.x,
+										msum.bounds.size.y,
+										msum.bounds.size.z
+									)
+								);
+							}
+							else {
+								add_log("ERROR: Failed to import 3D asset res://" + rel);
+							}
+						}
+						else {
 							String prev_open = data->open_file_path;
 							open_text_file(picked_path);
 							if (data->open_file_path == picked_path) {
@@ -4106,44 +4603,57 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					return;
 				}
 			}
-
 			// Image Composer left-click in center viewport or right composer dock
-			if (data->view_mode == VIEW_IMAGE &&
+			if (data->view_mode == VIEW_IMAGE                             &&
 				(data->center_viewport_rect.has_point(data->ui.mouse_pos) ||
-					(data->layout.show_right && data->layout.right_rect.has_point(data->ui.mouse_pos)))) {
+					(data->layout.show_right                              &&
+						data->layout.right_rect.has_point(data->ui.mouse_pos)))) {
 				data->focus_field = FOCUS_NONE;
 				int act_out = 0;
 				String img_msg;
-				editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
-					data->layout.right_rect, data->layout.show_right,
-					data->project_path, editor_fs_get_current_subdir(), act_out, img_msg);
+				editor_img_handle_mouse_button(
+					p_event,
+					data->center_viewport_rect,
+					data->layout.right_rect,
+					data->layout.show_right,
+					data->project_path,
+					editor_fs_get_current_subdir(),
+					act_out,
+					img_msg
+				);
 				if (!img_msg.is_empty()) {
 					add_log(img_msg);
 				}
 				data->ui.needs_redraw = true;
 				return;
 			}
-
 			// Center Viewport click
 			if (data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
 				if (data->view_mode == VIEW_SCRIPT) {
 					data->focus_field = FOCUS_SCRIPT_EDITOR;
-					editor_script_handle_mouse_button(p_event, data->ui.font,
-						data->center_viewport_rect, DisplayScale::script_gutter_width(),
-						DisplayScale::script_line_height(), data->script_lines,
-						data->script_scroll_line, data->caret_line);
+					editor_script_handle_mouse_button(
+						p_event,
+						data->ui.font,
+						data->center_viewport_rect,
+						DisplayScale::script_gutter_width(),
+						DisplayScale::script_line_height(),
+						data->script_lines,
+						data->script_scroll_line,
+						data->caret_line
+					);
 					data->ui.needs_redraw = true;
 					return;
 				}
 				if (data->view_mode == VIEW_2D) {
 					data->focus_field = FOCUS_NONE;
 					const float z = MAX(0.15f, data->zoom_2d);
-					Vector2 vp_origin =
-						data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
+					Vector2 vp_origin = data->center_viewport_rect.position + Vector2(20.0f,
+						36.0f) + data->pan_2d;
 					if (data->cpp_preview_active) {
 						const Size2 canvas_sz(
 							MAX(320.0f, (float)data->project_data.config.window_width),
-							MAX(240.0f, (float)data->project_data.config.window_height));
+							MAX(240.0f, (float)data->project_data.config.window_height)
+						);
 						Window* root = SceneTree::get_root();
 						int best_idx = -1;
 						float best_area = 1e18f;
@@ -4157,7 +4667,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 							if (area >= canvas_sz.x * canvas_sz.y * 0.85f) {
 								continue; // Skip full-screen backdrop container on click-pick
 							}
-							Rect2 screen_r(vp_origin + local_r.position * z, local_r.size * z);
+							Rect2 screen_r(vp_origin + local_r.position* z, local_r.size* z);
 							if (screen_r.has_point(data->ui.mouse_pos) && area < best_area) {
 								best_area = area;
 								best_idx = i;
@@ -4171,17 +4681,19 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 								data->dragging_cpp_node_2d = true;
 								data->drag_cpp_start_local_2d = n2->get_position();
 								data->drag_cpp_start_global_2d = n2->get_global_position();
-								data->drag_cpp_offset_2d =
-									data->ui.mouse_pos - (vp_origin + n2->get_global_position() * z);
+								data->drag_cpp_offset_2d = data->ui.mouse_pos - (vp_origin + n2->get_global_position() * z);
 							}
 							data->ui.needs_redraw = true;
 							return;
 						}
-					} else {
+					}
+					else {
 						// Hit-test entities front-to-back (reverse order)
 						for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
-							Rect2 world_r(vp_origin + data->entities[i].position * z,
-								data->entities[i].size * z);
+							Rect2 world_r(
+								vp_origin + data->entities[i].position* z,
+								data->entities[i].size* z
+							);
 							if (world_r.has_point(data->ui.mouse_pos)) {
 								data->selected_entity_idx = i;
 								data->dragging_node_2d = true;
@@ -4208,14 +4720,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					data->panning_viewport = true;
 					data->freelook_3d = false;
 					data->panning_3d_target = p_event.is_shift_pressed();
-					data->vp_pick_pending_3d = !p_event.is_shift_pressed() && !p_event.is_alt_pressed();
+					data->vp_pick_pending_3d = !p_event.is_shift_pressed() &&
+						!p_event.is_alt_pressed();
 					data->vp_dragged_3d = false;
 					data->vp_press_pos_3d = data->ui.mouse_pos;
 					data->ui.needs_redraw = true;
 					return;
 				}
 			}
-
 			data->focus_field = FOCUS_NONE;
 			data->ui.needs_redraw = true;
 		}
@@ -4223,14 +4735,17 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			if (data->inspector_name_field.mouse_selecting) {
 				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, data->ui.font, 13);
 			}
-			editor_fs_handle_mouse_release(p_event, data->ui.font,
-				CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24));
+			editor_fs_handle_mouse_release(
+				p_event,
+				data->ui.font,
+				CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24)
+			);
 			if (data->view_mode == VIEW_IMAGE) {
 				int act_out = 0;
 				String img_msg;
 				if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
-						data->layout.right_rect, data->layout.show_right,
-						data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+					data->layout.right_rect, data->layout.show_right, data->project_path,
+					editor_fs_get_current_subdir(), act_out, img_msg)) {
 					if (!img_msg.is_empty()) {
 						add_log(img_msg);
 					}
@@ -4240,14 +4755,18 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					if (act_out == 1 || act_out == 2) {
 						for (uint32_t i = 0; i < data->entities.size(); i++) {
 							if (!data->entities[i].texture_path.is_empty()) {
-								data->entities[i].texture =
-									_load_editor_entity_texture(data->project_path, data->entities[i].texture_path);
+								data->entities[i].texture = _load_editor_entity_texture(
+									data->project_path,
+									data->entities[i].texture_path
+								);
 							}
 						}
 						if (data->cpp_preview_active) {
 							refresh_cpp_preview(false);
 						}
-					} else if (act_out == 3 && !data->cpp_preview_active && _can_modify_selected_node()) {
+					}
+					else if (act_out == 3 && !data->cpp_preview_active &&
+						_can_modify_selected_node()) {
 						String rel_tex = "res://" + editor_img_get_open_rel_name();
 						SceneEntity& sel_e = data->entities[data->selected_entity_idx];
 						sel_e.texture_path = rel_tex;
@@ -4258,22 +4777,40 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 			}
 			if (editor_script_is_dragging()) {
-				editor_script_handle_mouse_button(p_event, data->ui.font,
-					data->center_viewport_rect, DisplayScale::script_gutter_width(),
-					DisplayScale::script_line_height(), data->script_lines,
-					data->script_scroll_line, data->caret_line);
+				editor_script_handle_mouse_button(
+					p_event,
+					data->ui.font,
+					data->center_viewport_rect,
+					DisplayScale::script_gutter_width(),
+					DisplayScale::script_line_height(),
+					data->script_lines,
+					data->script_scroll_line,
+					data->caret_line
+				);
 			}
-			if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
+			if (data->dragging_cpp_node_2d && data->cpp_preview_active &&
+				_can_modify_selected_node()) {
 				Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
 				if (Node2D* n2 = node_as_node_2d(sel_n)) {
 					Point2 new_loc = n2->get_position();
 					Point2 new_glob = n2->get_global_position();
 					if (!new_glob.is_equal_approx(data->drag_cpp_start_global_2d)) {
-						sync_cpp_selected_node_position(n2, false,
-							Vector3(data->drag_cpp_start_local_2d.x, data->drag_cpp_start_local_2d.y, 0.0f),
+						sync_cpp_selected_node_position(
+							n2,
+							false,
+							Vector3(
+								data->drag_cpp_start_local_2d.x,
+								data->drag_cpp_start_local_2d.y,
+								0.0f
+							),
 							Vector3(new_loc.x, new_loc.y, 0.0f),
-							Vector3(data->drag_cpp_start_global_2d.x, data->drag_cpp_start_global_2d.y, 0.0f),
-							Vector3(new_glob.x, new_glob.y, 0.0f));
+							Vector3(
+								data->drag_cpp_start_global_2d.x,
+								data->drag_cpp_start_global_2d.y,
+								0.0f
+							),
+							Vector3(new_glob.x, new_glob.y, 0.0f)
+						);
 					}
 				}
 			}
@@ -4288,12 +4825,10 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->freelook_3d = false;
 			data->vp_pick_pending_3d = false;
 			data->vp_dragged_3d = false;
-
-			void (*c0)() = ui_buttons_release(data->top_buttons, data->ui.mouse_pos);
-			void (*c1)() = ui_buttons_release(data->dock_buttons, data->ui.mouse_pos);
-			void (*c2)() = ui_buttons_release(data->inspector_buttons, data->ui.mouse_pos);
-			void (*to_call)() = c2 ? c2 : (c1 ? c1 : c0);
-
+			void(*c0)() = ui_buttons_release(data->top_buttons, data->ui.mouse_pos);
+			void(*c1)() = ui_buttons_release(data->dock_buttons, data->ui.mouse_pos);
+			void(*c2)() = ui_buttons_release(data->inspector_buttons, data->ui.mouse_pos);
+			void(*to_call)() = c2 ? c2 : (c1 ? c1 : c0);
 			data->ui.needs_redraw = true;
 			if (to_call) {
 				to_call();
@@ -4301,11 +4836,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		}
 		return;
 	}
-
 	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
-		const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode
-															: p_event.key.physical_keycode;
-
+		const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode : p_event.key.physical_keycode;
 		String scale_msg;
 		if (!data->playing && DisplayScale::handle_shortcut_key(p_event, &scale_msg)) {
 			ui_ctx_sync_window_size(data->ui);
@@ -4314,7 +4846,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		if (data->show_project_settings) {
 			if (code == Key::ESCAPE) {
 				_close_project_settings();
@@ -4336,20 +4867,20 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		if (editor_prim_is_open()) {
 			if (editor_prim_handle_key(p_event)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
 		}
-
 		const bool primary_mod = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
 		if (data->playing) {
 			if (code == Key::F8 || code == Key::ESCAPE) {
 				stop_play();
-			} else if (code == Key::F6 || (primary_mod && code == Key::R)) {
-				if (LuaScripting::reload_project(data->project_path, SceneTree::get_root(), false)) {
+			}
+			else if (code == Key::F6 || (primary_mod && code == Key::R)) {
+				if (LuaScripting::reload_project(data->project_path, SceneTree::get_root(),
+					false)) {
 					add_log("[Lua] Hot-reloaded active Lua prototype scripts.");
 				}
 			}
@@ -4376,7 +4907,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			return;
 		}
 		if (code == Key::F6) {
-			if (!data->open_file_path.is_empty() && data->script_dirty && data->open_file_path.to_lower().ends_with(".lua")) {
+			if (!data->open_file_path.is_empty() && data->script_dirty &&
+				data->open_file_path.to_lower().ends_with(".lua")) {
 				save_open_text_file();
 			}
 			if (refresh_cpp_preview(false)) {
@@ -4401,25 +4933,55 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		if (data->focus_field == FOCUS_FS_SEARCH && !data->playing) {
 			bool keep_focus = true;
 			String picked_path;
-			int fs_k = editor_fs_handle_key(p_event, data->project_path, data->files,
-				data->selected_file_idx, data->fs_scroll_idx, keep_focus, picked_path);
+			int fs_k = editor_fs_handle_key(
+				p_event,
+				data->project_path,
+				data->files,
+				data->selected_file_idx,
+				data->fs_scroll_idx,
+				keep_focus,
+				picked_path
+			);
 			data->focus_field = keep_focus ? FOCUS_FS_SEARCH : FOCUS_NONE;
 			if (fs_k == 2 && !picked_path.is_empty()) {
-				String rel = picked_path.begins_with(data->project_path + "/")
-					? picked_path.trim_prefix(data->project_path + "/")
-					: picked_path.get_file();
+				String rel = picked_path.begins_with(data->project_path + "/") ? picked_path.trim_prefix(data->project_path + "/") : picked_path.get_file();
 				if (rel.to_lower().ends_with(".vltr")) {
 					_open_project_settings();
 					add_log("Opened Project Settings (res://" + rel + ")");
-				} else if (editor_img_is_image_file(picked_path)) {
+				}
+				else if (editor_img_is_image_file(picked_path)) {
 					String img_msg;
 					if (editor_img_open_file(picked_path, data->project_path, img_msg)) {
 						_switch_view_image();
 						add_log(img_msg);
-					} else if (!img_msg.is_empty()) {
+					}
+					else if (!img_msg.is_empty()) {
 						add_log(img_msg);
 					}
-				} else {
+				}
+				else if (ModelImporter3D::is_supported_extension(picked_path)) {
+					ModelImporter3D::ModelSummary msum;
+					Error merr = OK;
+					if (ModelImporter3D::inspect_model(picked_path, msum, &merr)) {
+						add_log(
+							vformat(
+								"3D Asset res://%s [%s]: %d mesh(es), %d surface(s), %d verts, %d tris, %d mat(s), %d tex(s)",
+								rel,
+								msum.format,
+								msum.mesh_count,
+								msum.surface_count,
+								msum.vertex_count,
+								msum.triangle_count,
+								msum.material_count,
+								msum.texture_count
+							)
+						);
+					}
+					else {
+						add_log("ERROR: Failed to import 3D asset res://" + rel);
+					}
+				}
+				else {
 					String prev_open = data->open_file_path;
 					open_text_file(picked_path);
 					if (data->open_file_path == picked_path) {
@@ -4434,7 +4996,9 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 			return;
 		}
-		if (data->view_mode == VIEW_SCRIPT && data->focus_field == FOCUS_NONE && primary_mod &&
+		if (data->view_mode == VIEW_SCRIPT                                        &&
+			data->focus_field == FOCUS_NONE                                       &&
+			primary_mod                                                           &&
 			(code == Key::Z || code == Key::Y || code == Key::A || code == Key::C ||
 				code == Key::X || code == Key::V)) {
 			data->focus_field = FOCUS_SCRIPT_EDITOR;
@@ -4456,7 +5020,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 			return;
 		}
-
 		// Inspector Node Name editing via composed UITextField
 		if (data->focus_field == FOCUS_NODE_NAME && _can_modify_selected_node()) {
 			String& nm = data->entities[data->selected_entity_idx].name;
@@ -4476,24 +5039,23 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
-
 		// Script Editor keyboard editing (2D cursor, selection, clipboard, undo/redo)
 		if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
 			!data->script_lines.is_empty()) {
 			if (editor_script_handle_key(p_event, data->center_viewport_rect,
-					DisplayScale::script_line_height(), data->script_lines,
-					data->script_scroll_line, data->caret_line, data->script_dirty)) {
+				DisplayScale::script_line_height(), data->script_lines, data->script_scroll_line,
+				data->caret_line, data->script_dirty)) {
 				data->ui.needs_redraw = true;
 				return;
 			}
 		}
-
 		// Image Composer keyboard shortcuts & filename field editing
-		if (data->view_mode == VIEW_IMAGE && (data->focus_field == FOCUS_NONE || editor_img_is_name_focused())) {
+		if (data->view_mode == VIEW_IMAGE &&
+			(data->focus_field == FOCUS_NONE || editor_img_is_name_focused())) {
 			int act_out = 0;
 			String img_msg;
-			if (editor_img_handle_key(
-					p_event, data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+			if (editor_img_handle_key(p_event, data->project_path, editor_fs_get_current_subdir(),
+				act_out, img_msg)) {
 				if (!img_msg.is_empty()) {
 					add_log(img_msg);
 				}
@@ -4503,8 +5065,10 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				if (act_out == 1 || act_out == 2) {
 					for (uint32_t i = 0; i < data->entities.size(); i++) {
 						if (!data->entities[i].texture_path.is_empty()) {
-							data->entities[i].texture =
-								_load_editor_entity_texture(data->project_path, data->entities[i].texture_path);
+							data->entities[i].texture = _load_editor_entity_texture(
+								data->project_path,
+								data->entities[i].texture_path
+							);
 						}
 					}
 					if (data->cpp_preview_active) {
@@ -4515,7 +5079,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				return;
 			}
 		}
-
 		// Viewport keyboard shortcuts when no text field is focused
 		if (data->focus_field == FOCUS_NONE) {
 			if (code == Key::F && _can_modify_selected_node()) {
@@ -4523,7 +5086,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				return;
 			}
 		}
-
 		// Arrow-key nudging in 2D view when no text field is focused
 		if (data->focus_field == FOCUS_NONE && data->view_mode == VIEW_2D &&
 			_can_modify_selected_node()) {
@@ -4534,11 +5096,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					Vector2 delta_2d;
 					if (code == Key::LEFT) {
 						delta_2d.x = -step;
-					} else if (code == Key::RIGHT) {
+					}
+					else if (code == Key::RIGHT) {
 						delta_2d.x = step;
-					} else if (code == Key::UP) {
+					}
+					else if (code == Key::UP) {
 						delta_2d.y = -step;
-					} else if (code == Key::DOWN) {
+					}
+					else if (code == Key::DOWN) {
 						delta_2d.y = step;
 					}
 					if (delta_2d != Vector2()) {
@@ -4548,13 +5113,19 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 						n2->queue_redraw();
 						Point2 new_loc = n2->get_position();
 						Point2 new_glob = n2->get_global_position();
-						sync_cpp_selected_node_position(n2, false,
-							Vector3(old_loc.x, old_loc.y, 0.0f), Vector3(new_loc.x, new_loc.y, 0.0f),
-							Vector3(old_glob.x, old_glob.y, 0.0f), Vector3(new_glob.x, new_glob.y, 0.0f));
+						sync_cpp_selected_node_position(
+							n2,
+							false,
+							Vector3(old_loc.x, old_loc.y, 0.0f),
+							Vector3(new_loc.x, new_loc.y, 0.0f),
+							Vector3(old_glob.x, old_glob.y, 0.0f),
+							Vector3(new_glob.x, new_glob.y, 0.0f)
+						);
 						data->ui.needs_redraw = true;
 					}
 				}
-			} else {
+			}
+			else {
 				SceneEntity& ent = data->entities[data->selected_entity_idx];
 				if (code == Key::LEFT) {
 					ent.position.x -= step;
@@ -4589,18 +5160,18 @@ void EditorUI::poll(double p_delta)
 	if (!data) {
 		return;
 	}
-
 	if (Input::is_initialized()) {
 		Input::flush_buffered_events();
 	}
-
 	if (data->pending_return_to_pm) {
 		Size2i win_size = data->ui.window_size;
 		String last_proj = data->project_path;
 		finalize();
 		if (DisplayServer::is_initialized()) {
 			DisplayServer::window_set_title(
-				"Voltaire - Project Manager", DisplayServerEnums::MAIN_WINDOW_ID);
+				"Voltaire - Project Manager",
+				DisplayServerEnums::MAIN_WINDOW_ID
+			);
 		}
 		ProjectManager::initialize(RID(), win_size);
 		if (ProjectManager::data && !last_proj.is_empty()) {
@@ -4615,7 +5186,6 @@ void EditorUI::poll(double p_delta)
 		}
 		return;
 	}
-
 	if (data->playing && data->live_scenetree_active) {
 		if (DisplayServer::is_initialized()) {
 			Size2i ds_sz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
@@ -4628,11 +5198,9 @@ void EditorUI::poll(double p_delta)
 		}
 		return;
 	}
-
 	ui_ctx_sync_window_size(data->ui);
-
 	// Smooth per-frame 3D viewport WASD / Q / E camera fly movement
-	if (!data->playing && !data->show_project_settings && !DisplayScale::is_modal_open() &&
+	if (!data->playing && !data->show_project_settings && !DisplayScale::is_modal_open()         &&
 		data->view_mode == VIEW_3D && data->focus_field == FOCUS_NONE && Input::is_initialized() &&
 		!Input::is_key_pressed(Key::CTRL) && !Input::is_key_pressed(Key::META)) {
 		Vector3 move_in;
@@ -4660,9 +5228,13 @@ void EditorUI::poll(double p_delta)
 			const float sy = Math::sin(data->orbit_yaw);
 			const float cp = Math::cos(data->orbit_pitch);
 			const float sp = Math::sin(data->orbit_pitch);
-			const Vector3 fwd(-sy * cp, -sp, -cy * cp);
+			const Vector3 fwd(-sy* cp, -sp, -cy* cp);
 			const Vector3 right(cy, 0.0f, -sy);
-			Vector3 world_dir = fwd * move_in.z + right * move_in.x + Vector3(0.0f, move_in.y, 0.0f);
+			Vector3 world_dir = fwd * move_in.z + right * move_in.x + Vector3(
+				0.0f,
+				move_in.y,
+				0.0f
+			);
 			if (world_dir.length_squared() > 1e-6f) {
 				world_dir = world_dir.normalized();
 				const float dt = (float)CLAMP(p_delta, 0.001, 0.05);
@@ -4675,12 +5247,15 @@ void EditorUI::poll(double p_delta)
 			}
 		}
 	}
-
 	if (data->build_pid != 0) {
 		Vector<String> build_lines;
 		bool still_running = OS::is_process_running(data->build_pid);
 		ProjectBuild::drain_build_log_lines(
-			data->build_log_path, data->build_log_offset, !still_running, build_lines);
+			data->build_log_path,
+			data->build_log_offset,
+			!still_running,
+			build_lines
+		);
 		for (int i = 0; i < build_lines.size(); i++) {
 			add_log("[build] " + build_lines[i]);
 		}
@@ -4700,18 +5275,24 @@ void EditorUI::poll(double p_delta)
 				bool had_prev = data->cpp_preview_active;
 				bool reloaded = refresh_cpp_preview(!had_prev);
 				if (reloaded) {
-					add_log(vformat("Build succeeded (%.1fs) -- refreshed live C++ editor viewport (%d nodes).",
-						secs, (int)data->cpp_nodes.size()));
-				} else {
+					add_log(
+						vformat(
+							"Build succeeded (%.1fs) -- refreshed live C++ editor viewport (%d nodes).",
+							secs,
+							(int)data->cpp_nodes.size()
+						)
+					);
+				}
+				else {
 					add_log(vformat("Build succeeded (%.1fs) -- press Play (F5) to run.", secs));
 				}
-			} else {
+			}
+			else {
 				add_log(vformat("Build failed (exit code %d, %.1fs).", exit_code, secs));
 			}
 			data->ui.needs_redraw = true;
 		}
 	}
-
 	if (data->playing) {
 		double dt = CLAMP(p_delta, 0.001, 0.05);
 		data->play_time += dt;
@@ -4722,7 +5303,6 @@ void EditorUI::poll(double p_delta)
 			data->fps_accum = 0.0;
 			data->fps_frames = 0;
 		}
-
 		const float arena_w = MAX(160.0f, data->center_viewport_rect.size.x - 32.0f);
 		const float arena_h = MAX(120.0f, data->center_viewport_rect.size.y - 32.0f);
 		for (uint32_t i = 1; i < data->entities.size(); i++) {
@@ -4747,20 +5327,18 @@ void EditorUI::poll(double p_delta)
 		}
 		data->ui.needs_redraw = true;
 	}
-
 	if (data->preview_settle_frames > 0) {
 		data->preview_settle_frames--;
 		data->ui.needs_redraw = true;
 	}
-
 	if (data->ui.needs_redraw) {
 		data->ui.needs_redraw = false;
 		process_and_draw();
 	}
-
 	if (data->prewarm_frames == 0) {
 		data->prewarm_frames = 1;
-	} else if (data->prewarm_frames == 1) {
+	}
+	else if (data->prewarm_frames == 1) {
 		data->prewarm_frames = 2;
 		if (!data->playing && (data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0 &&
 			Renderer::data != nullptr) {
@@ -4776,13 +5354,11 @@ void EditorUI::process_and_draw()
 	if (!data || (data->playing && data->live_scenetree_active)) {
 		return;
 	}
-
 	RID ci = ui_ctx_begin_draw(data->ui);
 	if (!ci.is_valid()) {
 		return;
 	}
 	editor_img_hide_overlays();
-
 	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
 	const float W = logical_sz.x;
 	const float H = logical_sz.y;
@@ -4793,7 +5369,6 @@ void EditorUI::process_and_draw()
 	const float dock_sc = DisplayScale::get_dock_scale();
 	const int dock_font = CLAMP((int)Math::round(12.0f * dock_sc), 9, 24);
 	const int dock_val_font = CLAMP((int)Math::round(13.0f * dock_sc), 10, 26);
-
 	const Ref<Font>& font = data->ui.font;
 	const Color col_bg(0.08f, 0.09f, 0.11f, 1.0f);
 	const Color col_header(0.12f, 0.14f, 0.17f, 1.0f);
@@ -4804,20 +5379,21 @@ void EditorUI::process_and_draw()
 	const Color col_text(0.92f, 0.94f, 0.96f, 1.0f);
 	const Color col_subtext(0.56f, 0.62f, 0.70f, 1.0f);
 	const Color col_border(0.19f, 0.23f, 0.28f, 1.0f);
-
 	Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), col_bg);
-
 	const float pad = 12.0f;
 	const float content_w = MAX(0.0f, W - pad * 2.0f);
-
 	// RUNTIME PREVIEW MODE
 	if (data->playing) {
 		const float bar_h = Math::round(46.0f * btn_sc);
 		const float rbtn_h = Math::round(32.0f * btn_sc);
 		Rect2 bar_rect(pad, pad, content_w, bar_h);
 		UIDraw::draw_header_banner(
-			ci, bar_rect, col_header, Color(0.22f, 0.85f, 0.52f, 1.0f), 4.0f);
-
+			ci,
+			bar_rect,
+			col_header,
+			Color(0.22f, 0.85f, 0.52f, 1.0f),
+			4.0f
+		);
 		// Right-aligned runtime control buttons
 		float rx = W - pad - 10.0f;
 		for (int i = (int)data->runtime_buttons.size() - 1; i >= 0; i--) {
@@ -4826,53 +5402,72 @@ void EditorUI::process_and_draw()
 				rb.rect = Rect2();
 				continue;
 			}
-			float bw = Math::round(((rb.on_click == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f) * btn_sc);
+			float bw = Math::round(
+				((rb.on_click == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f) * btn_sc
+			);
 			rx -= bw;
 			rb.rect = Rect2(rx, pad + (bar_h - rbtn_h) * 0.5f, bw, rbtn_h);
 			UIDraw::draw_button(ci, font, rb, 13);
 			rx -= 8.0f;
 		}
-
 		if (font.is_valid()) {
 			float avail = MAX(0.0f, rx - (pad + 20.0f));
 			if (avail > 30.0f) {
-				String run_title = vformat("RUNNING // %s   |   %d FPS   |   %.1fs",
-					data->project_name, data->display_fps, data->play_time);
-				font->draw_string(ci,
-					Point2(pad + 16.0f, UIDraw::centered_baseline_y(font, bar_rect, 15)), run_title,
-					HORIZONTAL_ALIGNMENT_LEFT, avail, 15, col_text);
+				String run_title = vformat(
+					"RUNNING // %s   |   %d FPS   |   %.1fs",
+					data->project_name,
+					data->display_fps,
+					data->play_time
+				);
+				font->draw_string(
+					ci,
+					Point2(pad + 16.0f, UIDraw::centered_baseline_y(font, bar_rect, 15)),
+					run_title,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					avail,
+					15,
+					col_text
+				);
 			}
 		}
-
 		float vp_y = pad + bar_h + 10.0f;
 		float vp_h = MAX(0.0f, H - vp_y - pad);
 		data->center_viewport_rect = Rect2(pad, vp_y, content_w, vp_h);
 		UIDraw::draw_bordered_rect(ci, data->center_viewport_rect, col_vp_bg, col_border, 1.0f);
-
 		Vector2 arena_origin = data->center_viewport_rect.position + Vector2(16.0f, 16.0f);
 		for (uint32_t i = 1; i < data->entities.size(); i++) {
 			const SceneEntity& e = data->entities[i];
-			Rect2 r = Rect2(arena_origin + e.sim_pos, e.size)
-						  .intersection(data->center_viewport_rect);
+			Rect2 r = Rect2(arena_origin + e.sim_pos, e.size).intersection(
+				data->center_viewport_rect
+			);
 			if (r.size.x > 1.0f && r.size.y > 1.0f) {
 				Renderer::canvas_item_add_rect(ci, r, e.color);
 				if (font.is_valid() && r.size.x > 24.0f && r.size.y >= 20.0f) {
-					font->draw_string(ci,
+					font->draw_string(
+						ci,
 						Point2(r.position.x + 6.0f, UIDraw::centered_baseline_y(font, r, 13)),
-						e.name, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0f, 13,
-						Color(0.06f, 0.08f, 0.10f, 1.0f));
+						e.name,
+						HORIZONTAL_ALIGNMENT_CENTER,
+						r.size.x - 12.0f,
+						13,
+						Color(0.06f, 0.08f, 0.10f, 1.0f)
+					);
 				}
 			}
 		}
-
 		if (font.is_valid() && vp_h > 40.0f && content_w > 80.0f) {
-			font->draw_string(ci, Point2(pad + 16.0f, vp_y + vp_h - 14.0f),
+			font->draw_string(
+				ci,
+				Point2(pad + 16.0f, vp_y + vp_h - 14.0f),
 				"Click inside viewport to impulse entities  |  Press Esc or Stop to exit runtime",
-				HORIZONTAL_ALIGNMENT_LEFT, content_w - 32.0f, 12, col_subtext);
+				HORIZONTAL_ALIGNMENT_LEFT,
+				content_w - 32.0f,
+				12,
+				col_subtext
+			);
 		}
 		return;
 	}
-
 	// EDITOR WORKSPACE MODE
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		data->entities[i].tree_row_rect = Rect2();
@@ -4892,35 +5487,29 @@ void EditorUI::process_and_draw()
 		data->swatches[i].rect = Rect2();
 	}
 	data->inspector_name_field.rect = Rect2();
-
 	// 1. Top Editor Bar
 	const float top_h = Math::round(46.0f * btn_sc);
 	Rect2 top_rect(pad, pad, content_w, top_h);
 	UIDraw::draw_header_banner(ci, top_rect, col_header, col_accent, 4.0f);
-
 	data->top_buttons[1].active_tab = (data->view_mode == VIEW_2D);
 	data->top_buttons[2].active_tab = (data->view_mode == VIEW_3D);
 	data->top_buttons[3].active_tab = (data->view_mode == VIEW_SCRIPT);
 	data->top_buttons[10].active_tab = (data->view_mode == VIEW_IMAGE);
 	data->top_buttons[4].label = DisplayScale::format_toolbar_label();
 	data->top_buttons[4].active_tab = DisplayScale::is_modal_open();
-
 	const float tbtn_h = Math::round(32.0f * btn_sc);
 	const float tbtn_y = pad + (top_h - tbtn_h) * 0.5f;
 	const int tbtn_font = CLAMP((int)Math::round(13.0f * btn_sc), 11, 20);
-
 	// Left '< Project List' button
 	float left_cur = pad + 10.0f;
 	const float back_w = MIN(Math::round(116.0f * btn_sc), MAX(68.0f, content_w * 0.20f));
 	data->top_buttons[0].rect = Rect2(left_cur, tbtn_y, back_w, tbtn_h);
 	UIDraw::draw_button(ci, font, data->top_buttons[0], tbtn_font);
 	left_cur += back_w + 12.0f;
-
 	// Compute center workspace switcher tabs ([2D] [3D] [Script] [Image]) first so they always keep priority
 	const float tab_w = Math::round(((content_w < 860.0f * btn_sc) ? 50.0f : 58.0f) * btn_sc);
 	const float tab_gap = 5.0f;
 	const float tabs_total = tab_w * 4.0f + tab_gap * 3.0f;
-
 	// Right action buttons: [Scale] [Project] [+ Add Node] [Save] [Build] [Play]
 	data->top_buttons[8].label = (data->build_pid != 0) ? "Building..." : "Build";
 	data->top_buttons[8].active_tab = (data->build_pid != 0);
@@ -4929,8 +5518,7 @@ void EditorUI::process_and_draw()
 	const float right_widths[6] = {
 		Math::round(88.0f * btn_sc), Math::round(70.0f * btn_sc), Math::round(90.0f * btn_sc),
 		Math::round(58.0f * btn_sc), Math::round(((data->build_pid != 0) ? 88.0f : 64.0f) * btn_sc),
-		Math::round(68.0f * btn_sc)
-	};
+		Math::round(68.0f * btn_sc)};
 	const float avail_right = MAX(0.0f, right_cur - (left_cur + tabs_total + 12.0f));
 	const int right_priority[6] = {9, 8, 4, 7, 5, 6};
 	bool show_right[6] = {false, false, false, false, false, false};
@@ -4950,11 +5538,11 @@ void EditorUI::process_and_draw()
 			data->top_buttons[idx].rect = Rect2(right_cur, tbtn_y, bw, tbtn_h);
 			UIDraw::draw_button(ci, font, data->top_buttons[idx], tbtn_font);
 			right_cur -= right_gap;
-		} else {
+		}
+		else {
 			data->top_buttons[idx].rect = Rect2();
 		}
 	}
-
 	// Place [2D] [3D] [Script] [Image] centered when wide, or shifted left into the reserved slot when tight
 	const int tab_btn_indices[4] = {1, 2, 3, 10};
 	float tabs_x = Math::floor((W - tabs_total) * 0.5f);
@@ -4967,68 +5555,87 @@ void EditorUI::process_and_draw()
 	if (tabs_x + tabs_total <= W - pad) {
 		for (int t = 0; t < 4; t++) {
 			int tb = tab_btn_indices[t];
-			data->top_buttons[tb].rect =
-				Rect2(tabs_x + t * (tab_w + tab_gap), tbtn_y, tab_w, tbtn_h);
+			data->top_buttons[tb].rect = Rect2(
+				tabs_x + t * (tab_w + tab_gap),
+				tbtn_y,
+				tab_w,
+				tbtn_h
+			);
 			UIDraw::draw_button(ci, font, data->top_buttons[tb], tbtn_font);
 		}
-	} else {
+	}
+	else {
 		for (int t = 0; t < 4; t++) {
 			data->top_buttons[tab_btn_indices[t]].rect = Rect2();
 		}
 	}
-
 	// Project Title between '< Project List' and center tabs
 	if (font.is_valid()) {
 		float title_w = MAX(0.0f, tabs_x - left_cur - 12.0f);
 		if (title_w > 24.0f) {
-			String dirty_mark =
-				(data->scene_dirty || data->script_dirty || editor_img_is_dirty()) ? " *" : "";
+			String dirty_mark = (data->scene_dirty || data->script_dirty ||
+				editor_img_is_dirty()) ? " *" : "";
 			String title = "VOLTAIRE // " + data->project_name + dirty_mark;
-			font->draw_string(ci, Point2(left_cur, UIDraw::centered_baseline_y(font, top_rect, 15)),
-				title, HORIZONTAL_ALIGNMENT_LEFT, title_w, 15, col_text);
+			font->draw_string(
+				ci,
+				Point2(left_cur, UIDraw::centered_baseline_y(font, top_rect, 15)),
+				title,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				title_w,
+				15,
+				col_text
+			);
 		}
 	}
-
 	// 2. Main Body + Bottom Output Layout via composed UISplitLayout
 	const float body_y = pad + top_h + 10.0f;
 	const float avail_h = MAX(0.0f, H - body_y - pad);
 	if (avail_h <= 20.0f) {
 		return;
 	}
-
 	ui_split_compute_workspace(data->layout, Rect2(pad, body_y, content_w, avail_h), 10.0f);
 	const Rect2 left_r = data->layout.left_rect;
 	const Rect2 center_r = data->layout.center_rect;
 	const Rect2 right_r = data->layout.right_rect;
 	const Rect2 bottom_r = data->layout.bottom_rect;
-
 	// 3. Left Column: SCENE Dock (top) + FILESYSTEM Dock (bottom)
 	if (data->layout.show_left && left_r.size.y > 40.0f) {
 		const float split_gap = 10.0f;
 		const float scene_h = Math::floor((left_r.size.y - split_gap) * 0.52f);
 		const float fs_h = MAX(0.0f, left_r.size.y - scene_h - split_gap);
-
 		// SCENE Dock
 		const float dock_hdr_h = Math::round(30.0f * dock_sc);
 		const float dock_btn_h = Math::round(22.0f * dock_sc);
 		Rect2 scene_rect(left_r.position.x, left_r.position.y, left_r.size.x, scene_h);
 		data->scene_dock_rect = scene_rect;
 		if (data->cpp_preview_active) {
-			UIDraw::draw_dock_panel(ci, font, scene_rect,
-				vformat("SCENE (C++ %d)", (int)data->cpp_nodes.size()), col_dock, col_dock_hdr,
-				col_accent, dock_hdr_h, 66.0f * dock_sc);
-			data->dock_buttons[7].rect =
-				Rect2(scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
-					scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
-					Math::round(56.0f * dock_sc), dock_btn_h);
+			UIDraw::draw_dock_panel(
+				ci,
+				font,
+				scene_rect,
+				vformat("SCENE (C++ %d)", (int)data->cpp_nodes.size()),
+				col_dock,
+				col_dock_hdr,
+				col_accent,
+				dock_hdr_h,
+				66.0f * dock_sc
+			);
+			data->dock_buttons[7].rect = Rect2(
+				scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
+				scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
+				Math::round(56.0f * dock_sc),
+				dock_btn_h
+			);
 			UIDraw::draw_button(ci, font, data->dock_buttons[7], 11);
-
 			Window* root = SceneTree::get_root();
 			float ry = scene_rect.position.y + dock_hdr_h + 6.0f;
 			const float row_h = Math::round(25.0f * dock_sc);
 			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
-			data->scene_scroll_idx =
-				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->cpp_nodes.size() - max_vis_rows));
+			data->scene_scroll_idx = CLAMP(
+				data->scene_scroll_idx,
+				0,
+				MAX(0, (int)data->cpp_nodes.size() - max_vis_rows)
+			);
 			for (uint32_t i = (uint32_t)data->scene_scroll_idx; i < data->cpp_nodes.size(); i++) {
 				if (ry + row_h > scene_rect.position.y + scene_h - 6.0f) {
 					break;
@@ -5038,53 +5645,82 @@ void EditorUI::process_and_draw()
 				const float indent = 8.0f + depth * 14.0f;
 				Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
 				cent.row_rect = rrect;
-
 				const bool is_sel = ((int)i == data->selected_cpp_idx);
 				if (is_sel || cent.hovered) {
-					Renderer::canvas_item_add_rect(ci, rrect,
-						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
+					Renderer::canvas_item_add_rect(
+						ci,
+						rrect,
+						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f)
+					);
 				}
-
 				float badge_x = scene_rect.position.x + indent;
 				if (cent.has_children) {
 					Rect2 arrow_r(badge_x - 2.0f, ry, 16.0f, row_h);
 					cent.arrow_rect = arrow_r;
-					bool is_exp = root && data->expanded_cpp_paths.has(
-											  _cpp_node_rel_path(cent.node, root));
+					bool is_exp = root &&
+						data->expanded_cpp_paths.has(_cpp_node_rel_path(cent.node, root));
 					if (font.is_valid()) {
-						font->draw_string(ci,
+						font->draw_string(
+							ci,
 							Point2(badge_x, UIDraw::centered_baseline_y(font, rrect, 11)),
-							is_exp ? "v" : ">", HORIZONTAL_ALIGNMENT_LEFT, 14.0f, 11, col_accent);
+							is_exp ? "v" : ">",
+							HORIZONTAL_ALIGNMENT_LEFT,
+							14.0f,
+							11,
+							col_accent
+						);
 					}
 				}
 				badge_x += 13.0f;
 				Renderer::canvas_item_add_rect(
-					ci, Rect2(badge_x, ry + 6.5f, 9.0f, 12.0f), cent.badge_color);
-				if (font.is_valid() && scene_rect.size.x > (badge_x - scene_rect.position.x) + 24.0f) {
+					ci,
+					Rect2(badge_x, ry + 6.5f, 9.0f, 12.0f),
+					cent.badge_color
+				);
+				if (font.is_valid() &&
+					scene_rect.size.x > (badge_x - scene_rect.position.x) + 24.0f) {
 					String row_lbl = cent.display_name + "  (" + cent.type_label + ")";
 					float tx = badge_x + 14.0f;
-					font->draw_string(ci,
+					font->draw_string(
+						ci,
 						Point2(tx, UIDraw::centered_baseline_y(font, rrect, dock_font)),
-						row_lbl, HORIZONTAL_ALIGNMENT_LEFT,
-						scene_rect.position.x + scene_rect.size.x - tx - 8.0f, dock_font,
-						is_sel ? col_text : Color(0.80f, 0.85f, 0.91f, 1.0f));
+						row_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						scene_rect.position.x + scene_rect.size.x - tx - 8.0f,
+						dock_font,
+						is_sel ? col_text : Color(0.80f, 0.85f, 0.91f, 1.0f)
+					);
 				}
 				ry += row_h + 2.0f;
 			}
-		} else {
+		}
+		else {
 			UIDraw::draw_dock_panel(
-				ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, dock_hdr_h, 66.0f * dock_sc);
-			data->dock_buttons[0].rect =
-				Rect2(scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
-					scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
-					Math::round(56.0f * dock_sc), dock_btn_h);
+				ci,
+				font,
+				scene_rect,
+				"SCENE",
+				col_dock,
+				col_dock_hdr,
+				col_subtext,
+				dock_hdr_h,
+				66.0f * dock_sc
+			);
+			data->dock_buttons[0].rect = Rect2(
+				scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
+				scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
+				Math::round(56.0f * dock_sc),
+				dock_btn_h
+			);
 			UIDraw::draw_button(ci, font, data->dock_buttons[0], 11);
-
 			float ry = scene_rect.position.y + dock_hdr_h + 6.0f;
 			const float row_h = Math::round(26.0f * dock_sc);
 			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
-			data->scene_scroll_idx =
-				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->entities.size() - max_vis_rows));
+			data->scene_scroll_idx = CLAMP(
+				data->scene_scroll_idx,
+				0,
+				MAX(0, (int)data->entities.size() - max_vis_rows)
+			);
 			for (uint32_t i = (uint32_t)data->scene_scroll_idx; i < data->entities.size(); i++) {
 				if (ry + row_h > scene_rect.position.y + scene_h - 6.0f) {
 					break;
@@ -5093,53 +5729,80 @@ void EditorUI::process_and_draw()
 				const float indent = (i == 0) ? 8.0f : 22.0f;
 				Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
 				ent.tree_row_rect = rrect;
-
 				const bool is_sel = ((int)i == data->selected_entity_idx);
 				if (is_sel || ent.hovered) {
-					Renderer::canvas_item_add_rect(ci, rrect,
-						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
+					Renderer::canvas_item_add_rect(
+						ci,
+						rrect,
+						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f)
+					);
 				}
 				Renderer::canvas_item_add_rect(
-					ci, Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f), ent.color);
+					ci,
+					Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f),
+					ent.color
+				);
 				if (font.is_valid() && scene_rect.size.x > indent + 28.0f) {
 					String row_lbl = ent.name + "  (" + ent.type + ")";
-					font->draw_string(ci,
-						Point2(scene_rect.position.x + indent + 16.0f,
-							UIDraw::centered_baseline_y(font, rrect, dock_font)),
-						row_lbl, HORIZONTAL_ALIGNMENT_LEFT, scene_rect.size.x - indent - 26.0f, dock_font,
-						is_sel ? col_text : Color(0.80f, 0.84f, 0.90f, 1.0f));
+					font->draw_string(
+						ci,
+						Point2(
+							scene_rect.position.x + indent + 16.0f,
+							UIDraw::centered_baseline_y(font, rrect, dock_font)
+						),
+						row_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						scene_rect.size.x - indent - 26.0f,
+						dock_font,
+						is_sel ? col_text : Color(0.80f, 0.84f, 0.90f, 1.0f)
+					);
 				}
 				ry += row_h + 2.0f;
 			}
 		}
-
 		// FILESYSTEM Dock (with live recursive search bar)
 		const float fs_y = scene_rect.position.y + scene_h + split_gap;
 		if (fs_h > 34.0f) {
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
 			data->fs_dock_rect = fs_rect;
-			editor_fs_draw_dock(ci, font, fs_rect, dock_sc, dock_hdr_h, dock_btn_h, dock_font,
-				data->dock_buttons[8], data->dock_buttons[1], data->dock_buttons[2], data->files,
-				data->selected_file_idx, data->fs_scroll_idx, data->open_file_path,
-				editor_img_get_open_path(), data->focus_field == FOCUS_FS_SEARCH,
-				col_dock, col_dock_hdr, col_vp_bg, col_border, col_accent, col_text, col_subtext);
+			editor_fs_draw_dock(
+				ci,
+				font,
+				fs_rect,
+				dock_sc,
+				dock_hdr_h,
+				dock_btn_h,
+				dock_font,
+				data->dock_buttons[8],
+				data->dock_buttons[1],
+				data->dock_buttons[2],
+				data->files,
+				data->selected_file_idx,
+				data->fs_scroll_idx,
+				data->open_file_path,
+				editor_img_get_open_path(),
+				data->focus_field == FOCUS_FS_SEARCH,
+				col_dock,
+				col_dock_hdr,
+				col_vp_bg,
+				col_border,
+				col_accent,
+				col_text,
+				col_subtext
+			);
 		}
 	}
-
 	// 4. Center Main Viewport (2D / 3D / Script / Image)
 	data->center_viewport_rect = center_r;
 	UIDraw::draw_bordered_rect(ci, data->center_viewport_rect, col_vp_bg, col_border, 1.0f);
 	if (data->cpp_preview_active && (data->view_mode == VIEW_2D || data->view_mode == VIEW_3D)) {
 		sync_preview_camera_and_viewport(center_r);
 	}
-
 	if (center_r.size.x > 40.0f && center_r.size.y > 40.0f) {
 		const Rect2 vp = data->center_viewport_rect;
 		Window* preview_root = data->cpp_preview_active ? SceneTree::get_root() : nullptr;
-		RID preview_tex = (preview_root && preview_root->get_viewport_rid().is_valid())
-							  ? Renderer::viewport_get_texture(preview_root->get_viewport_rid())
-							  : RID();
-
+		RID preview_tex = (preview_root &&
+			preview_root->get_viewport_rid().is_valid()) ? Renderer::viewport_get_texture(preview_root->get_viewport_rid()) : RID();
 		if (data->view_mode == VIEW_2D) {
 			const float cam_w = MAX(320.0f, (float)data->project_data.config.window_width);
 			const float cam_h = MAX(240.0f, (float)data->project_data.config.window_height);
@@ -5152,53 +5815,99 @@ void EditorUI::process_and_draw()
 			const Vector2 origin = vp.position + Vector2(20.0f, 36.0f) + data->pan_2d;
 			const float step = MAX(24.0f, 64.0f * z);
 			const Color grid_col(0.11f, 0.13f, 0.16f, 0.72f);
-
 			// Project clear-color backdrop or live C++ 2D GameModule render inside camera frame
-			const Vector2 cam_sz(cam_w * z, cam_h * z);
+			const Vector2 cam_sz(cam_w* z, cam_h* z);
 			Rect2 cam_rect = Rect2(origin, cam_sz).intersection(vp);
 			if (cam_rect.size.x > 1.0f && cam_rect.size.y > 1.0f) {
 				const float* cc = data->project_data.config.clear_color;
 				Renderer::canvas_item_add_rect(ci, cam_rect, Color(cc[0], cc[1], cc[2], 1.0f));
 				if (data->cpp_preview_active && preview_tex.is_valid()) {
 					const float inv_z = 1.0f / z;
-					Rect2 src_rect((cam_rect.position - origin) * inv_z, cam_rect.size * inv_z);
+					Rect2 src_rect((cam_rect.position - origin) * inv_z, cam_rect.size* inv_z);
 					Renderer::canvas_item_add_texture_rect_region(
-						ci, cam_rect, preview_tex, src_rect, Color(1, 1, 1, 1));
+						ci,
+						cam_rect,
+						preview_tex,
+						src_rect,
+						Color(1, 1, 1, 1)
+					);
 				}
 			}
-
 			if (!data->cpp_preview_active) {
 				float start_gx = vp.position.x + Math::fposmod(origin.x - vp.position.x, step);
 				for (float gx = start_gx; gx < vp.position.x + vp.size.x; gx += step) {
-					UIDraw::draw_clipped_line(ci, vp, Point2(gx, vp.position.y + 1.0f),
-						Point2(gx, vp.position.y + vp.size.y - 1.0f), grid_col, 1.0f);
+					UIDraw::draw_clipped_line(
+						ci,
+						vp,
+						Point2(gx, vp.position.y + 1.0f),
+						Point2(gx, vp.position.y + vp.size.y - 1.0f),
+						grid_col,
+						1.0f
+					);
 				}
 				float start_gy = vp.position.y + Math::fposmod(origin.y - vp.position.y, step);
 				for (float gy = start_gy; gy < vp.position.y + vp.size.y; gy += step) {
-					UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, gy),
-						Point2(vp.position.x + vp.size.x - 1.0f, gy), grid_col, 1.0f);
+					UIDraw::draw_clipped_line(
+						ci,
+						vp,
+						Point2(vp.position.x + 1.0f, gy),
+						Point2(vp.position.x + vp.size.x - 1.0f, gy),
+						grid_col,
+						1.0f
+					);
 				}
-
 				// X & Y Origin Axes
-				UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, origin.y),
+				UIDraw::draw_clipped_line(
+					ci,
+					vp,
+					Point2(vp.position.x + 1.0f, origin.y),
 					Point2(vp.position.x + vp.size.x - 1.0f, origin.y),
-					Color(0.55f, 0.22f, 0.26f, 1.0f), 1.5f);
-				UIDraw::draw_clipped_line(ci, vp, Point2(origin.x, vp.position.y + 1.0f),
+					Color(0.55f, 0.22f, 0.26f, 1.0f),
+					1.5f
+				);
+				UIDraw::draw_clipped_line(
+					ci,
+					vp,
+					Point2(origin.x, vp.position.y + 1.0f),
 					Point2(origin.x, vp.position.y + vp.size.y - 1.0f),
-					Color(0.20f, 0.52f, 0.34f, 1.0f), 1.5f);
+					Color(0.20f, 0.52f, 0.34f, 1.0f),
+					1.5f
+				);
 			}
-
 			// Reference project camera frame
 			const Color cam_col(0.28f, 0.44f, 0.68f, 1.0f);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin, origin + Vector2(cam_sz.x, 0.0f), cam_col, 1.5f);
+				ci,
+				vp,
+				origin,
+				origin + Vector2(cam_sz.x, 0.0f),
+				cam_col,
+				1.5f
+			);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + Vector2(cam_sz.x, 0.0f), origin + cam_sz, cam_col, 1.5f);
+				ci,
+				vp,
+				origin + Vector2(cam_sz.x, 0.0f),
+				origin + cam_sz,
+				cam_col,
+				1.5f
+			);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + cam_sz, origin + Vector2(0.0f, cam_sz.y), cam_col, 1.5f);
+				ci,
+				vp,
+				origin + cam_sz,
+				origin + Vector2(0.0f, cam_sz.y),
+				cam_col,
+				1.5f
+			);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + Vector2(0.0f, cam_sz.y), origin, cam_col, 1.5f);
-
+				ci,
+				vp,
+				origin + Vector2(0.0f, cam_sz.y),
+				origin,
+				cam_col,
+				1.5f
+			);
 			if (data->cpp_preview_active) {
 				// Overlay subtle 2D collision bounds + active C++ selection box
 				const Size2 canvas_sz(cam_w, cam_h);
@@ -5212,180 +5921,351 @@ void EditorUI::process_and_draw()
 					if (!_compute_node2d_world_rect(cn, canvas_sz, local_r)) {
 						continue;
 					}
-					Rect2 world_r(origin + local_r.position * z, local_r.size * z);
+					Rect2 world_r(origin + local_r.position* z, local_r.size* z);
 					Rect2 clipped = world_r.intersection(vp);
 					if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
-						Color ocol = is_sel ? Color(0.18f, 0.90f, 1.0f, 0.95f)
-											: Color(0.24f, 0.78f, 0.66f, 0.45f);
+						Color ocol = is_sel ? Color(0.18f, 0.90f, 1.0f, 0.95f) : Color(
+							0.24f,
+							0.78f,
+							0.66f,
+							0.45f
+						);
 						UIDraw::draw_bordered_rect(
-							ci, clipped, Color(0, 0, 0, 0), ocol, is_sel ? 2.0f : 1.0f);
-						if (is_sel && font.is_valid() && clipped.position.y > vp.position.y + 18.0f) {
-							font->draw_string(ci,
+							ci,
+							clipped,
+							Color(0, 0, 0, 0),
+							ocol,
+							is_sel ? 2.0f : 1.0f
+						);
+						if (is_sel && font.is_valid() &&
+							clipped.position.y > vp.position.y + 18.0f) {
+							font->draw_string(
+								ci,
 								Point2(clipped.position.x, clipped.position.y - 4.0f),
-								data->cpp_nodes[i].display_name, HORIZONTAL_ALIGNMENT_LEFT,
+								data->cpp_nodes[i].display_name,
+								HORIZONTAL_ALIGNMENT_LEFT,
 								MAX(48.0f, vp.size.x - (clipped.position.x - vp.position.x) - 8.0f),
-								11, Color(0.28f, 0.94f, 1.0f, 1.0f));
+								11,
+								Color(0.28f, 0.94f, 1.0f, 1.0f)
+							);
 						}
 					}
 				}
-			} else {
+			}
+			else {
 				// Draw 2D scene entities (real Sprite2D textures when attached, or tinted shapes)
 				for (uint32_t i = 1; i < data->entities.size(); i++) {
 					const SceneEntity& e = data->entities[i];
-					Rect2 world_r(origin + e.position * z, e.size * z);
+					Rect2 world_r(origin + e.position* z, e.size* z);
 					Rect2 clipped = world_r.intersection(vp);
 					if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
 						const bool is_sel = ((int)i == data->selected_entity_idx);
 						const Ref<Texture2D>& tex = e.texture;
 						if (tex.is_valid()) {
 							Renderer::canvas_item_add_texture_rect(
-								ci, clipped, tex->get_rid(), false, Color(1.0f, 1.0f, 1.0f, 1.0f));
+								ci,
+								clipped,
+								tex->get_rid(),
+								false,
+								Color(1.0f, 1.0f, 1.0f, 1.0f)
+							);
 							if (is_sel) {
-								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
-									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+								UIDraw::draw_bordered_rect(
+									ci,
+									clipped,
+									Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f),
+									2.0f
+								);
 							}
-						} else if (e.type == "Circle2D" || e.type == "CircleBody2D" || e.type == "CapsuleBody2D") {
+						}
+						else if (e.type == "Circle2D" || e.type == "CircleBody2D" ||
+							e.type == "CapsuleBody2D") {
 							Point2 c = world_r.position + world_r.size * 0.5f;
 							if (vp.has_point(c)) {
 								Renderer::canvas_item_add_ellipse(
-									ci, c, world_r.size.x * 0.5f, world_r.size.y * 0.5f, e.color, true);
+									ci,
+									c,
+									world_r.size.x * 0.5f,
+									world_r.size.y * 0.5f,
+									e.color,
+									true
+								);
 							}
 							if (is_sel) {
-								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
-									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+								UIDraw::draw_bordered_rect(
+									ci,
+									clipped,
+									Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f),
+									2.0f
+								);
 							}
-						} else if (e.type == "Triangle2D") {
+						}
+						else if (e.type == "Triangle2D") {
 							Vector<Point2> tri_pts;
 							tri_pts.resize(3);
-							tri_pts.write[0] = Point2(world_r.position.x + world_r.size.x * 0.5f, world_r.position.y);
-							tri_pts.write[1] = Point2(world_r.position.x + world_r.size.x, world_r.position.y + world_r.size.y);
-							tri_pts.write[2] = Point2(world_r.position.x, world_r.position.y + world_r.size.y);
-							if (vp.has_point(tri_pts[0]) && vp.has_point(tri_pts[1]) && vp.has_point(tri_pts[2])) {
+							tri_pts.write[0] = Point2(
+								world_r.position.x + world_r.size.x * 0.5f,
+								world_r.position.y
+							);
+							tri_pts.write[1] = Point2(
+								world_r.position.x + world_r.size.x,
+								world_r.position.y + world_r.size.y
+							);
+							tri_pts.write[2] = Point2(
+								world_r.position.x,
+								world_r.position.y + world_r.size.y
+							);
+							if (vp.has_point(tri_pts[0]) && vp.has_point(tri_pts[1]) &&
+								vp.has_point(tri_pts[2])) {
 								Vector<Color> tri_cols;
 								tri_cols.push_back(e.color);
 								Renderer::canvas_item_add_polygon(ci, tri_pts, tri_cols);
-							} else {
-								UIDraw::draw_bordered_rect(ci, clipped, e.color, Color(0.05f, 0.07f, 0.09f, 0.8f), 1.0f);
+							}
+							else {
+								UIDraw::draw_bordered_rect(
+									ci,
+									clipped,
+									e.color,
+									Color(0.05f, 0.07f, 0.09f, 0.8f),
+									1.0f
+								);
 							}
 							if (is_sel) {
-								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
-									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+								UIDraw::draw_bordered_rect(
+									ci,
+									clipped,
+									Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f),
+									2.0f
+								);
 							}
-						} else if (e.type == "Camera2D") {
-							UIDraw::draw_bordered_rect(ci, clipped, Color(e.color.r, e.color.g, e.color.b, 0.16f),
-								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color, 2.0f);
+						}
+						else if (e.type == "Camera2D") {
+							UIDraw::draw_bordered_rect(
+								ci,
+								clipped,
+								Color(e.color.r, e.color.g, e.color.b, 0.16f),
+								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color,
+								2.0f
+							);
 							Point2 c = clipped.position + clipped.size * 0.5f;
-							UIDraw::draw_clipped_line(ci, vp, c - Point2(8, 0), c + Point2(8, 0), e.color, 1.5f);
-							UIDraw::draw_clipped_line(ci, vp, c - Point2(0, 8), c + Point2(0, 8), e.color, 1.5f);
-						} else {
-							UIDraw::draw_bordered_rect(ci, clipped, e.color,
-								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
-								is_sel ? 2.0f : 1.0f);
-							if (font.is_valid() && clipped.size.x > 28.0f && clipped.size.y >= 16.0f) {
-								font->draw_string(ci,
-									Point2(clipped.position.x + 4.0f,
-										UIDraw::centered_baseline_y(font, clipped, 11)),
-									e.name, HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 11,
-									Color(0.06f, 0.08f, 0.10f, 1.0f));
+							UIDraw::draw_clipped_line(
+								ci,
+								vp,
+								c - Point2(8, 0),
+								c + Point2(8, 0),
+								e.color,
+								1.5f
+							);
+							UIDraw::draw_clipped_line(
+								ci,
+								vp,
+								c - Point2(0, 8),
+								c + Point2(0, 8),
+								e.color,
+								1.5f
+							);
+						}
+						else {
+							UIDraw::draw_bordered_rect(
+								ci,
+								clipped,
+								e.color,
+								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(
+									0.05f,
+									0.07f,
+									0.09f,
+									0.8f
+								),
+								is_sel ? 2.0f : 1.0f
+							);
+							if (font.is_valid() && clipped.size.x > 28.0f &&
+								clipped.size.y >= 16.0f) {
+								font->draw_string(
+									ci,
+									Point2(
+										clipped.position.x + 4.0f,
+										UIDraw::centered_baseline_y(font, clipped, 11)
+									),
+									e.name,
+									HORIZONTAL_ALIGNMENT_CENTER,
+									clipped.size.x - 8.0f,
+									11,
+									Color(0.06f, 0.08f, 0.10f, 1.0f)
+								);
 							}
 						}
 					}
 				}
 			}
-
 			// Top viewport header bar & utility buttons
-			Renderer::canvas_item_add_rect(ci,
+			Renderer::canvas_item_add_rect(
+				ci,
 				Rect2(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 32.0f),
-				Color(0.06f, 0.08f, 0.11f, 0.82f));
+				Color(0.06f, 0.08f, 0.11f, 0.82f)
+			);
 			data->dock_buttons[3].label = "Reset View";
-			data->dock_buttons[3].rect =
-				Rect2(vp.position.x + vp.size.x - 92.0f, vp.position.y + 4.0f, 84.0f, 24.0f);
+			data->dock_buttons[3].rect = Rect2(
+				vp.position.x + vp.size.x - 92.0f,
+				vp.position.y + 4.0f,
+				84.0f,
+				24.0f
+			);
 			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 			float right_reserve_2d = 104.0f;
 			if (data->cpp_preview_active && vp.size.x > 280.0f) {
 				data->dock_buttons[5].label = "Focus (F)";
-				data->dock_buttons[5].rect =
-					Rect2(vp.position.x + vp.size.x - 168.0f, vp.position.y + 4.0f, 70.0f, 24.0f);
+				data->dock_buttons[5].rect = Rect2(
+					vp.position.x + vp.size.x - 168.0f,
+					vp.position.y + 4.0f,
+					70.0f,
+					24.0f
+				);
 				UIDraw::draw_button(ci, font, data->dock_buttons[5], 11);
 				right_reserve_2d = 180.0f;
 			}
 			if (font.is_valid() && vp.size.x > right_reserve_2d + 60.0f) {
-				String hdr_2d = data->cpp_preview_active
-					? vformat("2D C++ PREVIEW (%dx%d @ %d%%)  --  Click/drag nodes, Wheel zoom, F7 Rebuild, F5 Play",
-						  (int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f))
-					: vformat("2D VIEWPORT (%dx%d @ %d%%)  --  Drag nodes, Wheel zoom, F5 Play",
-						  (int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f));
-				font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
-					hdr_2d, HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - right_reserve_2d - 16.0f, 12,
-					data->cpp_preview_active ? col_text : col_subtext);
+				String hdr_2d = data->cpp_preview_active ? vformat("2D C++ PREVIEW (%dx%d @ %d%%)  --  Click/drag nodes, Wheel zoom, F7 Rebuild, F5 Play", (int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f)) : vformat(
+					"2D VIEWPORT (%dx%d @ %d%%)  --  Drag nodes, Wheel zoom, F5 Play",
+					(int)cam_w,
+					(int)cam_h,
+					(int)Math::round(z * 100.0f)
+				);
+				font->draw_string(
+					ci,
+					Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
+					hdr_2d,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					vp.size.x - right_reserve_2d - 16.0f,
+					12,
+					data->cpp_preview_active ? col_text : col_subtext
+				);
 			}
 		}
 		else if (data->view_mode == VIEW_3D) {
 			if (data->cpp_preview_active && preview_tex.is_valid() && preview_root) {
-				Rect2 dest_3d(vp.position.x + 1.0f, vp.position.y + 1.0f,
-					MAX(2.0f, vp.size.x - 2.0f), MAX(2.0f, vp.size.y - 2.0f));
+				Rect2 dest_3d(
+					vp.position.x + 1.0f,
+					vp.position.y + 1.0f,
+					MAX(2.0f, vp.size.x - 2.0f),
+					MAX(2.0f, vp.size.y - 2.0f)
+				);
 				Renderer::canvas_item_add_texture_rect(
-					ci, dest_3d, preview_tex, false, Color(1, 1, 1, 1));
-
-				Camera3D* active_cam =
-					(data->use_game_cam_3d && data->game_cam_3d) ? data->game_cam_3d : data->editor_cam_3d;
+					ci,
+					dest_3d,
+					preview_tex,
+					false,
+					Color(1, 1, 1, 1)
+				);
+				Camera3D* active_cam = (data->use_game_cam_3d &&
+					data->game_cam_3d) ? data->game_cam_3d : data->editor_cam_3d;
 				if (active_cam && data->preview_vp_size.x > 0 && data->preview_vp_size.y > 0) {
 					if (!data->use_game_cam_3d) {
 						// Subtle world origin triad + reference grid
 						const Color gcol(0.22f, 0.28f, 0.38f, 0.34f);
 						for (int g = -5; g <= 5; g++) {
-							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+							_draw_cam3d_segment(
+								ci,
+								active_cam,
+								data->preview_vp_size,
+								dest_3d,
+								vp,
 								Vector3((float)g * 2.0f, 0.0f, -10.0f),
 								Vector3((float)g * 2.0f, 0.0f, 10.0f),
 								g == 0 ? Color(0.28f, 0.50f, 0.90f, 0.55f) : gcol,
-								g == 0 ? 1.6f : 1.0f);
-							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								g == 0 ? 1.6f : 1.0f
+							);
+							_draw_cam3d_segment(
+								ci,
+								active_cam,
+								data->preview_vp_size,
+								dest_3d,
+								vp,
 								Vector3(-10.0f, 0.0f, (float)g * 2.0f),
 								Vector3(10.0f, 0.0f, (float)g * 2.0f),
 								g == 0 ? Color(0.88f, 0.30f, 0.34f, 0.55f) : gcol,
-								g == 0 ? 1.6f : 1.0f);
+								g == 0 ? 1.6f : 1.0f
+							);
 						}
 					}
-
 					// Draw collision wireframes for any 3D physics bodies without meshes (e.g. OrbitalBeacon3D)
 					_draw_meshless_collision3d_gizmos(
-						ci, preview_root, active_cam, data->preview_vp_size, dest_3d, vp);
-
+						ci,
+						preview_root,
+						active_cam,
+						data->preview_vp_size,
+						dest_3d,
+						vp
+					);
 					// Draw selection bounding box + local XYZ axes on the selected C++ Node3D
 					if (_can_modify_selected_node()) {
 						Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
 						if (Node3D* sel_3d = node_as_node_3d(sel_n)) {
 							AABB sel_box;
 							if (_compute_node3d_world_aabb(sel_3d, sel_box)) {
-								_draw_cam3d_aabb(ci, active_cam, data->preview_vp_size, dest_3d, vp,
-									sel_box.grow(0.04f), Color(0.18f, 0.92f, 1.0f, 0.95f), 2.0f);
+								_draw_cam3d_aabb(
+									ci,
+									active_cam,
+									data->preview_vp_size,
+									dest_3d,
+									vp,
+									sel_box.grow(0.04f),
+									Color(0.18f, 0.92f, 1.0f, 0.95f),
+									2.0f
+								);
 							}
 							Transform3D sxf = sel_3d->get_global_transform();
 							float ax_len = CLAMP(data->orbit_distance * 0.09f, 0.6f, 3.0f);
-							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
-								sxf.origin, sxf.origin + sxf.basis.get_column(0).normalized() * ax_len,
-								Color(0.98f, 0.28f, 0.32f, 0.95f), 2.2f);
-							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
-								sxf.origin, sxf.origin + sxf.basis.get_column(1).normalized() * ax_len,
-								Color(0.28f, 0.96f, 0.44f, 0.95f), 2.2f);
-							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
-								sxf.origin, sxf.origin + sxf.basis.get_column(2).normalized() * ax_len,
-								Color(0.30f, 0.62f, 1.0f, 0.95f), 2.2f);
+							_draw_cam3d_segment(
+								ci,
+								active_cam,
+								data->preview_vp_size,
+								dest_3d,
+								vp,
+								sxf.origin,
+								sxf.origin + sxf.basis.get_column(0).normalized() * ax_len,
+								Color(0.98f, 0.28f, 0.32f, 0.95f),
+								2.2f
+							);
+							_draw_cam3d_segment(
+								ci,
+								active_cam,
+								data->preview_vp_size,
+								dest_3d,
+								vp,
+								sxf.origin,
+								sxf.origin + sxf.basis.get_column(1).normalized() * ax_len,
+								Color(0.28f, 0.96f, 0.44f, 0.95f),
+								2.2f
+							);
+							_draw_cam3d_segment(
+								ci,
+								active_cam,
+								data->preview_vp_size,
+								dest_3d,
+								vp,
+								sxf.origin,
+								sxf.origin + sxf.basis.get_column(2).normalized() * ax_len,
+								Color(0.30f, 0.62f, 1.0f, 0.95f),
+								2.2f
+							);
 						}
 					}
 				}
-
 				// Translucent header overlay bar in 3D C++ preview
-				Renderer::canvas_item_add_rect(ci,
+				Renderer::canvas_item_add_rect(
+					ci,
 					Rect2(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 32.0f),
-					Color(0.05f, 0.07f, 0.10f, 0.76f));
+					Color(0.05f, 0.07f, 0.10f, 0.76f)
+				);
 				float btn_rx = vp.position.x + vp.size.x - 8.0f;
 				data->dock_buttons[3].label = "Reset Orbit";
 				btn_rx -= 84.0f;
 				data->dock_buttons[3].rect = Rect2(btn_rx, vp.position.y + 4.0f, 84.0f, 24.0f);
 				UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 				btn_rx -= 6.0f;
-
 				if (vp.size.x > 300.0f) {
 					data->dock_buttons[5].label = "Focus (F)";
 					btn_rx -= 70.0f;
@@ -5394,8 +6274,7 @@ void EditorUI::process_and_draw()
 					btn_rx -= 6.0f;
 				}
 				if (data->game_cam_3d && vp.size.x > 400.0f) {
-					data->dock_buttons[6].label =
-						data->use_game_cam_3d ? "Cam: Game" : "Cam: Free";
+					data->dock_buttons[6].label = data->use_game_cam_3d ? "Cam: Game" : "Cam: Free";
 					data->dock_buttons[6].active_tab = data->use_game_cam_3d;
 					btn_rx -= 80.0f;
 					data->dock_buttons[6].rect = Rect2(btn_rx, vp.position.y + 4.0f, 80.0f, 24.0f);
@@ -5403,39 +6282,66 @@ void EditorUI::process_and_draw()
 					btn_rx -= 6.0f;
 				}
 				if (font.is_valid() && btn_rx > vp.position.x + 80.0f) {
-					font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
+					font->draw_string(
+						ci,
+						Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
 						"3D C++ PREVIEW  --  Left/Mid-Drag orbit  |  Right-Drag + WASD fly  |  Shift+Drag pan  |  Wheel zoom",
-						HORIZONTAL_ALIGNMENT_LEFT, btn_rx - vp.position.x - 18.0f, 12, col_text);
+						HORIZONTAL_ALIGNMENT_LEFT,
+						btn_rx - vp.position.x - 18.0f,
+						12,
+						col_text
+					);
 				}
-			} else {
+			}
+			else {
 				// Fallback wireframe 3D view when no compiled C++ GameModule is loaded yet
 				const Color gcol(0.14f, 0.17f, 0.22f, 1.0f);
 				for (int g = -5; g <= 5; g++) {
-					Point2 a, b;
-					if (_project_3d(Vector3((float)g, 0.0f, -5.0f), data->orbit_yaw, data->orbit_pitch,
-							vp, a) &&
-						_project_3d(
-							Vector3((float)g, 0.0f, 5.0f), data->orbit_yaw, data->orbit_pitch, vp, b)) {
-						UIDraw::draw_clipped_line(ci, vp, a, b,
-							g == 0 ? Color(0.24f, 0.42f, 0.78f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
+					Point2 a;
+					Point2 b;
+					if (_project_3d(Vector3((float)g, 0.0f, -5.0f), data->orbit_yaw,
+						data->orbit_pitch, vp, a) &&
+						_project_3d(Vector3((float)g, 0.0f, 5.0f), data->orbit_yaw,
+							data->orbit_pitch, vp, b)) {
+						UIDraw::draw_clipped_line(
+							ci,
+							vp,
+							a,
+							b,
+							g == 0 ? Color(0.24f, 0.42f, 0.78f, 1.0f) : gcol,
+							g == 0 ? 2.0f : 1.0f
+						);
 					}
-					if (_project_3d(Vector3(-5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch,
-							vp, a) &&
-						_project_3d(
-							Vector3(5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch, vp, b)) {
-						UIDraw::draw_clipped_line(ci, vp, a, b,
-							g == 0 ? Color(0.78f, 0.26f, 0.30f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
+					if (_project_3d(Vector3(-5.0f, 0.0f, (float)g), data->orbit_yaw,
+						data->orbit_pitch, vp, a) &&
+						_project_3d(Vector3(5.0f, 0.0f, (float)g), data->orbit_yaw,
+							data->orbit_pitch, vp, b)) {
+						UIDraw::draw_clipped_line(
+							ci,
+							vp,
+							a,
+							b,
+							g == 0 ? Color(0.78f, 0.26f, 0.30f, 1.0f) : gcol,
+							g == 0 ? 2.0f : 1.0f
+						);
 					}
 				}
 				{
-					Point2 o, up;
+					Point2 o;
+					Point2 up;
 					if (_project_3d(Vector3(0, 0, 0), data->orbit_yaw, data->orbit_pitch, vp, o) &&
-						_project_3d(Vector3(0, 2.5f, 0), data->orbit_yaw, data->orbit_pitch, vp, up)) {
+						_project_3d(Vector3(0, 2.5f, 0), data->orbit_yaw, data->orbit_pitch, vp,
+							up)) {
 						UIDraw::draw_clipped_line(
-							ci, vp, o, up, Color(0.25f, 0.80f, 0.45f, 1.0f), 2.0f);
+							ci,
+							vp,
+							o,
+							up,
+							Color(0.25f, 0.80f, 0.45f, 1.0f),
+							2.0f
+						);
 					}
 				}
-
 				for (uint32_t i = 1; i < data->entities.size(); i++) {
 					const SceneEntity& e = data->entities[i];
 					const float cx = (e.position.x - 240.0f) / 80.0f;
@@ -5446,7 +6352,8 @@ void EditorUI::process_and_draw()
 					const Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color;
 					const float lw = is_sel ? 2.0f : 1.4f;
 					auto draw_seg3 = [&](const Vector3& a3, const Vector3& b3) {
-						Point2 pa, pb;
+						Point2 pa;
+						Point2 pb;
 						if (_project_3d(a3, data->orbit_yaw, data->orbit_pitch, vp, pa) &&
 							_project_3d(b3, data->orbit_yaw, data->orbit_pitch, vp, pb)) {
 							UIDraw::draw_clipped_line(ci, vp, pa, pb, wire_col, lw);
@@ -5456,23 +6363,30 @@ void EditorUI::process_and_draw()
 						for (int s = 0; s < segs; s++) {
 							float a0 = (Math::TAU * (float)s) / (float)segs;
 							float a1 = (Math::TAU * (float)(s + 1)) / (float)segs;
-							draw_seg3(Vector3(cx + Math::cos(a0) * rad, ry, cz + Math::sin(a0) * rad),
-									  Vector3(cx + Math::cos(a1) * rad, ry, cz + Math::sin(a1) * rad));
+							draw_seg3(
+								Vector3(cx + Math::cos(a0) * rad, ry, cz + Math::sin(a0) * rad),
+								Vector3(cx + Math::cos(a1) * rad, ry, cz + Math::sin(a1) * rad)
+							);
 						}
 					};
-
 					if (e.type == "Sphere3D") {
 						const int segs = 16;
 						draw_ring_xz(hw, hw, segs);
 						for (int s = 0; s < segs; s++) {
 							float a0 = (Math::TAU * (float)s) / (float)segs;
 							float a1 = (Math::TAU * (float)(s + 1)) / (float)segs;
-							draw_seg3(Vector3(cx + Math::cos(a0) * hw, hw + Math::sin(a0) * hw, cz),
-									  Vector3(cx + Math::cos(a1) * hw, hw + Math::sin(a1) * hw, cz));
-							draw_seg3(Vector3(cx, hw + Math::sin(a0) * hw, cz + Math::cos(a0) * hw),
-									  Vector3(cx, hw + Math::sin(a1) * hw, cz + Math::cos(a1) * hw));
+							draw_seg3(
+								Vector3(cx + Math::cos(a0) * hw, hw + Math::sin(a0) * hw, cz),
+								Vector3(cx + Math::cos(a1) * hw, hw + Math::sin(a1) * hw, cz)
+							);
+							draw_seg3(
+								Vector3(cx, hw + Math::sin(a0) * hw, cz + Math::cos(a0) * hw),
+								Vector3(cx, hw + Math::sin(a1) * hw, cz + Math::cos(a1) * hw)
+							);
 						}
-					} else if (e.type == "Cylinder3D" || e.type == "Capsule3D" || e.type == "CharacterBody3D") {
+					}
+					else if (e.type == "Cylinder3D" || e.type == "Capsule3D" ||
+						e.type == "CharacterBody3D") {
 						draw_ring_xz(0.0f, hw, 14);
 						draw_ring_xz(hh * 2.0f, hw, 14);
 						for (int k = 0; k < 4; k++) {
@@ -5481,36 +6395,57 @@ void EditorUI::process_and_draw()
 							float rz = cz + Math::sin(ang) * hw;
 							draw_seg3(Vector3(rx, 0.0f, rz), Vector3(rx, hh * 2.0f, rz));
 						}
-					} else if (e.type == "Cone3D") {
+					}
+					else if (e.type == "Cone3D") {
 						draw_ring_xz(0.0f, hw, 14);
-						Vector3 apex(cx, hh * 2.0f, cz);
+						Vector3 apex(cx, hh* 2.0f, cz);
 						for (int k = 0; k < 6; k++) {
 							float ang = (Math::TAU * (float)k) / 6.0f;
-							draw_seg3(Vector3(cx + Math::cos(ang) * hw, 0.0f, cz + Math::sin(ang) * hw), apex);
+							draw_seg3(
+								Vector3(cx + Math::cos(ang) * hw, 0.0f, cz + Math::sin(ang) * hw),
+								apex
+							);
 						}
-					} else if (e.type == "Torus3D") {
+					}
+					else if (e.type == "Torus3D") {
 						draw_ring_xz(hh * 0.6f, hw, 18);
 						draw_ring_xz(hh * 0.6f, hw * 0.52f, 18);
-					} else if (e.type == "Plane3D") {
+					}
+					else if (e.type == "Plane3D") {
 						const float pw = hw * 2.5f;
 						const float pz = hh * 2.5f;
-						draw_seg3(Vector3(cx - pw, 0.02f, cz - pz), Vector3(cx + pw, 0.02f, cz - pz));
-						draw_seg3(Vector3(cx + pw, 0.02f, cz - pz), Vector3(cx + pw, 0.02f, cz + pz));
-						draw_seg3(Vector3(cx + pw, 0.02f, cz + pz), Vector3(cx - pw, 0.02f, cz + pz));
-						draw_seg3(Vector3(cx - pw, 0.02f, cz + pz), Vector3(cx - pw, 0.02f, cz - pz));
+						draw_seg3(
+							Vector3(cx - pw, 0.02f, cz - pz),
+							Vector3(cx + pw, 0.02f, cz - pz)
+						);
+						draw_seg3(
+							Vector3(cx + pw, 0.02f, cz - pz),
+							Vector3(cx + pw, 0.02f, cz + pz)
+						);
+						draw_seg3(
+							Vector3(cx + pw, 0.02f, cz + pz),
+							Vector3(cx - pw, 0.02f, cz + pz)
+						);
+						draw_seg3(
+							Vector3(cx - pw, 0.02f, cz + pz),
+							Vector3(cx - pw, 0.02f, cz - pz)
+						);
 						draw_seg3(Vector3(cx - pw, 0.02f, cz), Vector3(cx + pw, 0.02f, cz));
 						draw_seg3(Vector3(cx, 0.02f, cz - pz), Vector3(cx, 0.02f, cz + pz));
-					} else if (e.type == "Prism3D") {
+					}
+					else if (e.type == "Prism3D") {
 						Vector3 v[6] = {
 							Vector3(cx - hw, 0.0f, cz - hw), Vector3(cx + hw, 0.0f, cz - hw),
 							Vector3(cx + hw, 0.0f, cz + hw), Vector3(cx - hw, 0.0f, cz + hw),
-							Vector3(cx, hh * 2.0f, cz - hw), Vector3(cx, hh * 2.0f, cz + hw),
-						};
-						const int pe[9][2] = {{0,1},{1,2},{2,3},{3,0},{0,4},{1,4},{3,5},{2,5},{4,5}};
+							Vector3(cx, hh * 2.0f, cz - hw), Vector3(cx, hh * 2.0f, cz + hw)};
+						const int pe[9][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4},
+							{3, 5}, {2, 5}, {4, 5}};
 						for (int ed = 0; ed < 9; ed++) {
 							draw_seg3(v[pe[ed][0]], v[pe[ed][1]]);
 						}
-					} else if (e.type == "DirectionalLight3D" || e.type == "OmniLight3D" || e.type == "SpotLight3D") {
+					}
+					else if (e.type == "DirectionalLight3D" || e.type == "OmniLight3D" ||
+						e.type == "SpotLight3D") {
 						Vector3 lc(cx, 2.6f, cz);
 						draw_seg3(lc - Vector3(0.45f, 0, 0), lc + Vector3(0.45f, 0, 0));
 						draw_seg3(lc - Vector3(0, 0.45f, 0), lc + Vector3(0, 0.45f, 0));
@@ -5518,17 +6453,15 @@ void EditorUI::process_and_draw()
 						if (e.type != "OmniLight3D") {
 							draw_seg3(lc, lc + Vector3(0.0f, -1.3f, 0.0f));
 						}
-					} else {
+					}
+					else {
 						Vector3 corners[8] = {
-							Vector3(cx - hw, 0.0f, cz - hw),
-							Vector3(cx + hw, 0.0f, cz - hw),
-							Vector3(cx + hw, 0.0f, cz + hw),
-							Vector3(cx - hw, 0.0f, cz + hw),
+							Vector3(cx - hw, 0.0f, cz - hw), Vector3(cx + hw, 0.0f, cz - hw),
+							Vector3(cx + hw, 0.0f, cz + hw), Vector3(cx - hw, 0.0f, cz + hw),
 							Vector3(cx - hw, hh * 2.0f, cz - hw),
 							Vector3(cx + hw, hh * 2.0f, cz - hw),
 							Vector3(cx + hw, hh * 2.0f, cz + hw),
-							Vector3(cx - hw, hh * 2.0f, cz + hw),
-						};
+							Vector3(cx - hw, hh * 2.0f, cz + hw)};
 						const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
 							{6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
 						for (int ed = 0; ed < 12; ed++) {
@@ -5536,17 +6469,25 @@ void EditorUI::process_and_draw()
 						}
 					}
 				}
-
 				data->dock_buttons[3].label = "Reset Orbit";
-				data->dock_buttons[3].rect =
-					Rect2(vp.position.x + vp.size.x - 96.0f, vp.position.y + 8.0f, 88.0f, 26.0f);
+				data->dock_buttons[3].rect = Rect2(
+					vp.position.x + vp.size.x - 96.0f,
+					vp.position.y + 8.0f,
+					88.0f,
+					26.0f
+				);
 				UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 				if (font.is_valid() && vp.size.x > 160.0f) {
-					String msg = (data->build_pid != 0)
-									 ? "3D VIEWPORT  --  Building C++ GameModule preview..."
-									 : "3D PERSPECTIVE VIEWPORT  --  Click Build (F7) to preview C++ scene";
-					font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
-						msg, HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - 120.0f, 12, col_subtext);
+					String msg = (data->build_pid != 0) ? "3D VIEWPORT  --  Building C++ GameModule preview..." : "3D PERSPECTIVE VIEWPORT  --  Click Build (F7) to preview C++ scene";
+					font->draw_string(
+						ci,
+						Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
+						msg,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						vp.size.x - 120.0f,
+						12,
+						col_subtext
+					);
 				}
 			}
 		}
@@ -5555,309 +6496,480 @@ void EditorUI::process_and_draw()
 			Rect2 shdr(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 30.0f);
 			Renderer::canvas_item_add_rect(ci, shdr, col_dock_hdr);
 			if (font.is_valid()) {
-				String fname = data->open_file_name.is_empty() ? "No file open"
-															   : ("res://" + data->open_file_name);
+				String fname = data->open_file_name.is_empty() ? "No file open" : ("res://" + data->open_file_name);
 				if (data->script_dirty) {
 					fname += " *";
 				}
-				font->draw_string(ci,
-					Point2(shdr.position.x + 12.0f, UIDraw::centered_baseline_y(font, shdr, 13)),
 #if defined(MACOS_ENABLED)
-					fname + "   (Cmd+Z: Undo  |  Cmd+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)",
+				const char* script_shortcuts = "   (Cmd+Z: Undo  |  Cmd+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)";
 #else
-					fname + "   (Ctrl+Z/Y: Undo/Redo  |  Ctrl+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)",
+				const char* script_shortcuts = "   (Ctrl+Z/Y: Undo/Redo  |  Ctrl+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)";
 #endif
-					HORIZONTAL_ALIGNMENT_LEFT, MAX(0.0f, shdr.size.x - 24.0f), 13, col_text);
+				font->draw_string(
+					ci,
+					Point2(shdr.position.x + 12.0f, UIDraw::centered_baseline_y(font, shdr, 13)),
+					fname + script_shortcuts,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					MAX(0.0f, shdr.size.x - 24.0f),
+					13,
+					col_text
+				);
 			}
-
 			const float gutter_w = DisplayScale::script_gutter_width();
-			Renderer::canvas_item_add_rect(ci,
+			Renderer::canvas_item_add_rect(
+				ci,
 				Rect2(vp.position.x + 1.0f, vp.position.y + 31.0f, gutter_w, vp.size.y - 32.0f),
-				Color(0.08f, 0.09f, 0.12f, 1.0f));
-
+				Color(0.08f, 0.09f, 0.12f, 1.0f)
+			);
 			const float line_h = DisplayScale::script_line_height();
 			const int max_vis = MAX(1, (int)((vp.size.y - 42.0f) / line_h));
-			editor_draw_script_view_lines(ci, font, vp, gutter_w, line_h, data->open_file_name,
-				data->script_lines, data->script_scroll_line, max_vis, data->caret_line,
-				data->focus_field == FOCUS_SCRIPT_EDITOR, col_text, col_subtext);
+			editor_draw_script_view_lines(
+				ci,
+				font,
+				vp,
+				gutter_w,
+				line_h,
+				data->open_file_name,
+				data->script_lines,
+				data->script_scroll_line,
+				max_vis,
+				data->caret_line,
+				data->focus_field == FOCUS_SCRIPT_EDITOR,
+				col_text,
+				col_subtext
+			);
 		}
 		else if (data->view_mode == VIEW_IMAGE) {
-			editor_img_draw_workspace(ci, font, data->center_viewport_rect, right_r,
-				data->layout.show_right, btn_sc, dock_sc,
-				!data->cpp_preview_active && _can_modify_selected_node());
+			editor_img_draw_workspace(
+				ci,
+				font,
+				data->center_viewport_rect,
+				right_r,
+				data->layout.show_right,
+				btn_sc,
+				dock_sc,
+				!data->cpp_preview_active && _can_modify_selected_node()
+			);
 		}
 	}
-
 	// 5. Right Column: INSPECTOR Dock (replaced by IMAGE COMPOSER dock when VIEW_IMAGE is active)
 	if (data->view_mode != VIEW_IMAGE && data->layout.show_right && right_r.size.y > 40.0f) {
 		const float ix = right_r.position.x;
 		const float right_w = right_r.size.x;
 		const float main_h = right_r.size.y;
-		UIDraw::draw_dock_panel(ci, font, right_r,
-			data->cpp_preview_active ? "INSPECTOR (C++ NODE)" : "INSPECTOR",
-			col_dock, col_dock_hdr, data->cpp_preview_active ? col_accent : col_subtext,
-			Math::round(30.0f * dock_sc), 10.0f);
-
+		UIDraw::draw_dock_panel(ci, font, right_r, data->cpp_preview_active ? "INSPECTOR (C++ NODE)" : "INSPECTOR", col_dock, col_dock_hdr, data->cpp_preview_active ? col_accent : col_subtext, Math::round(30.0f * dock_sc), 10.0f);
 		if (data->cpp_preview_active && _can_modify_selected_node() && right_w > 60.0f) {
 			const CppNodeEntry& csel = data->cpp_nodes[data->selected_cpp_idx];
 			Node* cn = csel.node;
 			float iy = body_y + Math::round(30.0f * dock_sc) + 10.0f;
 			const float inner_w = right_w - 20.0f;
-
 			if (font.is_valid()) {
-				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f * dock_sc),
-					"C++ Node (" + csel.type_label + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, dock_font,
-					col_subtext);
+				font->draw_string(
+					ci,
+					Point2(ix + 10.0f, iy + 12.0f * dock_sc),
+					"C++ Node (" + csel.type_label + "):",
+					HORIZONTAL_ALIGNMENT_LEFT,
+					inner_w,
+					dock_font,
+					col_subtext
+				);
 			}
 			iy += Math::round(18.0f * dock_sc);
-			Rect2 name_box(ix + 10.0f, iy, inner_w, Math::round(28.0f * dock_sc));
+			Rect2 name_box(ix + 10.0f, iy, inner_w, Math::round(28.0f* dock_sc));
 			UIDraw::draw_bordered_rect(ci, name_box, col_vp_bg, col_border, 1.0f);
 			if (font.is_valid()) {
-				font->draw_string(ci,
+				font->draw_string(
+					ci,
 					Point2(ix + 18.0f, UIDraw::centered_baseline_y(font, name_box, dock_val_font)),
-					csel.display_name, HORIZONTAL_ALIGNMENT_LEFT, inner_w - 16.0f, dock_val_font, col_text);
+					csel.display_name,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					inner_w - 16.0f,
+					dock_val_font,
+					col_text
+				);
 			}
 			iy += Math::round(38.0f * dock_sc);
-
-			auto draw_cpp_stepper = [&](const String& p_lbl, const String& p_fmt_val,
-										int p_btn_neg, int p_btn_pos, const char* p_neg_txt,
-										const char* p_pos_txt) {
+			auto draw_cpp_stepper = [&](const String& p_lbl, const String& p_fmt_val, int p_btn_neg,
+				int p_btn_pos, const char* p_neg_txt, const char* p_pos_txt) {
 				const float st_h = Math::round(26.0f * dock_sc);
 				if (iy + st_h + 20.0f > body_y + main_h - 46.0f) {
 					return;
 				}
 				if (font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f * dock_sc), p_lbl,
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, dock_font, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f * dock_sc),
+						p_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						dock_font,
+						col_subtext
+					);
 				}
 				iy += Math::round(16.0f * dock_sc);
 				const float step_bw = Math::round(44.0f * dock_sc);
 				data->inspector_buttons[p_btn_neg].label = p_neg_txt;
 				data->inspector_buttons[p_btn_pos].label = p_pos_txt;
 				data->inspector_buttons[p_btn_neg].rect = Rect2(ix + 10.0f, iy, step_bw, st_h);
-				data->inspector_buttons[p_btn_pos].rect =
-					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, st_h);
+				data->inspector_buttons[p_btn_pos].rect = Rect2(
+					ix + 10.0f + inner_w - step_bw,
+					iy,
+					step_bw,
+					st_h
+				);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_neg], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_pos], 12);
-
-				Rect2 val_r(
-					ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw * 2.0f - 12.0f, st_h);
+				Rect2 val_r(ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw* 2.0f - 12.0f, st_h);
 				Renderer::canvas_item_add_rect(ci, val_r, col_vp_bg);
 				if (font.is_valid() && val_r.size.x > 12.0f) {
-					font->draw_string(ci,
-						Point2(val_r.position.x, UIDraw::centered_baseline_y(font, val_r, dock_val_font)),
-						p_fmt_val, HORIZONTAL_ALIGNMENT_CENTER, val_r.size.x, dock_val_font, col_text);
+					font->draw_string(
+						ci,
+						Point2(
+							val_r.position.x,
+							UIDraw::centered_baseline_y(font, val_r, dock_val_font)
+						),
+						p_fmt_val,
+						HORIZONTAL_ALIGNMENT_CENTER,
+						val_r.size.x,
+						dock_val_font,
+						col_text
+					);
 				}
 				iy += st_h + 7.0f;
 			};
-
 			if (Node3D* n3 = node_as_node_3d(cn)) {
 				Vector3 gp = n3->get_global_position();
 				draw_cpp_stepper("Position X (m)", vformat("%.2f", gp.x), 0, 1, "-0.5", "+0.5");
 				draw_cpp_stepper("Position Y (m)", vformat("%.2f", gp.y), 2, 3, "-0.5", "+0.5");
 				draw_cpp_stepper("Position Z (m)", vformat("%.2f", gp.z), 10, 11, "-0.5", "+0.5");
-
 				AABB box;
 				if (_compute_node3d_world_aabb(n3, box) && iy + 36.0f <= body_y + main_h - 46.0f &&
 					font.is_valid()) {
 					Vector3 rot_deg = n3->get_rotation_degrees();
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
 						vformat("Bounds: %.1f x %.1f x %.1fm", box.size.x, box.size.y, box.size.z),
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_subtext
+					);
 					iy += 16.0f;
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
 						vformat("Rot (deg): %.0f, %.0f, %.0f", rot_deg.x, rot_deg.y, rot_deg.z),
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_subtext
+					);
 					iy += 18.0f;
 				}
-			} else if (Node2D* n2 = node_as_node_2d(cn)) {
+			}
+			else if (Node2D* n2 = node_as_node_2d(cn)) {
 				Point2 gp = n2->get_global_position();
 				draw_cpp_stepper("Position X (px)", vformat("%.1f", gp.x), 0, 1, "-10", "+10");
 				draw_cpp_stepper("Position Y (px)", vformat("%.1f", gp.y), 2, 3, "-10", "+10");
 				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
 					Vector2 sc = n2->get_scale();
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
 						vformat("Scale: %.2f, %.2f  |  Z: %d", sc.x, sc.y, n2->get_z_index()),
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_subtext
+					);
 					iy += 18.0f;
 					if (!n2->get_script_path().is_empty()) {
-						font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
-							"Script: " + n2->get_script_path(), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11,
-							col_accent);
+						font->draw_string(
+							ci,
+							Point2(ix + 10.0f, iy + 11.0f),
+							"Script: " + n2->get_script_path(),
+							HORIZONTAL_ALIGNMENT_LEFT,
+							inner_w,
+							11,
+							col_accent
+						);
 						iy += 18.0f;
 					}
 				}
-			} else if (Control* ctrl = node_as_control(cn)) {
+			}
+			else if (Control* ctrl = node_as_control(cn)) {
 				Rect2 gr = ctrl->get_global_rect();
 				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
-						vformat("Rect: (%.0f, %.0f)  %.0fx%.0f", gr.position.x, gr.position.y,
-							gr.size.x, gr.size.y),
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
-					iy += 18.0f;
-				}
-			} else if (Timer* tmr = node_as_timer(cn)) {
-				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
-						vformat("Wait Time: %.2fs  |  OneShot: %s", tmr->get_wait_time(),
-							tmr->is_one_shot() ? "Yes" : "No"),
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
+						vformat(
+							"Rect: (%.0f, %.0f)  %.0fx%.0f",
+							gr.position.x,
+							gr.position.y,
+							gr.size.x,
+							gr.size.y
+						),
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_subtext
+					);
 					iy += 18.0f;
 				}
 			}
-
+			else if (Timer* tmr = node_as_timer(cn)) {
+				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
+						vformat(
+							"Wait Time: %.2fs  |  OneShot: %s",
+							tmr->get_wait_time(),
+							tmr->is_one_shot() ? "Yes" : "No"
+						),
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_subtext
+					);
+					iy += 18.0f;
+				}
+			}
 			// Preview Color Swatches (tints 3D material/light or 2D CanvasItem)
 			if ((node_as_node_3d(cn) || node_as_canvas_item(cn)) &&
 				iy + 46.0f <= body_y + main_h - 46.0f) {
 				if (font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
-						"Color (C++ Sync):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 12.0f),
+						"Color (C++ Sync):",
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						12,
+						col_subtext
+					);
 				}
 				iy += 18.0f;
 				const float sw_gap = 8.0f;
-				const float sw_w =
-					(inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data->swatches.size();
+				const float sw_w = (inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data
+					->swatches
+					.size();
 				for (uint32_t s = 0; s < data->swatches.size(); s++) {
-					Rect2 sr(ix + 10.0f + s * (sw_w + sw_gap), iy, sw_w, 24.0f);
+					Rect2 sr(ix + 10.0f + s* (sw_w + sw_gap), iy, sw_w, 24.0f);
 					data->swatches[s].rect = sr;
 					bool match = csel.badge_color.is_equal_approx(data->swatches[s].color);
-					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].color,
-						match ? Color(1, 1, 1, 1)
-							  : (data->swatches[s].hovered ? col_accent : col_border),
-						match ? 2.0f : 1.0f);
+					UIDraw::draw_bordered_rect(
+						ci,
+						sr,
+						data->swatches[s].color,
+						match ? Color(1, 1, 1,
+							1) : (data->swatches[s].hovered ? col_accent : col_border),
+						match ? 2.0f : 1.0f
+					);
 				}
 				iy += 32.0f;
 			}
-
 			// Bottom Inspector Actions: [Focus Node]  [Find in C++]
 			const float act_y = body_y + main_h - 38.0f;
 			if (act_y > iy) {
 				const float half_w = (inner_w - 8.0f) * 0.5f;
 				data->inspector_buttons[12].rect = Rect2(ix + 10.0f, act_y, half_w, 28.0f);
-				data->inspector_buttons[13].rect =
-					Rect2(ix + 10.0f + half_w + 8.0f, act_y, half_w, 28.0f);
+				data->inspector_buttons[13].rect = Rect2(
+					ix + 10.0f + half_w + 8.0f,
+					act_y,
+					half_w,
+					28.0f
+				);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[12], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[13], 12);
 			}
-		} else if (_can_modify_selected_node() && right_w > 60.0f) {
+		}
+		else if (_can_modify_selected_node() && right_w > 60.0f) {
 			const SceneEntity& sel = data->entities[data->selected_entity_idx];
 			float iy = body_y + 40.0f;
 			const float inner_w = right_w - 20.0f;
-
 			if (font.is_valid()) {
-				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
-					"Node Name (" + sel.type + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12,
-					col_subtext);
+				font->draw_string(
+					ci,
+					Point2(ix + 10.0f, iy + 12.0f),
+					"Node Name (" + sel.type + "):",
+					HORIZONTAL_ALIGNMENT_LEFT,
+					inner_w,
+					12,
+					col_subtext
+				);
 			}
 			iy += 18.0f;
 			data->inspector_name_field.text = sel.name;
 			data->inspector_name_field.rect = Rect2(ix + 10.0f, iy, inner_w, 30.0f);
-			ui_tf_draw(data->inspector_name_field, ci, font, data->focus_field == FOCUS_NODE_NAME, 13,
-				col_vp_bg, col_accent, col_border);
+			ui_tf_draw(
+				data->inspector_name_field,
+				ci,
+				font,
+				data->focus_field == FOCUS_NODE_NAME,
+				13,
+				col_vp_bg,
+				col_accent,
+				col_border
+			);
 			iy += 42.0f;
-
 			data->inspector_buttons[0].label = "-10";
 			data->inspector_buttons[1].label = "+10";
 			data->inspector_buttons[2].label = "-10";
 			data->inspector_buttons[3].label = "+10";
-
 			auto draw_prop_stepper = [&](const String& p_lbl, float p_val, int p_btn_neg,
-										 int p_btn_pos) {
+				int p_btn_pos) {
 				if (iy + 46.0f > body_y + main_h - 48.0f) {
 					return;
 				}
 				if (font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f), p_lbl,
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
+						p_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						12,
+						col_subtext
+					);
 				}
 				iy += 16.0f;
 				const float step_bw = 42.0f;
 				data->inspector_buttons[p_btn_neg].rect = Rect2(ix + 10.0f, iy, step_bw, 26.0f);
-				data->inspector_buttons[p_btn_pos].rect =
-					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, 26.0f);
+				data->inspector_buttons[p_btn_pos].rect = Rect2(
+					ix + 10.0f + inner_w - step_bw,
+					iy,
+					step_bw,
+					26.0f
+				);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_neg], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_pos], 12);
-
 				Rect2 val_r(
-					ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw * 2.0f - 12.0f, 26.0f);
+					ix + 10.0f + step_bw + 6.0f,
+					iy,
+					inner_w - step_bw* 2.0f - 12.0f,
+					26.0f
+				);
 				Renderer::canvas_item_add_rect(ci, val_r, col_vp_bg);
 				if (font.is_valid() && val_r.size.x > 12.0f) {
-					font->draw_string(ci,
+					font->draw_string(
+						ci,
 						Point2(val_r.position.x, UIDraw::centered_baseline_y(font, val_r, 13)),
-						vformat("%.0f", p_val), HORIZONTAL_ALIGNMENT_CENTER, val_r.size.x, 13,
-						col_text);
+						vformat("%.0f", p_val),
+						HORIZONTAL_ALIGNMENT_CENTER,
+						val_r.size.x,
+						13,
+						col_text
+					);
 				}
 				iy += 34.0f;
 			};
-
 			draw_prop_stepper("Position X", sel.position.x, 0, 1);
 			draw_prop_stepper("Position Y", sel.position.y, 2, 3);
 			draw_prop_stepper("Width", sel.size.x, 4, 5);
 			draw_prop_stepper("Height", sel.size.y, 6, 7);
-
 			// Color Swatches
 			if (iy + 46.0f <= body_y + main_h - 48.0f) {
 				if (font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
-						"Tint Color:", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 12.0f),
+						"Tint Color:",
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						12,
+						col_subtext
+					);
 				}
 				iy += 18.0f;
 				const float sw_gap = 8.0f;
-				const float sw_w =
-					(inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data->swatches.size();
+				const float sw_w = (inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data
+					->swatches
+					.size();
 				for (uint32_t s = 0; s < data->swatches.size(); s++) {
-					Rect2 sr(ix + 10.0f + s * (sw_w + sw_gap), iy, sw_w, 24.0f);
+					Rect2 sr(ix + 10.0f + s* (sw_w + sw_gap), iy, sw_w, 24.0f);
 					data->swatches[s].rect = sr;
 					bool match = sel.color.is_equal_approx(data->swatches[s].color);
-					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].color,
-						match ? Color(1, 1, 1, 1)
-							  : (data->swatches[s].hovered ? col_accent : col_border),
-						match ? 2.0f : 1.0f);
+					UIDraw::draw_bordered_rect(
+						ci,
+						sr,
+						data->swatches[s].color,
+						match ? Color(1, 1, 1,
+							1) : (data->swatches[s].hovered ? col_accent : col_border),
+						match ? 2.0f : 1.0f
+					);
 				}
 				iy += 34.0f;
 			}
-
 			// Attached Texture / Script summary in Inspector
 			if ((!sel.texture_path.is_empty() || !sel.script_path.is_empty()) &&
-				iy + 36.0f <= body_y + main_h - 44.0f && font.is_valid()) {
+				iy + 36.0f <= body_y + main_h - 44.0f                         &&
+				font.is_valid()) {
 				if (!sel.texture_path.is_empty()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
-						"Texture: " + sel.texture_path, HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_accent);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
+						"Texture: " + sel.texture_path,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_accent
+					);
 					iy += 16.0f;
 				}
 				if (!sel.script_path.is_empty()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
-						"Script: " + sel.script_path, HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_accent);
+					font->draw_string(
+						ci,
+						Point2(ix + 10.0f, iy + 11.0f),
+						"Script: " + sel.script_path,
+						HORIZONTAL_ALIGNMENT_LEFT,
+						inner_w,
+						11,
+						col_accent
+					);
 					iy += 16.0f;
 				}
 			}
-
 			// Bottom Inspector Duplicate & Delete buttons
 			const float act_y = body_y + main_h - 38.0f;
 			if (act_y > iy) {
 				const float half_w = (inner_w - 8.0f) * 0.5f;
 				data->inspector_buttons[8].rect = Rect2(ix + 10.0f, act_y, half_w, 28.0f);
-				data->inspector_buttons[9].rect =
-					Rect2(ix + 10.0f + half_w + 8.0f, act_y, half_w, 28.0f);
+				data->inspector_buttons[9].rect = Rect2(
+					ix + 10.0f + half_w + 8.0f,
+					act_y,
+					half_w,
+					28.0f
+				);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[8], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[9], 12);
 			}
 		}
 	}
-
 	// 6. Bottom OUTPUT / CONSOLE Panel
 	if (data->layout.show_bottom) {
 		const float out_hdr_h = Math::round(26.0f * dock_sc);
 		const float clr_bh = Math::round(20.0f * dock_sc);
-		UIDraw::draw_dock_panel(ci, font, bottom_r,
-			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Ctrl +/- UI Scale  |  Arrows Nudge", col_dock,
-			col_dock_hdr, col_subtext, out_hdr_h, 80.0f * dock_sc);
+		UIDraw::draw_dock_panel(
+			ci,
+			font,
+			bottom_r,
+			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Ctrl +/- UI Scale  |  Arrows Nudge",
+			col_dock,
+			col_dock_hdr,
+			col_subtext,
+			out_hdr_h,
+			80.0f * dock_sc
+		);
 		data->dock_buttons[4].rect = Rect2(
 			bottom_r.position.x + bottom_r.size.x - Math::round(64.0f * dock_sc),
 			bottom_r.position.y + (out_hdr_h - clr_bh) * 0.5f,
-			Math::round(56.0f * dock_sc), clr_bh);
+			Math::round(56.0f * dock_sc),
+			clr_bh
+		);
 		UIDraw::draw_button(ci, font, data->dock_buttons[4], 11);
-
 		if (font.is_valid()) {
 			const float line_h = Math::round(18.0f * dock_sc);
 			const int max_lines = MAX(1, (int)((bottom_r.size.y - out_hdr_h - 6.0f) / line_h));
@@ -5865,66 +6977,106 @@ void EditorUI::process_and_draw()
 			float ly = bottom_r.position.y + out_hdr_h + 4.0f;
 			for (int i = start_idx; i < data->logs.size(); i++) {
 				Rect2 lr(bottom_r.position.x + 10.0f, ly, bottom_r.size.x - 20.0f, line_h);
-				font->draw_string(ci,
+				font->draw_string(
+					ci,
 					Point2(lr.position.x, UIDraw::centered_baseline_y(font, lr, dock_font)),
-					"> " + data->logs[i], HORIZONTAL_ALIGNMENT_LEFT, lr.size.x, dock_font, col_text);
+					"> " + data->logs[i],
+					HORIZONTAL_ALIGNMENT_LEFT,
+					lr.size.x,
+					dock_font,
+					col_text
+				);
 				ly += line_h;
 			}
 		}
 	}
-
 	// 7. Project Settings Modal Overlay (edits project.vltr)
 	ui_buttons_clear_rects(data->ps_buttons);
 	data->ps_name_field.rect = Rect2();
 	data->ps_main_scene_field.rect = Rect2();
-
 	if (data->show_project_settings) {
 		Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), Color(0.02f, 0.03f, 0.04f, 0.72f));
-
 		const float mw = MIN(520.0f, W - 40.0f);
 		const float mh = MIN(470.0f, H - 40.0f);
 		const float mx = Math::floor((W - mw) * 0.5f);
 		const float my = Math::floor((H - mh) * 0.5f);
 		Rect2 modal_r(mx, my, mw, mh);
-
 		UIDraw::draw_bordered_rect(ci, modal_r, col_dock, col_accent, 2.0f);
 		Rect2 mhdr(mx + 2.0f, my + 2.0f, mw - 4.0f, 36.0f);
 		Renderer::canvas_item_add_rect(ci, mhdr, col_dock_hdr);
 		if (font.is_valid()) {
-			font->draw_string(ci,
+			font->draw_string(
+				ci,
 				Point2(mx + 16.0f, UIDraw::centered_baseline_y(font, mhdr, 14)),
-				"PROJECT SETTINGS  (project.vltr)", HORIZONTAL_ALIGNMENT_LEFT, mw - 32.0f, 14,
-				col_text);
+				"PROJECT SETTINGS  (project.vltr)",
+				HORIZONTAL_ALIGNMENT_LEFT,
+				mw - 32.0f,
+				14,
+				col_text
+			);
 		}
-
 		float cy = my + 50.0f;
 		const float inner_x = mx + 18.0f;
 		const float inner_w = mw - 36.0f;
-
 		if (font.is_valid()) {
-			font->draw_string(ci, Point2(inner_x, cy + 12.0f), "Project Name:",
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+			font->draw_string(
+				ci,
+				Point2(inner_x, cy + 12.0f),
+				"Project Name:",
+				HORIZONTAL_ALIGNMENT_LEFT,
+				inner_w,
+				12,
+				col_subtext
+			);
 		}
 		cy += 18.0f;
 		data->ps_name_field.rect = Rect2(inner_x, cy, inner_w, 30.0f);
-		ui_tf_draw(data->ps_name_field, ci, font, data->focus_field == FOCUS_PS_NAME, 13, col_vp_bg,
-			col_accent, col_border);
+		ui_tf_draw(
+			data->ps_name_field,
+			ci,
+			font,
+			data->focus_field == FOCUS_PS_NAME,
+			13,
+			col_vp_bg,
+			col_accent,
+			col_border
+		);
 		cy += 40.0f;
-
 		if (font.is_valid()) {
-			font->draw_string(ci, Point2(inner_x, cy + 12.0f), "Main Scene:",
-				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+			font->draw_string(
+				ci,
+				Point2(inner_x, cy + 12.0f),
+				"Main Scene:",
+				HORIZONTAL_ALIGNMENT_LEFT,
+				inner_w,
+				12,
+				col_subtext
+			);
 		}
 		cy += 18.0f;
 		data->ps_main_scene_field.rect = Rect2(inner_x, cy, inner_w, 30.0f);
-		ui_tf_draw(data->ps_main_scene_field, ci, font, data->focus_field == FOCUS_PS_MAIN_SCENE, 13,
-			col_vp_bg, col_accent, col_border);
+		ui_tf_draw(
+			data->ps_main_scene_field,
+			ci,
+			font,
+			data->focus_field == FOCUS_PS_MAIN_SCENE,
+			13,
+			col_vp_bg,
+			col_accent,
+			col_border
+		);
 		cy += 42.0f;
-
 		auto draw_modal_stepper = [&](const String& p_lbl, uint32_t p_val, int p_dec, int p_inc) {
 			if (font.is_valid()) {
-				font->draw_string(ci, Point2(inner_x, cy + 18.0f), p_lbl,
-					HORIZONTAL_ALIGNMENT_LEFT, inner_w * 0.45f, 13, col_text);
+				font->draw_string(
+					ci,
+					Point2(inner_x, cy + 18.0f),
+					p_lbl,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					inner_w * 0.45f,
+					13,
+					col_text
+				);
 			}
 			const float bw = 48.0f;
 			const float val_w = 78.0f;
@@ -5932,56 +7084,72 @@ void EditorUI::process_and_draw()
 			data->ps_buttons[p_inc].rect = Rect2(right_edge - bw, cy, bw, 28.0f);
 			Rect2 vr(right_edge - bw - 6.0f - val_w, cy, val_w, 28.0f);
 			data->ps_buttons[p_dec].rect = Rect2(vr.position.x - 6.0f - bw, cy, bw, 28.0f);
-
 			UIDraw::draw_button(ci, font, data->ps_buttons[p_dec], 12);
 			Renderer::canvas_item_add_rect(ci, vr, col_vp_bg);
 			if (font.is_valid()) {
-				font->draw_string(ci, Point2(vr.position.x, UIDraw::centered_baseline_y(font, vr, 13)),
-					itos((int64_t)p_val), HORIZONTAL_ALIGNMENT_CENTER, vr.size.x, 13, col_text);
+				font->draw_string(
+					ci,
+					Point2(vr.position.x, UIDraw::centered_baseline_y(font, vr, 13)),
+					itos((int64_t)p_val),
+					HORIZONTAL_ALIGNMENT_CENTER,
+					vr.size.x,
+					13,
+					col_text
+				);
 			}
 			UIDraw::draw_button(ci, font, data->ps_buttons[p_inc], 12);
 			cy += 36.0f;
 		};
-
 		draw_modal_stepper("Window Width", data->ps_draft.config.window_width, 0, 1);
 		draw_modal_stepper("Window Height", data->ps_draft.config.window_height, 2, 3);
 		draw_modal_stepper(
-			"Physics Ticks / Sec", data->ps_draft.config.physics_ticks_per_second, 4, 5);
-
+			"Physics Ticks / Sec",
+			data->ps_draft.config.physics_ticks_per_second,
+			4,
+			5
+		);
 		cy += 4.0f;
 		const uint32_t fl = data->ps_draft.header.flags;
 		data->ps_buttons[6].label = (fl & PROJECT_FLAG_VSYNC) ? "VSync: ON" : "VSync: OFF";
-		data->ps_buttons[7].label =
-			(fl & PROJECT_FLAG_RESIZABLE) ? "Resizable: ON" : "Resizable: OFF";
-		data->ps_buttons[8].label =
-			(fl & PROJECT_FLAG_BORDERLESS) ? "Borderless: ON" : "Borderless: OFF";
+		data->ps_buttons[7].label = (fl & PROJECT_FLAG_RESIZABLE) ? "Resizable: ON" : "Resizable: OFF";
+		data->ps_buttons[8].label = (fl & PROJECT_FLAG_BORDERLESS) ? "Borderless: ON" : "Borderless: OFF";
 		data->ps_buttons[9].label = (fl & PROJECT_FLAG_USE_3D) ? "3D Mode: ON" : "3D Mode: OFF";
-
 		const float half_w = (inner_w - 10.0f) * 0.5f;
 		data->ps_buttons[6].rect = Rect2(inner_x, cy, half_w, 30.0f);
 		data->ps_buttons[7].rect = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
 		UIDraw::draw_button(ci, font, data->ps_buttons[6], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[7], 12);
 		cy += 38.0f;
-
 		data->ps_buttons[8].rect = Rect2(inner_x, cy, half_w, 30.0f);
 		data->ps_buttons[9].rect = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
 		UIDraw::draw_button(ci, font, data->ps_buttons[8], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[9], 12);
-
 		// Footer Cancel & Save buttons
 		const float fy = my + mh - 44.0f;
 		data->ps_buttons[11].rect = Rect2(inner_x + inner_w - 122.0f, fy, 122.0f, 30.0f);
-		data->ps_buttons[10].rect =
-			Rect2(data->ps_buttons[11].rect.position.x - 94.0f, fy, 86.0f, 30.0f);
+		data->ps_buttons[10].rect = Rect2(
+			data->ps_buttons[11].rect.position.x - 94.0f,
+			fy,
+			86.0f,
+			30.0f
+		);
 		UIDraw::draw_button(ci, font, data->ps_buttons[10], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[11], 12);
 	}
-
-	editor_prim_draw_modal(ci, font, Size2(W, H), data->cpp_preview_active,
-		!data->open_file_path.is_empty(), col_dock, col_dock_hdr, col_vp_bg,
-		col_border, col_accent, col_text, col_subtext);
-
+	editor_prim_draw_modal(
+		ci,
+		font,
+		Size2(W, H),
+		data->cpp_preview_active,
+		!data->open_file_path.is_empty(),
+		col_dock,
+		col_dock_hdr,
+		col_vp_bg,
+		col_border,
+		col_accent,
+		col_text,
+		col_subtext
+	);
 	DisplayScale::draw_modal(ci, font, Size2(W, H));
 }
 
@@ -6054,7 +7222,7 @@ void EditorUI::_add_node()
 		return;
 	}
 	const bool prefer_3d = (data->view_mode == VIEW_3D) || data->cpp_has_3d_content ||
-						   ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0);
+		((data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0);
 	editor_prim_open(data->project_path, data->open_file_name, prefer_3d, data->cpp_preview_active);
 	data->ui.needs_redraw = true;
 }
@@ -6068,22 +7236,28 @@ void EditorUI::_save_all()
 	bool saved_cpp = false;
 	bool saved_lua = false;
 	bool saved_img = false;
-	if (editor_img_is_dirty() || (data->view_mode == VIEW_IMAGE && editor_img_get_open_path().is_empty())) {
-		String saved_path, img_msg;
+	if (editor_img_is_dirty() ||
+		(data->view_mode == VIEW_IMAGE && editor_img_get_open_path().is_empty())) {
+		String saved_path;
+		String img_msg;
 		bool created_new = false;
-		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_path, created_new, img_msg)) {
+		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_path,
+			created_new, img_msg)) {
 			saved_img = true;
 			if (created_new) {
 				scan_project_files();
 			}
 			for (uint32_t i = 0; i < data->entities.size(); i++) {
 				if (!data->entities[i].texture_path.is_empty()) {
-					data->entities[i].texture =
-						_load_editor_entity_texture(data->project_path, data->entities[i].texture_path);
+					data->entities[i].texture = _load_editor_entity_texture(
+						data->project_path,
+						data->entities[i].texture_path
+					);
 				}
 			}
 			add_log(img_msg);
-		} else if (!img_msg.is_empty()) {
+		}
+		else if (!img_msg.is_empty()) {
 			add_log(img_msg);
 		}
 	}
@@ -6096,7 +7270,8 @@ void EditorUI::_save_all()
 	}
 	if (saved_cpp && data->build_pid == 0 && _is_project_cpp_build_stale(data->project_path)) {
 		_build_game();
-	} else if (saved_lua || (saved_img && data->cpp_preview_active)) {
+	}
+	else if (saved_lua || (saved_img && data->cpp_preview_active)) {
 		refresh_cpp_preview(false);
 	}
 }
@@ -6116,20 +7291,17 @@ void EditorUI::_build_game()
 	if (data->scene_dirty) {
 		save_scene();
 	}
-
 #if defined(WINDOWS_ENABLED)
 	teardown_cpp_preview();
 #endif
-
 	String err_msg;
 	ProcessID pid = 0;
 	String log_path;
-	if (!ProjectBuild::start_project_build_process(
-			data->project_path, data->project_name, &pid, &log_path, &err_msg)) {
+	if (!ProjectBuild::start_project_build_process(data->project_path, data->project_name, &pid,
+		&log_path, &err_msg)) {
 		add_log("Build launch error: " + err_msg);
 		return;
 	}
-
 	data->build_pid = pid;
 	data->build_log_path = log_path;
 	data->build_log_offset = 0;
@@ -6185,7 +7357,8 @@ void EditorUI::_reset_camera_view()
 		data->orbit_distance = data->default_orbit_distance;
 		data->orbit_yaw = data->default_orbit_yaw;
 		data->orbit_pitch = data->default_orbit_pitch;
-	} else {
+	}
+	else {
 		data->orbit_yaw = 0.65f;
 		data->orbit_pitch = 0.42f;
 	}
@@ -6206,7 +7379,8 @@ void EditorUI::_focus_selected_node()
 				data->orbit_target_3d = box.get_center();
 				float radius = MAX(0.8f, box.get_longest_axis_size());
 				data->orbit_distance = CLAMP(radius * 1.65f, 3.0f, 160.0f);
-			} else {
+			}
+			else {
 				data->orbit_target_3d = n3->get_global_position();
 			}
 			data->use_game_cam_3d = false;
@@ -6219,7 +7393,8 @@ void EditorUI::_focus_selected_node()
 		if (node_as_node_2d(cn) || node_as_control(cn)) {
 			const Size2 canvas_sz(
 				MAX(320.0f, (float)data->project_data.config.window_width),
-				MAX(240.0f, (float)data->project_data.config.window_height));
+				MAX(240.0f, (float)data->project_data.config.window_height)
+			);
 			Rect2 local_r;
 			if (_compute_node2d_world_rect(cn, canvas_sz, local_r)) {
 				if (data->view_mode != VIEW_2D) {
@@ -6227,7 +7402,8 @@ void EditorUI::_focus_selected_node()
 				}
 				const float z = MAX(0.15f, data->zoom_2d);
 				Point2 center = local_r.get_center();
-				data->pan_2d = (data->center_viewport_rect.size * 0.5f) - Vector2(20.0f, 36.0f) - center * z;
+				data->pan_2d = (data->center_viewport_rect.size * 0.5f) - Vector2(20.0f,
+					36.0f) - center * z;
 				data->ui.needs_redraw = true;
 			}
 			return;
@@ -6241,9 +7417,9 @@ void EditorUI::_toggle_preview_camera_mode()
 		return;
 	}
 	data->use_game_cam_3d = !data->use_game_cam_3d;
-	add_log(data->use_game_cam_3d
-				? "3D Viewport: Switched to C++ Game Camera3D view."
-				: "3D Viewport: Switched to Free Editor Orbit Camera.");
+	add_log(
+		data->use_game_cam_3d ? "3D Viewport: Switched to C++ Game Camera3D view." : "3D Viewport: Switched to Free Editor Orbit Camera."
+	);
 	data->ui.needs_redraw = true;
 }
 
@@ -6258,7 +7434,8 @@ void EditorUI::_reload_cpp_preview()
 	}
 	if (refresh_cpp_preview(false)) {
 		add_log(vformat("Reloaded live C++ preview (%d nodes).", (int)data->cpp_nodes.size()));
-	} else if (ProjectBuild::project_has_cpp_sources(data->project_path) && data->build_pid == 0) {
+	}
+	else if (ProjectBuild::project_has_cpp_sources(data->project_path) && data->build_pid == 0) {
 		_build_game();
 	}
 }
@@ -6271,11 +7448,10 @@ void EditorUI::_find_selected_in_cpp()
 	const CppNodeEntry& csel = data->cpp_nodes[data->selected_cpp_idx];
 	const String node_nm = csel.display_name;
 	const String type_nm = csel.type_label;
-
 	String best_file;
 	int best_line = -1;
-	if (editor_find_node_in_project_sources(
-			data->project_path, data->open_file_path, node_nm, type_nm, best_file, best_line)) {
+	if (editor_find_node_in_project_sources(data->project_path, data->open_file_path, node_nm,
+		type_nm, best_file, best_line)) {
 		if (data->open_file_path != best_file || !data->script_dirty) {
 			open_text_file(best_file);
 		}
@@ -6283,9 +7459,12 @@ void EditorUI::_find_selected_in_cpp()
 		data->focus_field = FOCUS_SCRIPT_EDITOR;
 		editor_script_set_caret(data->script_lines, data->caret_line, best_line, 0);
 		data->script_scroll_line = MAX(0, data->caret_line - 6);
-		add_log(vformat("Jumped to '%s' in res://%s:%d", node_nm, best_file.get_file(), best_line + 1));
+		add_log(
+			vformat("Jumped to '%s' in res://%s:%d", node_nm, best_file.get_file(), best_line + 1)
+		);
 		data->ui.needs_redraw = true;
-	} else {
+	}
+	else {
 		add_log("Could not find '" + node_nm + "' in project Lua/C++ sources.");
 	}
 }
@@ -6304,13 +7483,15 @@ void EditorUI::_new_image_file()
 	if (!data || data->project_path.is_empty()) {
 		return;
 	}
-	String created, msg;
-	if (editor_img_create_new(
-			data->project_path, editor_fs_get_current_subdir(), 64, 64, created, msg)) {
+	String created;
+	String msg;
+	if (editor_img_create_new(data->project_path, editor_fs_get_current_subdir(), 64, 64, created,
+		msg)) {
 		scan_project_files();
 		_switch_view_image();
 		add_log(msg);
-	} else if (!msg.is_empty()) {
+	}
+	else if (!msg.is_empty()) {
 		add_log(msg);
 	}
 }
@@ -6323,8 +7504,9 @@ void EditorUI::_new_script_file()
 	String path;
 	bool is_entry = false;
 	const bool use_3d = ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0) ||
-						data->view_mode == VIEW_3D || data->cpp_has_3d_content;
-	if (!editor_create_lua_prototype_script(data->project_path, data->project_name, use_3d, path, is_entry)) {
+		data->view_mode == VIEW_3D || data->cpp_has_3d_content;
+	if (!editor_create_lua_prototype_script(data->project_path, data->project_name, use_3d, path,
+		is_entry)) {
 		return;
 	}
 	if (!is_entry && !data->cpp_preview_active && data->selected_entity_idx > 0 &&
@@ -6338,7 +7520,9 @@ void EditorUI::_new_script_file()
 	if (is_entry) {
 		refresh_cpp_preview(data->cpp_nodes.is_empty());
 	}
-	add_log("Created Lua prototype script: res://" + path.get_file() + " (F5 Play, Ctrl+S / F6 Hot-Reload)");
+	add_log(
+		"Created Lua prototype script: res://" + path.get_file() + " (F5 Play, Ctrl+S / F6 Hot-Reload)"
+	);
 }
 
 void EditorUI::_clear_output()
@@ -6376,7 +7560,10 @@ void EditorUI::_delete_selected_node()
 }
 
 static void _nudge_selected_editor_node_pos(
-	const Vector3& p_delta_3d, const Vector2& p_delta_2d, bool p_allow_entity_2d)
+	const Vector3& p_delta_3d,
+	const Vector2& p_delta_2d,
+	bool p_allow_entity_2d
+)
 {
 	if (!EditorUI::_can_modify_selected_node()) {
 		return;
@@ -6391,9 +7578,16 @@ static void _nudge_selected_editor_node_pos(
 			Vector3 new_loc = n3->get_position();
 			Vector3 new_glob = n3->get_global_position();
 			EditorUI::sync_cpp_selected_node_position(
-				n3, true, old_loc, new_loc, old_glob, new_glob);
+				n3,
+				true,
+				old_loc,
+				new_loc,
+				old_glob,
+				new_glob
+			);
 			d->ui.needs_redraw = true;
-		} else if (p_allow_entity_2d) {
+		}
+		else if (p_allow_entity_2d) {
 			if (Node2D* n2 = node_as_node_2d(cn)) {
 				Point2 old_loc = n2->get_position();
 				Point2 old_glob = n2->get_global_position();
@@ -6401,13 +7595,19 @@ static void _nudge_selected_editor_node_pos(
 				n2->queue_redraw();
 				Point2 new_loc = n2->get_position();
 				Point2 new_glob = n2->get_global_position();
-				EditorUI::sync_cpp_selected_node_position(n2, false,
-					Vector3(old_loc.x, old_loc.y, 0.0f), Vector3(new_loc.x, new_loc.y, 0.0f),
-					Vector3(old_glob.x, old_glob.y, 0.0f), Vector3(new_glob.x, new_glob.y, 0.0f));
+				EditorUI::sync_cpp_selected_node_position(
+					n2,
+					false,
+					Vector3(old_loc.x, old_loc.y, 0.0f),
+					Vector3(new_loc.x, new_loc.y, 0.0f),
+					Vector3(old_glob.x, old_glob.y, 0.0f),
+					Vector3(new_glob.x, new_glob.y, 0.0f)
+				);
 				d->ui.needs_redraw = true;
 			}
 		}
-	} else if (p_allow_entity_2d) {
+	}
+	else if (p_allow_entity_2d) {
 		d->entities[d->selected_entity_idx].position += p_delta_2d;
 		d->scene_dirty = true;
 		d->ui.needs_redraw = true;
@@ -6529,33 +7729,42 @@ void EditorUI::_save_project_settings()
 	if (new_scene.is_empty()) {
 		new_scene = "res://main.vscn";
 	}
-
-	vltr_copy_cstr(data->ps_draft.config.project_name, sizeof(data->ps_draft.config.project_name),
-		new_name.utf8().get_data());
-	vltr_copy_cstr(data->ps_draft.config.main_scene, sizeof(data->ps_draft.config.main_scene),
-		new_scene.utf8().get_data());
-
+	vltr_copy_cstr(
+		data->ps_draft.config.project_name,
+		sizeof(data->ps_draft.config.project_name),
+		new_name.utf8().get_data()
+	);
+	vltr_copy_cstr(
+		data->ps_draft.config.main_scene,
+		sizeof(data->ps_draft.config.main_scene),
+		new_scene.utf8().get_data()
+	);
 	data->project_data = data->ps_draft;
 	data->project_name = new_name;
-
 	String proj_path = data->project_path.path_join("project.vltr");
 	Ref<FileAccess> fa = FileAccess::open(proj_path, FileAccess::WRITE);
 	if (fa.is_valid()) {
 		fa->store_buffer((const uint8_t*)&data->project_data, sizeof(VoltaireProjectFile));
 		fa->close();
 		scan_project_files();
-		add_log(vformat("Saved project.vltr (%s, %dx%d)", data->project_name,
-			data->project_data.config.window_width, data->project_data.config.window_height));
+		add_log(
+			vformat(
+				"Saved project.vltr (%s, %dx%d)",
+				data->project_name,
+				data->project_data.config.window_width,
+				data->project_data.config.window_height
+			)
+		);
 	}
 	else {
 		add_log("ERROR: Failed to write " + proj_path);
 	}
-
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
-			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
+			data->project_name + " - Voltaire Editor",
+			DisplayServerEnums::MAIN_WINDOW_ID
+		);
 	}
-
 	data->show_project_settings = false;
 	data->focus_field = FOCUS_NONE;
 	data->ui.needs_redraw = true;
@@ -6564,9 +7773,10 @@ void EditorUI::_save_project_settings()
 void EditorUI::_ps_width_dec()
 {
 	if (data) {
-		data->ps_draft.config.window_width = MAX(320u,
-			data->ps_draft.config.window_width > 80u ? data->ps_draft.config.window_width - 80u
-													: 320u);
+		data->ps_draft.config.window_width = MAX(
+			320u,
+			data->ps_draft.config.window_width > 80u ? data->ps_draft.config.window_width - 80u : 320u
+		);
 		data->ui.needs_redraw = true;
 	}
 }
@@ -6582,9 +7792,10 @@ void EditorUI::_ps_width_inc()
 void EditorUI::_ps_height_dec()
 {
 	if (data) {
-		data->ps_draft.config.window_height = MAX(240u,
-			data->ps_draft.config.window_height > 45u ? data->ps_draft.config.window_height - 45u
-													 : 240u);
+		data->ps_draft.config.window_height = MAX(
+			240u,
+			data->ps_draft.config.window_height > 45u ? data->ps_draft.config.window_height - 45u : 240u
+		);
 		data->ui.needs_redraw = true;
 	}
 }
@@ -6600,10 +7811,10 @@ void EditorUI::_ps_height_inc()
 void EditorUI::_ps_ticks_dec()
 {
 	if (data) {
-		data->ps_draft.config.physics_ticks_per_second =
-			MAX(10u, data->ps_draft.config.physics_ticks_per_second > 10u
-						 ? data->ps_draft.config.physics_ticks_per_second - 10u
-						 : 10u);
+		data->ps_draft.config.physics_ticks_per_second = MAX(
+			10u,
+			data->ps_draft.config.physics_ticks_per_second > 10u ? data->ps_draft.config.physics_ticks_per_second - 10u : 10u
+		);
 		data->ui.needs_redraw = true;
 	}
 }
@@ -6611,8 +7822,10 @@ void EditorUI::_ps_ticks_dec()
 void EditorUI::_ps_ticks_inc()
 {
 	if (data) {
-		data->ps_draft.config.physics_ticks_per_second =
-			MIN(240u, data->ps_draft.config.physics_ticks_per_second + 10u);
+		data->ps_draft.config.physics_ticks_per_second = MIN(
+			240u,
+			data->ps_draft.config.physics_ticks_per_second + 10u
+		);
 		data->ui.needs_redraw = true;
 	}
 }
@@ -6648,5 +7861,5 @@ void EditorUI::_ps_toggle_use_3d()
 		data->ui.needs_redraw = true;
 	}
 }
-
 #endif // TOOLS_ENABLED
+

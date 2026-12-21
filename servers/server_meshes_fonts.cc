@@ -2238,8 +2238,208 @@ void SurfaceTool::_create_list(const Ref<Mesh>& p_existing, int p_surface,
 
 Ref<ArrayMesh> SurfaceTool::commit(const Ref<ArrayMesh>& p_existing, uint64_t p_compress_flags)
 {
-	(void)p_compress_flags;
-	return p_existing;
+	Ref<ArrayMesh> mesh = p_existing;
+	if (mesh.is_null()) {
+		mesh.instantiate();
+	}
+	if (vertex_array.is_empty()) {
+		clear();
+		return mesh;
+	}
+
+	const int vc = (int)vertex_array.size();
+	const int ic = (int)index_array.size();
+	const bool has_indices = (ic > 0);
+	const bool has_normals = (format & Mesh::ARRAY_FORMAT_NORMAL) != 0;
+	const bool has_tangents = (format & Mesh::ARRAY_FORMAT_TANGENT) != 0;
+	const bool has_colors = (format & Mesh::ARRAY_FORMAT_COLOR) != 0;
+	const bool has_uv = (format & Mesh::ARRAY_FORMAT_TEX_UV) != 0;
+	const bool has_uv2 = (format & Mesh::ARRAY_FORMAT_TEX_UV2) != 0;
+	const bool has_bones =
+		(format & Mesh::ARRAY_FORMAT_BONES) != 0 && (format & Mesh::ARRAY_FORMAT_WEIGHTS) != 0;
+	const bool use_8_weights = (skin_weights == SKIN_8_WEIGHTS) ||
+							   ((p_compress_flags & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS) != 0);
+
+	uint64_t surf_format = Mesh::ARRAY_FORMAT_VERTEX | Mesh::ARRAY_FLAG_FORMAT_CURRENT_VERSION;
+	if (has_normals) {
+		surf_format |= Mesh::ARRAY_FORMAT_NORMAL | Mesh::ARRAY_FORMAT_TANGENT;
+	} else if (has_tangents) {
+		surf_format |= Mesh::ARRAY_FORMAT_TANGENT;
+	}
+	if (has_colors) {
+		surf_format |= Mesh::ARRAY_FORMAT_COLOR;
+	}
+	if (has_uv) {
+		surf_format |= Mesh::ARRAY_FORMAT_TEX_UV;
+	}
+	if (has_uv2) {
+		surf_format |= Mesh::ARRAY_FORMAT_TEX_UV2;
+	}
+	if (has_bones) {
+		surf_format |= Mesh::ARRAY_FORMAT_BONES | Mesh::ARRAY_FORMAT_WEIGHTS;
+		if (use_8_weights) {
+			surf_format |= Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
+		}
+	}
+	if (has_indices) {
+		surf_format |= Mesh::ARRAY_FORMAT_INDEX;
+	}
+
+	uint32_t offsets[RSE::ARRAY_MAX];
+	uint32_t vertex_stride = 0;
+	uint32_t normal_tangent_stride = 0;
+	uint32_t attrib_stride = 0;
+	uint32_t skin_stride = 0;
+	Renderer::mesh_surface_make_offsets_from_format(
+		surf_format & (~uint64_t(RSE::ARRAY_FORMAT_INDEX)),
+		vc, ic, offsets, vertex_stride, normal_tangent_stride, attrib_stride, skin_stride);
+
+	Vector<uint8_t> vertex_data;
+	vertex_data.resize((vertex_stride + normal_tangent_stride) * vc);
+	uint8_t* vw = vertex_data.ptrw();
+	memset(vw, 0, vertex_data.size());
+
+	AABB aabb;
+	for (int i = 0; i < vc; i++) {
+		const Vertex& v = vertex_array[i];
+		float* vdst = reinterpret_cast<float*>(vw + i * vertex_stride + offsets[RSE::ARRAY_VERTEX]);
+		vdst[0] = v.vertex.x;
+		vdst[1] = v.vertex.y;
+		vdst[2] = v.vertex.z;
+		if (i == 0) {
+			aabb = AABB(v.vertex, Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON));
+		} else {
+			aabb.expand_to(v.vertex);
+		}
+
+		if (surf_format & Mesh::ARRAY_FORMAT_NORMAL) {
+			Vector3 nrm = v.normal.length_squared() > 1e-12f ? v.normal.normalized() : Vector3(0.0f, 1.0f, 0.0f);
+			Vector2 n_enc = nrm.octahedron_encode();
+			uint16_t* ndst = reinterpret_cast<uint16_t*>(
+				vw + i * normal_tangent_stride + offsets[RSE::ARRAY_NORMAL]);
+			ndst[0] = (uint16_t)CLAMP(n_enc.x * 65535.0f, 0.0f, 65535.0f);
+			ndst[1] = (uint16_t)CLAMP(n_enc.y * 65535.0f, 0.0f, 65535.0f);
+		}
+
+		if (surf_format & Mesh::ARRAY_FORMAT_TANGENT) {
+			Vector2 t_enc;
+			if (has_tangents &&
+				(v.tangent.x * v.tangent.x + v.tangent.y * v.tangent.y + v.tangent.z * v.tangent.z) > 1e-12f) {
+				Vector3 t_vec(v.tangent.x, v.tangent.y, v.tangent.z);
+				t_enc = t_vec.normalized().octahedron_tangent_encode(v.tangent.w >= 0.0f ? 1.0f : -1.0f);
+			} else {
+				Vector3 nrm = v.normal.length_squared() > 1e-12f ? v.normal.normalized() : Vector3(0.0f, 1.0f, 0.0f);
+				Vector3 tan = Vector3(nrm.z, -nrm.x, nrm.y).cross(nrm);
+				if (tan.length_squared() <= 1e-12f) {
+					tan = Vector3(1.0f, 0.0f, 0.0f);
+				} else {
+					tan.normalize();
+				}
+				t_enc = tan.octahedron_tangent_encode(1.0f);
+			}
+			uint16_t* tdst = reinterpret_cast<uint16_t*>(
+				vw + i * normal_tangent_stride + offsets[RSE::ARRAY_TANGENT]);
+			tdst[0] = (uint16_t)CLAMP(t_enc.x * 65535.0f, 0.0f, 65535.0f);
+			tdst[1] = (uint16_t)CLAMP(t_enc.y * 65535.0f, 0.0f, 65535.0f);
+			if (tdst[0] == 0 && tdst[1] == 65535) {
+				tdst[0] = 65535;
+			}
+		}
+	}
+
+	Vector<uint8_t> attribute_data;
+	if (attrib_stride > 0) {
+		attribute_data.resize(attrib_stride * vc);
+		uint8_t* aw = attribute_data.ptrw();
+		memset(aw, 0, attribute_data.size());
+		for (int i = 0; i < vc; i++) {
+			const Vertex& v = vertex_array[i];
+			if (has_colors) {
+				uint8_t* cdst = aw + i * attrib_stride + offsets[RSE::ARRAY_COLOR];
+				cdst[0] = (uint8_t)CLAMP(Math::round(v.color.r * 255.0f), 0.0f, 255.0f);
+				cdst[1] = (uint8_t)CLAMP(Math::round(v.color.g * 255.0f), 0.0f, 255.0f);
+				cdst[2] = (uint8_t)CLAMP(Math::round(v.color.b * 255.0f), 0.0f, 255.0f);
+				cdst[3] = (uint8_t)CLAMP(Math::round(v.color.a * 255.0f), 0.0f, 255.0f);
+			}
+			if (has_uv) {
+				float* uvdst = reinterpret_cast<float*>(
+					aw + i * attrib_stride + offsets[RSE::ARRAY_TEX_UV]);
+				uvdst[0] = v.uv.x;
+				uvdst[1] = v.uv.y;
+			}
+			if (has_uv2) {
+				float* uv2dst = reinterpret_cast<float*>(
+					aw + i * attrib_stride + offsets[RSE::ARRAY_TEX_UV2]);
+				uv2dst[0] = v.uv2.x;
+				uv2dst[1] = v.uv2.y;
+			}
+		}
+	}
+
+	Vector<uint8_t> skin_data;
+	if (skin_stride > 0) {
+		const int bone_count = use_8_weights ? 8 : 4;
+		skin_data.resize(skin_stride * vc);
+		uint8_t* sw = skin_data.ptrw();
+		memset(sw, 0, skin_data.size());
+		for (int i = 0; i < vc; i++) {
+			const Vertex& v = vertex_array[i];
+			uint16_t* bdst = reinterpret_cast<uint16_t*>(
+				sw + i * skin_stride + offsets[RSE::ARRAY_BONES]);
+			uint16_t* wdst = reinterpret_cast<uint16_t*>(
+				sw + i * skin_stride + offsets[RSE::ARRAY_WEIGHTS]);
+			const int n_b = MIN(bone_count, MIN(v.bones.size(), v.weights.size()));
+			float w_sum = 0.0f;
+			for (int k = 0; k < n_b; k++) {
+				w_sum += MAX(0.0f, v.weights[k]);
+			}
+			for (int k = 0; k < n_b; k++) {
+				bdst[k] = (uint16_t)MAX(0, v.bones[k]);
+				float nw = (w_sum > 1e-6f) ? (MAX(0.0f, v.weights[k]) / w_sum) : 0.0f;
+				wdst[k] = (uint16_t)CLAMP(Math::round(nw * 65535.0f), 0.0f, 65535.0f);
+			}
+		}
+	}
+
+	Vector<uint8_t> index_data;
+	if (has_indices) {
+		if (vc <= 65536) {
+			index_data.resize(ic * sizeof(uint16_t));
+			uint16_t* iw = reinterpret_cast<uint16_t*>(index_data.ptrw());
+			for (int i = 0; i < ic; i++) {
+				iw[i] = (uint16_t)CLAMP(index_array[i], 0, vc - 1);
+			}
+		} else {
+			index_data.resize(ic * sizeof(uint32_t));
+			uint32_t* iw = reinterpret_cast<uint32_t*>(index_data.ptrw());
+			for (int i = 0; i < ic; i++) {
+				iw[i] = (uint32_t)CLAMP(index_array[i], 0, vc - 1);
+			}
+		}
+	}
+
+	Vector<uint8_t> bs_data;
+	const int bs_count = mesh->get_blend_shape_count();
+	if (bs_count > 0) {
+		bs_data.resize(vertex_data.size() * bs_count);
+		uint8_t* bsw = bs_data.ptrw();
+		if (mesh->get_blend_shape_mode() == Mesh::BLEND_SHAPE_MODE_NORMALIZED) {
+			for (int b = 0; b < bs_count; b++) {
+				memcpy(bsw + (size_t)b * vertex_data.size(), vertex_data.ptr(), vertex_data.size());
+			}
+		} else {
+			memset(bsw, 0, bs_data.size());
+		}
+	}
+
+	const int surf_idx = mesh->get_surface_count();
+	mesh->add_surface(surf_format, primitive, vertex_data, attribute_data, skin_data,
+		vc, index_data, ic, aabb, bs_data);
+	if (material.is_valid() && surf_idx < mesh->get_surface_count()) {
+		mesh->surface_set_material(surf_idx, material);
+	}
+	clear();
+	return mesh;
 }
 
 #ifdef EQ_VERTEX_DIST
@@ -2764,6 +2964,7 @@ Ref<Shape3D> Mesh::create_trimesh_shape() const
 
 	Ref<Shape3D> shape = memnew(Shape3D(Shape3D::SHAPE_CONCAVE_POLYGON));
 	shape->set_faces(face_points);
+	shape->set_backface_collision_enabled(true);
 	return shape;
 }
 #endif // PHYSICS_3D_DISABLED
@@ -3162,7 +3363,7 @@ int Mesh::surface_get_array_index_len(int p_idx) const
 	return 0;
 }
 
-uint32_t Mesh::surface_get_format(int p_idx) const
+uint64_t Mesh::surface_get_format(int p_idx) const
 {
 	switch (kind) {
 	case KIND_ARRAY:
@@ -3499,23 +3700,245 @@ Ref<Mesh> Mesh::get_shadow_mesh() const
 	return array_data ? array_data->shadow_mesh : Ref<Mesh>();
 }
 
+void Mesh::add_surface(uint64_t p_format, PrimitiveType p_primitive,
+	const Vector<uint8_t>& p_array, const Vector<uint8_t>& p_attribute_array,
+	const Vector<uint8_t>& p_skin_array, int p_vertex_count,
+	const Vector<uint8_t>& p_index_array, int p_index_count, const AABB& p_aabb,
+	const Vector<uint8_t>& p_blend_shape_data, const Vector<AABB>& p_bone_aabbs,
+	const Vector<RenderingServerTypes::SurfaceData::LOD>& p_lods, const Vector4 p_uv_scale)
+{
+	ERR_FAIL_COND(kind != KIND_ARRAY);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_COND(p_vertex_count <= 0);
+	_create_if_empty();
+
+	uint64_t full_format = p_format;
+	if ((full_format & (uint64_t(ARRAY_FLAG_FORMAT_VERSION_MASK) << ARRAY_FLAG_FORMAT_VERSION_SHIFT)) == 0) {
+		full_format |= ARRAY_FLAG_FORMAT_CURRENT_VERSION;
+	}
+
+	ArrayData::Surface s;
+	s.format = full_format;
+	s.array_length = p_vertex_count;
+	s.index_array_length = p_index_count;
+	s.primitive = p_primitive;
+	s.aabb = p_aabb;
+	s.is_2d = (full_format & ARRAY_FLAG_USE_2D_VERTICES) != 0;
+	array_data->surfaces.push_back(s);
+	_recompute_aabb();
+
+	if (Renderer::data && array_data->mesh.is_valid()) {
+		RenderingServerTypes::SurfaceData sd;
+		sd.primitive = (RSE::PrimitiveType)p_primitive;
+		sd.format = full_format;
+		sd.vertex_data = p_array;
+		sd.attribute_data = p_attribute_array;
+		sd.skin_data = p_skin_array;
+		sd.vertex_count = (uint32_t)p_vertex_count;
+		sd.index_data = p_index_array;
+		sd.index_count = (uint32_t)MAX(0, p_index_count);
+		sd.aabb = p_aabb;
+		sd.blend_shape_data = p_blend_shape_data;
+		sd.bone_aabbs = p_bone_aabbs;
+		sd.lods = p_lods;
+		sd.uv_scale = p_uv_scale;
+		Renderer::mesh_add_surface(array_data->mesh, sd);
+	}
+
+	clear_cache();
+	emit_changed();
+}
+
+void Mesh::surface_remove(int p_surface)
+{
+	ERR_FAIL_COND(kind != KIND_ARRAY);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_surface, array_data->surfaces.size());
+	if (Renderer::data && array_data->mesh.is_valid()) {
+		Renderer::mesh_surface_remove(array_data->mesh, p_surface);
+	}
+	array_data->surfaces.remove_at(p_surface);
+	_recompute_aabb();
+	clear_cache();
+	emit_changed();
+}
+
+static void _extract_surface_triangles(
+	const RenderingServerTypes::SurfaceData& sd, int32_t p_surf_idx,
+	Vector<Vector3>& r_faces, Vector<int32_t>* r_surf_indices)
+{
+	if (sd.primitive != RSE::PRIMITIVE_TRIANGLES &&
+		sd.primitive != RSE::PRIMITIVE_TRIANGLE_STRIP) {
+		return;
+	}
+	if (sd.vertex_count == 0 || sd.vertex_data.is_empty() ||
+		(sd.format & RSE::ARRAY_FLAG_USE_2D_VERTICES) != 0 ||
+		(sd.format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0) {
+		return;
+	}
+	const int vc = (int)sd.vertex_count;
+	if ((int)sd.vertex_data.size() < vc * (int)(sizeof(float) * 3)) {
+		return;
+	}
+	const uint8_t* vr = sd.vertex_data.ptr();
+	auto read_vtx = [&](uint32_t idx) -> Vector3 {
+		if (idx >= (uint32_t)vc) {
+			return Vector3();
+		}
+		const float* fp = reinterpret_cast<const float*>(vr + (size_t)idx * sizeof(float) * 3);
+		return Vector3(fp[0], fp[1], fp[2]);
+	};
+
+	const bool indexed = (sd.index_count > 0 && !sd.index_data.is_empty());
+	const bool idx16 = (vc <= 65536);
+	const uint16_t* ir16 = reinterpret_cast<const uint16_t*>(sd.index_data.ptr());
+	const uint32_t* ir32 = reinterpret_cast<const uint32_t*>(sd.index_data.ptr());
+	const uint32_t elem_count = indexed ? sd.index_count : sd.vertex_count;
+	auto get_idx = [&](uint32_t k) -> uint32_t {
+		if (!indexed) {
+			return k;
+		}
+		return idx16 ? (uint32_t)ir16[k] : ir32[k];
+	};
+
+	if (sd.primitive == RSE::PRIMITIVE_TRIANGLES) {
+		for (uint32_t k = 0; k + 2 < elem_count; k += 3) {
+			r_faces.push_back(read_vtx(get_idx(k + 0)));
+			r_faces.push_back(read_vtx(get_idx(k + 1)));
+			r_faces.push_back(read_vtx(get_idx(k + 2)));
+			if (r_surf_indices) {
+				r_surf_indices->push_back(p_surf_idx);
+				r_surf_indices->push_back(p_surf_idx);
+				r_surf_indices->push_back(p_surf_idx);
+			}
+		}
+	} else if (sd.primitive == RSE::PRIMITIVE_TRIANGLE_STRIP && elem_count >= 3) {
+		for (uint32_t k = 0; k + 2 < elem_count; k++) {
+			uint32_t i0 = get_idx(k);
+			uint32_t i1 = get_idx(k + ((k & 1) ? 2 : 1));
+			uint32_t i2 = get_idx(k + ((k & 1) ? 1 : 2));
+			r_faces.push_back(read_vtx(i0));
+			r_faces.push_back(read_vtx(i1));
+			r_faces.push_back(read_vtx(i2));
+			if (r_surf_indices) {
+				r_surf_indices->push_back(p_surf_idx);
+				r_surf_indices->push_back(p_surf_idx);
+				r_surf_indices->push_back(p_surf_idx);
+			}
+		}
+	}
+}
+
 Ref<TriangleMesh> Mesh::generate_triangle_mesh() const
 {
-	Ref<TriangleMesh> tm = memnew(TriangleMesh);
-	return tm;
+	if (triangle_mesh.is_valid()) {
+		return triangle_mesh;
+	}
+	const int sc = get_surface_count();
+	if (sc <= 0 || !Renderer::data) {
+		return Ref<TriangleMesh>();
+	}
+	RID rid = get_rid();
+	if (!rid.is_valid()) {
+		return Ref<TriangleMesh>();
+	}
+
+	Vector<Vector3> faces;
+	Vector<int32_t> surf_indices;
+	for (int s = 0; s < sc; s++) {
+		RenderingServerTypes::SurfaceData sd = Renderer::mesh_get_surface(rid, s);
+		_extract_surface_triangles(sd, s, faces, &surf_indices);
+	}
+	if (faces.is_empty()) {
+		return Ref<TriangleMesh>();
+	}
+
+	triangle_mesh.instantiate();
+	triangle_mesh->create(faces, surf_indices);
+	return triangle_mesh;
 }
 
 #ifndef PHYSICS_3D_DISABLED
-Ref<Shape3D> Mesh::create_convex_shape(bool, bool) const
+Ref<Shape3D> Mesh::create_convex_shape(bool p_clean, bool p_simplify) const
 {
+	(void)p_simplify;
+	const int sc = get_surface_count();
+	if (sc <= 0 || !Renderer::data) {
+		return Ref<Shape3D>();
+	}
+	RID rid = get_rid();
+	if (!rid.is_valid()) {
+		return Ref<Shape3D>();
+	}
+
+	Vector<Vector3> vertices;
+	for (int s = 0; s < sc; s++) {
+		RenderingServerTypes::SurfaceData sd = Renderer::mesh_get_surface(rid, s);
+		if (sd.vertex_count == 0 || sd.vertex_data.is_empty() ||
+			(sd.format & RSE::ARRAY_FLAG_USE_2D_VERTICES) != 0 ||
+			(sd.format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0) {
+			continue;
+		}
+		const uint8_t* vr = sd.vertex_data.ptr();
+		const int vc = (int)sd.vertex_count;
+		if ((int)sd.vertex_data.size() < vc * (int)(sizeof(float) * 3)) {
+			continue;
+		}
+		for (int i = 0; i < vc; i++) {
+			const float* fp = reinterpret_cast<const float*>(vr + (size_t)i * sizeof(float) * 3);
+			vertices.push_back(Vector3(fp[0], fp[1], fp[2]));
+		}
+	}
+	if (vertices.size() < 4) {
+		return Ref<Shape3D>();
+	}
+
+	if (p_clean) {
+		Geometry3D::MeshData md;
+		if (ConvexHullComputer::convex_hull(vertices, md) == OK && tuple_get<2>(md).size() >= 4) {
+			const LocalVector<Vector3>& hull_verts = tuple_get<2>(md);
+			vertices.resize((int)hull_verts.size());
+			for (uint32_t i = 0; i < hull_verts.size(); i++) {
+				vertices.write[i] = hull_verts[i];
+			}
+		}
+	}
+
 	Ref<Shape3D> cps = memnew(Shape3D(Shape3D::SHAPE_CONVEX_POLYGON));
+	cps->set_points(vertices);
 	return cps;
 }
 #endif // PHYSICS_3D_DISABLED
 
-Ref<TriangleMesh> Mesh::generate_surface_triangle_mesh(int) const
+Ref<TriangleMesh> Mesh::generate_surface_triangle_mesh(int p_surface) const
 {
-	Ref<TriangleMesh> tm = memnew(TriangleMesh);
+	const int sc = get_surface_count();
+	ERR_FAIL_INDEX_V(p_surface, sc, Ref<TriangleMesh>());
+	if (surface_triangle_meshes.size() != sc) {
+		surface_triangle_meshes.resize(sc);
+	}
+	if (surface_triangle_meshes[p_surface].is_valid()) {
+		return surface_triangle_meshes[p_surface];
+	}
+	if (!Renderer::data) {
+		return Ref<TriangleMesh>();
+	}
+	RID rid = get_rid();
+	if (!rid.is_valid()) {
+		return Ref<TriangleMesh>();
+	}
+
+	Vector<Vector3> faces;
+	RenderingServerTypes::SurfaceData sd = Renderer::mesh_get_surface(rid, p_surface);
+	_extract_surface_triangles(sd, 0, faces, nullptr);
+	if (faces.is_empty()) {
+		return Ref<TriangleMesh>();
+	}
+
+	Ref<TriangleMesh> tm;
+	tm.instantiate();
+	tm->create(faces);
+	surface_triangle_meshes.write[p_surface] = tm;
 	return tm;
 }
 

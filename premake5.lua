@@ -3567,10 +3567,7 @@ if not disable_3d then
             "UFBX_NO_SUBDIVISION",
             "UFBX_NO_TESSELLATION",
             "UFBX_NO_GEOMETRY_CACHE",
-            "UFBX_NO_SCENE_EVALUATION",
-            "UFBX_NO_INDEX_GENERATION",
             "UFBX_NO_SKINNING_EVALUATION",
-            "UFBX_NO_FORMAT_OBJ",
         }
         files {
             "thirdparty/ufbx/ufbx.c",

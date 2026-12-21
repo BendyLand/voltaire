@@ -167,14 +167,115 @@ static bool has_server_feature_callback(const String& p_feature)
 	return false;
 }
 
+#if defined(MODULE_BMP_ENABLED)
+void initialize_bmp_module(ModuleInitializationLevel p_level);
+void uninitialize_bmp_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_DDS_ENABLED)
+void initialize_dds_module(ModuleInitializationLevel p_level);
+void uninitialize_dds_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_HDR_ENABLED)
+void initialize_hdr_module(ModuleInitializationLevel p_level);
+void uninitialize_hdr_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_JPG_ENABLED)
+void initialize_jpg_module(ModuleInitializationLevel p_level);
+void uninitialize_jpg_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_KTX_ENABLED)
+void initialize_ktx_module(ModuleInitializationLevel p_level);
+void uninitialize_ktx_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_TGA_ENABLED)
+void initialize_tga_module(ModuleInitializationLevel p_level);
+void uninitialize_tga_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_TINYEXR_ENABLED)
+void initialize_tinyexr_module(ModuleInitializationLevel p_level);
+void uninitialize_tinyexr_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_WEBP_ENABLED)
+void initialize_webp_module(ModuleInitializationLevel p_level);
+void uninitialize_webp_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_SVG_ENABLED)
+void initialize_svg_module(ModuleInitializationLevel p_level);
+void uninitialize_svg_module(ModuleInitializationLevel p_level);
+#endif
+#if defined(MODULE_VHACD_ENABLED) && !defined(PHYSICS_3D_DISABLED)
+void initialize_vhacd_module(ModuleInitializationLevel p_level);
+void uninitialize_vhacd_module(ModuleInitializationLevel p_level);
+#endif
+
 void unregister_server_types()
 {
+#if defined(MODULE_VHACD_ENABLED) && !defined(PHYSICS_3D_DISABLED)
+	uninitialize_vhacd_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_SVG_ENABLED)
+	uninitialize_svg_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_WEBP_ENABLED)
+	uninitialize_webp_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_TINYEXR_ENABLED)
+	uninitialize_tinyexr_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_TGA_ENABLED)
+	uninitialize_tga_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_KTX_ENABLED)
+	uninitialize_ktx_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_JPG_ENABLED)
+	uninitialize_jpg_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_HDR_ENABLED)
+	uninitialize_hdr_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_DDS_ENABLED)
+	uninitialize_dds_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_BMP_ENABLED)
+	uninitialize_bmp_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
 	ShaderTypes::finalize();
 }
 
 void register_server_types()
 {
 	ShaderTypes::initialize();
+#if defined(MODULE_BMP_ENABLED)
+	initialize_bmp_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_DDS_ENABLED)
+	initialize_dds_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_HDR_ENABLED)
+	initialize_hdr_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_JPG_ENABLED)
+	initialize_jpg_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_KTX_ENABLED)
+	initialize_ktx_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_TGA_ENABLED)
+	initialize_tga_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_TINYEXR_ENABLED)
+	initialize_tinyexr_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_WEBP_ENABLED)
+	initialize_webp_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_SVG_ENABLED)
+	initialize_svg_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
+#if defined(MODULE_VHACD_ENABLED) && !defined(PHYSICS_3D_DISABLED)
+	initialize_vhacd_module(MODULE_INITIALIZATION_LEVEL_SCENE);
+#endif
 }
 
 

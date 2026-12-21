@@ -514,7 +514,15 @@ p_scene) { return state->pack(p_scene); }
 
 void PackedScene::clear() { state->clear(); }
 
-bool PackedScene::can_instantiate() const { return state->can_instantiate(); }
+bool PackedScene::can_instantiate() const
+{
+#ifndef _3D_DISABLED
+	if (ModelImporter3D::is_supported_extension(get_path())) {
+		return true;
+	}
+#endif
+	return state->can_instantiate();
+}
 
 Ref<SceneState> PackedScene::get_state() const { return state; }
 
@@ -534,7 +542,16 @@ void PackedScene::reset_state() { clear(); }
 
 PackedScene::PackedScene() { state.instantiate(); }
 
-Node* PackedScene::instantiate(PackedScene::GenEditState) const {}
+Node* PackedScene::instantiate(PackedScene::GenEditState p_edit_state) const
+{
+	(void)p_edit_state;
+#ifndef _3D_DISABLED
+	if (ModelImporter3D::is_supported_extension(get_path())) {
+		return ModelImporter3D::instantiate_scene(get_path());
+	}
+#endif
+	return nullptr;
+}
 
 void PackedScene::reload_from_file() {}
 

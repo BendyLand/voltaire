@@ -207,6 +207,16 @@ Quaternion Node3D::get_quaternion() const
 	return get_transform().basis.get_rotation_quaternion();
 }
 
+void Node3D::set_quaternion(const Quaternion& p_quaternion)
+{
+	ERR_THREAD_GUARD;
+	Vector3 cur_scale = get_scale();
+	Transform3D xf = get_transform();
+	Quaternion q = p_quaternion.is_normalized() ? p_quaternion : p_quaternion.normalized();
+	xf.basis.set_quaternion_scale(q, cur_scale);
+	set_transform(xf);
+}
+
 void Node3D::set_global_transform(const Transform3D& p_transform)
 {
 	ERR_THREAD_GUARD;
@@ -3928,12 +3938,29 @@ PackedStringArray MeshInstance3D::get_configuration_warnings() const
 void MeshInstance3D::_notification(int p_what)
 {
 	render_instance.notification(this, p_what);
+	if (p_what == NOTIFICATION_ENTER_TREE || p_what == NOTIFICATION_READY) {
+		_resolve_skeleton_path();
+	} else if (p_what == NOTIFICATION_EXIT_TREE) {
+		if (skin_ref.is_valid()) {
+			if (get_instance().is_valid() && Renderer::data) {
+				Renderer::instance_attach_skeleton(get_instance(), RID());
+			}
+			skin_ref.unref();
+		}
+	}
 	if (p_what == NOTIFICATION_ENTER_WORLD && get_instance().is_valid() && Renderer::data) {
 		for (int i = 0; i < surface_override_materials.size(); i++) {
 			if (surface_override_materials[i].is_valid()) {
 				Renderer::instance_set_surface_override_material(
 					get_instance(), i, surface_override_materials[i]->get_rid());
 			}
+		}
+		for (uint32_t i = 0; i < blend_shape_tracks.size(); i++) {
+			Renderer::instance_set_blend_shape_weight(
+				get_instance(), (int)i, blend_shape_tracks[i]);
+		}
+		if (skin_ref.is_valid() && skin_ref->get_skeleton().is_valid()) {
+			Renderer::instance_attach_skeleton(get_instance(), skin_ref->get_skeleton());
 		}
 	}
 }
@@ -3943,12 +3970,64 @@ void MeshInstance3D::fti_update_servers_xform()
 	render_instance.fti_update_servers_xform(this);
 }
 
-void MeshInstance3D::_resolve_skeleton_path() {}
+void MeshInstance3D::_resolve_skeleton_path()
+{
+	Ref<SkinReference> new_skin_ref;
+	if (!skeleton_path.is_empty() && is_inside_tree()) {
+		Skeleton3D* skeleton = node_as_skeleton_3d(get_node_or_null(skeleton_path));
+		if (skeleton) {
+			if (skin.is_null()) {
+				skin_internal = skeleton->create_skin_from_rest_transforms();
+				new_skin_ref = skeleton->register_skin(skin_internal);
+			} else {
+				skin_internal = skin;
+				new_skin_ref = skeleton->register_skin(skin_internal);
+			}
+		}
+	}
+
+	skin_ref = new_skin_ref;
+	if (get_instance().is_valid() && Renderer::data) {
+		if (skin_ref.is_valid()) {
+			Renderer::instance_attach_skeleton(get_instance(), skin_ref->get_skeleton());
+		} else {
+			Renderer::instance_attach_skeleton(get_instance(), RID());
+		}
+	}
+}
 
 void MeshInstance3D::set_mesh(Ref<Mesh> const& p_mesh)
 {
+	if (mesh == p_mesh) {
+		return;
+	}
 	mesh = p_mesh;
+	blend_shape_properties.clear();
+	if (mesh.is_valid()) {
+		const int bsc = mesh->get_blend_shape_count();
+		blend_shape_tracks.resize(bsc);
+		for (int i = 0; i < bsc; i++) {
+			blend_shape_tracks[i] = 0.0f;
+			blend_shape_properties["blend_shapes/" + mesh->get_blend_shape_name(i)] = i;
+		}
+		surface_override_materials.resize(mesh->get_surface_count());
+	} else {
+		blend_shape_tracks.clear();
+		surface_override_materials.clear();
+	}
+
 	render_instance.set_base(mesh.is_valid() ? mesh->get_rid() : RID());
+	if (is_inside_tree()) {
+		_resolve_skeleton_path();
+		if (get_instance().is_valid() && Renderer::data) {
+			for (int i = 0; i < surface_override_materials.size(); i++) {
+				if (surface_override_materials[i].is_valid()) {
+					Renderer::instance_set_surface_override_material(
+						get_instance(), i, surface_override_materials[i]->get_rid());
+				}
+			}
+		}
+	}
 }
 
 MeshInstance3D::MeshInstance3D() { node_type_flags |= NODE_FLAG_MESH_INSTANCE_3D; }

@@ -2441,6 +2441,22 @@ RID Renderer::skeleton_create()
 	return ret;
 }
 
+void Renderer::skeleton_allocate_data(RID p_skeleton, int p_bones, bool p_2d_skeleton)
+{
+	RendererMeshStorage::skeleton_allocate_data(p_skeleton, p_bones, p_2d_skeleton);
+}
+
+void Renderer::skeleton_bone_set_transform(
+	RID p_skeleton, int p_bone, const Transform3D& p_transform)
+{
+	RendererMeshStorage::skeleton_bone_set_transform(p_skeleton, p_bone, p_transform);
+}
+
+void Renderer::mesh_surface_remove(RID p_mesh, int p_surface)
+{
+	RendererMeshStorage::mesh_surface_remove(p_mesh, p_surface);
+}
+
 void Renderer::skeleton_bone_set_transform_2d(
 	RID p_skeleton, int p_bone, const Transform2D& p_transform)
 {

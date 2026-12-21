@@ -677,6 +677,11 @@ Quaternion Animation::_interpolate(const Quaternion& p_a, const Quaternion& p_b,
 	return p_a.slerp(p_b, p_c);
 }
 
+real_t Animation::_interpolate(const real_t& p_a, const real_t& p_b, real_t p_c) const
+{
+	return Math::lerp(p_a, p_b, p_c);
+}
+
 Vector3 Animation::_cubic_interpolate_in_time(const Vector3& p_pre_a, const Vector3& p_a,
 	const Vector3& p_b, const Vector3& p_post_b, real_t p_c, real_t p_pre_a_t, real_t p_b_t,
 	real_t p_post_b_t) const
@@ -870,8 +875,28 @@ T Animation::_interpolate(const LocalVector<TKey<T>>& p_keys, double p_time,
 	case INTERPOLATION_NEAREST: {
 		return p_keys[idx].value;
 	} break;
+	case INTERPOLATION_LINEAR:
+	case INTERPOLATION_LINEAR_ANGLE: {
+		return _interpolate(p_keys[idx].value, p_keys[next].value, c);
+	} break;
+	case INTERPOLATION_CUBIC:
+	case INTERPOLATION_CUBIC_ANGLE: {
+		if (!is_start_edge && !is_end_edge && pre >= 0 && post >= 0) {
+			pre_t = p_backward ? (p_keys[idx].time - p_keys[pre].time)
+							   : (p_keys[pre].time - p_keys[idx].time);
+			to_t = p_backward ? (p_keys[idx].time - p_keys[next].time)
+							  : (p_keys[next].time - p_keys[idx].time);
+			post_t = p_backward ? (p_keys[idx].time - p_keys[post].time)
+								: (p_keys[post].time - p_keys[idx].time);
+			if (!Math::is_zero_approx(to_t)) {
+				return _cubic_interpolate_in_time(p_keys[pre].value, p_keys[idx].value,
+					p_keys[next].value, p_keys[post].value, c, pre_t, to_t, post_t);
+			}
+		}
+		return _interpolate(p_keys[idx].value, p_keys[next].value, c);
+	} break;
 	default:
-		return p_keys[idx].value;
+		return _interpolate(p_keys[idx].value, p_keys[next].value, c);
 	}
 	// do a barrel roll
 }
@@ -2639,6 +2664,36 @@ bool AnimationLibrary::is_valid_library_name(const String& p_name)
 String AnimationLibrary::validate_library_name(const String& p_name)
 {
 	return p_name.replace_chars("/:,[", '_');
+}
+
+Error AnimationLibrary::add_animation(const String& p_name, const Ref<Animation>& p_animation)
+{
+	ERR_FAIL_COND_V_MSG(!is_valid_animation_name(p_name), ERR_INVALID_PARAMETER,
+		vformat("Invalid animation name: \"%s\".", p_name));
+	ERR_FAIL_COND_V(p_animation.is_null(), ERR_INVALID_PARAMETER);
+	animations[p_name] = p_animation;
+	emit_changed();
+	return OK;
+}
+
+void AnimationLibrary::remove_animation(const String& p_name)
+{
+	ERR_FAIL_COND(!animations.has(p_name));
+	animations.erase(p_name);
+	emit_changed();
+}
+
+void AnimationLibrary::rename_animation(const String& p_name, const String& p_new_name)
+{
+	ERR_FAIL_COND(!animations.has(p_name));
+	ERR_FAIL_COND(!is_valid_animation_name(p_new_name));
+	if (p_name == p_new_name) {
+		return;
+	}
+	Ref<Animation> anim = animations[p_name];
+	animations.erase(p_name);
+	animations[p_new_name] = anim;
+	emit_changed();
 }
 
 bool AnimationLibrary::has_animation(const String& p_name) const

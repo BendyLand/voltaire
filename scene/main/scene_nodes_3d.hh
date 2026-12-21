@@ -3681,6 +3681,12 @@ public:
 	void set_debug_fill_enabled(bool p_enable);
 	bool get_debug_fill_enabled() const;
 
+	void _detach_collision_state()
+	{
+		collision_state = nullptr;
+		owner_id = 0;
+	}
+
 	PackedStringArray get_configuration_warnings() const override;
 
 	CollisionShape3D();
@@ -4889,6 +4895,8 @@ public:
 	MixerKind get_mixer_kind() const { return mixer_kind; }
 
 	/* ---- Shared AnimationMixer API ---- */
+	Error add_animation_library(
+		const String& p_name, const Ref<AnimationLibrary>& p_animation_library);
 	void get_animation_library_list(LocalVector<String>* p_animations) const;
 	Ref<AnimationLibrary> get_animation_library(const String& p_name) const;
 	bool has_animation_library(const String& p_name) const;
@@ -5059,6 +5067,11 @@ public:
 
 using AnimationPlayer = AnimationMixer;
 using AnimationTree = AnimationMixer;
+
+inline Skeleton3D* node_as_skeleton_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SKELETON_3D)) ? static_cast<Skeleton3D*>(p_node) : nullptr; }
+inline const Skeleton3D* node_as_skeleton_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SKELETON_3D)) ? static_cast<const Skeleton3D*>(p_node) : nullptr; }
+inline AnimationMixer* node_as_animation_mixer(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_ANIMATION_MIXER)) ? static_cast<AnimationMixer*>(p_node) : nullptr; }
+inline const AnimationMixer* node_as_animation_mixer(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_ANIMATION_MIXER)) ? static_cast<const AnimationMixer*>(p_node) : nullptr; }
 /**
  * 31540000 seconds mean 1 year... is it too long? It must be longer than any Animation
  * length and Transition xfade time to prevent time inversion for AnimationNodeStateMachine.

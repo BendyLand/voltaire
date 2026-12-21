@@ -88,7 +88,14 @@ SkinReference::~SkinReference()
 // ---------------------------------------------------------------------------
 
 
-void Skeleton3D::_make_dirty() {}
+void Skeleton3D::_make_dirty()
+{
+	if (dirty) {
+		return;
+	}
+	dirty = true;
+	_update_deferred(UPDATE_FLAG_POSE);
+}
 
 void Skeleton3D::_update_bone_names() const
 {
@@ -792,7 +799,7 @@ bool Skeleton3D::get_animate_physical_bones() const { return animate_physical_bo
 #endif // PHYSICS_3D_DISABLED
 #endif // _DISABLE_DEPRECATED
 
-Skeleton3D::Skeleton3D() {}
+Skeleton3D::Skeleton3D() { node_type_flags |= NODE_FLAG_SKELETON_3D; }
 
 Skeleton3D::~Skeleton3D()
 {
@@ -802,17 +809,171 @@ Skeleton3D::~Skeleton3D()
 	}
 }
 
-void Skeleton3D::_update_process_order() const {}
-
-void Skeleton3D::_force_update_all_bone_transforms() const {}
-
-void Skeleton3D::_notification(int) {}
-
-int Skeleton3D::add_bone(String const&) { return 0; }
-
-Ref<SkinReference> Skeleton3D::register_skin(Ref<Skin> const&)
+void Skeleton3D::_update_process_order() const
 {
+	if (!process_order_dirty) {
+		return;
+	}
+
+	Bone* bonesptr = bones.ptr();
+	int len = (int)bones.size();
+
+	parentless_bones.clear();
+	for (int i = 0; i < len; i++) {
+		bonesptr[i].child_bones.clear();
+	}
+	for (int i = 0; i < len; i++) {
+		if (bonesptr[i].parent >= len) {
+			bonesptr[i].parent = -1;
+		}
+		if (bonesptr[i].parent != -1) {
+			int parent_bone_idx = bonesptr[i].parent;
+			if (bonesptr[parent_bone_idx].child_bones.find(i) < 0) {
+				bonesptr[parent_bone_idx].child_bones.push_back(i);
+			}
+		} else {
+			parentless_bones.push_back(i);
+		}
+	}
+
+	concatenated_bone_names = String();
+	_update_bones_nested_set();
+	process_order_dirty = false;
+	const_cast<Skeleton3D*>(this)->version++;
+}
+
+void Skeleton3D::_force_update_all_bone_transforms() const
+{
+	_update_process_order();
+	const int bone_size = (int)bones.size();
+	if (bone_size == 0) {
+		dirty = false;
+		rest_dirty = false;
+		return;
+	}
+
+	for (int i = 0; i < parentless_bones.size(); i++) {
+		_force_update_bone_children_transforms(parentless_bones[i]);
+	}
+	rest_dirty = false;
+	dirty = false;
+
+	if (!Renderer::data) {
+		return;
+	}
+
+	Bone* bonesptr = bones.ptr();
+	for (SkinReference* sr : skin_bindings) {
+		if (!sr || sr->skin.is_null() || !sr->skeleton.is_valid()) {
+			continue;
+		}
+		const Ref<Skin>& skin = sr->skin;
+		uint32_t bind_count = (uint32_t)MAX(0, skin->get_bind_count());
+		if (sr->bind_count != bind_count) {
+			Renderer::skeleton_allocate_data(sr->skeleton, (int)bind_count);
+			sr->bind_count = bind_count;
+			sr->skin_bone_indices.resize((int)bind_count);
+			sr->skin_bone_indices_ptrs = sr->skin_bone_indices.ptrw();
+			sr->skeleton_version = 0;
+		}
+		if (sr->skeleton_version != version) {
+			for (uint32_t i = 0; i < bind_count; i++) {
+				String bind_name = skin->get_bind_name((int)i);
+				if (!bind_name.is_empty()) {
+					int bidx = find_bone(bind_name);
+					sr->skin_bone_indices_ptrs[i] = (bidx >= 0) ? (uint32_t)bidx : 0xFFFFFFFFu;
+				} else {
+					int bidx = skin->get_bind_bone((int)i);
+					sr->skin_bone_indices_ptrs[i] =
+						(bidx >= 0 && bidx < bone_size) ? (uint32_t)bidx : 0xFFFFFFFFu;
+				}
+			}
+			sr->skeleton_version = version;
+		}
+
+		for (uint32_t i = 0; i < bind_count; i++) {
+			uint32_t bone_index = sr->skin_bone_indices_ptrs[i];
+			if (bone_index < (uint32_t)bone_size) {
+				Renderer::skeleton_bone_set_transform(sr->skeleton, (int)i,
+					bonesptr[bone_index].global_pose * skin->get_bind_pose((int)i));
+			} else {
+				Renderer::skeleton_bone_set_transform(sr->skeleton, (int)i, Transform3D());
+			}
+		}
+	}
+}
+
+void Skeleton3D::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_ENTER_TREE: {
+		_process_changed();
+		_make_dirty();
+		_make_bone_global_poses_dirty();
+		_force_update_all_bone_transforms();
+	} break;
+	case NOTIFICATION_INTERNAL_PROCESS:
+	case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+		if (dirty) {
+			_force_update_all_bone_transforms();
+		}
+	} break;
+	case NOTIFICATION_UPDATE_SKELETON: {
+		updating = true;
+		if (dirty || (update_flags & UPDATE_FLAG_POSE)) {
+			_make_bone_global_poses_dirty();
+			_force_update_all_bone_transforms();
+		}
+		update_flags = UPDATE_FLAG_NONE;
+		updating = false;
+	} break;
+	}
+}
+
+int Skeleton3D::add_bone(const String& p_name)
+{
+	ERR_FAIL_COND_V_MSG(
+		p_name.is_empty() || p_name.contains(":") || p_name.contains("/"), -1,
+		vformat("Bone name \"%s\" cannot be empty or contain ':' or '/'.", p_name));
+	if (name_to_bone_index.has(p_name)) {
+		return name_to_bone_index[p_name];
+	}
+
+	int new_idx = (int)bones.size();
+	Bone b;
+	b.name = p_name;
+	bones.push_back(b);
+	name_to_bone_index.insert(p_name, new_idx);
+	process_order_dirty = true;
+	rest_dirty = true;
+	version++;
+	_make_dirty();
+	return new_idx;
+}
+
+Ref<SkinReference> Skeleton3D::register_skin(const Ref<Skin>& p_skin)
+{
+	for (SkinReference* E : skin_bindings) {
+		if (E && E->skin == p_skin) {
+			return Ref<SkinReference>(E);
+		}
+	}
+
+	Ref<Skin> skin = p_skin;
+	if (skin.is_null()) {
+		skin = create_skin_from_rest_transforms();
+	}
+
 	Ref<SkinReference> sr = memnew(SkinReference);
+	sr->skeleton_node = this;
+	sr->skin = skin;
+	if (Renderer::data) {
+		sr->skeleton = Renderer::skeleton_create();
+	}
+	skin_bindings.insert(sr.ptr());
+	dirty = true;
+	_make_bone_global_poses_dirty();
+	_force_update_all_bone_transforms();
 	return sr;
 }
 
