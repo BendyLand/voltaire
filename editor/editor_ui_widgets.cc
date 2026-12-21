@@ -36,6 +36,7 @@
 #include "core/io/resource_io.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
+#include "editor/editor_data_importers.hh"
 #include "editor/editor_ui_widgets.hh"
 
 // ---------------------------------------------------------------------------
@@ -808,40 +809,215 @@ void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, flo
 	Renderer::canvas_item_add_rect(p_ci, Rect2(p_track_x, thumb_y, 4.0f, thumb_h), p_accent);
 }
 
+static String _ui_split_config_file_path()
+{
+	String dir = EditorPaths::get_config_dir();
+	if (dir.is_empty()) {
+		dir = EditorPaths::get_data_dir();
+	}
+	if (dir.is_empty()) {
+		dir = OS::get_config_path();
+	}
+	if (dir.is_empty()) {
+		dir = OS::get_data_path();
+	}
+	return dir.is_empty() ? String() : dir.path_join("panel_splits.cfg");
+}
+
+struct PersistedSplitValues
+{
+	float left_ratio = -1.0f;
+	float right_ratio = -1.0f;
+	float bottom_ratio = -1.0f;
+	float left_inner_ratio = -1.0f;
+	float sidebar_ratio = -1.0f;
+	bool loaded = false;
+};
+
+static PersistedSplitValues s_persisted_splits;
+
+static void _ui_split_ensure_persisted_loaded()
+{
+	if (s_persisted_splits.loaded) {
+		return;
+	}
+	s_persisted_splits.loaded = true;
+	String cfg_path = _ui_split_config_file_path();
+	if (cfg_path.is_empty() || !FileAccess::exists(cfg_path)) {
+		return;
+	}
+	Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::READ);
+	if (fa.is_null()) {
+		return;
+	}
+	while (!fa->eof_reached()) {
+		String line = fa->get_line().strip_edges();
+		if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
+			continue;
+		}
+		int eq = line.find("=");
+		if (eq <= 0) {
+			continue;
+		}
+		String key = line.substr(0, eq).strip_edges();
+		float val = (float)line.substr(eq + 1).strip_edges().to_float();
+		if (key == "left_ratio") {
+			s_persisted_splits.left_ratio = (val > 0.05f && val < 0.85f) ? val : -1.0f;
+		} else if (key == "right_ratio") {
+			s_persisted_splits.right_ratio = (val > 0.05f && val < 0.85f) ? val : -1.0f;
+		} else if (key == "bottom_ratio") {
+			s_persisted_splits.bottom_ratio = (val > 0.05f && val < 0.85f) ? val : -1.0f;
+		} else if (key == "left_inner_ratio") {
+			s_persisted_splits.left_inner_ratio = (val > 0.08f && val < 0.92f) ? val : -1.0f;
+		} else if (key == "sidebar_ratio") {
+			s_persisted_splits.sidebar_ratio = (val > 0.08f && val < 0.80f) ? val : -1.0f;
+		}
+	}
+}
+
+void ui_split_load_persisted(UISplitLayout& r_layout, bool p_is_workspace)
+{
+	_ui_split_ensure_persisted_loaded();
+	if (p_is_workspace) {
+		r_layout.custom_left_ratio = s_persisted_splits.left_ratio;
+		r_layout.custom_right_ratio = s_persisted_splits.right_ratio;
+		r_layout.custom_bottom_ratio = s_persisted_splits.bottom_ratio;
+		r_layout.custom_left_inner_ratio = s_persisted_splits.left_inner_ratio;
+	} else {
+		r_layout.custom_sidebar_ratio = s_persisted_splits.sidebar_ratio;
+	}
+}
+
+void ui_split_save_persisted(const UISplitLayout& p_layout, bool p_is_workspace)
+{
+	_ui_split_ensure_persisted_loaded();
+	if (p_is_workspace) {
+		s_persisted_splits.left_ratio = p_layout.custom_left_ratio;
+		s_persisted_splits.right_ratio = p_layout.custom_right_ratio;
+		s_persisted_splits.bottom_ratio = p_layout.custom_bottom_ratio;
+		s_persisted_splits.left_inner_ratio = p_layout.custom_left_inner_ratio;
+	} else {
+		s_persisted_splits.sidebar_ratio = p_layout.custom_sidebar_ratio;
+	}
+
+	String cfg_path = _ui_split_config_file_path();
+	if (cfg_path.is_empty()) {
+		return;
+	}
+	String dir = cfg_path.get_base_dir();
+	if (dir.is_empty() || !DirAccess::dir_exists_absolute(dir)) {
+		return;
+	}
+	Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return;
+	}
+	fa->store_line("# Voltaire Editor Panel Split Ratios");
+	fa->store_line(vformat("left_ratio=%.4f", s_persisted_splits.left_ratio));
+	fa->store_line(vformat("right_ratio=%.4f", s_persisted_splits.right_ratio));
+	fa->store_line(vformat("bottom_ratio=%.4f", s_persisted_splits.bottom_ratio));
+	fa->store_line(vformat("left_inner_ratio=%.4f", s_persisted_splits.left_inner_ratio));
+	fa->store_line(vformat("sidebar_ratio=%.4f", s_persisted_splits.sidebar_ratio));
+}
+
 void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
 	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap)
 {
+	r_layout.area_rect = p_area;
+	r_layout.gap = p_gap;
+	r_layout.visual_rects[UI_SPLIT_SIDEBAR] = Rect2();
+	r_layout.handle_rects[UI_SPLIT_SIDEBAR] = Rect2();
+
 	r_layout.show_sidebar = p_area.size.x >= p_min_width_for_sidebar;
 	const float gap = r_layout.show_sidebar ? p_gap : 0.0f;
-	const float side_w =
-		r_layout.show_sidebar ? MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio) : 0.0f;
+	float side_w = 0.0f;
+	if (r_layout.show_sidebar) {
+		if (r_layout.custom_sidebar_ratio > 0.0f) {
+			const float min_side_w = MIN(132.0f, p_area.size.x * 0.25f);
+			const float min_prim_w = MIN(220.0f, p_area.size.x * 0.40f);
+			const float max_side_w = MAX(min_side_w, p_area.size.x - gap - min_prim_w);
+			side_w = Math::round(
+				CLAMP(p_area.size.x * r_layout.custom_sidebar_ratio, min_side_w, max_side_w));
+		} else {
+			side_w = MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio);
+		}
+	}
 	const float prim_w = MAX(0.0f, p_area.size.x - side_w - gap);
 
 	r_layout.primary_rect = Rect2(p_area.position.x, p_area.position.y, prim_w, p_area.size.y);
 	r_layout.sidebar_rect = r_layout.show_sidebar
 		? Rect2(p_area.position.x + prim_w + gap, p_area.position.y, side_w, p_area.size.y)
 		: Rect2();
+	if (r_layout.show_sidebar && gap > 0.0f) {
+		Rect2 vr(p_area.position.x + prim_w, p_area.position.y, gap, p_area.size.y);
+		r_layout.visual_rects[UI_SPLIT_SIDEBAR] = vr;
+		r_layout.handle_rects[UI_SPLIT_SIDEBAR] = vr.grow_individual(2.0f, 0.0f, 2.0f, 0.0f);
+	}
 }
 
 void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap)
 {
+	r_layout.area_rect = p_area;
+	r_layout.gap = p_gap;
+	r_layout.inner_gap = p_gap;
+	for (int i = 0; i < UI_SPLIT_SIDEBAR; i++) {
+		r_layout.visual_rects[i] = Rect2();
+		r_layout.handle_rects[i] = Rect2();
+	}
+
 	const float ds = DisplayScale::get_dock_scale();
+	const float cap_ds = MIN(ds, 1.35f);
 	r_layout.show_bottom = p_area.size.y >= 220.0f;
 	const float bot_gap = r_layout.show_bottom ? p_gap : 0.0f;
-	const float bot_h = r_layout.show_bottom
-		? MIN(Math::round(124.0f * ds), p_area.size.y * CLAMP(0.24f * ds, 0.16f, 0.42f))
-		: 0.0f;
+	float bot_h = 0.0f;
+	if (r_layout.show_bottom) {
+		if (r_layout.custom_bottom_ratio > 0.0f) {
+			const float min_bot_h = MIN(Math::round(56.0f * cap_ds), p_area.size.y * 0.25f);
+			const float min_main_h = MIN(Math::round(130.0f * cap_ds), p_area.size.y * 0.35f);
+			const float max_bot_h = MAX(min_bot_h, p_area.size.y - bot_gap - min_main_h);
+			bot_h = Math::round(
+				CLAMP(p_area.size.y * r_layout.custom_bottom_ratio, min_bot_h, max_bot_h));
+		} else {
+			bot_h = MIN(Math::round(124.0f * ds), p_area.size.y * CLAMP(0.24f * ds, 0.16f, 0.42f));
+		}
+	}
 	const float main_h = MAX(0.0f, p_area.size.y - bot_h - bot_gap);
 
 	r_layout.show_left = p_area.size.x >= 580.0f;
 	r_layout.show_right = p_area.size.x >= 780.0f;
 
-	const float left_w = r_layout.show_left
-		? MIN(Math::round(230.0f * ds), p_area.size.x * CLAMP(0.23f * ds, 0.15f, 0.35f))
-		: 0.0f;
-	const float right_w = r_layout.show_right
-		? MIN(Math::round(250.0f * ds), p_area.size.x * CLAMP(0.25f * ds, 0.15f, 0.36f))
-		: 0.0f;
+	const float min_left_w = Math::round(132.0f * cap_ds);
+	const float min_right_w = Math::round(144.0f * cap_ds);
+	const float min_center_w = Math::round(170.0f * cap_ds);
+
+	float left_w = 0.0f;
+	if (r_layout.show_left) {
+		left_w = (r_layout.custom_left_ratio > 0.0f)
+			? Math::round(MAX(min_left_w, p_area.size.x * r_layout.custom_left_ratio))
+			: MIN(Math::round(230.0f * ds), p_area.size.x * CLAMP(0.23f * ds, 0.15f, 0.35f));
+	}
+
+	float right_w = 0.0f;
+	if (r_layout.show_right) {
+		right_w = (r_layout.custom_right_ratio > 0.0f)
+			? Math::round(MAX(min_right_w, p_area.size.x * r_layout.custom_right_ratio))
+			: MIN(Math::round(250.0f * ds), p_area.size.x * CLAMP(0.25f * ds, 0.15f, 0.36f));
+	}
+
+	const float side_gaps = (r_layout.show_left ? p_gap : 0.0f) + (r_layout.show_right ? p_gap : 0.0f);
+	const float max_docks_w = MAX(0.0f, p_area.size.x - side_gaps - min_center_w);
+	if (left_w + right_w > max_docks_w && (left_w + right_w) > 1.0f) {
+		if (r_layout.dragging_handle == UI_SPLIT_LEFT) {
+			left_w = MAX(min_left_w, max_docks_w - right_w);
+		} else if (r_layout.dragging_handle == UI_SPLIT_RIGHT) {
+			right_w = MAX(min_right_w, max_docks_w - left_w);
+		} else {
+			const float scale = max_docks_w / (left_w + right_w);
+			left_w = Math::floor(left_w * scale);
+			right_w = Math::floor(right_w * scale);
+		}
+	}
+
 	const float center_x = p_area.position.x + (r_layout.show_left ? left_w + p_gap : 0.0f);
 	const float center_w = MAX(0.0f, p_area.size.x - (r_layout.show_left ? left_w + p_gap : 0.0f) -
 										 (r_layout.show_right ? right_w + p_gap : 0.0f));
@@ -853,6 +1029,281 @@ void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, fl
 	r_layout.bottom_rect = r_layout.show_bottom ? Rect2(p_area.position.x, p_area.position.y + main_h + bot_gap,
 									p_area.size.x, bot_h)
 							  : Rect2();
+
+	if (r_layout.show_left && main_h > 96.0f) {
+		r_layout.show_left_split = true;
+		const float avail_lh = MAX(0.0f, main_h - p_gap);
+		const float min_pane_h = MIN(Math::round(56.0f * cap_ds), avail_lh * 0.45f);
+		const float ratio = (r_layout.custom_left_inner_ratio > 0.0f)
+			? CLAMP(r_layout.custom_left_inner_ratio, 0.12f, 0.88f)
+			: 0.52f;
+		const float top_h = Math::round(
+			CLAMP(avail_lh * ratio, min_pane_h, MAX(min_pane_h, avail_lh - min_pane_h)));
+		const float bot_lh = MAX(0.0f, avail_lh - top_h);
+		r_layout.left_top_rect = Rect2(
+			r_layout.left_rect.position.x, r_layout.left_rect.position.y, left_w, top_h);
+		r_layout.left_bottom_rect = Rect2(r_layout.left_rect.position.x,
+			r_layout.left_rect.position.y + top_h + p_gap, left_w, bot_lh);
+
+		Rect2 vr_in(r_layout.left_rect.position.x, r_layout.left_rect.position.y + top_h, left_w, p_gap);
+		r_layout.visual_rects[UI_SPLIT_LEFT_INNER] = vr_in;
+		r_layout.handle_rects[UI_SPLIT_LEFT_INNER] = vr_in.grow_individual(0.0f, 2.0f, 0.0f, 2.0f);
+	} else {
+		r_layout.show_left_split = false;
+		r_layout.left_top_rect = r_layout.left_rect;
+		r_layout.left_bottom_rect = Rect2();
+	}
+
+	if (r_layout.show_left && p_gap > 0.0f) {
+		Rect2 vr_l(p_area.position.x + left_w, p_area.position.y, p_gap, main_h);
+		r_layout.visual_rects[UI_SPLIT_LEFT] = vr_l;
+		r_layout.handle_rects[UI_SPLIT_LEFT] = vr_l.grow_individual(2.0f, 0.0f, 2.0f, 0.0f);
+	}
+	if (r_layout.show_right && p_gap > 0.0f) {
+		Rect2 vr_r(center_x + center_w, p_area.position.y, p_gap, main_h);
+		r_layout.visual_rects[UI_SPLIT_RIGHT] = vr_r;
+		r_layout.handle_rects[UI_SPLIT_RIGHT] = vr_r.grow_individual(2.0f, 0.0f, 2.0f, 0.0f);
+	}
+	if (r_layout.show_bottom && bot_gap > 0.0f) {
+		Rect2 vr_b(p_area.position.x, p_area.position.y + main_h, p_area.size.x, bot_gap);
+		r_layout.visual_rects[UI_SPLIT_BOTTOM] = vr_b;
+		r_layout.handle_rects[UI_SPLIT_BOTTOM] = vr_b.grow_individual(0.0f, 2.0f, 0.0f, 2.0f);
+	}
+}
+
+static inline bool _ui_split_is_vertical_bar(int8_t p_handle)
+{
+	return p_handle == UI_SPLIT_LEFT || p_handle == UI_SPLIT_RIGHT || p_handle == UI_SPLIT_SIDEBAR;
+}
+
+static int8_t _ui_split_hit_test(const UISplitLayout& p_layout, Point2 p_pt)
+{
+	const int8_t order[UI_SPLIT_COUNT] = {
+		UI_SPLIT_LEFT_INNER,
+		UI_SPLIT_LEFT,
+		UI_SPLIT_RIGHT,
+		UI_SPLIT_BOTTOM,
+		UI_SPLIT_SIDEBAR,
+	};
+	for (int i = 0; i < UI_SPLIT_COUNT; i++) {
+		int8_t h = order[i];
+		const Rect2& r = p_layout.handle_rects[h];
+		if (r.size.x > 0.0f && r.size.y > 0.0f && r.has_point(p_pt)) {
+			return h;
+		}
+	}
+	return UI_SPLIT_NONE;
+}
+
+bool ui_split_is_active(const UISplitLayout& p_layout)
+{
+	return p_layout.dragging_handle != UI_SPLIT_NONE || p_layout.hovered_handle != UI_SPLIT_NONE;
+}
+
+DisplayServerEnums::CursorShape ui_split_cursor_shape(const UISplitLayout& p_layout)
+{
+	int8_t h = (p_layout.dragging_handle != UI_SPLIT_NONE) ? p_layout.dragging_handle
+														   : p_layout.hovered_handle;
+	if (h == UI_SPLIT_NONE) {
+		return DisplayServerEnums::CURSOR_ARROW;
+	}
+	return _ui_split_is_vertical_bar(h) ? DisplayServerEnums::CURSOR_HSPLIT
+										: DisplayServerEnums::CURSOR_VSPLIT;
+}
+
+bool ui_split_handle_mouse_motion(UISplitLayout& r_layout, Point2 p_mouse)
+{
+	if (r_layout.dragging_handle != UI_SPLIT_NONE) {
+		const Vector2 delta = p_mouse - r_layout.drag_anchor_mouse;
+		const float aw = MAX(1.0f, r_layout.area_rect.size.x);
+		const float ah = MAX(1.0f, r_layout.area_rect.size.y);
+		const float ds = MIN(DisplayScale::get_dock_scale(), 1.35f);
+
+		switch (r_layout.dragging_handle) {
+		case UI_SPLIT_LEFT: {
+			const float min_w = Math::round(132.0f * ds);
+			const float min_center = Math::round(170.0f * ds);
+			const float right_used = r_layout.show_right ? (r_layout.right_rect.size.x + r_layout.gap) : 0.0f;
+			const float max_w = MAX(min_w, aw - r_layout.gap - min_center - right_used);
+			const float target_w = CLAMP(r_layout.drag_anchor_size + delta.x, min_w, max_w);
+			r_layout.custom_left_ratio = target_w / aw;
+			ui_split_compute_workspace(r_layout, r_layout.area_rect, r_layout.gap);
+		} break;
+		case UI_SPLIT_RIGHT: {
+			const float min_w = Math::round(144.0f * ds);
+			const float min_center = Math::round(170.0f * ds);
+			const float left_used = r_layout.show_left ? (r_layout.left_rect.size.x + r_layout.gap) : 0.0f;
+			const float max_w = MAX(min_w, aw - r_layout.gap - min_center - left_used);
+			const float target_w = CLAMP(r_layout.drag_anchor_size - delta.x, min_w, max_w);
+			r_layout.custom_right_ratio = target_w / aw;
+			ui_split_compute_workspace(r_layout, r_layout.area_rect, r_layout.gap);
+		} break;
+		case UI_SPLIT_BOTTOM: {
+			const float min_h = MIN(Math::round(56.0f * ds), ah * 0.25f);
+			const float min_main = MIN(Math::round(130.0f * ds), ah * 0.35f);
+			const float max_h = MAX(min_h, ah - r_layout.gap - min_main);
+			const float target_h = CLAMP(r_layout.drag_anchor_size - delta.y, min_h, max_h);
+			r_layout.custom_bottom_ratio = target_h / ah;
+			ui_split_compute_workspace(r_layout, r_layout.area_rect, r_layout.gap);
+		} break;
+		case UI_SPLIT_LEFT_INNER: {
+			const float avail_lh = MAX(1.0f, r_layout.left_rect.size.y - r_layout.inner_gap);
+			const float min_pane = MIN(Math::round(56.0f * ds), avail_lh * 0.45f);
+			const float max_pane = MAX(min_pane, avail_lh - min_pane);
+			const float target_h = CLAMP(r_layout.drag_anchor_size + delta.y, min_pane, max_pane);
+			r_layout.custom_left_inner_ratio = CLAMP(target_h / avail_lh, 0.12f, 0.88f);
+			ui_split_compute_workspace(r_layout, r_layout.area_rect, r_layout.gap);
+		} break;
+		case UI_SPLIT_SIDEBAR: {
+			const float min_w = MIN(132.0f, aw * 0.25f);
+			const float min_prim = MIN(220.0f, aw * 0.40f);
+			const float max_w = MAX(min_w, aw - r_layout.gap - min_prim);
+			const float target_w = CLAMP(r_layout.drag_anchor_size - delta.x, min_w, max_w);
+			r_layout.custom_sidebar_ratio = target_w / aw;
+			ui_split_compute_sidebar(
+				r_layout, r_layout.area_rect, 420.0f, target_w, r_layout.custom_sidebar_ratio, r_layout.gap);
+		} break;
+		default:
+			break;
+		}
+		return true;
+	}
+
+	int8_t next_hover = _ui_split_hit_test(r_layout, p_mouse);
+	if (r_layout.hovered_handle != next_hover) {
+		r_layout.hovered_handle = next_hover;
+		return true;
+	}
+	return false;
+}
+
+bool ui_split_handle_mouse_button(
+	UISplitLayout& r_layout, const InputEvent& p_event, bool p_is_workspace, bool* r_reset)
+{
+	if (r_reset) {
+		*r_reset = false;
+	}
+	if (p_event.type != InputEventType::MOUSE_BUTTON ||
+		p_event.mouse_button.button_index != MouseButton::LEFT) {
+		return false;
+	}
+
+	const Point2 pos = p_event.mouse_button.position;
+	if (p_event.is_pressed()) {
+		int8_t hit = _ui_split_hit_test(r_layout, pos);
+		if (hit == UI_SPLIT_NONE) {
+			return false;
+		}
+		r_layout.hovered_handle = hit;
+		if (p_event.mouse_button.double_click) {
+			switch (hit) {
+			case UI_SPLIT_LEFT:
+				r_layout.custom_left_ratio = -1.0f;
+				break;
+			case UI_SPLIT_RIGHT:
+				r_layout.custom_right_ratio = -1.0f;
+				break;
+			case UI_SPLIT_BOTTOM:
+				r_layout.custom_bottom_ratio = -1.0f;
+				break;
+			case UI_SPLIT_LEFT_INNER:
+				r_layout.custom_left_inner_ratio = -1.0f;
+				break;
+			case UI_SPLIT_SIDEBAR:
+				r_layout.custom_sidebar_ratio = -1.0f;
+				break;
+			default:
+				break;
+			}
+			r_layout.dragging_handle = UI_SPLIT_NONE;
+			ui_split_save_persisted(r_layout, p_is_workspace);
+			if (r_reset) {
+				*r_reset = true;
+			}
+			return true;
+		}
+
+		r_layout.dragging_handle = hit;
+		r_layout.drag_anchor_mouse = pos;
+		switch (hit) {
+		case UI_SPLIT_LEFT:
+			r_layout.drag_anchor_size = r_layout.left_rect.size.x;
+			break;
+		case UI_SPLIT_RIGHT:
+			r_layout.drag_anchor_size = r_layout.right_rect.size.x;
+			break;
+		case UI_SPLIT_BOTTOM:
+			r_layout.drag_anchor_size = r_layout.bottom_rect.size.y;
+			break;
+		case UI_SPLIT_LEFT_INNER:
+			r_layout.drag_anchor_size = r_layout.left_top_rect.size.y;
+			break;
+		case UI_SPLIT_SIDEBAR:
+			r_layout.drag_anchor_size = r_layout.sidebar_rect.size.x;
+			break;
+		default:
+			r_layout.drag_anchor_size = 0.0f;
+			break;
+		}
+		return true;
+	}
+
+	if (r_layout.dragging_handle != UI_SPLIT_NONE) {
+		r_layout.dragging_handle = UI_SPLIT_NONE;
+		r_layout.hovered_handle = _ui_split_hit_test(r_layout, pos);
+		ui_split_save_persisted(r_layout, p_is_workspace);
+		return true;
+	}
+	return false;
+}
+
+void ui_split_draw_handles(RID p_ci, const UISplitLayout& p_layout, const Color& p_accent)
+{
+	if (!p_ci.is_valid()) {
+		return;
+	}
+	for (int i = 0; i < UI_SPLIT_COUNT; i++) {
+		const Rect2& vr = p_layout.visual_rects[i];
+		if (vr.size.x <= 0.0f || vr.size.y <= 0.0f) {
+			continue;
+		}
+		const bool is_drag = (p_layout.dragging_handle == i);
+		const bool is_hov = (p_layout.hovered_handle == i);
+		const bool vert = _ui_split_is_vertical_bar((int8_t)i);
+
+		if (is_drag || is_hov) {
+			Color track_col(p_accent.r, p_accent.g, p_accent.b, is_drag ? 0.22f : 0.11f);
+			Rect2 track_r = vert
+				? Rect2(vr.position.x + Math::floor((vr.size.x - 4.0f) * 0.5f), vr.position.y, 4.0f, vr.size.y)
+				: Rect2(vr.position.x, vr.position.y + Math::floor((vr.size.y - 4.0f) * 0.5f), vr.size.x, 4.0f);
+			Renderer::canvas_item_add_rect(p_ci, track_r, track_col);
+		}
+
+		const float pill_len = is_drag ? 54.0f : (is_hov ? 40.0f : 24.0f);
+		const float pill_thk = (is_drag || is_hov) ? 3.0f : 2.0f;
+		const Color pill_col = is_drag
+			? Color(0.42f, 0.94f, 1.0f, 1.0f)
+			: (is_hov ? Color(p_accent.r, p_accent.g, p_accent.b, 0.92f)
+					  : Color(0.24f, 0.29f, 0.36f, 0.68f));
+
+		if (vert) {
+			const float len = MIN(pill_len, MAX(8.0f, vr.size.y - 12.0f));
+			Rect2 pill(
+				Math::round(vr.position.x + (vr.size.x - pill_thk) * 0.5f),
+				Math::round(vr.position.y + (vr.size.y - len) * 0.5f),
+				pill_thk,
+				len);
+			Renderer::canvas_item_add_rect(p_ci, pill, pill_col);
+		} else {
+			const float len = MIN(pill_len, MAX(8.0f, vr.size.x - 12.0f));
+			Rect2 pill(
+				Math::round(vr.position.x + (vr.size.x - len) * 0.5f),
+				Math::round(vr.position.y + (vr.size.y - pill_thk) * 0.5f),
+				len,
+				pill_thk);
+			Renderer::canvas_item_add_rect(p_ci, pill, pill_col);
+		}
+	}
 }
 
 #endif // TOOLS_ENABLED

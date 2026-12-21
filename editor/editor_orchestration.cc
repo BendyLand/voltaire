@@ -414,6 +414,7 @@ void initialize(RID p_viewport_rid, Size2i p_size)
 		Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&ProjectManager::handle_input_event
 	);
+	ui_split_load_persisted(data->layout, false);
 	data->search_field.placeholder = "Filter projects by name or path...";
 	// Top toolbar buttons
 	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
@@ -525,6 +526,15 @@ void handle_input_event(const InputEvent& p_raw_event)
 			}
 		}
 		else {
+			if (data->layout.dragging_handle != UI_SPLIT_NONE) {
+				ui_split_handle_mouse_motion(data->layout, data->ui.mouse_pos);
+				if (DisplayServer::is_initialized()) {
+					DisplayServer::cursor_set_shape(ui_split_cursor_shape(data->layout));
+				}
+				data->ui.needs_redraw = true;
+				return;
+			}
+			changed |= ui_split_handle_mouse_motion(data->layout, data->ui.mouse_pos);
 			changed |= ui_tf_handle_mouse_motion(data->search_field, p_event, data->ui.font, 14);
 			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
 			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
@@ -535,7 +545,8 @@ void handle_input_event(const InputEvent& p_raw_event)
 				changed = true;
 			}
 			int new_hover_proj = -1;
-			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+			if (!ui_split_is_active(data->layout) &&
+				data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
 					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
@@ -555,7 +566,10 @@ void handle_input_event(const InputEvent& p_raw_event)
 				}
 				changed = true;
 			}
-			if (data->clear_search_hovered || ui_buttons_any_enabled_hovered(data->buttons) ||
+			if (ui_split_is_active(data->layout)) {
+				desired_cursor = ui_split_cursor_shape(data->layout);
+			}
+			else if (data->clear_search_hovered || ui_buttons_any_enabled_hovered(data->buttons) ||
 				ui_buttons_any_enabled_hovered(data->sidebar_buttons)                       ||
 				data->hovered_project_idx >= 0) {
 				desired_cursor = DisplayServerEnums::CURSOR_POINTING_HAND;
@@ -642,6 +656,19 @@ void handle_input_event(const InputEvent& p_raw_event)
 			bool hit_btn_group = ui_buttons_press(data->buttons, data->ui.mouse_pos);
 			bool hit_side_group = ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
 			bool hit_ui = hit_btn_group || hit_side_group;
+			if (!hit_ui) {
+				bool split_reset = false;
+				if (ui_split_handle_mouse_button(data->layout, p_event, false, &split_reset)) {
+					if (split_reset) {
+						data->status_text = "Reset sidebar width to default.";
+					}
+					if (DisplayServer::is_initialized()) {
+						DisplayServer::cursor_set_shape(ui_split_cursor_shape(data->layout));
+					}
+					data->ui.needs_redraw = true;
+					return;
+				}
+			}
 			if (!data->search_field.text.is_empty() &&
 				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
 				data->search_field.text = String();
@@ -691,6 +718,7 @@ void handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 		}
 		else {
+			ui_split_handle_mouse_button(data->layout, p_event, false);
 			ui_tf_handle_mouse_button(data->search_field, p_event, data->ui.font, 14);
 			void(*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
 			void(*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
@@ -1148,6 +1176,7 @@ void process_and_draw()
 		else {
 			ui_buttons_clear_rects(data->sidebar_buttons);
 		}
+		ui_split_draw_handles(ci, data->layout, col_accent);
 	}
 	// 8. Bottom Status Bar
 	const float status_y = H - pad - status_h;
@@ -1887,6 +1916,7 @@ struct Data
 	bool script_dirty = false;
 	// Output log
 	Vector<String> logs;
+	int log_scroll_from_bottom = 0;
 	// Asynchronous build_game.sh runner state
 	ProcessID build_pid = 0;
 	String build_log_path;
@@ -2466,9 +2496,10 @@ void EditorUI::add_log(const String& p_msg)
 		return;
 	}
 	data->logs.push_back(p_msg);
-	if (data->logs.size() > 64) {
+	if (data->logs.size() > 160) {
 		data->logs.remove_at(0);
 	}
+	data->log_scroll_from_bottom = 0;
 	data->ui.needs_redraw = true;
 }
 
@@ -3697,6 +3728,7 @@ void EditorUI::initialize(
 		return;
 	}
 	data = memnew(Data);
+	ui_split_load_persisted(data->layout, true);
 	data->project_path = p_project_path.simplify_path();
 	if (data->project_path.begins_with("res://")) {
 		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -4033,6 +4065,18 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			return;
 		}
+		if (data->layout.dragging_handle != UI_SPLIT_NONE) {
+			ui_split_handle_mouse_motion(data->layout, data->ui.mouse_pos);
+			data->center_viewport_rect = data->layout.center_rect;
+			if (data->cpp_preview_active) {
+				data->preview_settle_frames = 1;
+			}
+			if (DisplayServer::is_initialized()) {
+				DisplayServer::cursor_set_shape(ui_split_cursor_shape(data->layout));
+			}
+			data->ui.needs_redraw = true;
+			return;
+		}
 		if (data->view_mode == VIEW_IMAGE) {
 			if (editor_img_handle_mouse_motion(p_event, delta, data->center_viewport_rect,
 				data->layout.right_rect, data->layout.show_right)) {
@@ -4163,12 +4207,16 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			dock_font_sz,
 			data->files
 		);
+		changed |= ui_split_handle_mouse_motion(data->layout, data->ui.mouse_pos);
 		if (DisplayServer::is_initialized()) {
 			DisplayServerEnums::CursorShape ed_cursor = DisplayServerEnums::CURSOR_ARROW;
 			if (ui_buttons_any_enabled_hovered(data->top_buttons)  ||
 				ui_buttons_any_enabled_hovered(data->dock_buttons) ||
 				ui_buttons_any_enabled_hovered(data->inspector_buttons)) {
 				ed_cursor = DisplayServerEnums::CURSOR_POINTING_HAND;
+			}
+			else if (ui_split_is_active(data->layout)) {
+				ed_cursor = ui_split_cursor_shape(data->layout);
 			}
 			else if (data->inspector_name_field.hovered ||
 				(data->view_mode == VIEW_SCRIPT         &&
@@ -4312,6 +4360,16 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				data->ui.needs_redraw = true;
 				return;
 			}
+			if (data->layout.show_bottom && data->layout.bottom_rect.has_point(data->ui.mouse_pos)) {
+				int max_sc = MAX(0, (int)data->logs.size() - 2);
+				data->log_scroll_from_bottom = CLAMP(
+					data->log_scroll_from_bottom - step_dir * 2,
+					0,
+					max_sc
+				);
+				data->ui.needs_redraw = true;
+				return;
+			}
 			if (data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
 				if (data->view_mode == VIEW_2D) {
 					data->zoom_2d_auto = false;
@@ -4431,6 +4489,18 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			hit_btn |= ui_buttons_press(data->inspector_buttons, data->ui.mouse_pos);
 			if (hit_btn) {
 				editor_img_unfocus_name();
+				data->ui.needs_redraw = true;
+				return;
+			}
+			bool split_reset = false;
+			if (ui_split_handle_mouse_button(data->layout, p_event, true, &split_reset)) {
+				editor_img_unfocus_name();
+				if (split_reset) {
+					add_log("Reset panel split size to default.");
+				}
+				if (DisplayServer::is_initialized()) {
+					DisplayServer::cursor_set_shape(ui_split_cursor_shape(data->layout));
+				}
 				data->ui.needs_redraw = true;
 				return;
 			}
@@ -4732,6 +4802,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->ui.needs_redraw = true;
 		}
 		else {
+			ui_split_handle_mouse_button(data->layout, p_event, true);
 			if (data->inspector_name_field.mouse_selecting) {
 				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, data->ui.font, 13);
 			}
@@ -5600,13 +5671,13 @@ void EditorUI::process_and_draw()
 	const Rect2 bottom_r = data->layout.bottom_rect;
 	// 3. Left Column: SCENE Dock (top) + FILESYSTEM Dock (bottom)
 	if (data->layout.show_left && left_r.size.y > 40.0f) {
-		const float split_gap = 10.0f;
-		const float scene_h = Math::floor((left_r.size.y - split_gap) * 0.52f);
-		const float fs_h = MAX(0.0f, left_r.size.y - scene_h - split_gap);
+		const Rect2 scene_rect = data->layout.left_top_rect;
+		const Rect2 fs_rect_init = data->layout.left_bottom_rect;
+		const float scene_h = scene_rect.size.y;
+		const float fs_h = fs_rect_init.size.y;
 		// SCENE Dock
 		const float dock_hdr_h = Math::round(30.0f * dock_sc);
 		const float dock_btn_h = Math::round(22.0f * dock_sc);
-		Rect2 scene_rect(left_r.position.x, left_r.position.y, left_r.size.x, scene_h);
 		data->scene_dock_rect = scene_rect;
 		if (data->cpp_preview_active) {
 			UIDraw::draw_dock_panel(
@@ -5761,9 +5832,8 @@ void EditorUI::process_and_draw()
 			}
 		}
 		// FILESYSTEM Dock (with live recursive search bar)
-		const float fs_y = scene_rect.position.y + scene_h + split_gap;
-		if (fs_h > 34.0f) {
-			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
+		if (data->layout.show_left_split && fs_h > 34.0f) {
+			Rect2 fs_rect = fs_rect_init;
 			data->fs_dock_rect = fs_rect;
 			editor_fs_draw_dock(
 				ci,
@@ -6956,7 +7026,7 @@ void EditorUI::process_and_draw()
 			ci,
 			font,
 			bottom_r,
-			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Ctrl +/- UI Scale  |  Arrows Nudge",
+			"OUTPUT   --   Drag Borders to Resize (Double-Click Reset)  |  Ctrl+S Save  |  F5 Play  |  Ctrl +/- Zoom",
 			col_dock,
 			col_dock_hdr,
 			col_subtext,
@@ -6973,9 +7043,12 @@ void EditorUI::process_and_draw()
 		if (font.is_valid()) {
 			const float line_h = Math::round(18.0f * dock_sc);
 			const int max_lines = MAX(1, (int)((bottom_r.size.y - out_hdr_h - 6.0f) / line_h));
-			const int start_idx = MAX(0, (int)data->logs.size() - max_lines);
+			const int max_scroll = MAX(0, (int)data->logs.size() - max_lines);
+			data->log_scroll_from_bottom = CLAMP(data->log_scroll_from_bottom, 0, max_scroll);
+			const int end_idx = (int)data->logs.size() - data->log_scroll_from_bottom;
+			const int start_idx = MAX(0, end_idx - max_lines);
 			float ly = bottom_r.position.y + out_hdr_h + 4.0f;
-			for (int i = start_idx; i < data->logs.size(); i++) {
+			for (int i = start_idx; i < end_idx; i++) {
 				Rect2 lr(bottom_r.position.x + 10.0f, ly, bottom_r.size.x - 20.0f, line_h);
 				font->draw_string(
 					ci,
@@ -6990,6 +7063,7 @@ void EditorUI::process_and_draw()
 			}
 		}
 	}
+	ui_split_draw_handles(ci, data->layout, col_accent);
 	// 7. Project Settings Modal Overlay (edits project.vltr)
 	ui_buttons_clear_rects(data->ps_buttons);
 	data->ps_name_field.rect = Rect2();
@@ -7529,6 +7603,7 @@ void EditorUI::_clear_output()
 {
 	if (data) {
 		data->logs.clear();
+		data->log_scroll_from_bottom = 0;
 		data->ui.needs_redraw = true;
 	}
 }

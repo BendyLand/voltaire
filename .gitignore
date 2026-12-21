@@ -410,3 +410,4 @@ consolidation_report_files.txt
 build/
 /AGENTS.md
 voltaire-v*
+examples/rust_reactor_3d/target
