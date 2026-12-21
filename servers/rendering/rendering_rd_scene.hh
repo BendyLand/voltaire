@@ -1189,6 +1189,271 @@ void map_forward_id(ForwardIDType p_type, ForwardID p_id, uint32_t p_index, uint
 
 } // namespace RendererRD
 
+
+class RenderDataRD;
+namespace RendererRD
+{
+
+class SkyRD final
+{
+public:
+	enum SkySet
+	{
+		SKY_SET_UNIFORMS,
+		SKY_SET_MATERIAL,
+		SKY_SET_TEXTURES,
+		SKY_SET_FOG,
+	};
+
+	const int SAMPLERS_BINDING_FIRST_INDEX = 4;
+
+	// Skys need less info from Directional Lights than the normal shaders
+	struct SkyDirectionalLightData
+	{
+		float direction[3];
+		float energy;
+		float color[3];
+		float size;
+		uint32_t enabled;
+		uint32_t pad[3];
+	};
+
+private:
+	RDC::DataFormat texture_format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+
+	enum SkyTextureSetVersion
+	{
+		SKY_TEXTURE_SET_BACKGROUND,
+		SKY_TEXTURE_SET_HALF_RES,
+		SKY_TEXTURE_SET_QUARTER_RES,
+		SKY_TEXTURE_SET_OCTMAP,
+		SKY_TEXTURE_SET_OCTMAP_HALF_RES,
+		SKY_TEXTURE_SET_OCTMAP_QUARTER_RES,
+		SKY_TEXTURE_SET_MAX
+	};
+
+	enum SkyVersion
+	{
+		SKY_VERSION_BACKGROUND,
+		SKY_VERSION_HALF_RES,
+		SKY_VERSION_QUARTER_RES,
+		SKY_VERSION_OCTMAP,
+		SKY_VERSION_OCTMAP_HALF_RES,
+		SKY_VERSION_OCTMAP_QUARTER_RES,
+
+		SKY_VERSION_BACKGROUND_MULTIVIEW,
+		SKY_VERSION_HALF_RES_MULTIVIEW,
+		SKY_VERSION_QUARTER_RES_MULTIVIEW,
+
+		SKY_VERSION_MAX
+	};
+
+	struct SkyPushConstant
+	{
+		float orientation[12];		 // 48 - 48
+		float projection[4];		 // 16 - 64
+		float position[3];			 // 12 - 76
+		float time;					 // 4 - 80
+		float border_size[2];		 // 8 - 88
+		float luminance_multiplier;	 // 4 - 92
+		float brightness_multiplier; // 4 - 96
+		// 128 is the max size of a push constant. We can replace "pad" but we can't add any more.
+	};
+
+	using SkyShaderData = RendererRD::MaterialStorage::ShaderData;
+
+	void _render_sky(RD::DrawListID p_list, float p_time, RID p_fb, PipelineCacheRD* p_pipeline,
+		RID p_uniform_set, RID p_texture_set, const Projection& p_projection,
+		const Basis& p_orientation, const Vector3& p_position, float p_luminance_multiplier,
+		float p_brightness_modifier, float p_border_size = 0.0);
+
+public:
+	struct SkySceneUBO
+	{
+		float combined_reprojection[RendererSceneRender::MAX_RENDER_VIEWS][16];
+		float view_inv_projections[RendererSceneRender::MAX_RENDER_VIEWS][16];
+		float view_eye_offsets[RendererSceneRender::MAX_RENDER_VIEWS][4];
+		uint32_t volumetric_fog_enabled;
+		float volumetric_fog_inv_length;
+		float volumetric_fog_detail_spread;
+		float volumetric_fog_sky_affect;
+		uint32_t fog_enabled;
+		float fog_sky_affect;
+		float fog_density;
+		float fog_sun_scatter;
+		float fog_light_color[3];
+		float fog_aerial_perspective;
+		float z_far;
+		uint32_t directional_light_count;
+		uint32_t fog_use_legacy_blending;
+		uint32_t pad1;
+	};
+
+	SkySceneUBO sky_scene_state_ubo;
+	uint32_t sky_scene_state_view_count = 1;
+	Transform3D sky_scene_state_cam_transform;
+	Projection sky_scene_state_cam_projection;
+	SkyDirectionalLightData* sky_scene_state_directional_lights = nullptr;
+	SkyDirectionalLightData* sky_scene_state_last_frame_directional_lights = nullptr;
+	uint32_t sky_scene_state_max_directional_lights;
+	uint32_t sky_scene_state_last_frame_directional_light_count;
+	RID sky_scene_state_directional_light_buffer;
+	RID sky_scene_state_uniform_set;
+	RID sky_scene_state_uniform_buffer;
+	RID sky_scene_state_fog_uniform_set;
+	RID sky_scene_state_default_fog_uniform_set;
+	RID sky_scene_state_fog_shader;
+	RID sky_scene_state_fog_material;
+	RID sky_scene_state_fog_only_texture_uniform_set;
+	RID sky_scene_state_fog_only_texture_multiview_uniform_set;
+	RID sky_scene_state_get_fog_only_texture_uniform_set(RID p_default_shader_rd, bool p_is_multiview);
+
+	struct ReflectionData
+	{
+		using Mipmap = Pair<RID, RID>;
+		using Layer = LocalVector<Mipmap>;
+
+		RID radiance_base_octmap;
+		RID downsampled_radiance_octmap;
+		RID coefficient_buffer;
+
+		bool dirty = true;
+		float uv_border_size = 0.0; // Border size in UV space.
+
+		LocalVector<Layer> layers;
+
+		void clear_reflection_data();
+		void update_reflection_data(int p_size, int p_mipmaps, bool p_use_array, RID p_base_oct,
+			int p_base_layer, bool p_low_quality, int p_roughness_layers,
+			RDC::DataFormat p_texture_format, float p_border_size);
+		void create_reflection_fast_filter(bool p_use_arrays);
+		void create_reflection_importance_sample(
+			bool p_use_arrays, int p_base_layer, uint32_t p_sky_ggx_samples_quality);
+		void update_reflection_mipmaps(int p_start, int p_end);
+	};
+
+	/* Sky shader */
+
+	ShaderRD sky_shader{SkyShaderRD()};
+	ShaderCompiler sky_shader_compiler;
+	RID sky_shader_default_shader;
+	RID sky_shader_default_material;
+	RID sky_shader_default_shader_rd;
+	RID sky_shader_default_multiview_shader_rd;
+	RID sky_shader_get_default_shader_rd(bool p_is_multiview = false);
+
+	using SkyMaterialData = RendererRD::MaterialStorage::TypedMaterialData<SkyShaderData>;
+
+private:
+	SkyMaterialData* _get_sky_material_data(RID p_env);
+
+public:
+	struct Sky
+	{
+		static inline const int REAL_TIME_SIZE = 256;
+		static inline const int REAL_TIME_ROUGHNESS_LAYERS = 7;
+
+		RID radiance;
+		RID radiance_first_layer_slice;
+		RID quarter_res_pass;
+		RID quarter_res_framebuffer;
+		Size2i screen_size;
+
+		RID uniform_set;
+
+		RID material;
+		RID uniform_buffer;
+
+		int radiance_size = REAL_TIME_SIZE;
+		float uv_border_size = 0.0; // Border size in UV space.
+
+		RSE::SkyMode mode = RSE::SKY_MODE_AUTOMATIC;
+		RSE::SkyMode internal_mode = RSE::SKY_MODE_INCREMENTAL; // When using SKY_MODE_AUTOMATIC,
+																// this is the mode used internally.
+
+		ReflectionData reflection;
+		bool dirty = false;
+		int processing_layer = 0;
+		Sky* dirty_list = nullptr;
+		float baked_exposure = 1.0;
+
+		// State to track when radiance octmap needs updating.
+		SkyMaterialData* prev_material_data = nullptr;
+		Vector3 prev_position;
+		float prev_time;
+		float prev_fog_aerial_perspective = 0.0;
+		Color prev_fog_light_color;
+		float prev_fog_sun_scatter = 0.0;
+		bool prev_fog_enabled = false;
+		float prev_fog_density = 0.0;
+		float prev_fog_sky_affect = 0.0;
+		float prev_fog_light_energy = 0.0;
+
+		void free_radiance();
+
+		void free();
+
+		RID get_textures(SkyTextureSetVersion p_version, RID p_default_shader_rd,
+			bool p_is_multiview, Ref<RenderSceneBuffersRD> p_render_buffers);
+		bool set_radiance_size(int p_radiance_size);
+		int get_radiance_size() const;
+		bool set_mode(RSE::SkyMode p_mode);
+		bool set_material(RID p_material);
+		Ref<Image> bake_panorama(float p_energy, int p_roughness_layers, const Size2i& p_size);
+	};
+
+	uint32_t sky_ggx_samples_quality;
+	bool sky_use_octmap_array;
+
+	Sky* dirty_sky_list = nullptr;
+	mutable RID_Owner<Sky, true> sky_owner;
+	int roughness_layers;
+
+	RendererRD::MaterialStorage::ShaderData* _create_sky_shader_func();
+	static RendererRD::MaterialStorage::ShaderData* _create_sky_shader_funcs();
+
+	RendererRD::MaterialStorage::MaterialData* _create_sky_material_func(SkyShaderData* p_shader);
+	static RendererRD::MaterialStorage::MaterialData* _create_sky_material_funcs(
+		RendererRD::MaterialStorage::ShaderData* p_shader);
+
+	SkyRD();
+	void init();
+	void set_texture_format(RDC::DataFormat p_texture_format);
+	~SkyRD();
+
+	void setup_sky(const RenderDataRD* p_render_data, const Size2i p_screen_size);
+	void update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env,
+		const Vector3& p_global_pos, double p_time, float p_luminance_multiplier = 1.0,
+		float p_brightness_multiplier = 1.0);
+	void update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env, double p_time,
+		float p_luminance_multiplier = 1.0, float p_brightness_multiplier = 1.0);
+	void draw_sky(RD::DrawListID p_draw_list, Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env,
+		RID p_fb, double p_time, float p_luminance_multiplier = 1.0,
+		float p_brightness_multiplier = 1.0);
+
+	void invalidate_sky(Sky* p_sky);
+	void update_dirty_skys();
+
+	RID sky_get_material(RID p_sky) const;
+	RID sky_get_radiance_texture_rd(RID p_sky) const;
+	float sky_get_baked_exposure(RID p_sky) const;
+
+	RID allocate_sky_rid();
+	void initialize_sky_rid(RID p_rid);
+	Sky* get_sky(RID p_sky) const;
+	void free_sky(RID p_sky);
+	void sky_set_radiance_size(RID p_sky, int p_radiance_size);
+	int sky_get_radiance_size(RID p_sky) const;
+	void sky_set_mode(RID p_sky, RSE::SkyMode p_mode);
+	void sky_set_material(RID p_sky, RID p_material);
+	Ref<Image> sky_bake_panorama(
+		RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i& p_size);
+	float sky_get_uv_border_size(RID p_sky);
+};
+
+} // namespace RendererRD
+
+
 class ClusterBuilderRD;
 class ClusterBuilderSharedDataRD;
 class RenderDataRD;
@@ -2819,6 +3084,1443 @@ public:
 	ClusterBuilderRD();
 	~ClusterBuilderRD();
 };
+
+#define RB_SCOPE_GI SNAME("rbgi")
+#define RB_SCOPE_SDFGI SNAME("sdfgi")
+
+#define RB_TEX_AMBIENT SNAME("ambient")
+#define RB_TEX_REFLECTION SNAME("reflection")
+
+class RendererSceneRenderRD;
+
+namespace RendererRD
+{
+
+class GI final
+{
+public:
+	GI() = delete;
+	~GI() = delete;
+	GI(const GI&) = delete;
+	GI& operator=(const GI&) = delete;
+
+	/* VOXEL GI STORAGE */
+
+	struct VoxelGI
+	{
+		RID octree_buffer;
+		RID data_buffer;
+		RID sdf_texture;
+
+		uint32_t octree_buffer_size = 0;
+		uint32_t data_buffer_size = 0;
+
+		Vector<int> level_counts;
+
+		int cell_count = 0;
+
+		Transform3D to_cell_xform;
+		AABB bounds;
+		Vector3i octree_size;
+
+		float dynamic_range = 2.0;
+		float energy = 1.0;
+		float baked_exposure = 1.0;
+		float bias = 1.4;
+		float normal_bias = 0.0;
+		float propagation = 0.5;
+		bool interior = false;
+		bool use_two_bounces = true;
+
+		uint32_t version = 1;
+		uint32_t data_version = 1;
+
+		Dependency dependency;
+	};
+
+	/* VOXEL_GI INSTANCE */
+
+	struct VoxelGIInstance
+	{
+		RID probe;
+		RID texture;
+		RID write_buffer;
+
+		using Mipmap = Pair<uint32_t, uint32_t>;
+
+		Vector<Mipmap> mipmaps;
+
+
+		int slot = -1;
+		uint32_t last_probe_version = 0;
+		uint32_t last_probe_data_version = 0;
+
+		uint32_t render_index = 0;
+
+		bool has_dynamic_object_data = false;
+
+		Transform3D transform;
+
+		void update(bool p_update_light_instances, const Vector<RID>& p_light_instances,
+			const PagedArray<RenderGeometryInstance*>& p_dynamic_objects);
+		void debug(RD::DrawListID p_draw_list, RID p_framebuffer,
+			const Projection& p_camera_with_transform, bool p_lighting, bool p_emission,
+			float p_alpha);
+		void free_resources();
+	};
+
+private:
+	static inline bool _initialized = false;
+
+	/* VOXEL GI STORAGE */
+
+	static inline RID_Owner<VoxelGI, true> voxel_gi_owner;
+
+	/* VOXEL_GI INSTANCE */
+
+	static inline RID_Owner<VoxelGIInstance> voxel_gi_instance_owner;
+
+
+	static inline uint32_t voxel_gi_max_lights = 32;
+	static inline RID voxel_gi_lights_uniform;
+
+	enum
+	{
+		VOXEL_GI_SHADER_VERSION_COMPUTE_LIGHT,
+		VOXEL_GI_SHADER_VERSION_COMPUTE_SECOND_BOUNCE,
+		VOXEL_GI_SHADER_VERSION_COMPUTE_MIPMAP,
+		VOXEL_GI_SHADER_VERSION_WRITE_TEXTURE,
+		VOXEL_GI_SHADER_VERSION_DYNAMIC_OBJECT_LIGHTING,
+		VOXEL_GI_SHADER_VERSION_DYNAMIC_SHRINK_WRITE,
+		VOXEL_GI_SHADER_VERSION_DYNAMIC_SHRINK_PLOT,
+		VOXEL_GI_SHADER_VERSION_DYNAMIC_SHRINK_WRITE_PLOT,
+		VOXEL_GI_SHADER_VERSION_MAX
+	};
+
+	static inline ShaderRD voxel_gi_shader{VoxelGiShaderRD()};
+	static inline RID voxel_gi_lighting_shader_version;
+	static inline RID voxel_gi_lighting_shader_version_shaders[VOXEL_GI_SHADER_VERSION_MAX];
+	static inline PipelineDeferredRD
+		voxel_gi_lighting_shader_version_pipelines[VOXEL_GI_SHADER_VERSION_MAX];
+
+	enum
+	{
+		VOXEL_GI_DEBUG_COLOR,
+		VOXEL_GI_DEBUG_LIGHT,
+		VOXEL_GI_DEBUG_EMISSION,
+		VOXEL_GI_DEBUG_LIGHT_FULL,
+		VOXEL_GI_DEBUG_MAX
+	};
+
+	struct VoxelGIDebugPushConstant
+	{
+		float projection[16];
+		uint32_t cell_offset;
+		float dynamic_range;
+		float alpha;
+		uint32_t level;
+		int32_t bounds[3];
+		uint32_t pad;
+	};
+
+	static inline ShaderRD voxel_gi_debug_shader{VoxelGiDebugShaderRD()};
+	static inline RID voxel_gi_debug_shader_version;
+	static inline RID voxel_gi_debug_shader_version_shaders[VOXEL_GI_DEBUG_MAX];
+	static inline PipelineCacheRD voxel_gi_debug_shader_version_pipelines[VOXEL_GI_DEBUG_MAX];
+	static inline RID voxel_gi_debug_uniform_set;
+
+	/* SDFGI */
+
+	enum SDFGIPreprocessShaderVersion
+	{
+		PRE_PROCESS_SCROLL,
+		PRE_PROCESS_SCROLL_OCCLUSION,
+		PRE_PROCESS_JUMP_FLOOD_INITIALIZE,
+		PRE_PROCESS_JUMP_FLOOD_INITIALIZE_HALF,
+		PRE_PROCESS_JUMP_FLOOD,
+		PRE_PROCESS_JUMP_FLOOD_OPTIMIZED,
+		PRE_PROCESS_JUMP_FLOOD_UPSCALE,
+		PRE_PROCESS_OCCLUSION,
+		PRE_PROCESS_STORE,
+		PRE_PROCESS_MAX
+	};
+
+	enum ProbeDebugMode
+	{
+		PROBE_DEBUG_PROBES,
+		PROBE_DEBUG_PROBES_MULTIVIEW,
+		PROBE_DEBUG_VISIBILITY,
+		PROBE_DEBUG_VISIBILITY_MULTIVIEW,
+		PROBE_DEBUG_MAX
+	};
+
+
+	enum
+	{
+		DIRECT_LIGHT_MODE_STATIC,
+		DIRECT_LIGHT_MODE_DYNAMIC,
+		DIRECT_LIGHT_MODE_MAX,
+		INTEGRATE_MODE_PROCESS = 0,
+		INTEGRATE_MODE_STORE,
+		INTEGRATE_MODE_SCROLL,
+		INTEGRATE_MODE_SCROLL_STORE,
+		INTEGRATE_MODE_MAX
+	};
+
+	static inline ShaderRD sdfgi_shader_preprocess{SdfgiPreprocessShaderRD()};
+	static inline RID sdfgi_shader_preprocess_shader;
+	static inline PipelineDeferredRD sdfgi_shader_preprocess_pipeline[PRE_PROCESS_MAX];
+	static inline ShaderRD sdfgi_shader_debug{SdfgiDebugShaderRD()};
+	static inline RID sdfgi_shader_debug_shader;
+	static inline RID sdfgi_shader_debug_shader_version;
+	static inline PipelineDeferredRD sdfgi_shader_debug_pipeline;
+	static inline ShaderRD sdfgi_shader_debug_probes{SdfgiDebugProbesShaderRD()};
+	static inline RID sdfgi_shader_debug_probes_shader;
+	static inline RID sdfgi_shader_debug_probes_shader_version;
+	static inline PipelineCacheRD sdfgi_shader_debug_probes_pipeline[PROBE_DEBUG_MAX];
+	static inline ShaderRD sdfgi_shader_direct_light{SdfgiDirectLightShaderRD()};
+	static inline RID sdfgi_shader_direct_light_shader;
+	static inline PipelineDeferredRD sdfgi_shader_direct_light_pipeline[DIRECT_LIGHT_MODE_MAX];
+	static inline ShaderRD sdfgi_shader_integrate{SdfgiIntegrateShaderRD()};
+	static inline RID sdfgi_shader_integrate_shader;
+	static inline PipelineDeferredRD sdfgi_shader_integrate_pipeline[INTEGRATE_MODE_MAX];
+	static inline RID sdfgi_shader_integrate_default_sky_uniform_set;
+
+public:
+	static bool is_initialized() { return _initialized; }
+
+	static bool free(RID p_rid);
+
+	/* GI */
+
+	enum
+	{
+		MAX_VOXEL_GI_INSTANCES = 8
+	};
+
+	class RenderBuffersGI final : public RefCounted
+	{
+	private:
+		RID voxel_gi_buffer;
+
+	public:
+		RID voxel_gi_textures[MAX_VOXEL_GI_INSTANCES];
+
+		RID full_buffer;
+		RID full_dispatch;
+		RID full_mask;
+
+		bool using_half_size_gi = false;
+
+		RID uniform_set[RendererSceneRender::MAX_RENDER_VIEWS];
+		RID scene_data_ubo;
+
+		RID get_voxel_gi_buffer();
+
+		void configure(RenderSceneBuffersRD* p_render_buffers) {}
+
+		void free_data();
+	};
+
+	/* VOXEL GI API */
+
+	static bool owns_voxel_gi(RID p_rid) { return voxel_gi_owner.owns(p_rid); }
+
+	static RID voxel_gi_allocate();
+	static void voxel_gi_free(RID p_voxel_gi);
+	static void voxel_gi_initialize(RID p_voxel_gi);
+
+	static void voxel_gi_allocate_data(RID p_voxel_gi, const Transform3D& p_to_cell_xform,
+		const AABB& p_aabb, const Vector3i& p_octree_size, const Vector<uint8_t>& p_octree_cells,
+		const Vector<uint8_t>& p_data_cells, const Vector<uint8_t>& p_distance_field,
+		const Vector<int>& p_level_counts);
+
+	static AABB voxel_gi_get_bounds(RID p_voxel_gi);
+	static Vector3i voxel_gi_get_octree_size(RID p_voxel_gi);
+	static Vector<uint8_t> voxel_gi_get_octree_cells(RID p_voxel_gi);
+	static Vector<uint8_t> voxel_gi_get_data_cells(RID p_voxel_gi);
+	static Vector<uint8_t> voxel_gi_get_distance_field(RID p_voxel_gi);
+
+	static Vector<int> voxel_gi_get_level_counts(RID p_voxel_gi);
+	static Transform3D voxel_gi_get_to_cell_xform(RID p_voxel_gi);
+
+	static void voxel_gi_set_dynamic_range(RID p_voxel_gi, float p_range);
+	static float voxel_gi_get_dynamic_range(RID p_voxel_gi);
+
+	static void voxel_gi_set_propagation(RID p_voxel_gi, float p_range);
+	static float voxel_gi_get_propagation(RID p_voxel_gi);
+
+	static void voxel_gi_set_energy(RID p_voxel_gi, float p_energy);
+	static float voxel_gi_get_energy(RID p_voxel_gi);
+
+	static void voxel_gi_set_baked_exposure_normalization(RID p_voxel_gi, float p_baked_exposure);
+	static float voxel_gi_get_baked_exposure_normalization(RID p_voxel_gi);
+
+	static void voxel_gi_set_bias(RID p_voxel_gi, float p_bias);
+	static float voxel_gi_get_bias(RID p_voxel_gi);
+
+	static void voxel_gi_set_normal_bias(RID p_voxel_gi, float p_range);
+	static float voxel_gi_get_normal_bias(RID p_voxel_gi);
+
+	static void voxel_gi_set_interior(RID p_voxel_gi, bool p_enable);
+	static bool voxel_gi_is_interior(RID p_voxel_gi);
+
+	static void voxel_gi_set_use_two_bounces(RID p_voxel_gi, bool p_enable);
+	static bool voxel_gi_is_using_two_bounces(RID p_voxel_gi);
+
+	static uint32_t voxel_gi_get_version(RID p_probe);
+	static uint32_t voxel_gi_get_data_version(RID p_probe);
+
+	static RID voxel_gi_get_octree_buffer(RID p_voxel_gi);
+	static RID voxel_gi_get_data_buffer(RID p_voxel_gi);
+
+	static RID voxel_gi_get_sdf_texture(RID p_voxel_gi);
+
+	static Dependency* voxel_gi_get_dependency(RID p_voxel_gi);
+
+	/* VOXEL_GI INSTANCE */
+
+	static _FORCE_INLINE_ RID voxel_gi_instance_get_texture(RID p_probe)
+	{
+		VoxelGIInstance* voxel_gi = voxel_gi_instance_owner.get_or_null(p_probe);
+		ERR_FAIL_NULL_V(voxel_gi, RID());
+		return voxel_gi->texture;
+	}
+
+	static _FORCE_INLINE_ void voxel_gi_instance_set_render_index(RID p_probe, uint32_t p_index)
+	{
+		VoxelGIInstance* voxel_gi = voxel_gi_instance_owner.get_or_null(p_probe);
+		ERR_FAIL_NULL(voxel_gi);
+
+		voxel_gi->render_index = p_index;
+	}
+
+	static bool voxel_gi_instance_owns(RID p_rid) { return voxel_gi_instance_owner.owns(p_rid); }
+
+	static void voxel_gi_instance_free(RID p_rid);
+
+	static inline RSE::VoxelGIQuality voxel_gi_quality = RSE::VOXEL_GI_QUALITY_LOW;
+
+	/* SDFGI */
+
+	class SDFGI final : public RefCounted
+	{
+	public:
+		enum
+		{
+			MAX_CASCADES = 8,
+			CASCADE_SIZE = 128,
+			PROBE_DIVISOR = 16,
+			ANISOTROPY_SIZE = 6,
+			MAX_DYNAMIC_LIGHTS = 128,
+			MAX_STATIC_LIGHTS = 1024,
+			LIGHTPROBE_OCT_SIZE = 6,
+			SH_SIZE = 16
+		};
+
+		struct Cascade
+		{
+			struct UBO
+			{
+				float offset[3];
+				float to_cell;
+				int32_t probe_offset[3];
+				uint32_t pad;
+				float pad2[4];
+			};
+
+			RID sdf_tex;
+			RID light_tex;
+			RID light_aniso_0_tex;
+			RID light_aniso_1_tex;
+
+			RID light_data;
+			RID light_aniso_0_data;
+			RID light_aniso_1_data;
+
+
+			RID solid_cell_dispatch_buffer_storage;
+			RID solid_cell_dispatch_buffer_call;
+			RID solid_cell_buffer;
+
+			RID lightprobe_history_tex;
+			RID lightprobe_average_tex;
+
+			float cell_size;
+			Vector3i position;
+
+			static const Vector3i DIRTY_ALL;
+			Vector3i dirty_regions;
+
+			RID sdf_store_uniform_set;
+			RID sdf_direct_light_static_uniform_set;
+			RID sdf_direct_light_dynamic_uniform_set;
+			RID scroll_uniform_set;
+			RID scroll_occlusion_uniform_set;
+			RID integrate_uniform_set;
+			RID lights_buffer;
+
+			float baked_exposure_normalization = 1.0;
+
+			bool all_dynamic_lights_dirty = true;
+		};
+
+		RID render_albedo;
+		RID render_emission;
+		RID render_emission_aniso;
+		RID render_occlusion[8];
+		RID render_geom_facing;
+
+		RID render_sdf[2];
+		RID render_sdf_half[2];
+
+		RID sdf_initialize_uniform_set;
+		RID sdf_initialize_half_uniform_set;
+		RID jump_flood_uniform_set[2];
+		RID jump_flood_half_uniform_set[2];
+		RID sdf_upscale_uniform_set;
+		int upscale_jfa_uniform_set_index;
+		RID occlusion_uniform_set;
+
+		uint32_t cascade_size = 128;
+
+		LocalVector<Cascade> cascades;
+
+		RID lightprobe_texture;
+		RID lightprobe_data;
+		RID occlusion_texture;
+		RID occlusion_data;
+		RID ambient_texture;
+
+		RID lightprobe_history_scroll;
+		RID lightprobe_average_scroll;
+
+		uint32_t history_size = 0;
+		float solid_cell_ratio = 0;
+		uint32_t solid_cell_count = 0;
+
+		int num_cascades = 6;
+		float min_cell_size = 0;
+		uint32_t probe_axis_count = 0;
+
+		RID debug_uniform_set[RendererSceneRender::MAX_RENDER_VIEWS];
+		RID debug_probes_scene_data_ubo;
+		RID debug_probes_uniform_set;
+		RID cascades_ubo;
+
+		bool uses_occlusion = false;
+		float bounce_feedback = 0.5;
+		bool reads_sky = true;
+		float energy = 1.0;
+		float normal_bias = 1.1;
+		float probe_bias = 1.1;
+		RSE::EnvironmentSDFGIYScale y_scale_mode = RSE::ENV_SDFGI_Y_SCALE_75_PERCENT;
+
+		float y_mult = 1.0;
+
+		uint32_t version = 0;
+		uint32_t render_pass = 0;
+
+		int32_t cascade_dynamic_light_count[SDFGI::MAX_CASCADES];
+		RID integrate_sky_uniform_set;
+
+		void configure(RenderSceneBuffersRD* p_render_buffers) {}
+
+		void free_data();
+		~SDFGI();
+
+		void create(RID p_env, const Vector3& p_world_position, uint32_t p_requested_history_size);
+		void update(RID p_env, const Vector3& p_world_position);
+		void update_light();
+		void update_probes(RID p_env, RendererRD::SkyRD::Sky* p_sky);
+		void store_probes();
+		int get_pending_region_data(
+			int p_region, Vector3i& r_local_offset, Vector3i& r_local_size, AABB& r_bounds) const;
+		void update_cascades();
+
+		void debug_draw(uint32_t p_view_count, const Projection* p_projections,
+			const Transform3D& p_transform, int p_width, int p_height, RID p_render_target,
+			RID p_texture, const Vector<RID>& p_texture_views);
+		void debug_probes(RID p_framebuffer, const uint32_t p_view_count,
+			const Projection* p_camera_with_transforms);
+
+		void pre_process_gi(const Transform3D& p_transform, RenderDataRD* p_render_data);
+		void render_region(Ref<RenderSceneBuffersRD> p_render_buffers, int p_region,
+			const PagedArray<RenderGeometryInstance*>& p_instances, float p_exposure_normalization);
+		void render_static_lights(RenderDataRD* p_render_data,
+			Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_cascade_count,
+			const uint32_t* p_cascade_indices,
+			const PagedArray<RID>* p_positional_light_cull_result);
+	};
+
+	static inline RSE::EnvironmentSDFGIRayCount sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
+	static inline RSE::EnvironmentSDFGIFramesToConverge sdfgi_frames_to_converge =
+		RSE::ENV_SDFGI_CONVERGE_IN_30_FRAMES;
+	static inline RSE::EnvironmentSDFGIFramesToUpdateLight sdfgi_frames_to_update_light =
+		RSE::ENV_SDFGI_UPDATE_LIGHT_IN_4_FRAMES;
+
+	static inline float sdfgi_solid_cell_ratio = 0.25;
+	static inline Vector3 sdfgi_debug_probe_pos;
+	static inline Vector3 sdfgi_debug_probe_dir;
+	static inline bool sdfgi_debug_probe_enabled = false;
+	static inline Vector3i sdfgi_debug_probe_index;
+	static inline uint32_t sdfgi_current_version = 0;
+
+	/* SDFGI UPDATE */
+
+	static int sdfgi_get_lightprobe_octahedron_size() { return SDFGI::LIGHTPROBE_OCT_SIZE; }
+
+static void sdfgi_reset();
+
+	struct SDFGIData
+	{
+		float grid_size[3];
+		uint32_t max_cascades;
+
+		uint32_t use_occlusion;
+		int32_t probe_axis_size;
+		float probe_to_uvw;
+		float normal_bias;
+
+		float lightprobe_tex_pixel_size[3];
+		float energy;
+
+		float lightprobe_uv_offset[3];
+		float y_mult;
+
+		float occlusion_clamp[3];
+		uint32_t pad3;
+
+		float occlusion_renormalize[3];
+		uint32_t pad4;
+
+		float cascade_probe_size[3];
+		uint32_t pad5;
+
+		struct ProbeCascadeData
+		{
+			float position[3];
+			float to_probe;
+			int32_t probe_world_offset[3];
+			float to_cell;
+			float pad[3];
+			float exposure_normalization;
+		};
+
+		ProbeCascadeData cascades[SDFGI::MAX_CASCADES];
+	};
+
+	struct VoxelGIData
+	{
+		float xform[16];
+		float bounds[3];
+		float dynamic_range;
+
+		float bias;
+		float normal_bias;
+		uint32_t blend_ambient;
+		uint32_t mipmaps;
+
+		float pad[3];
+		float exposure_normalization;
+	};
+
+
+
+	static inline RID sdfgi_ubo;
+
+	enum Group
+	{
+		GROUP_NORMAL,
+		GROUP_VRS,
+	};
+
+	enum Mode
+	{
+		MODE_VOXEL_GI,
+		MODE_VOXEL_GI_WITHOUT_SAMPLER,
+		MODE_SDFGI,
+		MODE_COMBINED,
+		MODE_COMBINED_WITHOUT_SAMPLER,
+		MODE_MAX
+	};
+
+	enum ShaderSpecializations
+	{
+		SHADER_SPECIALIZATION_HALF_RES = 1 << 0,
+		SHADER_SPECIALIZATION_USE_FULL_PROJECTION_MATRIX = 1 << 1,
+		SHADER_SPECIALIZATION_USE_VRS = 1 << 2,
+		SHADER_SPECIALIZATION_VARIATIONS = 8,
+	};
+
+	static inline RID default_voxel_gi_buffer;
+
+	static inline bool half_resolution = false;
+	static inline ShaderRD shader{GiShaderRD()};
+	static inline RID shader_version;
+	static inline PipelineDeferredRD pipelines[SHADER_SPECIALIZATION_VARIATIONS][MODE_MAX];
+
+	static void initialize(RendererRD::SkyRD* p_sky = nullptr);
+	// static void initialize();
+	static void finalize();
+
+	static void init(RendererRD::SkyRD* p_sky);
+	static void free();
+
+	static Ref<SDFGI> create_sdfgi(
+		RID p_env, const Vector3& p_world_position, uint32_t p_requested_history_size);
+
+	static void setup_voxel_gi_instances(RenderDataRD* p_render_data,
+		Ref<RenderSceneBuffersRD> p_render_buffers, const Transform3D& p_transform,
+		const PagedArray<RID>& p_voxel_gi_instances, uint32_t& r_voxel_gi_instances_used);
+	static void process_gi(Ref<RenderSceneBuffersRD> p_render_buffers,
+		const RID* p_normal_roughness_slices, RID p_voxel_gi_buffer, RID p_environment,
+		uint32_t p_view_count, const Projection* p_projections, const Vector3* p_eye_offsets,
+		const Transform3D& p_cam_transform, const PagedArray<RID>& p_voxel_gi_instances);
+
+	static RID voxel_gi_instance_create(RID p_base);
+	static void voxel_gi_instance_set_transform_to_data(RID p_probe, const Transform3D& p_xform);
+	static bool voxel_gi_needs_update(RID p_probe);
+	static void voxel_gi_update(RID p_probe, bool p_update_light_instances,
+		const Vector<RID>& p_light_instances,
+		const PagedArray<RenderGeometryInstance*>& p_dynamic_objects);
+	static void debug_voxel_gi(RID p_voxel_gi, RD::DrawListID p_draw_list, RID p_framebuffer,
+		const Projection& p_camera_with_transform, bool p_lighting, bool p_emission, float p_alpha);
+
+	static void enable_vrs_shader_group();
+};
+
+} // namespace RendererRD
+
+#define RB_SCOPE_FOG SNAME("Fog")
+
+
+namespace RendererRD
+{
+
+class Fog final
+{
+public:
+	Fog() = delete;
+	~Fog() = delete;
+	Fog(const Fog&) = delete;
+	Fog& operator=(const Fog&) = delete;
+
+	/* FOG VOLUMES */
+
+	using FogVolume = Pair<Pair<RID, Vector3>, Pair<RSE::FogVolumeShape, Dependency>>;
+
+	using FogVolumeInstance = Pair<Pair<RID, Transform3D>, bool>;
+
+	/* Volumetric Fog */
+	enum ShaderGroup
+	{
+		SHADER_GROUP_BASE,
+		SHADER_GROUP_NO_ATOMICS,
+		SHADER_GROUP_VULKAN_MEMORY_MODEL,
+		SHADER_GROUP_VULKAN_MEMORY_MODEL_NO_ATOMICS,
+	};
+
+	enum FogSet
+	{
+		FOG_SET_BASE,
+		FOG_SET_UNIFORMS,
+		FOG_SET_MATERIAL,
+		FOG_SET_MAX,
+	};
+
+	enum
+	{
+		VOLUMETRIC_FOG_PROCESS_SHADER_DENSITY,
+		VOLUMETRIC_FOG_PROCESS_SHADER_DENSITY_WITH_SDFGI,
+		VOLUMETRIC_FOG_PROCESS_SHADER_FILTER,
+		VOLUMETRIC_FOG_PROCESS_SHADER_FOG,
+		VOLUMETRIC_FOG_PROCESS_SHADER_COPY,
+		VOLUMETRIC_FOG_PROCESS_SHADER_MAX,
+	};
+
+	static inline ShaderCompiler volumetric_fog_compiler;
+	static inline ShaderRD volumetric_fog_shader{VolumetricFogShaderRD()};
+	static inline RID volumetric_fog_volume_ubo;
+	static inline RID volumetric_fog_default_shader;
+	static inline RID volumetric_fog_default_material;
+	static inline RID volumetric_fog_default_shader_rd;
+	static inline RID volumetric_fog_base_uniform_set;
+	static inline RID volumetric_fog_params_ubo;
+	static inline ShaderRD volumetric_fog_process_shader{VolumetricFogProcessShaderRD()};
+	static inline RID volumetric_fog_process_shader_version;
+	static inline PipelineDeferredRD volumetric_fog_process_pipelines[VOLUMETRIC_FOG_PROCESS_SHADER_MAX];
+
+	using FogShaderData = RendererRD::MaterialStorage::ShaderData;
+
+	using FogMaterialData = RendererRD::MaterialStorage::TypedMaterialData<FogShaderData>;
+
+	/* Volumetric FOG Render Buffer Data */
+	class VolumetricFog final : public RefCounted
+	{
+	public:
+		enum
+		{
+			MAX_TEMPORAL_FRAMES = 16
+		};
+
+		uint32_t width = 0;
+		uint32_t height = 0;
+		uint32_t depth = 0;
+
+		float length;
+		float spread;
+
+		RID light_density_map;
+		RID prev_light_density_map;
+		RID fog_map;
+		RID density_map;
+		RID light_map;
+		RID emissive_map;
+
+		RID fog_uniform_set;
+		RID copy_uniform_set;
+
+		RID gi_dependent_sets_process_uniform_set_density;
+		RID gi_dependent_sets_process_uniform_set;
+		RID gi_dependent_sets_process_uniform_set2;
+
+		RID sdfgi_uniform_set;
+		RID sky_uniform_set;
+
+		int last_shadow_filter = -1;
+
+		RDC::UniformType atomic_type = RDC::UNIFORM_TYPE_IMAGE;
+
+		void configure(RenderSceneBuffersRD* p_render_buffers) {}
+
+		void free_data() {}
+
+		bool sync_gi_dependent_sets_validity(bool p_ensure_freed = false);
+
+		void init(const Vector3i& fog_size, RID p_sky_shader);
+		~VolumetricFog();
+	};
+
+	using VolumetricFogSettings = FlatTuple<Vector2i, double, bool, uint32_t, bool, RID, RID, RID, RID, RID, RID, RID, RID, RID, Ref<VolumetricFog>, ClusterBuilderRD*, Ref<GI::SDFGI>, Ref<GI::RenderBuffersGI>, RID, SkyRD*>;
+
+private:
+	static inline bool _initialized = false;
+
+	static int _get_fog_shader_group();
+	static int _get_fog_variant();
+	static int _get_fog_process_variant(int p_idx);
+
+	/* FOG VOLUMES */
+
+	static inline RID_Owner<FogVolume, true> fog_volume_owner;
+	static inline RID_Owner<FogVolumeInstance> fog_volume_instance_owner;
+
+	static constexpr int SAMPLERS_BINDING_FIRST_INDEX = 3;
+
+
+	static Vector3i _point_get_position_in_froxel_volume(const Vector3& p_point, float fog_end,
+		const Vector2& fog_near_size, const Vector2& fog_far_size,
+		float volumetric_fog_detail_spread, const Vector3& fog_size,
+		const Transform3D& p_cam_transform);
+
+	static RendererRD::MaterialStorage::ShaderData* _create_fog_shader_func();
+	static RendererRD::MaterialStorage::ShaderData* _create_fog_shader_funcs();
+
+	static RendererRD::MaterialStorage::MaterialData* _create_fog_material_func(
+		FogShaderData* p_shader);
+	static RendererRD::MaterialStorage::MaterialData* _create_fog_material_funcs(
+		RendererRD::MaterialStorage::ShaderData* p_shader);
+
+public:
+	static void initialize();
+	static void finalize();
+
+	static bool is_initialized() { return _initialized; }
+
+	static bool free(RID p_rid);
+
+	/* FOG VOLUMES */
+
+	static bool owns_fog_volume(RID p_rid)
+	{
+		if (!_initialized) {
+			return false;
+		}
+		return fog_volume_owner.owns(p_rid);
+	}
+
+	static RID fog_volume_allocate();
+	static void fog_volume_initialize(RID p_rid);
+	static void fog_volume_free(RID p_rid);
+	static Dependency* fog_volume_get_dependency(RID p_fog_volume);
+
+	static void fog_volume_set_shape(RID p_fog_volume, RSE::FogVolumeShape p_shape);
+	static void fog_volume_set_size(RID p_fog_volume, const Vector3& p_size);
+	static void fog_volume_set_material(RID p_fog_volume, RID p_material);
+	static RSE::FogVolumeShape fog_volume_get_shape(RID p_fog_volume);
+	static RID fog_volume_get_material(RID p_fog_volume);
+	static AABB fog_volume_get_aabb(RID p_fog_volume);
+	static Vector3 fog_volume_get_size(RID p_fog_volume);
+
+	/* FOG VOLUMES INSTANCE */
+
+	static bool owns_fog_volume_instance(RID p_rid)
+	{
+		if (!_initialized) {
+			return false;
+		}
+		return fog_volume_instance_owner.owns(p_rid);
+	}
+
+	static RID fog_volume_instance_create(RID p_fog_volume);
+	static void fog_instance_free(RID p_rid);
+
+	static void fog_volume_instance_set_transform(
+		RID p_fog_volume_instance, const Transform3D& p_transform)
+	{
+		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
+		ERR_FAIL_NULL(fvi);
+		fvi->first.second = p_transform;
+	}
+
+	static void fog_volume_instance_set_active(RID p_fog_volume_instance, bool p_active)
+	{
+		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
+		ERR_FAIL_NULL(fvi);
+		fvi->second = p_active;
+	}
+
+	static RID fog_volume_instance_get_volume(RID p_fog_volume_instance)
+	{
+		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
+		ERR_FAIL_NULL_V(fvi, RID());
+		return fvi->first.first;
+	}
+
+	static Vector3 fog_volume_instance_get_position(RID p_fog_volume_instance)
+	{
+		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
+		ERR_FAIL_NULL_V(fvi, Vector3());
+		return fvi->first.second.get_origin();
+	}
+
+	/* Volumetric FOG API */
+
+	static void init_fog_shader(uint32_t p_max_directional_lights, int p_roughness_layers,
+		bool p_is_using_radiance_octmap_array);
+	static void free_fog_shader();
+
+	static void volumetric_fog_update(const VolumetricFogSettings& p_settings,
+		const Projection& p_cam_projection, const Transform3D& p_cam_transform,
+		const Transform3D& p_prev_cam_inv_transform, RID p_shadow_atlas,
+		int p_directional_light_count, bool p_use_directional_shadows, int p_positional_light_count,
+		int p_voxel_gi_count, const PagedArray<RID>& p_fog_volumes);
+};
+
+} // namespace RendererRD
+
+
+
+
+namespace RendererRD
+{
+
+namespace CopyEffects
+{
+	enum RasterEffects
+	{
+		RASTER_EFFECT_COPY = 1 << 0,
+		RASTER_EFFECT_GAUSSIAN_BLUR = 1 << 1,
+		RASTER_EFFECT_OCTMAP = 1 << 2,
+	};
+	enum BlurRasterMode
+	{
+		BLUR_MIPMAP,
+		BLUR_MODE_GAUSSIAN_BLUR,
+		BLUR_MODE_GAUSSIAN_GLOW_GATHER,
+		BLUR_MODE_GAUSSIAN_GLOW_DOWNSAMPLE,
+		BLUR_MODE_GAUSSIAN_GLOW_UPSAMPLE,
+		BLUR_MODE_COPY,
+		BLUR_MODE_SET_COLOR,
+		BLUR_MODE_MAX
+	};
+
+	enum
+	{
+		BLUR_FLAG_USE_ORTHOGONAL_PROJECTION = (1 << 1),
+	};
+
+	enum CopyMode
+	{
+		COPY_MODE_GAUSSIAN_COPY,
+		COPY_MODE_GAUSSIAN_COPY_8BIT,
+		COPY_MODE_GAUSSIAN_GLOW,
+		COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE,
+		COPY_MODE_SIMPLY_COPY,
+		COPY_MODE_SIMPLY_COPY_8BIT,
+		COPY_MODE_SIMPLY_COPY_DEPTH,
+		COPY_MODE_SET_COLOR,
+		COPY_MODE_SET_COLOR_8BIT,
+		COPY_MODE_MIPMAP,
+		COPY_MODE_LINEARIZE_DEPTH,
+		COPY_MODE_OCTMAP_TO_PANORAMA,
+		COPY_MODE_OCTMAP_ARRAY_TO_PANORAMA,
+		COPY_MODE_MAX,
+	};
+
+	enum
+	{
+		COPY_FLAG_HORIZONTAL = (1 << 0),
+		COPY_FLAG_USE_COPY_SECTION = (1 << 1),
+		COPY_FLAG_USE_ORTHOGONAL_PROJECTION = (1 << 2),
+		COPY_FLAG_DOF_NEAR_FIRST_TAP = (1 << 3),
+		COPY_FLAG_GLOW_FIRST_PASS = (1 << 4),
+		COPY_FLAG_FLIP_Y = (1 << 5),
+		COPY_FLAG_FORCE_LUMINANCE = (1 << 6),
+		COPY_FLAG_ALL_SOURCE = (1 << 7),
+		COPY_FLAG_ALPHA_TO_ONE = (1 << 8),
+		COPY_FLAG_SANITIZE_INF_NAN = (1 << 9),
+	};
+
+	enum CopyToFBMode
+	{
+		COPY_TO_FB_COPY,
+		COPY_TO_FB_COPY_PANORAMA_TO_DP,
+		COPY_TO_FB_COPY2,
+		COPY_TO_FB_SET_COLOR,
+		COPY_TO_FB_MULTIVIEW,
+		COPY_TO_FB_MULTIVIEW_WITH_DEPTH,
+		COPY_TO_FB_MAX,
+	};
+
+	enum CopyToFBFlags
+	{
+		COPY_TO_FB_FLAG_FLIP_Y = (1 << 0),
+		COPY_TO_FB_FLAG_USE_SECTION = (1 << 1),
+		COPY_TO_FB_FLAG_FORCE_LUMINANCE = (1 << 2),
+		COPY_TO_FB_FLAG_ALPHA_TO_ZERO = (1 << 3),
+		COPY_TO_FB_FLAG_SRGB = (1 << 4),
+		COPY_TO_FB_FLAG_ALPHA_TO_ONE = (1 << 5),
+		COPY_TO_FB_FLAG_LINEAR = (1 << 6),
+		COPY_TO_FB_FLAG_NORMAL = (1 << 7),
+		COPY_TO_FB_FLAG_USE_SRC_SECTION = (1 << 8),
+	};
+
+	enum OctmapDownsamplerMode
+	{
+		DOWNSAMPLER_MODE_FLAG_RGB10_A2 = (1 << 0),
+		DOWNSAMPLER_MODE_COMPUTE_MAX = (DOWNSAMPLER_MODE_FLAG_RGB10_A2 + 1),
+		DOWNSAMPLER_MODE_RASTER_MAX = 1,
+	};
+
+	enum OctmapFilterMode
+	{
+		FILTER_MODE_FLAG_HIGH_QUALITY = (1 << 0),
+		FILTER_MODE_FLAG_ARRAY = (1 << 1),
+		FILTER_MODE_FLAG_RGB10_A2 = (1 << 2),
+		FILTER_MODE_COMPUTE_MAX = ((FILTER_MODE_FLAG_HIGH_QUALITY | FILTER_MODE_FLAG_ARRAY | FILTER_MODE_FLAG_RGB10_A2) + 1),
+		FILTER_MODE_RASTER_MAX = (FILTER_MODE_FLAG_HIGH_QUALITY + 1),
+	};
+
+
+
+	enum OctmapRoughnessMode
+	{
+		ROUGHNESS_MODE_RGBA16F,
+		ROUGHNESS_MODE_RGB10_A2,
+		ROUGHNESS_MODE_MAX,
+	};
+
+	enum SpecularMergeMode
+	{
+		SPECULAR_MERGE_ADD,
+		SPECULAR_MERGE_SSR,
+		SPECULAR_MERGE_ADDITIVE_ADD,
+		SPECULAR_MERGE_ADDITIVE_SSR,
+		SPECULAR_MERGE_ADD_MULTIVIEW,
+		SPECULAR_MERGE_SSR_MULTIVIEW,
+		SPECULAR_MERGE_ADDITIVE_ADD_MULTIVIEW,
+		SPECULAR_MERGE_ADDITIVE_SSR_MULTIVIEW,
+		SPECULAR_MERGE_MAX
+	};
+
+	struct Data
+	{
+		uint32_t raster_effects = 0;
+
+		ShaderRD blur_raster_shader{BlurRasterShaderRD()};
+		RID blur_raster_shader_version;
+		PipelineCacheRD blur_raster_pipelines[BLUR_MODE_MAX];
+		RID blur_raster_glow_sampler;
+
+		ShaderRD copy_shader{CopyShaderRD()};
+		RID copy_shader_version;
+		PipelineDeferredRD copy_pipelines[COPY_MODE_MAX];
+
+		ShaderRD copy_to_fb_shader{CopyToFbShaderRD()};
+		RID copy_to_fb_shader_version;
+		PipelineCacheRD copy_to_fb_pipelines[COPY_TO_FB_MAX];
+
+		ShaderRD cube_to_dp_shader{CubeToDpShaderRD()};
+		RID cube_to_dp_shader_version;
+		PipelineCacheRD cube_to_dp_pipeline;
+
+		ShaderRD cube_to_octmap_shader{CubeToOctmapShaderRD()};
+		RID cube_to_octmap_shader_version;
+		PipelineCacheRD cube_to_octmap_pipeline;
+
+		ShaderRD octmap_downsampler_compute_shader{OctmapDownsamplerShaderRD()};
+		ShaderRD octmap_downsampler_raster_shader{OctmapDownsamplerRasterShaderRD()};
+		RID octmap_downsampler_shader_version;
+		PipelineDeferredRD octmap_downsampler_compute_pipelines[DOWNSAMPLER_MODE_COMPUTE_MAX];
+		PipelineCacheRD octmap_downsampler_raster_pipeline;
+
+		ShaderRD filter_compute_shader{OctmapFilterShaderRD()};
+		ShaderRD filter_raster_shader{OctmapFilterRasterShaderRD()};
+		RID filter_shader_version;
+		PipelineDeferredRD filter_compute_pipelines[FILTER_MODE_COMPUTE_MAX];
+		PipelineCacheRD filter_raster_pipelines[FILTER_MODE_RASTER_MAX];
+		RID filter_uniform_set;
+		RID filter_coefficient_buffer;
+		bool filter_use_high_quality = false;
+
+		ShaderRD roughness_compute_shader{OctmapRoughnessShaderRD()};
+		ShaderRD roughness_raster_shader{OctmapRoughnessRasterShaderRD()};
+		RID roughness_shader_version;
+		PipelineDeferredRD roughness_compute_pipelines[ROUGHNESS_MODE_MAX];
+		PipelineCacheRD roughness_raster_pipeline;
+
+		ShaderRD specular_merge_shader{SpecularMergeShaderRD()};
+		RID specular_merge_shader_version;
+		PipelineCacheRD specular_merge_pipelines[SPECULAR_MERGE_MAX];
+	};
+
+	inline Data* data = nullptr;
+	void initialize(uint32_t p_raster_effects = 0);
+	void finalize();
+	inline bool is_initialized() { return data != nullptr; }
+
+	inline uint32_t get_raster_effects() { return data ? data->raster_effects : 0; }
+
+	void copy_to_rect(RID p_source_rd_texture, RID p_dest_texture, const Rect2i& p_rect,
+		bool p_flip_y = false, bool p_force_luminance = false, bool p_all_source = false,
+		bool p_8_bit_dst = false, bool p_alpha_to_one = false, bool p_sanitize_inf_nan = false);
+	void copy_octmap_to_panorama(RID p_source_octmap, RID p_dest_panorama,
+		const Size2i& p_panorama_size, float p_lod, bool p_is_array,
+		const Size2& p_source_octmap_border_size);
+	void copy_depth_to_rect(RID p_source_rd_texture, RID p_dest_framebuffer,
+		const Rect2i& p_rect, bool p_flip_y = false);
+	void copy_depth_to_rect_and_linearize(RID p_source_rd_texture, RID p_dest_texture,
+		const Rect2i& p_rect, bool p_flip_y, float p_z_near, float p_z_far);
+	void copy_to_fb_rect(RID p_source_rd_texture, RID p_dest_framebuffer,
+		const Rect2i& p_rect, bool p_flip_y = false, bool p_force_luminance = false,
+		bool p_alpha_to_zero = false, bool p_srgb = false, RID p_secondary = RID(),
+		bool p_multiview = false, bool alpha_to_one = false, bool p_linear = false,
+		bool p_normal = false, const Rect2& p_src_rect = Rect2(),
+		float p_linear_luminance_multiplier = 1.0, bool p_bilinear_filtering = true);
+	void copy_to_atlas_fb(RID p_source_rd_texture, RID p_dest_framebuffer,
+		const Rect2& p_uv_rect, RD::DrawListID p_draw_list, bool p_flip_y = false,
+		bool p_panorama = false);
+	void copy_to_drawlist(RD::DrawListID p_draw_list, RD::FramebufferFormatID p_fb_format,
+		RID p_source_rd_texture, bool p_linear = false, float p_linear_luminance_multiplier = 1.0);
+	void copy_raster(RID p_source_texture, RID p_dest_framebuffer);
+
+	void gaussian_blur(RID p_source_rd_texture, RID p_texture, const Rect2i& p_region,
+		const Size2i& p_size, bool p_8bit_dst = false);
+	void gaussian_blur_raster(
+		RID p_source_rd_texture, RID p_dest_texture, const Rect2i& p_region, const Size2i& p_size);
+	void gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i& p_size,
+		float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0,
+		float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0,
+		float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(),
+		float p_auto_exposure_scale = 1.0);
+	void gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture,
+		float p_luminance_multiplier, const Size2i& p_size, float p_strength = 1.0,
+		bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0,
+		float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0);
+	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture,
+		RID p_blend_texture, float p_luminance_multiplier, const Size2i& p_source_size,
+		const Size2i& p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
+
+	void make_mipmap(RID p_source_rd_texture, RID p_dest_texture, const Size2i& p_size);
+	void make_mipmap_raster(
+		RID p_source_rd_texture, RID p_dest_texture, const Size2i& p_size);
+
+	void set_color(
+		RID p_dest_texture, const Color& p_color, const Rect2i& p_region, bool p_8bit_dst = false);
+	void set_color_raster(RID p_dest_texture, const Color& p_color, const Rect2i& p_region);
+
+	void copy_cubemap_to_dp(RID p_source_rd_texture, RID p_dst_framebuffer,
+		const Rect2& p_rect, const Vector2& p_dst_size, float p_z_near, float p_z_far,
+		bool p_dp_flip);
+	void copy_cubemap_to_octmap(
+		RID p_source_rd_texture, RID p_dst_framebuffer, float p_border_size);
+	void octmap_downsample(
+		RID p_source_octmap, RID p_dest_octmap, const Size2i& p_size, float p_border_size);
+	void octmap_downsample_raster(
+		RID p_source_octmap, RID p_dest_framebuffer, const Size2i& p_size, float p_border_size);
+	void octmap_filter(RID p_source_octmap, const Vector<RID>& p_dest_octmap,
+		bool p_use_array, float p_border_size);
+	void octmap_filter_raster(
+		RID p_source_octmap, RID p_dest_framebuffer, uint32_t p_mip_level, float p_border_size);
+	void octmap_roughness(RID p_source_rd_texture, RID p_dest_texture,
+		uint32_t p_sample_count, float p_roughness, uint32_t p_source_size, uint32_t p_dest_size,
+		float p_border_size);
+	void octmap_roughness_raster(RID p_source_rd_texture, RID p_dest_framebuffer,
+		uint32_t p_sample_count, float p_roughness, uint32_t p_source_size, uint32_t p_dest_size,
+		float p_border_size);
+
+	void merge_specular(RID p_dest_framebuffer, RID p_specular, RID p_base,
+		RID p_reflection, uint32_t p_view_count);
+} // namespace CopyEffects
+
+class Resolve final
+{
+private:
+	bool prefer_raster_effects;
+
+	enum ResolveMode
+	{
+		RESOLVE_MODE_GI,
+		RESOLVE_MODE_GI_VOXEL_GI,
+		RESOLVE_MODE_DEPTH,
+		RESOLVE_MODE_MAX
+	};
+
+	ShaderRD resolve_shader{ResolveShaderRD()};
+	RID resolve_shader_version;
+	RID resolve_pipelines[RESOLVE_MODE_MAX];
+
+	ShaderRD resolve_raster_shader{ResolveRasterShaderRD()};
+	RID resolve_raster_shader_version;
+	PipelineCacheRD resolve_raster_pipeline;
+
+public:
+	Resolve(bool p_prefer_raster_effects);
+	~Resolve();
+
+	void resolve_gi(RID p_source_depth, RID p_source_normal_roughness, RID p_source_voxel_gi,
+		RID p_dest_depth, RID p_dest_normal_roughness, RID p_dest_voxel_gi, Vector2i p_screen_size,
+		int p_samples);
+	void resolve_depth(RID p_source_depth, RID p_dest_depth, Vector2i p_screen_size, int p_samples);
+	void resolve_depth_raster(RID p_source_rd_texture, RID p_dest_framebuffer, int p_samples);
+};
+
+class MotionVectorsStore final
+{
+	ShaderRD motion_shader{MotionVectorsStoreShaderRD()};
+	RID shader_version;
+	RID pipeline;
+
+public:
+	MotionVectorsStore();
+	~MotionVectorsStore();
+
+	void process(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection& p_current_projection,
+		const Transform3D& p_current_transform, const Projection& p_previous_projection,
+		const Transform3D& p_previous_transform);
+};
+
+} // namespace RendererRD
+
+
+#define RB_LUMINANCE_BUFFERS SNAME("luminance_buffers")
+
+#define RB_SCOPE_SMAA SNAME("rb_smaa")
+
+#ifndef RB_EDGES
+#define RB_EDGES SNAME("edges")
+#endif
+#define RB_BLEND SNAME("blend")
+#define RB_STENCIL SNAME("stencil")
+
+
+namespace RendererRD
+{
+
+class BokehDOF final
+{
+private:
+	bool prefer_raster_effects;
+
+	enum BokehMode
+	{
+		BOKEH_GEN_BLUR_SIZE,
+		BOKEH_GEN_BOKEH_BOX,
+		BOKEH_GEN_BOKEH_BOX_NOWEIGHT,
+		BOKEH_GEN_BOKEH_HEXAGONAL,
+		BOKEH_GEN_BOKEH_HEXAGONAL_NOWEIGHT,
+		BOKEH_GEN_BOKEH_CIRCULAR,
+		BOKEH_COMPOSITE,
+		BOKEH_MAX
+	};
+
+	ShaderRD compute_shader{BokehDofShaderRD()};
+	ShaderRD raster_shader{BokehDofRasterShaderRD()};
+	RID shader_version;
+	PipelineDeferredRD compute_pipelines[BOKEH_MAX];
+	PipelineCacheRD raster_pipelines[BOKEH_MAX];
+
+public:
+	using BokehBuffers = FlatTuple<Size2i, RID, RID, RID, FixedArray<RID, 2>, RID, RID, FixedArray<RID, 2>, RID, FixedArray<RID, 4>>;
+
+	BokehDOF(bool p_prefer_raster_effects);
+	~BokehDOF();
+
+	void bokeh_dof_compute(const BokehBuffers& p_buffers, RID p_camera_attributes,
+		float p_cam_znear, float p_cam_zfar, bool p_cam_orthogonal);
+	void bokeh_dof_raster(const BokehBuffers& p_buffers, RID p_camera_attributes, float p_cam_znear,
+		float p_cam_zfar, bool p_cam_orthogonal);
+};
+
+class ToneMapper final
+{
+private:
+	bool using_mobile_version = false;
+
+	enum TonemapMode
+	{
+		TONEMAP_MODE_NORMAL,
+		TONEMAP_MODE_BICUBIC_GLOW_FILTER,
+		TONEMAP_MODE_1D_LUT,
+		TONEMAP_MODE_BICUBIC_GLOW_FILTER_1D_LUT,
+
+		TONEMAP_MODE_NORMAL_MULTIVIEW,
+		TONEMAP_MODE_BICUBIC_GLOW_FILTER_MULTIVIEW,
+		TONEMAP_MODE_1D_LUT_MULTIVIEW,
+		TONEMAP_MODE_BICUBIC_GLOW_FILTER_1D_LUT_MULTIVIEW,
+
+		TONEMAP_MODE_MAX
+	};
+
+	enum TonemapModeMobile
+	{
+		TONEMAP_MOBILE_MODE_NORMAL,
+		TONEMAP_MOBILE_MODE_1D_LUT,
+		TONEMAP_MOBILE_MODE_SUBPASS,
+		TONEMAP_MOBILE_MODE_SUBPASS_1D_LUT,
+
+		TONEMAP_MOBILE_MODE_NORMAL_MULTIVIEW,
+		TONEMAP_MOBILE_MODE_1D_LUT_MULTIVIEW,
+		TONEMAP_MOBILE_MODE_SUBPASS_MULTIVIEW,
+		TONEMAP_MOBILE_MODE_SUBPASS_1D_LUT_MULTIVIEW,
+
+		TONEMAP_MOBILE_MODE_MAX
+	};
+
+	enum Flags
+	{
+		TONEMAP_FLAG_USE_BCS = (1 << 0),
+		TONEMAP_FLAG_USE_GLOW = (1 << 1),
+		TONEMAP_FLAG_USE_AUTO_EXPOSURE = (1 << 2),
+		TONEMAP_FLAG_USE_COLOR_CORRECTION = (1 << 3),
+		TONEMAP_FLAG_USE_FXAA = (1 << 4),
+		TONEMAP_FLAG_USE_8_BIT_DEBANDING = (1 << 5),
+		TONEMAP_FLAG_CONVERT_TO_SRGB = (1 << 6),
+	};
+
+	enum FlagsMobile
+	{
+		TONEMAP_MOBILE_FLAG_USE_BCS = (1 << 0),
+		TONEMAP_MOBILE_FLAG_USE_GLOW = (1 << 1),
+		TONEMAP_MOBILE_FLAG_USE_GLOW_MAP = (1 << 2),
+		TONEMAP_MOBILE_FLAG_USE_COLOR_CORRECTION = (1 << 3),
+		TONEMAP_MOBILE_FLAG_USE_FXAA = (1 << 4),
+		TONEMAP_MOBILE_FLAG_USE_8_BIT_DEBANDING = (1 << 5),
+		TONEMAP_MOBILE_FLAG_USE_10_BIT_DEBANDING = (1 << 6),
+		TONEMAP_MOBILE_FLAG_CONVERT_TO_SRGB = (1 << 7),
+
+		TONEMAP_MOBILE_FLAG_TONEMAPPER_LINEAR = (1 << 8),
+		TONEMAP_MOBILE_FLAG_TONEMAPPER_REINHARD = (1 << 9),
+		TONEMAP_MOBILE_FLAG_TONEMAPPER_FILMIC = (1 << 10),
+		TONEMAP_MOBILE_FLAG_TONEMAPPER_ACES = (1 << 11),
+		TONEMAP_MOBILE_FLAG_TONEMAPPER_AGX = (1 << 12),
+
+		TONEMAP_MOBILE_FLAG_GLOW_MODE_ADD = (1 << 13),
+		TONEMAP_MOBILE_FLAG_GLOW_MODE_SCREEN = (1 << 14),
+		TONEMAP_MOBILE_FLAG_GLOW_MODE_SOFTLIGHT = (1 << 15),
+		TONEMAP_MOBILE_FLAG_GLOW_MODE_REPLACE = (1 << 16),
+		TONEMAP_MOBILE_FLAG_GLOW_MODE_MIX = (1 << 17),
+		TONEMAP_MOBILE_ADRENO_BUG = (1 << 18), // Needs to be last so we force the pipeline cache to
+											   // specify specializations for all variants.
+	};
+
+	/* tonemap actually writes to a framebuffer, which is
+	 * better to do using the raster pipeline rather than
+	 * compute, as that framebuffer might be in different formats
+	 */
+	ShaderRD tonemap_shader{TonemapShaderRD()};
+	RID tonemap_shader_version;
+	PipelineCacheRD tonemap_pipelines[TONEMAP_MODE_MAX];
+
+	ShaderRD tonemap_mobile_shader{TonemapMobileShaderRD()};
+	RID tonemap_mobile_shader_version;
+	PipelineCacheRD tonemap_mobile_pipelines[TONEMAP_MOBILE_MODE_MAX];
+
+public:
+	ToneMapper(bool p_use_mobile_version);
+	~ToneMapper();
+
+	enum DebandingMode
+	{
+		DEBANDING_MODE_DISABLED,
+		DEBANDING_MODE_8_BIT,
+		DEBANDING_MODE_10_BIT,
+	};
+
+	using TonemapSettings = FlatTuple<bool, RSE::EnvironmentGlowBlendMode, float, float, FixedArray<float, 7>, Vector2i, bool, RID, RID, RSE::EnvironmentToneMapper, FixedArray<float, 4>, float, float, float, bool, float, RID, float, bool, float, float, float, bool, bool, RID, bool, DebandingMode, Vector2i, Vector2i, uint32_t, bool, bool>;
+	static inline TonemapSettings make_tonemap_settings()
+	{
+		return TonemapSettings(false, RSE::ENV_GLOW_BLEND_MODE_SCREEN, 0.3f, 0.0f, FixedArray<float, 7>{{1.0f, 0.8f, 0.4f, 0.1f, 0.0f, 0.0f, 0.0f}}, Vector2i(), false, RID(), RID(), RSE::ENV_TONE_MAPPER_LINEAR, FixedArray<float, 4>{{0.0f, 0.0f, 0.0f, 0.0f}}, 1.0f, 1.0f, 1.0f, false, 0.5f, RID(), 1.0f, false, 1.0f, 1.0f, 1.0f, false, false, RID(), false, DEBANDING_MODE_DISABLED, Vector2i(), Vector2i(), 1, true, false);
+	}
+
+	void tonemapper(RID p_source_color, RID p_dst_framebuffer, const TonemapSettings& p_settings);
+	void tonemapper_mobile(
+		RID p_source_color, RID p_dst_framebuffer, const TonemapSettings& p_settings);
+	void tonemapper_subpass(RD::DrawListID p_subpass_draw_list, RID p_source_color,
+		RD::FramebufferFormatID p_dst_format_id, const TonemapSettings& p_settings);
+};
+
+class Luminance final
+{
+private:
+	bool prefer_raster_effects;
+
+	enum LuminanceReduceMode
+	{
+		LUMINANCE_REDUCE_READ,
+		LUMINANCE_REDUCE,
+		LUMINANCE_REDUCE_WRITE,
+		LUMINANCE_REDUCE_MAX
+	};
+
+
+	ShaderRD luminance_reduce_shader{LuminanceReduceShaderRD()};
+	RID luminance_reduce_shader_version;
+	RID luminance_reduce_pipelines[LUMINANCE_REDUCE_MAX];
+
+	enum LuminanceReduceRasterMode
+	{
+		LUMINANCE_REDUCE_FRAGMENT_FIRST,
+		LUMINANCE_REDUCE_FRAGMENT,
+		LUMINANCE_REDUCE_FRAGMENT_FINAL,
+		LUMINANCE_REDUCE_FRAGMENT_MAX
+	};
+
+
+	ShaderRD luminance_reduce_raster_shader{LuminanceReduceRasterShaderRD()};
+	RID luminance_reduce_raster_shader_version;
+	PipelineCacheRD luminance_reduce_raster_pipelines[LUMINANCE_REDUCE_FRAGMENT_MAX];
+
+public:
+	class LuminanceBuffers final : public RefCounted
+	{
+	private:
+		bool prefer_raster_effects;
+
+	public:
+		Vector<RID> reduce;
+		RID current;
+
+		void configure(RenderSceneBuffersRD* p_render_buffers);
+		void free_data();
+
+		void set_prefer_raster_effects(bool p_prefer_raster_effects);
+	};
+
+	Ref<LuminanceBuffers> get_luminance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers);
+	RID get_current_luminance_buffer(Ref<RenderSceneBuffersRD> p_render_buffers);
+	void luminance_reduction(RID p_source_texture, const Size2i p_source_size,
+		Ref<LuminanceBuffers> p_luminance_buffers, float p_min_luminance, float p_max_luminance,
+		float p_adjust, bool p_set = false);
+
+	Luminance(bool p_prefer_raster_effects);
+	~Luminance();
+};
+
+class SMAA final
+{
+private:
+	enum SMAAMode
+	{
+		SMAA_EDGE_DETECTION_COLOR,
+		SMAA_WEIGHT_FULL,
+		SMAA_BLENDING,
+		SMAA_MAX,
+	};
+
+	enum SMAABlendFlags
+	{
+		SMAA_BLEND_FLAG_USE_8_BIT_DEBANDING = (1 << 0),
+		SMAA_BLEND_FLAG_USE_10_BIT_DEBANDING = (1 << 1),
+	};
+
+	ShaderRD edge_shader{SmaaEdgeDetectionShaderRD()};
+	RID edge_shader_version;
+	ShaderRD weight_shader{SmaaWeightCalculationShaderRD()};
+	RID weight_shader_version;
+	ShaderRD blend_shader{SmaaBlendingShaderRD()};
+	RID blend_shader_version;
+	RID search_tex;
+	RID area_tex;
+	RDC::DataFormat stencil_format;
+	PipelineCacheRD pipelines[SMAA_MAX];
+
+	float edge_detection_threshold;
+
+public:
+	SMAA();
+	~SMAA();
+
+	void allocate_render_targets(Ref<RenderSceneBuffersRD> p_render_buffers);
+	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_source_color,
+		RID p_dst_framebuffer, bool p_use_debanding);
+};
+
+class DebugEffects final
+{
+private:
+	RD::VertexFormatID frustum_vertex_format;
+	RID frustum_vertex_buffer;
+	RID frustum_vertex_array;
+	RID frustum_index_buffer;
+	RID frustum_index_array;
+	RID frustum_lines_buffer;
+	RID frustum_lines_array;
+
+
+	enum ShadowFrustumPipelines
+	{
+		SFP_TRANSPARENT,
+		SFP_WIREFRAME,
+		SFP_MAX
+	};
+
+	ShaderRD shadow_frustum_shader{ShadowFrustumShaderRD()};
+	RID shadow_frustum_shader_version;
+	PipelineCacheRD shadow_frustum_pipelines[SFP_MAX];
+
+	ShaderRD motion_vectors_shader{MotionVectorsShaderRD()};
+	RID motion_vectors_shader_version;
+	PipelineCacheRD motion_vectors_pipeline;
+
+	void _create_frustum_arrays();
+
+public:
+	DebugEffects();
+	~DebugEffects();
+
+	void draw_shadow_frustum(RID p_light, const Projection& p_cam_projection,
+		const Transform3D& p_cam_transform, RID p_dest_fb, const Rect2 p_rect);
+	void draw_motion_vectors(RID p_velocity, RID p_depth, RID p_dest_fb,
+		const Projection& p_current_projection, const Transform3D& p_current_transform,
+		const Projection& p_previous_projection, const Transform3D& p_previous_transform,
+		Size2i p_resolution);
+};
+
+} // namespace RendererRD
+
 
 class RendererSceneRenderRD final
 {

@@ -31,29 +31,9 @@
 
 #pragma once
 
-/**
- * Basic definitions and simple functions to be used everywhere.
- */
+#include "core/primitives.hh"
+#include "core/version_generated.gen.h"
 
-// IWYU pragma: always_keep
-
-// Ensure that C++ standard is at least C++17.
-// If on MSVC, also ensures that the `Zc:__cplusplus` flag is present.
-static_assert(__cplusplus >= 201703L, "Minimum of C++17 required.");
-
-// IWYU pragma: begin_exports
-
-// Include first in case the platform needs to pre-define/include some things.
-#include "platform_config.h"
-
-// Should be available everywhere.
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <type_traits>
-#include <utility>
-
-// ---------------------------------------------------------------------------
 // Error Codes
 // ---------------------------------------------------------------------------
 
@@ -130,654 +110,9 @@ extern const char* error_names[];
 
 // IWYU pragma: end_exports
 
-#if defined(__has_feature)
-#define VLTR_HAS_FEATURE(m_feature) __has_feature(m_feature)
-#else
-#define VLTR_HAS_FEATURE(m_feature) 0
-#endif
-
-#if defined(__has_cpp_attribute)
-#define VLTR_HAS_CPP_ATTRIBUTE(m_feature) __has_cpp_attribute(m_feature)
-#else
-#define VLTR_HAS_CPP_ATTRIBUTE(m_feature) 0
-#endif
-
-#if (VLTR_HAS_FEATURE(address_sanitizer) || defined(__SANITIZE_ADDRESS__)) && !defined(ASAN_ENABLED)
-#error Address sanitizer was enabled without defining `ASAN_ENABLED`
-#endif
-
-#if (VLTR_HAS_FEATURE(leak_sanitizer) || defined(__SANITIZE_LEAKS__)) && !defined(LSAN_ENABLED)
-#error Leak sanitizer was enabled without defining `LSAN_ENABLED`
-#endif
-
-#if (VLTR_HAS_FEATURE(memory_sanitizer) || defined(__SANITIZE_MEMORY__)) && !defined(MSAN_ENABLED)
-#error Memory sanitizer was enabled without defining `MSAN_ENABLED`
-#endif
-
-#if (VLTR_HAS_FEATURE(thread_sanitizer) || defined(__SANITIZE_THREAD__)) && !defined(TSAN_ENABLED)
-#error Thread sanitizer was enabled without defining `TSAN_ENABLED`
-#endif
-
-#if (VLTR_HAS_FEATURE(undefined_behavior_sanitizer) || defined(__UNDEFINED_SANITIZER__)) &&        \
-	!defined(UBSAN_ENABLED)
-#error Undefined behavior sanitizer was enabled without defining `UBSAN_ENABLED`
-#endif
-
-// Turn argument to string constant:
-// https://gcc.gnu.org/onlinedocs/cpp/Stringizing.html#Stringizing
-#ifndef _STR
-#define _STR(m_x) #m_x
-#define _MKSTR(m_x) _STR(m_x)
-#endif
-
-// Should always inline no matter what.
-#ifndef _ALWAYS_INLINE_
-#if defined(__GNUC__)
-#define _ALWAYS_INLINE_ __attribute__((always_inline)) inline
-#elif defined(_MSC_VER)
-#define _ALWAYS_INLINE_ __forceinline
-#else
-#define _ALWAYS_INLINE_ inline
-#endif
-#endif
-
-// Should always inline, except in dev builds because it makes debugging harder,
-// or `size_enabled` builds where inlining is actively avoided.
-#ifndef _FORCE_INLINE_
-#if defined(DEV_ENABLED) || defined(SIZE_EXTRA)
-#define _FORCE_INLINE_ inline
-#else
-#define _FORCE_INLINE_ _ALWAYS_INLINE_
-#endif
-#endif
-
-// Should never inline.
-#ifndef _NO_INLINE_
-#if defined(__GNUC__)
-#define _NO_INLINE_ __attribute__((noinline))
-#elif defined(_MSC_VER)
-#define _NO_INLINE_ __declspec(noinline)
-#else
-#define _NO_INLINE_
-#endif
-#endif
-
-// In some cases [[nodiscard]] will get false positives,
-// we can prevent the warning in specific cases by preceding the call with a cast.
-#ifndef _ALLOW_DISCARD_
-#define _ALLOW_DISCARD_ (void)
-#endif
-
-#if VLTR_HAS_CPP_ATTRIBUTE(clang::lifetimebound)
-#define _LIFETIME_BOUND_ [[clang::lifetimebound]]
-#elif VLTR_HAS_CPP_ATTRIBUTE(gnu::lifetimebound)
-#define _LIFETIME_BOUND_ [[gnu::lifetimebound]]
-#elif VLTR_HAS_CPP_ATTRIBUTE(msvc::lifetimebound)
-#define _LIFETIME_BOUND_ [[msvc::lifetimebound]]
-#elif VLTR_HAS_CPP_ATTRIBUTE(lifetimebound)
-#define _LIFETIME_BOUND_ [[lifetimebound]]
-#else
-#define _LIFETIME_BOUND_
-#endif
-
-// Make room for our constexpr's below by overriding potential system-specific macros.
-#undef SIGN
-#undef MIN
-#undef MAX
-#undef CLAMP
-
-template <typename T> constexpr const T SIGN(const T p_value)
-{
-	return p_value > 0 ? +1.0f : (p_value < 0 ? -1.0f : 0.0f);
-}
-
-template <typename T, typename T2> constexpr auto MIN(const T p_left, const T2 p_right)
-{
-	return p_left < p_right ? p_left : p_right;
-}
-
-template <typename T, typename T2> constexpr auto MAX(const T p_left, const T2 p_right)
-{
-	return p_left > p_right ? p_left : p_right;
-}
-
-template <typename T, typename T2, typename T3>
-constexpr auto CLAMP(const T p_value, const T2 p_min, const T3 p_max)
-{
-	return p_value < p_min ? p_min : (p_value > p_max ? p_max : p_value);
-}
-
-// Like std::size, but without requiring any additional includes.
-template <typename T, size_t SIZE> constexpr size_t std_size(const T (&)[SIZE]) { return SIZE; }
-
-// Generic swap template without <algorithm> / std::swap overhead.
-template <typename T>
-constexpr void vltr_swap(T& p_a, T& p_b) noexcept
-{
-	T tmp = static_cast<T&&>(p_a);
-	p_a = static_cast<T&&>(p_b);
-	p_b = static_cast<T&&>(tmp);
-}
-
-#ifndef SWAP
-#define SWAP(m_x, m_y) vltr_swap((m_x), (m_y))
-#endif // SWAP
-
-// ---------------------------------------------------------------------------
-// Lightweight C-Style Atomic, FixedArray & Non-Recursive FlatTuple Primitives
-// ---------------------------------------------------------------------------
-
-#if defined(__GNUC__) || defined(__clang__)
-
-enum AtomicMemoryOrder : int
-{
-	ATOMIC_MEM_RELAXED = __ATOMIC_RELAXED,
-	ATOMIC_MEM_ACQUIRE = __ATOMIC_ACQUIRE,
-	ATOMIC_MEM_RELEASE = __ATOMIC_RELEASE,
-	ATOMIC_MEM_ACQ_REL = __ATOMIC_ACQ_REL,
-	ATOMIC_MEM_SEQ_CST = __ATOMIC_SEQ_CST,
-};
-
-inline void atomic_thread_fence_acquire() noexcept { __atomic_thread_fence(__ATOMIC_ACQUIRE); }
-inline void atomic_thread_fence_release() noexcept { __atomic_thread_fence(__ATOMIC_RELEASE); }
-inline void atomic_signal_fence_acquire() noexcept { __atomic_signal_fence(__ATOMIC_ACQUIRE); }
-inline void atomic_signal_fence_release() noexcept { __atomic_signal_fence(__ATOMIC_RELEASE); }
-
-template <typename T>
-struct Atomic
-{
-	static_assert(std::is_trivially_copyable_v<T>, "Atomic<T> requires trivially copyable T.");
-	T _val;
-
-	constexpr Atomic() noexcept : _val{} {}
-	constexpr Atomic(T p_val) noexcept : _val(p_val) {}
-	Atomic(const Atomic&) = delete;
-	Atomic& operator=(const Atomic&) = delete;
-
-	static constexpr int _fail_order(int p_order) noexcept
-	{
-		return (p_order == __ATOMIC_ACQ_REL || p_order == __ATOMIC_RELEASE) ? __ATOMIC_ACQUIRE : p_order;
-	}
-
-	__attribute__((always_inline)) T load(int p_order = __ATOMIC_SEQ_CST) const noexcept
-	{
-		T out;
-		__atomic_load(&_val, &out, p_order);
-		return out;
-	}
-
-	__attribute__((always_inline)) void store(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		__atomic_store(&_val, &p_val, p_order);
-	}
-
-	__attribute__((always_inline)) T exchange(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		T out;
-		__atomic_exchange(&_val, &p_val, &out, p_order);
-		return out;
-	}
-
-	__attribute__((always_inline)) bool compare_exchange_weak(
-		T& p_expected, T p_desired, int p_success = __ATOMIC_SEQ_CST, int p_failure = -1) noexcept
-	{
-		const int fail = (p_failure < 0) ? _fail_order(p_success) : _fail_order(p_failure);
-		return __atomic_compare_exchange(&_val, &p_expected, &p_desired, true, p_success, fail);
-	}
-
-	__attribute__((always_inline)) bool compare_exchange_strong(
-		T& p_expected, T p_desired, int p_success = __ATOMIC_SEQ_CST, int p_failure = -1) noexcept
-	{
-		const int fail = (p_failure < 0) ? _fail_order(p_success) : _fail_order(p_failure);
-		return __atomic_compare_exchange(&_val, &p_expected, &p_desired, false, p_success, fail);
-	}
-
-	__attribute__((always_inline)) T fetch_add(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		return __atomic_fetch_add(&_val, p_val, p_order);
-	}
-
-	__attribute__((always_inline)) T fetch_sub(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		return __atomic_fetch_sub(&_val, p_val, p_order);
-	}
-
-	__attribute__((always_inline)) T fetch_or(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		return __atomic_fetch_or(&_val, p_val, p_order);
-	}
-
-	__attribute__((always_inline)) T fetch_and(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		return __atomic_fetch_and(&_val, p_val, p_order);
-	}
-
-	__attribute__((always_inline)) T fetch_xor(T p_val, int p_order = __ATOMIC_SEQ_CST) noexcept
-	{
-		return __atomic_fetch_xor(&_val, p_val, p_order);
-	}
-
-	__attribute__((always_inline)) operator T() const noexcept { return load(); }
-	__attribute__((always_inline)) T operator=(T p_val) noexcept { store(p_val); return p_val; }
-	__attribute__((always_inline)) T operator++() noexcept { return __atomic_add_fetch(&_val, 1, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator++(int) noexcept { return __atomic_fetch_add(&_val, 1, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator--() noexcept { return __atomic_sub_fetch(&_val, 1, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator--(int) noexcept { return __atomic_fetch_sub(&_val, 1, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator+=(T p_val) noexcept { return __atomic_add_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator-=(T p_val) noexcept { return __atomic_sub_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator|=(T p_val) noexcept { return __atomic_or_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
-	__attribute__((always_inline)) T operator&=(T p_val) noexcept { return __atomic_and_fetch(&_val, p_val, __ATOMIC_SEQ_CST); }
-};
-
-using AtomicBool = Atomic<bool>;
-
-#else // MSVC / non-GNU fallback
-
-#include <atomic>
-
-enum AtomicMemoryOrder : int
-{
-	ATOMIC_MEM_RELAXED = static_cast<int>(std::memory_order_relaxed),
-	ATOMIC_MEM_ACQUIRE = static_cast<int>(std::memory_order_acquire),
-	ATOMIC_MEM_RELEASE = static_cast<int>(std::memory_order_release),
-	ATOMIC_MEM_ACQ_REL = static_cast<int>(std::memory_order_acq_rel),
-	ATOMIC_MEM_SEQ_CST = static_cast<int>(std::memory_order_seq_cst),
-};
-
-inline void atomic_thread_fence_acquire() noexcept { std::atomic_thread_fence(std::memory_order_acquire); }
-inline void atomic_thread_fence_release() noexcept { std::atomic_thread_fence(std::memory_order_release); }
-inline void atomic_signal_fence_acquire() noexcept { std::atomic_signal_fence(std::memory_order_acquire); }
-inline void atomic_signal_fence_release() noexcept { std::atomic_signal_fence(std::memory_order_release); }
-
-template <typename T>
-struct Atomic
-{
-	std::atomic<T> _val;
-	constexpr Atomic() noexcept : _val{} {}
-	constexpr Atomic(T p_val) noexcept : _val(p_val) {}
-	Atomic(const Atomic&) = delete;
-	Atomic& operator=(const Atomic&) = delete;
-	T load(int p_order = ATOMIC_MEM_SEQ_CST) const noexcept { return _val.load(static_cast<std::memory_order>(p_order)); }
-	void store(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { _val.store(p_val, static_cast<std::memory_order>(p_order)); }
-	T exchange(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.exchange(p_val, static_cast<std::memory_order>(p_order)); }
-	bool compare_exchange_weak(T& p_exp, T p_des, int p_succ = ATOMIC_MEM_SEQ_CST, int p_fail = -1) noexcept {
-		if (p_fail < 0) return _val.compare_exchange_weak(p_exp, p_des, static_cast<std::memory_order>(p_succ));
-		return _val.compare_exchange_weak(p_exp, p_des, static_cast<std::memory_order>(p_succ), static_cast<std::memory_order>(p_fail));
-	}
-	bool compare_exchange_strong(T& p_exp, T p_des, int p_succ = ATOMIC_MEM_SEQ_CST, int p_fail = -1) noexcept {
-		if (p_fail < 0) return _val.compare_exchange_strong(p_exp, p_des, static_cast<std::memory_order>(p_succ));
-		return _val.compare_exchange_strong(p_exp, p_des, static_cast<std::memory_order>(p_succ), static_cast<std::memory_order>(p_fail));
-	}
-	T fetch_add(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_add(p_val, static_cast<std::memory_order>(p_order)); }
-	T fetch_sub(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_sub(p_val, static_cast<std::memory_order>(p_order)); }
-	T fetch_or(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_or(p_val, static_cast<std::memory_order>(p_order)); }
-	T fetch_and(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_and(p_val, static_cast<std::memory_order>(p_order)); }
-	T fetch_xor(T p_val, int p_order = ATOMIC_MEM_SEQ_CST) noexcept { return _val.fetch_xor(p_val, static_cast<std::memory_order>(p_order)); }
-	operator T() const noexcept { return _val.load(); }
-	T operator=(T p_val) noexcept { _val.store(p_val); return p_val; }
-	T operator++() noexcept { return ++_val; }
-	T operator++(int) noexcept { return _val++; }
-	T operator--() noexcept { return --_val; }
-	T operator--(int) noexcept { return _val--; }
-	T operator+=(T p_val) noexcept { return _val += p_val; }
-	T operator-=(T p_val) noexcept { return _val -= p_val; }
-	T operator|=(T p_val) noexcept { return _val |= p_val; }
-	T operator&=(T p_val) noexcept { return _val &= p_val; }
-};
-
-using AtomicBool = Atomic<bool>;
-
-#endif
-
-// Plain C-style fixed-size aggregate array (drop-in replacement for std::array<T, N>).
-template <typename T, size_t N>
-struct FixedArray
-{
-	T elems[N > 0 ? N : 1];
-
-	constexpr T& operator[](size_t p_idx) noexcept { return elems[p_idx]; }
-	constexpr const T& operator[](size_t p_idx) const noexcept { return elems[p_idx]; }
-	constexpr T* data() noexcept { return elems; }
-	constexpr const T* data() const noexcept { return elems; }
-	constexpr size_t size() const noexcept { return N; }
-	constexpr bool empty() const noexcept { return N == 0; }
-	constexpr T* begin() noexcept { return elems; }
-	constexpr T* end() noexcept { return elems + N; }
-	constexpr const T* begin() const noexcept { return elems; }
-	constexpr const T* end() const noexcept { return elems + N; }
-
-	constexpr void fill(const T& p_val)
-	{
-		for (size_t i = 0; i < N; ++i) {
-			elems[i] = p_val;
-		}
-	}
-
-	constexpr bool operator==(const FixedArray& p_other) const
-	{
-		for (size_t i = 0; i < N; ++i) {
-			if (!(elems[i] == p_other.elems[i])) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	constexpr bool operator!=(const FixedArray& p_other) const { return !(*this == p_other); }
-
-	constexpr bool operator<(const FixedArray& p_other) const
-	{
-		for (size_t i = 0; i < N; ++i) {
-			if (elems[i] < p_other.elems[i]) {
-				return true;
-			}
-			if (p_other.elems[i] < elems[i]) {
-				return false;
-			}
-		}
-		return false;
-	}
-};
-
-// O(1)-depth non-recursive flat tuple (replaces recursive std::tuple + std::get<I>).
-template <size_t I, typename T>
-struct _FlatTupleLeaf
-{
-	T value{};
-	constexpr _FlatTupleLeaf() = default;
-	template <typename U>
-	constexpr explicit _FlatTupleLeaf(U&& p_val) : value(static_cast<U&&>(p_val)) {}
-};
-
-template <typename Seq, typename... Ts>
-struct _FlatTupleImpl;
-
-template <size_t... Is, typename... Ts>
-struct _FlatTupleImpl<std::index_sequence<Is...>, Ts...> : _FlatTupleLeaf<Is, Ts>...
-{
-	constexpr _FlatTupleImpl() = default;
-
-	template <typename... Us,
-		typename = std::enable_if_t<sizeof...(Us) == sizeof...(Ts) && (sizeof...(Ts) >= 1) &&
-			!(sizeof...(Us) == 1 && (std::is_same_v<std::decay_t<Us>, _FlatTupleImpl> && ...))>>
-	constexpr _FlatTupleImpl(Us&&... p_args) : _FlatTupleLeaf<Is, Ts>(static_cast<Us&&>(p_args))... {}
-
-	constexpr bool _eq(const _FlatTupleImpl& p_other) const
-	{
-		return ((static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value ==
-				 static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value) && ...);
-	}
-
-	constexpr bool _lt(const _FlatTupleImpl& p_other) const
-	{
-		int cmp = 0;
-		(void)(((static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value <
-					static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value)
-					? (cmp = -1, true)
-					: ((static_cast<const _FlatTupleLeaf<Is, Ts>&>(p_other).value <
-						   static_cast<const _FlatTupleLeaf<Is, Ts>&>(*this).value)
-							  ? (cmp = 1, true)
-							  : false)) || ...);
-		return cmp < 0;
-	}
-};
-
-template <typename... Ts>
-struct FlatTuple : _FlatTupleImpl<std::make_index_sequence<sizeof...(Ts)>, Ts...>
-{
-	using _Base = _FlatTupleImpl<std::make_index_sequence<sizeof...(Ts)>, Ts...>;
-
-	constexpr FlatTuple() = default;
-	constexpr FlatTuple(const FlatTuple&) = default;
-	constexpr FlatTuple(FlatTuple&&) = default;
-	constexpr FlatTuple& operator=(const FlatTuple&) = default;
-	constexpr FlatTuple& operator=(FlatTuple&&) = default;
-
-	template <int D = 0,
-		typename = std::enable_if_t<(D == 0) && (sizeof...(Ts) >= 1) &&
-			(std::is_copy_constructible_v<Ts> && ...)>>
-	constexpr FlatTuple(const Ts&... p_args) : _Base(p_args...) {}
-
-	template <typename... Us,
-		typename = std::enable_if_t<sizeof...(Us) == sizeof...(Ts) && (sizeof...(Ts) >= 1) &&
-			!(sizeof...(Us) == 1 && (std::is_same_v<std::decay_t<Us>, FlatTuple> && ...)) &&
-			!(std::is_same_v<const Ts&, Us&&> && ...)>>
-	constexpr FlatTuple(Us&&... p_args) : _Base(static_cast<Us&&>(p_args)...) {}
-
-	constexpr bool operator==(const FlatTuple& p_other) const { return this->_eq(p_other); }
-	constexpr bool operator!=(const FlatTuple& p_other) const { return !this->_eq(p_other); }
-	constexpr bool operator<(const FlatTuple& p_other) const { return this->_lt(p_other); }
-	constexpr bool operator>(const FlatTuple& p_other) const { return p_other._lt(*this); }
-	constexpr bool operator<=(const FlatTuple& p_other) const { return !p_other._lt(*this); }
-	constexpr bool operator>=(const FlatTuple& p_other) const { return !this->_lt(p_other); }
-};
-
-template <size_t I, typename T>
-constexpr T& _flat_tuple_get_leaf(_FlatTupleLeaf<I, T>& p_leaf) noexcept { return p_leaf.value; }
-
-template <size_t I, typename T>
-constexpr const T& _flat_tuple_get_leaf(const _FlatTupleLeaf<I, T>& p_leaf) noexcept { return p_leaf.value; }
-
-template <size_t I, typename T>
-constexpr T&& _flat_tuple_get_leaf(_FlatTupleLeaf<I, T>&& p_leaf) noexcept { return static_cast<T&&>(p_leaf.value); }
-
-template <size_t I, typename... Ts>
-constexpr decltype(auto) tuple_get(FlatTuple<Ts...>& p_tuple) noexcept { return _flat_tuple_get_leaf<I>(p_tuple); }
-
-template <size_t I, typename... Ts>
-constexpr decltype(auto) tuple_get(const FlatTuple<Ts...>& p_tuple) noexcept { return _flat_tuple_get_leaf<I>(p_tuple); }
-
-template <size_t I, typename... Ts>
-constexpr decltype(auto) tuple_get(FlatTuple<Ts...>&& p_tuple) noexcept
-{
-	return _flat_tuple_get_leaf<I>(static_cast<FlatTuple<Ts...>&&>(p_tuple));
-}
-
-// Swap 16, 32 and 64 bits value for endianness.
-#if defined(__GNUC__)
-#define BSWAP16(x) __builtin_bswap16(x)
-#define BSWAP32(x) __builtin_bswap32(x)
-#define BSWAP64(x) __builtin_bswap64(x)
-#elif defined(_MSC_VER)
-#define BSWAP16(x) _byteswap_ushort(x)
-#define BSWAP32(x) _byteswap_ulong(x)
-#define BSWAP64(x) _byteswap_uint64(x)
-#else
-static inline uint16_t BSWAP16(uint16_t x) { return (x >> 8) | (x << 8); }
-
-static inline uint32_t BSWAP32(uint32_t x)
-{
-	return ((x << 24) | ((x << 8) & 0x00FF0000) | ((x >> 8) & 0x0000FF00) | (x >> 24));
-}
-
-static inline uint64_t BSWAP64(uint64_t x)
-{
-	x = (x & 0x00000000FFFFFFFF) << 32 | (x & 0xFFFFFFFF00000000) >> 32;
-	x = (x & 0x0000FFFF0000FFFF) << 16 | (x & 0xFFFF0000FFFF0000) >> 16;
-	x = (x & 0x00FF00FF00FF00FF) << 8 | (x & 0xFF00FF00FF00FF00) >> 8;
-	return x;
-}
-#endif
-
-// Generic comparator used in Map, List, etc.
-template <typename T> struct Comparator
-{
-	_ALWAYS_INLINE_ bool operator()(const T& p_a, const T& p_b) const { return (p_a < p_b); }
-};
-
-// Global lock macro, relies on the static Mutex::_global_mutex.
-void _global_lock();
-void _global_unlock();
-
-struct _GlobalLockScope {
-	_GlobalLockScope() { _global_lock(); }
-	~_GlobalLockScope() { _global_unlock(); }
-};
-
-#define GLOBAL_LOCK_FUNCTION _GlobalLockScope _global_lock_scope_;
-
-#if defined(__GNUC__)
-#define likely(x) __builtin_expect(!!(x), 1)
-#define unlikely(x) __builtin_expect(!!(x), 0)
-#else
-#define likely(x) x
-#define unlikely(x) x
-#endif
-
-#if defined(__GNUC__)
-#define _PRINTF_FORMAT_ATTRIBUTE_2_0 __attribute__((format(printf, 2, 0)))
-#define _PRINTF_FORMAT_ATTRIBUTE_2_3 __attribute__((format(printf, 2, 3)))
-#else
-#define _PRINTF_FORMAT_ATTRIBUTE_2_0
-#define _PRINTF_FORMAT_ATTRIBUTE_2_3
-#endif
-
-// This is needed due to a strange OpenGL API that expects a pointer
-// type for an argument that is actually an offset.
-#define CAST_INT_TO_UCHAR_PTR(ptr) ((uint8_t*)(uintptr_t)(ptr))
-
-
-
-// Limit the depth of recursive algorithms when dealing with Array/Dictionary
-#define MAX_RECURSION 100
-
-// Macro VLTR_IS_DEFINED() allows to check if a macro is defined. It needs to be defined to anything
-// (say 1) to work.
-#define __VLTRARG_PLACEHOLDER_1 false,
-#define __gd_take_second_arg(__ignored, val, ...) val
-#define ____gd_is_defined(arg1_or_junk) __gd_take_second_arg(arg1_or_junk true, false)
-#define ___gd_is_defined(val) ____gd_is_defined(__VLTRARG_PLACEHOLDER_##val)
-#define VLTR_IS_DEFINED(x) ___gd_is_defined(x)
-
-// Whether the default value of a type is just all-0 bytes.
-// This can most commonly be exploited by using memset for these types instead of loop-construct.
-// Trivially constructible types are also zero-constructible.
-template <typename T>
-inline constexpr bool is_zero_constructible_v = std::is_trivially_constructible_v<T>;
-
-template <typename T>
-inline constexpr bool is_zero_constructible_v<const T> = is_zero_constructible_v<T>;
-
-template <typename T>
-inline constexpr bool is_zero_constructible_v<volatile T> = is_zero_constructible_v<T>;
-
-template <typename T>
-inline constexpr bool is_zero_constructible_v<const volatile T> = is_zero_constructible_v<T>;
-
-#if VLTR_HAS_CPP_ATTRIBUTE(gnu::warn_unused)
-// https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Attributes.html#index-warn_005funused
-#define _WARN_UNUSED_ [[gnu::warn_unused]]
-#else
-#define _WARN_UNUSED_
-#endif
-
-// Warning suppression helper macros.
-#if defined(__clang__)
-#define VLTR_CLANG_PRAGMA(m_content) _Pragma(#m_content)
-#define VLTR_CLANG_WARNING_PUSH VLTR_CLANG_PRAGMA(clang diagnostic push)
-#define VLTR_CLANG_WARNING_IGNORE(m_warning) VLTR_CLANG_PRAGMA(clang diagnostic ignored m_warning)
-#define VLTR_CLANG_WARNING_POP VLTR_CLANG_PRAGMA(clang diagnostic pop)
-#define VLTR_CLANG_WARNING_PUSH_AND_IGNORE(m_warning)                                              \
-	VLTR_CLANG_WARNING_PUSH VLTR_CLANG_WARNING_IGNORE(m_warning)
-#else
-#define VLTR_CLANG_PRAGMA(m_content)
-#define VLTR_CLANG_WARNING_PUSH
-#define VLTR_CLANG_WARNING_IGNORE(m_warning)
-#define VLTR_CLANG_WARNING_POP
-#define VLTR_CLANG_WARNING_PUSH_AND_IGNORE(m_warning)
-#endif
-
-#ifndef GODOT_CLANG_WARNING_PUSH
-#define GODOT_CLANG_WARNING_PUSH VLTR_CLANG_WARNING_PUSH
-#define GODOT_CLANG_WARNING_IGNORE(m_warning) VLTR_CLANG_WARNING_IGNORE(m_warning)
-#define GODOT_CLANG_WARNING_POP VLTR_CLANG_WARNING_POP
-#define GODOT_CLANG_WARNING_PUSH_AND_IGNORE(m_warning) VLTR_CLANG_WARNING_PUSH_AND_IGNORE(m_warning)
-#define GODOT_GCC_WARNING_PUSH VLTR_GCC_WARNING_PUSH
-#define GODOT_GCC_WARNING_IGNORE(m_warning) VLTR_GCC_WARNING_IGNORE(m_warning)
-#define GODOT_GCC_WARNING_POP VLTR_GCC_WARNING_POP
-#define GODOT_GCC_WARNING_PUSH_AND_IGNORE(m_warning) VLTR_GCC_WARNING_PUSH_AND_IGNORE(m_warning)
-#define GODOT_MSVC_WARNING_PUSH VLTR_MSVC_WARNING_PUSH
-#define GODOT_MSVC_WARNING_IGNORE(m_warning) VLTR_MSVC_WARNING_IGNORE(m_warning)
-#define GODOT_MSVC_WARNING_POP VLTR_MSVC_WARNING_POP
-#define GODOT_MSVC_WARNING_PUSH_AND_IGNORE(m_warning) VLTR_MSVC_WARNING_PUSH_AND_IGNORE(m_warning)
-#endif
-
-#if defined(__GNUC__) && !defined(__clang__)
-#define VLTR_GCC_PRAGMA(m_content) _Pragma(#m_content)
-#define VLTR_GCC_WARNING_PUSH VLTR_GCC_PRAGMA(GCC diagnostic push)
-#define VLTR_GCC_WARNING_IGNORE(m_warning) VLTR_GCC_PRAGMA(GCC diagnostic ignored m_warning)
-#define VLTR_GCC_WARNING_POP VLTR_GCC_PRAGMA(GCC diagnostic pop)
-#define VLTR_GCC_WARNING_PUSH_AND_IGNORE(m_warning)                                                \
-	VLTR_GCC_WARNING_PUSH VLTR_GCC_WARNING_IGNORE(m_warning)
-#else
-#define VLTR_GCC_PRAGMA(m_content)
-#define VLTR_GCC_WARNING_PUSH
-#define VLTR_GCC_WARNING_IGNORE(m_warning)
-#define VLTR_GCC_WARNING_POP
-#define VLTR_GCC_WARNING_PUSH_AND_IGNORE(m_warning)
-#endif
-
-#if defined(_MSC_VER) && !defined(__clang__)
-#define VLTR_MSVC_PRAGMA(m_command) __pragma(m_command)
-#define VLTR_MSVC_WARNING_PUSH VLTR_MSVC_PRAGMA(warning(push))
-#define VLTR_MSVC_WARNING_IGNORE(m_warning) VLTR_MSVC_PRAGMA(warning(disable : m_warning))
-#define VLTR_MSVC_WARNING_POP VLTR_MSVC_PRAGMA(warning(pop))
-#define VLTR_MSVC_WARNING_PUSH_AND_IGNORE(m_warning)
-
-VLTR_MSVC_WARNING_PU
-SH VLTR_MSVC_WARNING_IGNORE(m_warning)
-#else
-#define VLTR_MSVC_PRAGMA(m_command)
-#define VLTR_MSVC_WARNING_PUSH
-#define VLTR_MSVC_WARNING_IGNORE(m_warning)
-#define VLTR_MSVC_WARNING_POP
-#define VLTR_MSVC_WARNING_PUSH_AND_IGNORE(m_warning)
-#endif
-
-// Deprecation warning suppression helper macros.
-#if defined(__clang__)
-#define VLTR_PUSH_IGNORE_DEPRECATION()                                                             \
-	VLTR_CLANG_WARNING_PUSH_AND_IGNORE("-Wdeprecated-declarations")
-#define VLTR_POP_IGNORE_DEPRECATION() VLTR_CLANG_WARNING_POP
-#endif
-
-#if defined(__GNUC__) && !defined(__clang__)
-#define VLTR_PUSH_IGNORE_DEPRECATION() VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Wdeprecated-declarations")
-#define VLTR_POP_IGNORE_DEPRECATION() VLTR_GCC_WARNING_POP
-#endif
-
-#if defined(_MSC_VER) && !defined(__clang__)
-#define VLTR_PUSH_IGNORE_DEPRECATION() VLTR_MSVC_WARNING_PUSH_AND_IGNORE(4996)
-#define VLTR_POP_IGNORE_DEPRECATION() VLTR_MSVC_WARNING_POP
-#endif
-
-template <typename T, typename = void> inline constexpr bool is_fully_defined_v = false;
-template <typename T>
-inline constexpr bool is_fully_defined_v<T, std::void_t<decltype(sizeof(T))>> = true;
-
-#ifndef SCU_BUILD_ENABLED
-/// Enforces the requirement that a class is not fully defined.
-/// This can be used to reduce include coupling and keep compile times low.
-/// The check must be made at the top of the corresponding .cpp file of a header.
-#define STATIC_ASSERT_INCOMPLETE_TYPE(m_keyword, m_type)                                           \
-	m_keyword m_type;                                                                              \
-	static_assert(!is_fully_defined_v<m_type>, #m_type                                             \
-		" was unexpectedly fully defined. Please check the include hierarchy of '" __FILE__        \
-		"' and remove includes that resolve the " #m_keyword ".");
-#else
-#define STATIC_ASSERT_INCOMPLETE_TYPE(m_keyword, m_type)
-#endif
-
-#define _VLTR_VARNAME_CONCAT_B_(m_ignore, m_name) m_name
-#define _VLTR_VARNAME_CONCAT_A_(m_a, m_b, m_c) _VLTR_VARNAME_CONCAT_B_(hello there, m_a##m_b##m_c)
-#define _VLTR_VARNAME_CONCAT_(m_a, m_b, m_c) _VLTR_VARNAME_CONCAT_A_(m_a, m_b, m_c)
-#define VLTR_UNIQUE_NAME(m_name) _VLTR_VARNAME_CONCAT_(m_name, _, __COUNTER__)
-
-// ---------------------------------------------------------------------------
 // Error Reporting & Assertion Macros
 // ---------------------------------------------------------------------------
 
-class String;
 
 enum ErrorHandlerType
 {
@@ -818,31 +153,15 @@ struct ErrorHandlerList
 void add_error_handler(ErrorHandlerList* p_handler);
 void remove_error_handler(const ErrorHandlerList* p_handler);
 
-// Functions used by the error macros.
+// Functions used by the error macros (C-string core overloads; String overloads in ustring.hh).
 _NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
 	const char* p_error, bool p_editor_notify = false, ErrorHandlerType p_type = ERR_HANDLER_ERROR);
 _NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
-	const String& p_error, bool p_editor_notify = false,
-	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
-_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
 	const char* p_error, const char* p_message, bool p_editor_notify = false,
 	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
-_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
-	const String& p_error, const char* p_message, bool p_editor_notify = false,
-	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
-_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
-	const char* p_error, const String& p_message, bool p_editor_notify = false,
-	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
-_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
-	const String& p_error, const String& p_message, bool p_editor_notify = false,
-	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
-void _err_print_error_asap(const String& p_error, ErrorHandlerType p_type = ERR_HANDLER_ERROR);
 _NO_INLINE_ void _err_print_index_error(const char* p_function, const char* p_file, int p_line,
 	int64_t p_index, int64_t p_size, const char* p_index_str, const char* p_size_str,
 	const char* p_message = "", bool p_editor_notify = false, bool p_fatal = false);
-_NO_INLINE_ void _err_print_index_error(const char* p_function, const char* p_file, int p_line,
-	int64_t p_index, int64_t p_size, const char* p_index_str, const char* p_size_str,
-	const String& p_message, bool p_editor_notify = false, bool p_fatal = false);
 _NO_INLINE_ void _err_flush_stdout();
 
 #define FUNCTION_STR __FUNCTION__
@@ -1700,15 +1019,6 @@ _NO_INLINE_ void _err_flush_stdout();
 #define DEV_CHECK_ONCE(m_cond)
 #endif
 
-/**
- * Physics Interpolation warnings.
- * These are spam protection warnings.
- */
-#define PHYSICS_INTERPOLATION_NODE_WARNING(m_object_id, m_string)                                  \
-	_physics_interpolation_warning(FUNCTION_STR, __FILE__, __LINE__, m_object_id, m_string)
-
-#define PHYSICS_INTERPOLATION_WARNING(m_string)                                                    \
-	_physics_interpolation_warning(FUNCTION_STR, __FILE__, __LINE__, ObjectID(UINT64_MAX), m_string)
 
 // ---------------------------------------------------------------------------
 // Math Constants & Layout Enums
@@ -2632,7 +1942,6 @@ _ALWAYS_INLINE_ float snap_scalar_separation(float p_offset, float p_step, float
 // Engine Version Macros
 // ---------------------------------------------------------------------------
 
-#include "core/version_generated.gen.h" // IWYU pragma: export
 
 #ifndef _STR
 #define _STR(m_x) #m_x
@@ -2708,3 +2017,366 @@ extern const unsigned long long VLTR_VERSION_TIMESTAMP;
 #define VERSION_HASH VLTR_VERSION_HASH
 #define VERSION_TIMESTAMP VLTR_VERSION_TIMESTAMP
 #endif // DISABLE_DEPRECATED
+
+#ifdef _MSC_VER
+#include <intrin.h> // Needed for `__umulh` below.
+#endif
+
+// ---------------------------------------------------------------------------
+// Hash Functions & Hashers
+// ---------------------------------------------------------------------------
+
+
+/**
+ * DJB2 Hash function
+ * @param C String
+ * @return 32-bits hashcode
+ */
+_FORCE_INLINE_ uint32_t hash_djb2(const char* p_cstr)
+{
+	const unsigned char* chr = (const unsigned char*)p_cstr;
+	uint32_t hash = 5381;
+	uint32_t c = *chr++;
+
+	while (c) {
+		hash = ((hash << 5) + hash) ^ c; /* hash * 33 ^ c */
+		c = *chr++;
+	}
+
+	return hash;
+}
+
+_FORCE_INLINE_ uint32_t hash_djb2_buffer(const uint8_t* p_buff, int p_len, uint32_t p_prev = 5381)
+{
+	uint32_t hash = p_prev;
+
+	for (int i = 0; i < p_len; i++) {
+		hash = ((hash << 5) + hash) ^ p_buff[i]; /* hash * 33 + c */
+	}
+
+	return hash;
+}
+
+_FORCE_INLINE_ uint32_t hash_djb2_one_32(uint32_t p_in, uint32_t p_prev = 5381)
+{
+	return ((p_prev << 5) + p_prev) ^ p_in;
+}
+
+/**
+ * Thomas Wang's 64-bit to 32-bit Hash function:
+ * https://web.archive.org/web/20071223173210/https:/www.concentric.net/~Ttwang/tech/inthash.htm
+ *
+ * @param p_int - 64-bit unsigned integer key to be hashed
+ * @return unsigned 32-bit value representing hashcode
+ */
+_FORCE_INLINE_ uint32_t hash_one_uint64(const uint64_t p_int)
+{
+	uint64_t v = p_int;
+	v = (~v) + (v << 18); // v = (v << 18) - v - 1;
+	v = v ^ (v >> 31);
+	v = v * 21; // v = (v + (v << 2)) + (v << 4);
+	v = v ^ (v >> 11);
+	v = v + (v << 6);
+	v = v ^ (v >> 22);
+	return uint32_t(v);
+}
+
+_FORCE_INLINE_ uint64_t hash64_murmur3_64(uint64_t p_key, uint64_t p_seed)
+{
+	p_key ^= p_seed;
+	p_key ^= p_key >> 33;
+	p_key *= 0xff51afd7ed558ccd;
+	p_key ^= p_key >> 33;
+	p_key *= 0xc4ceb9fe1a85ec53;
+	p_key ^= p_key >> 33;
+	return p_key;
+}
+
+#define HASH_MURMUR3_SEED 0x7F07C65
+
+// Murmurhash3 32-bit version.
+// All MurmurHash versions are public domain software, and the author disclaims all copyright to
+// their code.
+
+_FORCE_INLINE_ uint32_t hash_murmur3_one_32(uint32_t p_in, uint32_t p_seed = HASH_MURMUR3_SEED)
+{
+	p_in *= 0xcc9e2d51;
+	p_in = (p_in << 15) | (p_in >> 17);
+	p_in *= 0x1b873593;
+
+	p_seed ^= p_in;
+	p_seed = (p_seed << 13) | (p_seed >> 19);
+	p_seed = p_seed * 5 + 0xe6546b64;
+
+	return p_seed;
+}
+
+_FORCE_INLINE_ uint32_t hash_murmur3_one_64(uint64_t p_in, uint32_t p_seed = HASH_MURMUR3_SEED)
+{
+	p_seed = hash_murmur3_one_32(p_in & 0xFFFFFFFF, p_seed);
+	return hash_murmur3_one_32(p_in >> 32, p_seed);
+}
+
+uint32_t hash_murmur3_one_float(float p_in, uint32_t p_seed = HASH_MURMUR3_SEED);
+uint32_t hash_murmur3_one_double(double p_in, uint32_t p_seed = HASH_MURMUR3_SEED);
+
+_FORCE_INLINE_ uint32_t hash_murmur3_one_real(real_t p_in, uint32_t p_seed = HASH_MURMUR3_SEED)
+{
+#ifdef REAL_T_IS_DOUBLE
+	return hash_murmur3_one_double(p_in, p_seed);
+#else
+	return hash_murmur3_one_float(p_in, p_seed);
+#endif
+}
+
+_FORCE_INLINE_ uint32_t hash_rotl32(uint32_t p_x, int8_t p_r)
+{
+	return (p_x << p_r) | (p_x >> (32 - p_r));
+}
+
+_FORCE_INLINE_ uint32_t hash_fmix32(uint32_t p_h)
+{
+	p_h ^= p_h >> 16;
+	p_h *= 0x85ebca6b;
+	p_h ^= p_h >> 13;
+	p_h *= 0xc2b2ae35;
+	p_h ^= p_h >> 16;
+
+	return p_h;
+}
+
+uint32_t hash_murmur3_buffer(const void* p_key, int p_length, uint32_t p_seed = HASH_MURMUR3_SEED);
+
+uint32_t hash_djb2_one_float(double p_in, uint32_t p_prev = 5381);
+uint64_t hash_djb2_one_float_64(double p_in, uint64_t p_prev = 5381);
+
+_FORCE_INLINE_ uint64_t hash_djb2_one_64(uint64_t p_in, uint64_t p_prev = 5381)
+{
+	return ((p_prev << 5) + p_prev) ^ p_in;
+}
+
+template <typename, typename = std::void_t<>> inline constexpr bool has_hash_method_v = false;
+template <typename T>
+inline constexpr bool has_hash_method_v<T,
+	std::void_t<std::is_same<decltype(std::declval<const T>().hash()), uint32_t>>> = true;
+
+template <typename T, typename = void> struct HashMapHasherDefaultImpl
+{
+};
+
+struct HashMapHasherDefault
+{
+	template <typename T> static _FORCE_INLINE_ uint32_t hash(const T& p_type)
+	{
+		return HashMapHasherDefaultImpl<std::decay_t<T>>::hash(p_type);
+	}
+};
+
+template <typename T> struct HashMapHasherDefaultImpl<T, std::enable_if_t<has_hash_method_v<T>>>
+{
+	// For self hashing types.
+	static _FORCE_INLINE_ uint32_t hash(const T& p_value) { return p_value.hash(); }
+};
+
+template <typename T> struct HashMapHasherDefaultImpl<T*>
+{
+	// For pointer types.
+	static _FORCE_INLINE_ uint32_t hash(const T* p_pointer)
+	{
+		return hash_one_uint64((uint64_t)p_pointer);
+	}
+};
+
+template <typename T> struct HashMapHasherDefaultImpl<T, std::enable_if_t<std::is_enum_v<T>>>
+{
+	// For all enums.
+	static _FORCE_INLINE_ uint32_t hash(T p_value)
+	{
+		return HashMapHasherDefaultImpl<std::underlying_type_t<T>>::hash(
+			static_cast<std::underlying_type_t<T>>(p_value));
+	}
+};
+
+template <> struct HashMapHasherDefaultImpl<char*>
+{
+	static _FORCE_INLINE_ uint32_t hash(const char* p_cstr) { return hash_djb2(p_cstr); }
+};
+
+template <typename T> struct HashMapHasherDefaultImpl<T, std::enable_if_t<std::is_integral_v<T>>>
+{
+	static _FORCE_INLINE_ uint32_t hash(const T p_int)
+	{
+		if constexpr (sizeof(T) == 8) {
+			return hash_one_uint64(uint64_t(p_int));
+		} else {
+			return hash_fmix32(uint32_t(p_int));
+		}
+	}
+};
+
+template <typename T> struct HashMapHasherDefaultImpl<T, std::enable_if_t<std::is_floating_point_v<T>>>
+{
+	static _FORCE_INLINE_ uint32_t hash(const T p_float)
+	{
+		if constexpr (sizeof(T) == 4) {
+			return hash_murmur3_one_float(float(p_float));
+		} else {
+			return hash_murmur3_one_double(double(p_float));
+		}
+	}
+};
+
+template <typename F, typename S> struct HashMapHasherDefaultImpl<Pair<F, S>>
+{
+	static _FORCE_INLINE_ uint32_t hash(const Pair<F, S>& p_pair)
+	{
+		uint64_t h1 = HashMapHasherDefault::hash(p_pair.first);
+		uint64_t h2 = HashMapHasherDefault::hash(p_pair.second);
+		return hash_one_uint64((h1 << 32) | h2);
+	}
+};
+
+template <typename, typename = std::void_t<>> inline constexpr bool has_is_same_method_v = false;
+template <typename T>
+inline constexpr bool has_is_same_method_v<T,
+	std::void_t<
+		std::is_same<decltype(std::declval<const T>().is_same(std::declval<const T>())), uint32_t>>> = true;
+
+template <typename T, typename = void> struct HashMapComparatorDefault
+{
+	static bool compare(const T& p_lhs, const T& p_rhs) { return p_lhs == p_rhs; }
+};
+
+template <typename T> struct HashMapComparatorDefault<T, std::enable_if_t<std::is_floating_point_v<T>>>
+{
+	static bool compare(const T& p_lhs, const T& p_rhs)
+	{
+		return Math::is_same(p_lhs, p_rhs);
+	}
+};
+
+template <typename T> struct HashMapComparatorDefault<T, std::enable_if_t<has_is_same_method_v<T>>>
+{
+	// For self comparing types.
+	static bool compare(const T& p_lhs, const T& p_rhs) { return p_lhs.is_same(p_rhs); }
+};
+
+constexpr uint32_t HASH_TABLE_SIZE_MAX = 29;
+
+inline constexpr uint32_t hash_table_size_primes[HASH_TABLE_SIZE_MAX] = {
+	5,
+	13,
+	23,
+	47,
+	97,
+	193,
+	389,
+	769,
+	1543,
+	3079,
+	6151,
+	12289,
+	24593,
+	49157,
+	98317,
+	196613,
+	393241,
+	786433,
+	1572869,
+	3145739,
+	6291469,
+	12582917,
+	25165843,
+	50331653,
+	100663319,
+	201326611,
+	402653189,
+	805306457,
+	1610612741,
+};
+
+// Computed with elem_i = UINT64_C (0 x FFFFFFFF FFFFFFFF ) / d_i + 1, where d_i is the i-th element
+// of the above array.
+inline constexpr uint64_t hash_table_size_primes_inv[HASH_TABLE_SIZE_MAX] = {3689348814741910324,
+	1418980313362273202, 802032351030850071, 392483916461905354, 190172619316593316,
+	95578984837873325, 47420935922132524, 23987963684927896, 11955116055547344, 5991147799191151,
+	2998982941588287, 1501077717772769, 750081082979285, 375261795343686, 187625172388393,
+	93822606204624, 46909513691883, 23456218233098, 11728086747027, 5864041509391, 2932024948977,
+	1466014921160, 733007198436, 366503839517, 183251896093, 91625960335, 45812983922, 22906489714,
+	11453246088};
+
+/**
+ * Fastmod computes ( n mod d ) given the precomputed c much faster than n % d.
+ * The implementation of fastmod is based on the following paper by Daniel Lemire et al.
+ * Faster Remainder by Direct Computation: Applications to Compilers and Software Libraries
+ * https://arxiv.org/abs/1902.01961
+ */
+static _FORCE_INLINE_ uint32_t fastmod(const uint32_t p_n, const uint64_t p_c, const uint32_t p_d)
+{
+#if defined(_MSC_VER)
+	// Returns the upper 64 bits of the product of two 64-bit unsigned integers.
+	// This intrinsic function is required since MSVC does not support unsigned 128-bit integers.
+#if defined(_M_X64) || defined(_M_ARM64)
+	return __umulh(p_c * p_n, p_d);
+#else
+	// Fallback to the slower method for 32-bit platforms.
+	return p_n % p_d;
+#endif // _M_X64 || _M_ARM64
+#else
+#ifdef __SIZEOF_INT128__
+	// Prevent compiler warning, because we know what we are doing.
+	uint64_t lowbits = p_c * p_n;
+	__extension__ typedef unsigned __int128 uint128;
+	return static_cast<uint64_t>(((uint128)lowbits * p_d) >> 64);
+#else
+	// Fallback to the slower method if no 128-bit unsigned integer type is available.
+	return p_n % p_d;
+#endif // __SIZEOF_INT128__
+#endif // _MSC_VER
+}
+
+// ---------------------------------------------------------------------------
+// RID
+// ---------------------------------------------------------------------------
+
+class RID
+{
+	uint64_t _id = 0;
+
+public:
+	_ALWAYS_INLINE_ bool operator==(const RID& p_rid) const { return _id == p_rid._id; }
+
+	_ALWAYS_INLINE_ bool operator<(const RID& p_rid) const { return _id < p_rid._id; }
+
+	_ALWAYS_INLINE_ bool operator<=(const RID& p_rid) const { return _id <= p_rid._id; }
+
+	_ALWAYS_INLINE_ bool operator>(const RID& p_rid) const { return _id > p_rid._id; }
+
+	_ALWAYS_INLINE_ bool operator>=(const RID& p_rid) const { return _id >= p_rid._id; }
+
+	_ALWAYS_INLINE_ bool operator!=(const RID& p_rid) const { return _id != p_rid._id; }
+
+	_ALWAYS_INLINE_ bool is_valid() const { return _id != 0; }
+
+	_ALWAYS_INLINE_ bool is_null() const { return _id == 0; }
+
+	_ALWAYS_INLINE_ uint32_t get_local_index() const { return _id & 0xFFFFFFFF; }
+
+	static _ALWAYS_INLINE_ RID from_uint64(uint64_t p_id)
+	{
+		RID _rid;
+		_rid._id = p_id;
+		return _rid;
+	}
+
+	_ALWAYS_INLINE_ uint64_t get_id() const { return _id; }
+
+	uint32_t hash() const { return HashMapHasherDefault::hash(_id); }
+
+	RID() = default;
+	~RID() = default;
+};
+
+template <> inline constexpr bool is_zero_constructible_v<RID> = true;
+
+

@@ -1443,7 +1443,7 @@ void AudioStreamPlayer2D::_update_panning()
 		Vector2 relative_to_listener;
 
 		// screen in global is used for attenuation
-		AudioListener2D* listener = vp->get_audio_listener_2d();
+		AudioListener2D* listener = static_cast<AudioListener2D*>(vp->get_audio_listener_2d());
 		Transform2D full_canvas_transform =
 			vp->get_global_canvas_transform() * vp->get_canvas_transform();
 		if (listener) {
@@ -7990,7 +7990,5 @@ String AudioStreamPlayerInternal::get_bus() const
 // AudioServer / AudioDriver
 // ---------------------------------------------------------------------------
 
-Error AudioServer::set_input_device_active(bool) { return OK; }
 
-int AudioDriver::_get_configured_mix_rate() { return 0; }
 

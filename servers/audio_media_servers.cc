@@ -8928,3 +8928,564 @@ MovieWriter::~MovieWriter()
 #endif
 }
 
+
+Error AudioServer::set_input_device_active(bool) { return OK; }
+int AudioDriver::_get_configured_mix_rate() { return 0; }
+
+// ---------------------------------------------------------------------------
+// AudioStreamPlayback (WAV)
+// ---------------------------------------------------------------------------
+
+const float TRIM_DB_LIMIT = -50;
+const int TRIM_FADE_OUT_FRAMES = 500;
+
+void AudioStreamPlayback::_start_wav(double p_from_pos)
+{
+	if (!wav_state || wav_state->base.is_null() || !wav_state->base->wav_data) {
+		return;
+	}
+	if (wav_state->base->wav_data->format == AudioStream::FORMAT_IMA_ADPCM) {
+		// no seeking in IMA_ADPCM
+		for (int i = 0; i < 2; i++) {
+			wav_state->ima_step_index[i] = 0;
+			wav_state->ima_predictor[i] = 0;
+			wav_state->ima_loop_step_index[i] = 0;
+			wav_state->ima_loop_predictor[i] = 0;
+			wav_state->ima_last_nibble[i] = -1;
+			wav_state->ima_loop_pos[i] = 0x7FFFFFFF;
+			wav_state->ima_window_ofs[i] = 0;
+		}
+		wav_state->offset = 0;
+	} else {
+		_seek_wav(p_from_pos);
+	}
+
+	wav_state->sign = 1;
+	wav_state->active = true;
+	begin_resample();
+}
+
+void AudioStreamPlayback::_seek_wav(double p_time)
+{
+	if (!wav_state || wav_state->base.is_null() || !wav_state->base->wav_data) {
+		return;
+	}
+	if (wav_state->base->wav_data->format == AudioStream::FORMAT_IMA_ADPCM) {
+		return; // no seeking in ima-adpcm
+	}
+
+	double max = wav_state->base->get_length();
+	if (p_time < 0) {
+		p_time = 0;
+	} else if (p_time >= max) {
+		p_time = max - 0.001;
+	}
+
+	wav_state->offset = int64_t(p_time * wav_state->base->wav_data->mix_rate);
+}
+
+template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
+void AudioStreamPlayback::_decode_wav_samples(const Depth* p_src, AudioFrame* p_dst,
+	int64_t& p_offset, int8_t& p_increment, uint32_t p_amount)
+{
+	int32_t final = 0, final_r = 0;
+	while (p_amount) {
+		p_amount--;
+		int64_t pos = p_offset << (is_stereo && !is_ima_adpcm && !is_qoa ? 1 : 0);
+
+		if (is_ima_adpcm) {
+			int64_t sample_pos = pos + wav_state->ima_window_ofs[0];
+
+			while (sample_pos > wav_state->ima_last_nibble[0]) {
+				static const int16_t _ima_adpcm_step_table[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16,
+					17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+					118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494,
+					544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878,
+					2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484,
+					7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350,
+					22385, 24623, 27086, 29794, 32767};
+
+				static const int8_t _ima_adpcm_index_table[16] = {
+					-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
+
+				for (int i = 0; i < (is_stereo ? 2 : 1); i++) {
+					int16_t nibble, diff, step;
+
+					wav_state->ima_last_nibble[i]++;
+
+					uint8_t nbb =
+						p_src[(wav_state->ima_last_nibble[i] >> 1) * (is_stereo ? 2 : 1) + i];
+					nibble = (wav_state->ima_last_nibble[i] & 1) ? (nbb >> 4) : (nbb & 0xF);
+					step = _ima_adpcm_step_table[wav_state->ima_step_index[i]];
+
+					wav_state->ima_step_index[i] += _ima_adpcm_index_table[nibble];
+					if (wav_state->ima_step_index[i] < 0) {
+						wav_state->ima_step_index[i] = 0;
+					}
+					if (wav_state->ima_step_index[i] > 88) {
+						wav_state->ima_step_index[i] = 88;
+					}
+
+					diff = step >> 3;
+					if (nibble & 1) {
+						diff += step >> 2;
+					}
+					if (nibble & 2) {
+						diff += step >> 1;
+					}
+					if (nibble & 4) {
+						diff += step;
+					}
+					if (nibble & 8) {
+						diff = -diff;
+					}
+
+					wav_state->ima_predictor[i] += diff;
+					if (wav_state->ima_predictor[i] < -0x8000) {
+						wav_state->ima_predictor[i] = -0x8000;
+					} else if (wav_state->ima_predictor[i] > 0x7FFF) {
+						wav_state->ima_predictor[i] = 0x7FFF;
+					}
+
+					if (wav_state->ima_last_nibble[i] == wav_state->ima_loop_pos[i]) {
+						wav_state->ima_loop_step_index[i] = wav_state->ima_step_index[i];
+						wav_state->ima_loop_predictor[i] = wav_state->ima_predictor[i];
+					}
+				}
+			}
+
+			final = wav_state->ima_predictor[0];
+			if (is_stereo) {
+				final_r = wav_state->ima_predictor[1];
+			}
+		} else if (is_qoa) {
+			uint64_t new_data_ofs = 8 + pos / QOA_FRAME_LEN * wav_state->qoa_frame_len;
+
+			if (wav_state->qoa_data_ofs != new_data_ofs) {
+				wav_state->qoa_data_ofs = new_data_ofs;
+				const uint8_t* ofs_src = (uint8_t*)p_src + wav_state->qoa_data_ofs;
+				qoa_decode_frame(ofs_src, wav_state->qoa_frame_len, &wav_state->qoa_desc_val,
+					wav_state->qoa_dec.ptr(), nullptr);
+			}
+
+			uint32_t dec_idx = pos % QOA_FRAME_LEN << (is_stereo ? 1 : 0);
+
+			final = wav_state->qoa_dec[dec_idx];
+			if (is_stereo) {
+				final_r = wav_state->qoa_dec[dec_idx + 1];
+			}
+		} else {
+			final = p_src[pos];
+			if (is_stereo) {
+				final_r = p_src[pos + 1];
+			}
+			if constexpr (sizeof(Depth) == 1) {
+				final <<= 8;
+				if (is_stereo) {
+					final_r <<= 8;
+				}
+			}
+		}
+
+		if (!is_stereo) {
+			final_r = final;
+		}
+
+		p_dst->left = final / 32767.0;
+		p_dst->right = final_r / 32767.0;
+		p_dst++;
+
+		p_offset += p_increment;
+	}
+}
+
+int AudioStreamPlayback::_mix_wav_internal(AudioFrame* p_buffer, int p_frames)
+{
+	if (!wav_state || wav_state->base.is_null() || !wav_state->base->wav_data ||
+		wav_state->base->wav_data->data.is_empty() || !wav_state->active) {
+		for (int i = 0; i < p_frames; i++) {
+			p_buffer[i] = AudioFrame(0, 0);
+		}
+		return 0;
+	}
+
+	const AudioStream::WAVData& wd = *wav_state->base->wav_data;
+	uint64_t len = wd.data.size();
+	switch (wd.format) {
+	case AudioStream::FORMAT_8_BITS:
+		len /= 1;
+		break;
+	case AudioStream::FORMAT_16_BITS:
+		len /= 2;
+		break;
+	case AudioStream::FORMAT_IMA_ADPCM:
+		len *= 2;
+		break;
+	case AudioStream::FORMAT_QOA:
+		len = wav_state->qoa_desc_val.samples * wav_state->qoa_desc_val.channels;
+		break;
+	}
+
+	if (wd.stereo) {
+		len /= 2;
+	}
+
+	int64_t loop_begin = wd.loop_begin;
+	int64_t loop_end = wd.loop_end;
+	int64_t begin_limit = (wd.loop_mode != AudioStream::LOOP_DISABLED) ? loop_begin : 0;
+	int64_t end_limit = (wd.loop_mode != AudioStream::LOOP_DISABLED) ? loop_end : len - 1;
+	bool is_stereo = wd.stereo;
+
+	int32_t todo = p_frames;
+
+	if (wd.loop_mode == AudioStream::LOOP_BACKWARD) {
+		wav_state->sign = -1;
+	}
+
+	int8_t increment = wav_state->sign;
+
+	AudioStream::WAVLoopMode loop_format = wd.loop_mode;
+	AudioStream::WAVFormat format = wd.format;
+
+	const uint8_t* data = wd.data.ptr();
+	AudioFrame* dst_buff = p_buffer;
+
+	if (format == AudioStream::FORMAT_IMA_ADPCM) {
+		if (loop_format != AudioStream::LOOP_DISABLED) {
+			wav_state->ima_loop_pos[0] = loop_begin;
+			wav_state->ima_loop_pos[1] = loop_begin;
+			loop_format = AudioStream::LOOP_FORWARD;
+		}
+	}
+
+	while (todo > 0) {
+		int64_t limit = 0;
+		int32_t target = 0, aux = 0;
+
+		if (increment < 0) {
+			if (loop_format != AudioStream::LOOP_DISABLED && wav_state->offset < loop_begin) {
+				if (loop_format == AudioStream::LOOP_PINGPONG) {
+					wav_state->offset = loop_begin + (loop_begin - wav_state->offset);
+					increment = -increment;
+					wav_state->sign *= -1;
+				} else {
+					wav_state->offset = loop_end - (loop_begin - wav_state->offset);
+				}
+			} else {
+				if (wav_state->offset < 0) {
+					wav_state->active = false;
+					break;
+				}
+			}
+		} else {
+			if (loop_format != AudioStream::LOOP_DISABLED && wav_state->offset >= loop_end) {
+				if (loop_format == AudioStream::LOOP_PINGPONG) {
+					wav_state->offset = loop_end - (wav_state->offset - loop_end);
+					increment = -increment;
+					wav_state->sign *= -1;
+				} else {
+					if (format == AudioStream::FORMAT_IMA_ADPCM) {
+						for (int i = 0; i < 2; i++) {
+							wav_state->ima_step_index[i] = wav_state->ima_loop_step_index[i];
+							wav_state->ima_predictor[i] = wav_state->ima_loop_predictor[i];
+							wav_state->ima_last_nibble[i] = loop_begin;
+						}
+						wav_state->offset = loop_begin;
+					} else {
+						wav_state->offset = loop_begin + (wav_state->offset - loop_end);
+					}
+				}
+			} else {
+				if ((uint64_t)wav_state->offset >= len) {
+					wav_state->active = false;
+					break;
+				}
+			}
+		}
+
+		limit = (increment < 0) ? begin_limit : end_limit;
+		aux = (limit - wav_state->offset) / increment + 1;
+		target = (aux < todo) ? aux : todo;
+
+		if (target <= 0) {
+			wav_state->active = false;
+			break;
+		}
+
+		todo -= target;
+
+		switch (wd.format) {
+		case AudioStream::FORMAT_8_BITS: {
+			if (is_stereo) {
+				_decode_wav_samples<int8_t, true, false, false>(
+					(int8_t*)data, dst_buff, wav_state->offset, increment, target);
+			} else {
+				_decode_wav_samples<int8_t, false, false, false>(
+					(int8_t*)data, dst_buff, wav_state->offset, increment, target);
+			}
+		} break;
+		case AudioStream::FORMAT_16_BITS: {
+			if (is_stereo) {
+				_decode_wav_samples<int16_t, true, false, false>(
+					(int16_t*)data, dst_buff, wav_state->offset, increment, target);
+			} else {
+				_decode_wav_samples<int16_t, false, false, false>(
+					(int16_t*)data, dst_buff, wav_state->offset, increment, target);
+			}
+		} break;
+		case AudioStream::FORMAT_IMA_ADPCM: {
+			if (is_stereo) {
+				_decode_wav_samples<int8_t, true, true, false>(
+					(int8_t*)data, dst_buff, wav_state->offset, increment, target);
+			} else {
+				_decode_wav_samples<int8_t, false, true, false>(
+					(int8_t*)data, dst_buff, wav_state->offset, increment, target);
+			}
+		} break;
+		case AudioStream::FORMAT_QOA: {
+			if (is_stereo) {
+				_decode_wav_samples<uint8_t, true, false, true>(
+					(uint8_t*)data, dst_buff, wav_state->offset, increment, target);
+			} else {
+				_decode_wav_samples<uint8_t, false, false, true>(
+					(uint8_t*)data, dst_buff, wav_state->offset, increment, target);
+			}
+		} break;
+		}
+
+		dst_buff += target;
+	}
+
+	if (todo) {
+		int mixed_frames = p_frames - todo;
+		for (int i = mixed_frames; i < p_frames; i++) {
+			p_buffer[i] = AudioFrame(0, 0);
+		}
+		return mixed_frames;
+	}
+	return p_frames;
+}
+
+// ---------------------------------------------------------------------------
+// AudioStream (WAV)
+// ---------------------------------------------------------------------------
+
+void AudioStream::set_format(WAVFormat p_format)
+{
+	if (wav_data) {
+		wav_data->format = p_format;
+	}
+}
+
+AudioStream::WAVFormat AudioStream::get_format() const
+{
+	return wav_data ? wav_data->format : FORMAT_8_BITS;
+}
+
+void AudioStream::set_loop_mode(WAVLoopMode p_loop_mode)
+{
+	if (wav_data) {
+		wav_data->loop_mode = p_loop_mode;
+	}
+}
+
+AudioStream::WAVLoopMode AudioStream::get_loop_mode() const
+{
+	return wav_data ? wav_data->loop_mode : LOOP_DISABLED;
+}
+
+void AudioStream::set_loop_begin(int p_frame)
+{
+	if (wav_data) {
+		wav_data->loop_begin = p_frame;
+	}
+}
+
+int AudioStream::get_loop_begin() const
+{
+	return wav_data ? (int)wav_data->loop_begin : 0;
+}
+
+void AudioStream::set_loop_end(int p_frame)
+{
+	if (wav_data) {
+		wav_data->loop_end = p_frame;
+	}
+}
+
+int AudioStream::get_loop_end() const
+{
+	return wav_data ? (int)wav_data->loop_end : 0;
+}
+
+void AudioStream::set_stereo(bool p_enable)
+{
+	if (wav_data) {
+		wav_data->stereo = p_enable;
+	}
+}
+
+bool AudioStream::is_stereo() const
+{
+	return wav_data ? wav_data->stereo : false;
+}
+
+Error AudioStream::save_to_wav(const String& p_path)
+{
+	ERR_FAIL_COND_V(kind != KIND_WAV || !wav_data, ERR_UNAVAILABLE);
+	if (wav_data->format == FORMAT_IMA_ADPCM || wav_data->format == FORMAT_QOA) {
+		WARN_PRINT("Saving IMA_ADPCM and QOA samples is not supported yet");
+		return ERR_UNAVAILABLE;
+	}
+
+	uint64_t sub_chunk_2_size = wav_data->data.size();
+	ERR_FAIL_COND_V_MSG(sub_chunk_2_size > UINT32_MAX - 36, ERR_FILE_CANT_WRITE,
+		"Data size exceeds maximum WAV file size of 4 GiB.");
+
+	int format_code = (wav_data->format == FORMAT_IMA_ADPCM) ? 3 : 1;
+	int n_channels = wav_data->stereo ? 2 : 1;
+	long sample_rate = wav_data->mix_rate;
+
+	int byte_pr_sample = 0;
+	switch (wav_data->format) {
+	case FORMAT_8_BITS:
+		byte_pr_sample = 1;
+		break;
+	case FORMAT_16_BITS:
+	case FORMAT_QOA:
+		byte_pr_sample = 2;
+		break;
+	case FORMAT_IMA_ADPCM:
+		byte_pr_sample = 4;
+		break;
+	}
+
+	String file_path = p_path;
+	if (file_path.substr(file_path.length() - 4, 4).to_lower() != ".wav") {
+		file_path += ".wav";
+	}
+
+	Ref<FileAccess> file = FileAccess::open(file_path, FileAccess::WRITE);
+	ERR_FAIL_COND_V(file.is_null(), ERR_FILE_CANT_WRITE);
+
+	file->store_string("RIFF");
+	file->store_32(sub_chunk_2_size + 36);
+	file->store_string("WAVE");
+	file->store_string("fmt ");
+	file->store_32(16);
+	file->store_16(format_code);
+	file->store_16(n_channels);
+	file->store_32(sample_rate);
+	file->store_32(sample_rate * n_channels * byte_pr_sample);
+	file->store_16(n_channels * byte_pr_sample);
+	file->store_16(byte_pr_sample * 8);
+	file->store_string("data");
+	file->store_32(sub_chunk_2_size);
+
+	const uint8_t* read_data = wav_data->data.ptr();
+	switch (wav_data->format) {
+	case FORMAT_8_BITS:
+		for (uint64_t i = 0; i < sub_chunk_2_size; i++) {
+			uint8_t data_point = (read_data[i] + 128);
+			file->store_8(data_point);
+		}
+		break;
+	case FORMAT_16_BITS:
+	case FORMAT_QOA:
+		for (uint64_t i = 0; i < sub_chunk_2_size / 2; i++) {
+			uint16_t data_point = decode_uint16(&read_data[i * 2]);
+			file->store_16(data_point);
+		}
+		break;
+	case FORMAT_IMA_ADPCM:
+		break;
+	}
+
+	return OK;
+}
+
+// ---------------------------------------------------------------------------
+// VideoStream
+// ---------------------------------------------------------------------------
+
+void VideoStream::set_file(const String& p_file)
+{
+	file = p_file;
+	emit_changed();
+}
+
+String VideoStream::get_file() { return file; }
+
+VideoStream::VideoStream() {}
+
+VideoStream::~VideoStream() {}
+
+void VideoStream::set_audio_track(int p_track) { audio_track = p_track; }
+
+#ifndef MODULE_THEORA_ENABLED
+Ref<VideoStreamPlayback> VideoStream::instantiate_playback()
+{
+	ERR_FAIL_V_MSG(Ref<VideoStreamPlayback>(), "Theora module is disabled.");
+}
+#endif // MODULE_THEORA_ENABLED
+
+// ---------------------------------------------------------------------------
+// VideoStreamPlayback
+// ---------------------------------------------------------------------------
+
+void VideoStreamPlayback::set_mix_callback(AudioMixCallback p_callback, void* p_userdata)
+{
+	mix_callback = p_callback;
+	mix_udata = p_userdata;
+}
+
+int VideoStreamPlayback::mix_audio(int num_frames, PackedFloat32Array buffer, int offset)
+{
+	if (num_frames <= 0) {
+		return 0;
+	}
+	if (!mix_callback) {
+		return -1;
+	}
+	ERR_FAIL_INDEX_V(offset, buffer.size(), -1);
+	ERR_FAIL_INDEX_V(
+		(_channel_count < 1 ? 1 : _channel_count) * num_frames - 1, buffer.size() - offset, -1);
+	return mix_callback(mix_udata, buffer.ptr() + offset, num_frames);
+}
+
+#ifndef MODULE_THEORA_ENABLED
+
+VideoStreamPlayback::VideoStreamPlayback() {}
+
+VideoStreamPlayback::~VideoStreamPlayback() {}
+
+void VideoStreamPlayback::stop() {}
+
+void VideoStreamPlayback::play() {}
+
+bool VideoStreamPlayback::is_playing() const { return false; }
+
+void VideoStreamPlayback::set_paused(bool p_paused) {}
+
+bool VideoStreamPlayback::is_paused() const { return false; }
+
+double VideoStreamPlayback::get_length() const { return 0.0; }
+
+double VideoStreamPlayback::get_playback_position() const { return 0.0; }
+
+void VideoStreamPlayback::seek(double p_time) {}
+
+void VideoStreamPlayback::set_file(const String& p_file) {}
+
+void VideoStreamPlayback::set_audio_track(int p_idx) {}
+
+Ref<Texture2D> VideoStreamPlayback::get_texture() const { return Ref<Texture2D>(); }
+
+void VideoStreamPlayback::update(double p_delta) {}
+
+int VideoStreamPlayback::get_channels() const { return 0; }
+
+int VideoStreamPlayback::get_mix_rate() const { return 0; }
+
+#endif // MODULE_THEORA_ENABLED
+

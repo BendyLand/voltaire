@@ -36,8 +36,7 @@
 #include "core/io/net_socket.hh"
 #include "core/io/file_access.hh"
 #include "core/version_generated.gen.h"
-#include "platform/macos_apple_drivers.hh"
-#include "main/main_runtime.hh"
+#include "platform/macos/macos_drivers.hh"
 
 #include <dlfcn.h>
 #include <libproc.h>
@@ -1084,7 +1083,7 @@ void OS_MacOS::run() {
 void OS_MacOS::start_main() {
 	Error err;
 	@autoreleasepool {
-		err = Main::setup(execpath, argc, argv);
+		err = OS::main_lifecycle().setup(execpath, argc, argv, true);
 	}
 
 	if (err == OK) {
@@ -1092,7 +1091,7 @@ void OS_MacOS::start_main() {
 
 		int ret;
 		@autoreleasepool {
-			ret = Main::start();
+			ret = OS::main_lifecycle().start();
 		}
 		if (ret == EXIT_SUCCESS) {
 			if (MainLoop::is_active()) {
@@ -1115,7 +1114,7 @@ void OS_MacOS::start_main() {
 							}
 #endif
 
-							if (OS::is_quit_requested() || Main::iteration() || sig_received) {
+							if (OS::is_quit_requested() || OS::main_lifecycle().iteration() || sig_received) {
 								terminate();
 							}
 						} @catch (NSException *exception) {
@@ -1159,7 +1158,7 @@ void OS_MacOS::cleanup() {
 	}
 	if (main_started) {
 		@autoreleasepool {
-			Main::cleanup();
+			OS::main_lifecycle().cleanup(false);
 		}
 	}
 	OS::finalize();
@@ -1173,7 +1172,7 @@ void OS_MacOS::_run_headless() {
 	CFRunLoopGetCurrent();
 
 	@autoreleasepool {
-		Error err = Main::setup(execpath, argc, argv);
+		Error err = OS::main_lifecycle().setup(execpath, argc, argv, true);
 		if (err != OK) {
 			if (err == ERR_HELP) {
 				OS::set_exit_code(EXIT_SUCCESS);
@@ -1186,7 +1185,7 @@ void OS_MacOS::_run_headless() {
 
 	int ret;
 	@autoreleasepool {
-		ret = Main::start();
+		ret = OS::main_lifecycle().start();
 	}
 
 	if (ret == EXIT_SUCCESS && MainLoop::is_active()) {
@@ -1201,7 +1200,7 @@ void OS_MacOS::_run_headless() {
 						Input::flush_buffered_events();
 					}
 
-					if (OS::is_quit_requested() || Main::iteration()) {
+					if (OS::is_quit_requested() || OS::main_lifecycle().iteration()) {
 						break;
 					}
 
@@ -1215,7 +1214,7 @@ void OS_MacOS::_run_headless() {
 		MainLoop::finalize();
 	}
 
-	Main::cleanup();
+	OS::main_lifecycle().cleanup(false);
 	OS::finalize();
 	OS::finalize_core();
 }
@@ -1229,7 +1228,7 @@ void OS_MacOS::_run_embedded() {
 	CFRunLoopGetCurrent();
 
 	@autoreleasepool {
-		Error err = Main::setup(execpath, argc, argv);
+		Error err = OS::main_lifecycle().setup(execpath, argc, argv, true);
 		if (err != OK) {
 			if (err == ERR_HELP) {
 				OS::set_exit_code(EXIT_SUCCESS);
@@ -1242,7 +1241,7 @@ void OS_MacOS::_run_embedded() {
 
 	int ret;
 	@autoreleasepool {
-		ret = Main::start();
+		ret = OS::main_lifecycle().start();
 	}
 
 	DisplayServerMacOSEmbedded *ds = DisplayServer::driver_as<DisplayServerMacOSEmbedded>();
@@ -1265,7 +1264,7 @@ void OS_MacOS::_run_embedded() {
 						joypad_sdl->process_events();
 					}
 #endif
-					if (OS::is_quit_requested() || Main::iteration()) {
+					if (OS::is_quit_requested() || OS::main_lifecycle().iteration()) {
 						break;
 					}
 
@@ -1279,7 +1278,7 @@ void OS_MacOS::_run_embedded() {
 		MainLoop::finalize();
 	}
 
-	Main::cleanup();
+	OS::main_lifecycle().cleanup(false);
 	OS::finalize();
 	OS::finalize_core();
 }
@@ -4092,24 +4091,31 @@ NativeMenuMacOS::~NativeMenuMacOS() {
 #include <vulkan/vulkan_metal.h>
 #endif
 
-const char *RenderingContextDriverVulkan::_get_platform_surface_extension() const {
-	return surface_mode == SURFACE_NONE ? nullptr : VK_EXT_METAL_SURFACE_EXTENSION_NAME;
+static const char* _plat_vk_get_surface_extension(RenderingContextDriverVulkan::SurfaceMode p_surface_mode)
+{
+	return p_surface_mode == RenderingContextDriverVulkan::SURFACE_NONE ? nullptr : VK_EXT_METAL_SURFACE_EXTENSION_NAME;
 }
 
-RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(const void *p_platform_data) {
-	const WindowPlatformData *wpd = (const WindowPlatformData *)(p_platform_data);
+static RenderingContextDriver::SurfaceID _plat_vk_surface_create(RenderingContextDriverVulkan* p_self, RenderingContextDriverVulkan::SurfaceMode p_surface_mode, const void* p_platform_data)
+{
+	const RenderingContextDriverVulkan::WindowPlatformData *wpd = (const RenderingContextDriverVulkan::WindowPlatformData *)(p_platform_data);
 
 	VkMetalSurfaceCreateInfoEXT create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
 	create_info.pLayer = (__bridge CAMetalLayer *)*(void *const *)(*wpd)[3];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-	VkResult err = vkCreateMetalSurfaceEXT(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
+	VkResult err = vkCreateMetalSurfaceEXT(p_self->instance_get(), &create_info, RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+	ERR_FAIL_COND_V(err != VK_SUCCESS, RenderingContextDriver::SurfaceID());
 
-	Surface *surface = memnew(Surface(make_surface(vk_surface)));
-	return SurfaceID(surface);
+	RenderingContextDriverVulkan::Surface* surface = memnew(RenderingContextDriverVulkan::Surface(RenderingContextDriverVulkan::make_surface(vk_surface)));
+	return RenderingContextDriver::SurfaceID(surface);
 }
+
+namespace { struct MacOSVulkanSurfaceRegistrar { MacOSVulkanSurfaceRegistrar() {
+	RenderingContextDriverVulkan::platform_get_surface_extension_func = &_plat_vk_get_surface_extension;
+	RenderingContextDriverVulkan::platform_surface_create_func = &_plat_vk_surface_create;
+} } _s_macosvulkansurfaceregistrar; } // namespace
 
 #endif // VULKAN_ENABLED
 

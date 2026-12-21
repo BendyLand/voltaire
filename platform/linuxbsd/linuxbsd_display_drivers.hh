@@ -42,7 +42,7 @@
 #include "servers/display/display_server.hh"
 #include "drivers/gles3/gles3_rasterizer.hh"
 #include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
+#include "drivers/os_file_drivers.hh"
 #include "platform/linuxbsd/linuxbsd_os_drivers.hh"
 
 #ifndef Bool
@@ -3230,11 +3230,8 @@ int initialize_xrandr(int verbose);
 
 #undef CursorShape // Xlib macro conflicting with our type.
 
-struct InputEvent;
 
 #ifdef RD_ENABLED
-class RenderingDevice;
-class RenderingContextDriver;
 #endif
 
 #ifdef GLES3_ENABLED
@@ -3242,8 +3239,6 @@ class GLManager_X11;
 #endif
 
 #ifdef DBUS_ENABLED
-class FreeDesktopPortalDesktop;
-class FreeDesktopAtSPIMonitor;
 #endif
 
 typedef struct _xrr_monitor_info

@@ -962,9 +962,6 @@ public:
 };
 
 } // namespace GLES3
-
-class RenderSceneBuffersGLES3;
-
 enum RenderListType
 {
 	RENDER_LIST_OPAQUE,	   // used for opaque objects
@@ -1031,9 +1028,6 @@ inline RenderDataGLES3 make_render_data_gles3()
 {
 	return RenderDataGLES3(Ref<RenderSceneBuffersGLES3>(), false, Rect2i(), Transform3D(), Transform3D(), Projection(), false, 0xFFFFFFFF, Transform3D(), 1, FixedArray<Vector3, RendererSceneRender::MAX_RENDER_VIEWS>{}, FixedArray<Projection, RendererSceneRender::MAX_RENDER_VIEWS>{}, 0.0f, 0.0f, nullptr, nullptr, nullptr, RID(), RID(), RID(), RID(), 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, nullptr, nullptr, 0);
 }
-
-class RasterizerCanvasGLES3;
-
 class RasterizerSceneGLES3 : public RendererSceneRender
 {
 private:

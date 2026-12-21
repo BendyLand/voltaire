@@ -44,8 +44,7 @@
 #include "core/os/os.hh"
 #endif
 #include "servers/display/display_server.hh"
-#include "platform/macos_apple_drivers.hh"
-#include "main/main_runtime.hh"
+#include "platform/apple_embedded/apple_embedded_drivers.hh"
 
 #import <AVFoundation/AVFAudio.h>
 #import <AudioToolbox/AudioServices.h>
@@ -225,11 +224,11 @@ bool OS_AppleEmbedded::iterate() {
 	}
 #endif
 
-	return Main::iteration();
+	return OS::main_lifecycle().iteration();
 }
 
 void OS_AppleEmbedded::start() {
-	if (Main::start() == EXIT_SUCCESS) {
+	if (OS::main_lifecycle().start() == EXIT_SUCCESS) {
 		MainLoop::initialize();
 	}
 }
@@ -3383,7 +3382,7 @@ static const float earth_gravity = 9.80665;
 	}
 
 	if (self.delegate && !self.delegateDidFinishSetUp) {
-		[self layoutRenderingLayer]; // Trigger DisplayServerVisionOS::resize_window after Main::start()
+		[self layoutRenderingLayer]; // Trigger DisplayServerVisionOS::resize_window after OS::main_lifecycle().start()
 		self.delegateDidFinishSetUp = [self.delegate godotViewFinishedSetup:self];
 		if (!_delegateDidFinishSetUp) {
 			return;
@@ -4013,7 +4012,7 @@ static const float earth_gravity = 9.80665;
 - (void)setupProjectData {
 	self.hasFinishedProjectDataSetup = YES;
 
-	Main::setup2();
+	OS::main_lifecycle().setup2(true);
 }
 
 - (void)renderOnView:(UIView *)view {
@@ -4216,23 +4215,30 @@ KeyLocation KeyMappingAppleEmbedded::key_location(CFIndex p_keycode) {
 #include <vulkan/vulkan_metal.h>
 #endif
 
-const char *RenderingContextDriverVulkan::_get_platform_surface_extension() const {
-	return surface_mode == SURFACE_NONE ? nullptr : VK_EXT_METAL_SURFACE_EXTENSION_NAME;
+static const char* _plat_vk_get_surface_extension(RenderingContextDriverVulkan::SurfaceMode p_surface_mode)
+{
+	return p_surface_mode == RenderingContextDriverVulkan::SURFACE_NONE ? nullptr : VK_EXT_METAL_SURFACE_EXTENSION_NAME;
 }
 
-RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(const void *p_platform_data) {
-	const WindowPlatformData *wpd = (const WindowPlatformData *)(p_platform_data);
+static RenderingContextDriver::SurfaceID _plat_vk_surface_create(RenderingContextDriverVulkan* p_self, RenderingContextDriverVulkan::SurfaceMode p_surface_mode, const void* p_platform_data)
+{
+	const RenderingContextDriverVulkan::WindowPlatformData *wpd = (const RenderingContextDriverVulkan::WindowPlatformData *)(p_platform_data);
 
 	VkMetalSurfaceCreateInfoEXT create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
 	create_info.pLayer = (CAMetalLayer *)*(void *const *)(*wpd)[3];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-	VkResult err = vkCreateMetalSurfaceEXT(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
+	VkResult err = vkCreateMetalSurfaceEXT(p_self->instance_get(), &create_info, RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+	ERR_FAIL_COND_V(err != VK_SUCCESS, RenderingContextDriver::SurfaceID());
 
-	Surface *surface = memnew(Surface(make_surface(vk_surface)));
-	return SurfaceID(surface);
+	RenderingContextDriverVulkan::Surface* surface = memnew(RenderingContextDriverVulkan::Surface(RenderingContextDriverVulkan::make_surface(vk_surface)));
+	return RenderingContextDriver::SurfaceID(surface);
 }
+
+namespace { struct AppleEmbeddedVulkanSurfaceRegistrar { AppleEmbeddedVulkanSurfaceRegistrar() {
+	RenderingContextDriverVulkan::platform_get_surface_extension_func = &_plat_vk_get_surface_extension;
+	RenderingContextDriverVulkan::platform_surface_create_func = &_plat_vk_surface_create;
+} } _s_appleembeddedvulkansurfaceregistrar; } // namespace
 
 #endif // VULKAN_ENABLED

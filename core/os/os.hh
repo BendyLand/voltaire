@@ -451,6 +451,23 @@ namespace OS
 	inline bool restart_on_exit = false;
 	inline String _initial_launch_cwd;
 
+
+	struct MainLifecycleCallbacks
+	{
+		Error (*setup)(const char* p_execpath, int p_argc, char* p_argv[], bool p_second_phase) = nullptr;
+		Error (*setup2)(bool p_show_boot_logo) = nullptr;
+		void (*setup_boot_logo)() = nullptr;
+		int (*start)() = nullptr;
+		void (*run)() = nullptr;
+		bool (*iteration)() = nullptr;
+		void (*force_redraw)() = nullptr;
+		void (*cleanup)(bool p_force) = nullptr;
+		int (*execute)(const char* p_execpath, int p_argc, char* p_argv[]) = nullptr;
+	};
+	inline MainLifecycleCallbacks _main_lifecycle;
+	inline void set_main_lifecycle_callbacks(const MainLifecycleCallbacks& p_cb) { _main_lifecycle = p_cb; }
+	inline const MainLifecycleCallbacks& main_lifecycle() { return _main_lifecycle; }
+
 	inline bool (*_main_loop_iterate_cb)() = nullptr;
 	inline void (*_main_loop_force_redraw_cb)() = nullptr;
 	inline bool (*_main_loop_is_iterating_cb)() = nullptr;
@@ -1327,7 +1344,6 @@ static_assert(is_zero_constructible_v<BitField<Error>>);
 // ---------------------------------------------------------------------------
 
 class Shortcut;
-struct Transform2D;
 
 /**
  * Value-type input event with composed per-event payload structs.
@@ -1879,7 +1895,6 @@ enum CursorShape : int
 };
 } // namespace InputClassEnums
 
-class JoypadSDL;
 
 namespace Input
 {
@@ -2294,47 +2309,19 @@ void encode_input_event_joypad_motion(const InputEvent& p_event, Vector<uint8_t>
 void encode_input_event_gesture_pan(const InputEvent& p_event, Vector<uint8_t>& r_data);
 void encode_input_event_gesture_magnify(const InputEvent& p_event, Vector<uint8_t>& r_data);
 
-#if defined(SDL_ENABLED)
-
-typedef uint32_t SDL_JoystickID;
-typedef struct SDL_Joystick SDL_Joystick;
-typedef struct SDL_Gamepad SDL_Gamepad;
-
-class JoypadSDL
+namespace Input
 {
-public:
-	/* Per-slot SDL joystick/gamepad attachment, capability flags, and rumble timestamp. */
-	struct Joypad
+	struct JoypadFeaturesOps
 	{
-		bool attached = false;
-		String guid;
-		SDL_JoystickID instance_id = 0;
-		bool supports_force_feedback = false;
-		bool has_sensors = false;
-		uint64_t ff_effect_timestamp = 0;
+		bool (*has_vibration)(const void* p_features) = nullptr;
+		bool (*has_light)(const void* p_features) = nullptr;
+		void (*set_light)(const void* p_features, const Color& p_color) = nullptr;
+		bool (*has_motion_sensors)(const void* p_features) = nullptr;
+		void (*set_motion_sensors_enabled)(const void* p_features, bool p_enable) = nullptr;
+		int (*get_num_touchpads)(const void* p_features) = nullptr;
 	};
-	static bool joypad_has_light(const Joypad& p_joy);
-	static void joypad_set_light(const Joypad& p_joy, const Color& p_color);
-	static bool joypad_has_motion_sensors(const Joypad& p_joy);
-	static void joypad_set_motion_sensors_enabled(const Joypad& p_joy, bool p_enable);
-	static bool joypad_has_vibration(const Joypad& p_joy);
-	static int joypad_get_num_touchpads(const Joypad& p_joy);
-	static SDL_Joystick* joypad_get_sdl_joystick(const Joypad& p_joy);
-	static SDL_Gamepad* joypad_get_sdl_gamepad(const Joypad& p_joy);
-
-	~JoypadSDL();
-
-	Error initialize();
-	void process_events();
-
-private:
-
-	Joypad joypads[Input::JOYPADS_MAX];
-	HashMap<SDL_JoystickID, int> sdl_instance_id_to_joypad_id;
-
-	void close_joypad(int p_pad_idx);
-};
-#endif // defined(SDL_ENABLED)
+	inline JoypadFeaturesOps joypad_features_ops;
+} // namespace Input
 
 namespace InputMap
 {
@@ -2527,7 +2514,6 @@ static inline bool vltr_project_valid(const VoltaireProjectFile* p_file)
 		   p_file->config.icon_path[sizeof(p_file->config.icon_path) - 1] == '\0';
 }
 
-template <typename T> class TypedArray;
 
 namespace ProjectSettings
 {
@@ -3044,7 +3030,6 @@ namespace TranslationServer
 
 } // namespace TranslationServer
 
-class Expression;
 
 class PluralRules
 {

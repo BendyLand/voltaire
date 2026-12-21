@@ -33,319 +33,7 @@
 #ifndef SCENE_MAIN_SCENE_GUI_WIDGETS_HH
 #define SCENE_MAIN_SCENE_GUI_WIDGETS_HH
 
-#include "scene/main/scene_viewport_control_base.hh"
-
-
-class Button : public Control
-{
-public:
-	enum ActionMode
-	{
-		ACTION_MODE_BUTTON_PRESS,
-		ACTION_MODE_BUTTON_RELEASE,
-	};
-
-	enum DrawMode
-	{
-		DRAW_NORMAL,
-		DRAW_PRESSED,
-		DRAW_HOVER,
-		DRAW_DISABLED,
-		DRAW_HOVER_PRESSED,
-	};
-
-	enum Style
-	{
-		STYLE_STANDARD,
-		STYLE_CHECK_BOX,
-		STYLE_CHECK_BUTTON,
-		STYLE_LINK,
-		STYLE_TEXTURE,
-		STYLE_COLOR_SWATCH,
-	};
-
-	enum UnderlineMode
-	{
-		UNDERLINE_MODE_ALWAYS,
-		UNDERLINE_MODE_ON_HOVER,
-		UNDERLINE_MODE_NEVER,
-	};
-
-	enum StretchMode
-	{
-		STRETCH_SCALE,
-		STRETCH_TILE,
-		STRETCH_KEEP,
-		STRETCH_KEEP_CENTERED,
-		STRETCH_KEEP_ASPECT,
-		STRETCH_KEEP_ASPECT_CENTERED,
-		STRETCH_KEEP_ASPECT_COVERED,
-	};
-
-	uint32_t button_mask = 0;
-	int click_margin = 0;
-	int touch_index = -1;
-	ActionMode action_mode = ACTION_MODE_BUTTON_RELEASE;
-
-	bool toggle_mode = false;
-	bool shortcut_in_tooltip = true;
-	bool was_mouse_pressed = false;
-	bool keep_pressed_outside = false;
-	bool shortcut_feedback = true;
-	bool in_shortcut_feedback = false;
-
-	bool button_pressed = false;
-	bool hovering = false;
-	bool press_attempt = false;
-	bool pressing_inside = false;
-	bool pressed_down_with_focus = false;
-	bool disabled = false;
-
-	Ref<Shortcut> shortcut;
-	Ref<ButtonGroup> button_group;
-	Ref<Texture2D> tex_normal;
-	Ref<Texture2D> tex_pressed;
-	Ref<Texture2D> tex_hover;
-	Ref<Texture2D> tex_disabled;
-	Ref<Texture2D> tex_focused;
-	Ref<BitMap> tex_click_mask;
-	StretchMode tex_stretch_mode = STRETCH_KEEP;
-	Rect2 tex_texture_region;
-	Rect2 tex_position_rect;
-	bool tex_ignore_texture_size = false;
-	bool tex_tile = false;
-	bool tex_hflip = false;
-	bool tex_vflip = false;
-
-private:
-	Style style = STYLE_STANDARD;
-	bool flat = false;
-	String text;
-	String xl_text;
-	Ref<TextParagraph> text_buf;
-	Ref<TextLine> link_text_buf;
-
-	UnderlineMode underline_mode = UNDERLINE_MODE_ALWAYS;
-	String uri;
-	Color swatch_color;
-
-	String language;
-	TextDirection text_direction = TEXT_DIRECTION_AUTO;
-	TextServer::AutowrapMode autowrap_mode = TextServer::AUTOWRAP_OFF;
-	uint32_t autowrap_flags_trim = TextServer::BREAK_TRIM_END_EDGE_SPACES;
-	TextServer::OverrunBehavior overrun_behavior = TextServer::OVERRUN_NO_TRIMMING;
-
-	Ref<Texture2D> icon;
-	bool expand_icon = false;
-	bool clip_text = false;
-	HorizontalAlignment alignment = HORIZONTAL_ALIGNMENT_CENTER;
-	HorizontalAlignment horizontal_icon_alignment = HORIZONTAL_ALIGNMENT_LEFT;
-	VerticalAlignment vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER;
-	float _internal_margin[4] = {};
-
-		Ref<StyleBox> tc_normal;
-		Ref<StyleBox> tc_normal_mirrored;
-		Ref<StyleBox> tc_pressed;
-		Ref<StyleBox> tc_pressed_mirrored;
-		Ref<StyleBox> tc_hover;
-		Ref<StyleBox> tc_hover_mirrored;
-		Ref<StyleBox> tc_hover_pressed;
-		Ref<StyleBox> tc_hover_pressed_mirrored;
-		Ref<StyleBox> tc_disabled;
-		Ref<StyleBox> tc_disabled_mirrored;
-		Ref<StyleBox> tc_focus;
-
-		Size2 tc_max_style_size;
-		float tc_style_margin_left = 0;
-		float tc_style_margin_right = 0;
-		float tc_style_margin_top = 0;
-		float tc_style_margin_bottom = 0;
-
-		bool tc_align_to_largest_stylebox = false;
-
-		Color tc_font_color;
-		Color tc_font_focus_color;
-		Color tc_font_pressed_color;
-		Color tc_font_hover_color;
-		Color tc_font_hover_pressed_color;
-		Color tc_font_disabled_color;
-
-		Ref<Font> tc_font;
-		int tc_font_size = 0;
-		int tc_outline_size = 0;
-		Color tc_font_outline_color;
-
-		Color tc_icon_normal_color;
-		Color tc_icon_focus_color;
-		Color tc_icon_pressed_color;
-		Color tc_icon_hover_color;
-		Color tc_icon_hover_pressed_color;
-		Color tc_icon_disabled_color;
-
-		Ref<Texture2D> tc_icon;
-
-		Ref<Texture2D> tc_checked;
-		Ref<Texture2D> tc_unchecked;
-		Ref<Texture2D> tc_checked_disabled;
-		Ref<Texture2D> tc_unchecked_disabled;
-		Ref<Texture2D> tc_checked_mirrored;
-		Ref<Texture2D> tc_unchecked_mirrored;
-		Ref<Texture2D> tc_checked_disabled_mirrored;
-		Ref<Texture2D> tc_unchecked_disabled_mirrored;
-		Ref<Texture2D> tc_radio_checked;
-		Ref<Texture2D> tc_radio_unchecked;
-		Ref<Texture2D> tc_radio_checked_disabled;
-		Ref<Texture2D> tc_radio_unchecked_disabled;
-
-		Color tc_check_checked_color = Color(1, 1, 1);
-		Color tc_check_unchecked_color = Color(1, 1, 1);
-
-		int tc_h_separation = 0;
-		int tc_check_v_offset = 0;
-		int tc_underline_spacing = 0;
-		int tc_icon_max_width = 0;
-		int tc_line_spacing = 0;
-
-	void _shape(Ref<TextParagraph> p_paragraph = Ref<TextParagraph>(), String p_text = "") const;
-	void _update_style_margins(const Ref<StyleBox>& p_stylebox);
-	Size2 _get_check_icon_size() const;
-
-protected:
-	virtual void _update_theme_item_cache() override;
-
-	void _set_internal_margin(Side p_side, float p_value);
-	virtual void _queue_update_size_cache();
-	virtual String _get_translated_text(const String& p_text) const;
-
-	Size2 _fit_icon_size(const Size2& p_size) const;
-	Ref<StyleBox> _get_current_stylebox() const;
-	Size2 _get_largest_stylebox_size() const;
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(Button, Control)
-
-	virtual String _get_accessibility_name() const override;
-
-public:
-	Style get_style() const { return style; }
-	void set_style(Style p_style);
-
-	DrawMode get_draw_mode() const;
-	bool is_pressed() const { return toggle_mode ? button_pressed : press_attempt; }
-	bool is_pressing() const { return press_attempt; }
-	bool is_hovered() const { return hovering; }
-	bool is_disabled() const { return disabled; }
-	bool is_radio() const { return button_group.is_valid(); }
-
-	void set_pressed(bool p_pressed);
-	void set_pressed_no_signal(bool p_pressed);
-	void set_toggle_mode(bool p_on);
-	bool is_toggle_mode() const { return toggle_mode; }
-	void set_disabled(bool p_disabled);
-
-	void set_shortcut_in_tooltip(bool p_on);
-	bool is_shortcut_in_tooltip_enabled() const { return shortcut_in_tooltip; }
-
-	void set_action_mode(ActionMode p_mode) { action_mode = p_mode; }
-	ActionMode get_action_mode() const { return action_mode; }
-
-	void set_keep_pressed_outside(bool p_on) { keep_pressed_outside = p_on; }
-	bool is_keep_pressed_outside() const { return keep_pressed_outside; }
-
-	void set_shortcut_feedback(bool p_enable) { shortcut_feedback = p_enable; }
-	bool is_shortcut_feedback() const { return shortcut_feedback; }
-
-	void set_button_mask(uint32_t p_mask) { button_mask = p_mask; }
-	uint32_t get_button_mask() const { return button_mask; }
-
-	void set_shortcut(const Ref<Shortcut>& p_shortcut);
-	Ref<Shortcut> get_shortcut() const { return shortcut; }
-
-	void set_button_group(const Ref<ButtonGroup>& p_group);
-	Ref<ButtonGroup> get_button_group() const { return button_group; }
-
-	virtual void pressed();
-	virtual void toggled(bool p_pressed);
-
-	virtual bool has_point(const Point2& p_point) const override;
-	virtual CursorShape get_cursor_shape(const Point2& p_pos = Point2()) const override;
-	virtual Size2 get_minimum_size() const override;
-	PackedStringArray get_configuration_warnings() const override;
-
-	Size2 get_minimum_size_for_text_and_icon(const String& p_text, Ref<Texture2D> p_icon) const;
-
-	void set_text(const String& p_text);
-	String get_text() const;
-
-	void set_uri(const String& p_uri);
-	String get_uri() const { return uri; }
-	void set_underline_mode(UnderlineMode p_mode) { underline_mode = p_mode; }
-	UnderlineMode get_underline_mode() const { return underline_mode; }
-
-	void set_swatch_color(const Color& p_color);
-	Color get_swatch_color() const { return swatch_color; }
-
-	void set_texture_normal(const Ref<Texture2D>& p_normal) { tex_normal = p_normal; }
-	void set_texture_pressed(const Ref<Texture2D>& p_pressed) { tex_pressed = p_pressed; }
-	void set_texture_hover(const Ref<Texture2D>& p_hover) { tex_hover = p_hover; }
-	void set_texture_disabled(const Ref<Texture2D>& p_disabled) { tex_disabled = p_disabled; }
-	void set_texture_focused(const Ref<Texture2D>& p_focused) { tex_focused = p_focused; }
-	void set_click_mask(const Ref<BitMap>& p_click_mask) { tex_click_mask = p_click_mask; }
-
-	Ref<Texture2D> get_texture_normal() const { return tex_normal; }
-	Ref<Texture2D> get_texture_pressed() const { return tex_pressed; }
-	Ref<Texture2D> get_texture_hover() const { return tex_hover; }
-	Ref<Texture2D> get_texture_disabled() const { return tex_disabled; }
-	Ref<Texture2D> get_texture_focused() const { return tex_focused; }
-	Ref<BitMap> get_click_mask() const { return tex_click_mask; }
-
-	void set_ignore_texture_size(bool p_ignore) { tex_ignore_texture_size = p_ignore; }
-	bool get_ignore_texture_size() const { return tex_ignore_texture_size; }
-	void set_stretch_mode(StretchMode p_mode) { tex_stretch_mode = p_mode; }
-	StretchMode get_stretch_mode() const { return tex_stretch_mode; }
-	void set_flip_h(bool p_flip) { tex_hflip = p_flip; }
-	bool is_flipped_h() const { return tex_hflip; }
-	void set_flip_v(bool p_flip) { tex_vflip = p_flip; }
-	bool is_flipped_v() const { return tex_vflip; }
-
-	void set_text_overrun_behavior(TextServer::OverrunBehavior p_behavior);
-	TextServer::OverrunBehavior get_text_overrun_behavior() const;
-
-	void set_autowrap_mode(TextServer::AutowrapMode p_mode);
-	TextServer::AutowrapMode get_autowrap_mode() const;
-
-	void set_autowrap_trim_flags(uint32_t p_flags);
-	uint32_t get_autowrap_trim_flags() const;
-
-	void set_text_direction(TextDirection p_text_direction);
-	TextDirection get_text_direction() const;
-
-	void set_language(const String& p_language);
-	String get_language() const;
-
-	void set_button_icon(const Ref<Texture2D>& p_icon) { icon = p_icon; }
-	Ref<Texture2D> get_button_icon() const;
-
-	void set_expand_icon(bool p_enabled);
-	bool is_expand_icon() const;
-
-	void set_flat(bool p_enabled);
-	bool is_flat() const;
-
-	void set_clip_text(bool p_enabled);
-	bool get_clip_text() const;
-
-	void set_text_alignment(HorizontalAlignment p_alignment);
-	HorizontalAlignment get_text_alignment() const;
-
-	void set_icon_alignment(HorizontalAlignment p_alignment);
-	void set_vertical_icon_alignment(VerticalAlignment p_alignment);
-	HorizontalAlignment get_icon_alignment() const;
-	VerticalAlignment get_vertical_icon_alignment() const;
-
-	Button(const String& p_text = String(), Style p_style = STYLE_STANDARD);
-	~Button();
-};
-
+#include "scene/main/scene_node_core.hh"
 
 
 class Slider : public Control
@@ -820,8 +508,6 @@ public:
 	ScrollBar(Orientation p_orientation = VERTICAL);
 	~ScrollBar();
 };
-
-class Panel;
 class TextureRect;
 
 class ScrollContainer : public Control
@@ -969,9 +655,29 @@ public:
 
 	ScrollContainer() = default;
 };
+class FoldableContainer;
 
-class FoldableGroup;
-class TextLine;
+class FoldableGroup : public Resource
+{
+	friend class FoldableContainer;
+
+	HashSet<FoldableContainer*> containers;
+	bool allow_folding_all = false;
+	bool updating_group = false;
+
+protected:
+
+public:
+	FoldableContainer* get_expanded_container() const;
+
+	void get_containers(List<FoldableContainer*>* r_containers) const;
+
+	void set_allow_folding_all(bool p_enabled);
+	bool is_allow_folding_all() const;
+
+	FoldableGroup();
+};
+
 
 class FoldableContainer : public Control
 {
@@ -1336,10 +1042,6 @@ public:
 
 	SubViewportContainer();
 };
-
-
-class Timer;
-
 class TabBar : public Control
 {
 public:
@@ -1624,9 +1326,6 @@ public:
 
 	TabBar();
 };
-
-class Button;
-
 class TabContainer : public Control
 {
 public:
@@ -1821,69 +1520,415 @@ public:
 
 	TabContainer();
 };
-
-class Panel;
-class LineEdit;
-class Timer;
-
-struct PopupMenuItem
+class LineEdit : public Control
 {
-	mutable RID accessibility_item_element;
-	mutable bool accessibility_item_dirty = true;
+public:
+	enum MenuItems
+	{
+		MENU_CUT,
+		MENU_COPY,
+		MENU_PASTE,
+		MENU_CLEAR,
+		MENU_SELECT_ALL,
+		MENU_UNDO,
+		MENU_REDO,
+		MENU_SUBMENU_TEXT_DIR,
+		MENU_DIR_INHERITED,
+		MENU_DIR_AUTO,
+		MENU_DIR_LTR,
+		MENU_DIR_RTL,
+		MENU_DISPLAY_UCC,
+		MENU_SUBMENU_INSERT_UCC,
+		MENU_INSERT_LRM,
+		MENU_INSERT_RLM,
+		MENU_INSERT_LRE,
+		MENU_INSERT_RLE,
+		MENU_INSERT_LRO,
+		MENU_INSERT_RLO,
+		MENU_INSERT_PDF,
+		MENU_INSERT_ALM,
+		MENU_INSERT_LRI,
+		MENU_INSERT_RLI,
+		MENU_INSERT_FSI,
+		MENU_INSERT_PDI,
+		MENU_INSERT_ZWJ,
+		MENU_INSERT_ZWNJ,
+		MENU_INSERT_WJ,
+		MENU_INSERT_SHY,
+		MENU_EMOJI_AND_SYMBOL,
+		MENU_MAX
+	};
 
-	Ref<Texture2D> icon;
-	int icon_max_width = 0;
-	Color icon_modulate = Color(1, 1, 1, 1);
+	// Keep synced with DisplayServerEnums::VirtualKeyboardType enum.
+	enum VirtualKeyboardType
+	{
+		KEYBOARD_TYPE_DEFAULT,
+		KEYBOARD_TYPE_MULTILINE,
+		KEYBOARD_TYPE_NUMBER,
+		KEYBOARD_TYPE_NUMBER_DECIMAL,
+		KEYBOARD_TYPE_PHONE,
+		KEYBOARD_TYPE_EMAIL_ADDRESS,
+		KEYBOARD_TYPE_PASSWORD,
+		KEYBOARD_TYPE_URL
+	};
+
+	enum ExpandMode
+	{
+		EXPAND_MODE_ORIGINAL_SIZE,
+		EXPAND_MODE_FIT_TO_TEXT,
+		EXPAND_MODE_FIT_TO_LINE_EDIT,
+	};
+
+private:
+	HorizontalAlignment alignment = HORIZONTAL_ALIGNMENT_LEFT;
+
+	bool editing = false;
+	bool keep_editing_on_text_submit = false;
+	bool editable = false;
+	bool pass = false;
+	bool text_changed_dirty = false;
+	ExpandMode icon_expand_mode = EXPAND_MODE_ORIGINAL_SIZE;
+
+	enum AltInputMode
+	{
+		ALT_INPUT_NONE,
+		ALT_INPUT_UNICODE,
+		ALT_INPUT_OEM,
+		ALT_INPUT_WIN,
+	};
+
+	AltInputMode alt_mode = ALT_INPUT_NONE;
+	bool alt_start = false;
+	bool alt_start_no_hold = false;
+	uint32_t alt_code = 0;
+
+	String undo_text;
 	String text;
-	String xl_text;
-	Ref<TextLine> text_buf;
-	Ref<TextLine> accel_text_buf;
+	String placeholder;
+	String placeholder_translated;
+	String secret_character = U"•";
+	String ime_text;
+	Point2 ime_selection;
+
+	RID text_rid;
+	RID accessibility_text_root_element;
+	float full_width = 0.0;
+
+	bool selecting_enabled = true;
+	bool deselect_on_focus_loss_enabled = true;
+	bool drag_and_drop_selection_enabled = true;
+
+	bool context_menu_enabled = true;
+	bool emoji_menu_enabled = true;
+	bool backspace_deletes_composite_character_enabled = false;
+	PopupMenu* menu = nullptr;
+	PopupMenu* menu_dir = nullptr;
+	PopupMenu* menu_ctl = nullptr;
+
+	bool caret_mid_grapheme_enabled = false;
+
+	int caret_column = 0;
+	float scroll_offset = 0.0;
+	int max_length = 0; // 0 for no maximum.
 
 	String language;
-	Control::TextDirection text_direction = Control::TEXT_DIRECTION_AUTO;
-	Node::AutoTranslateMode auto_translate_mode = Node::AUTO_TRANSLATE_MODE_INHERIT;
+	TextDirection text_direction = TEXT_DIRECTION_AUTO;
+	TextDirection input_direction = TEXT_DIRECTION_LTR;
+	TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
+	bool draw_control_chars = false;
 
-	bool checked = false;
-	bool visible = true;
+	bool expand_to_text_length = false;
+	bool window_has_focus = true;
 
-	enum CheckableType
-	{
-		CHECKABLE_TYPE_NONE,
-		CHECKABLE_TYPE_CHECK_BOX,
-		CHECKABLE_TYPE_RADIO_BUTTON,
-	} checkable_type = CHECKABLE_TYPE_NONE;
+	bool clear_button_enabled = false;
 
-	int max_states = 0;
-	int state = 0;
-	bool separator = false;
-	bool disabled = false;
-	bool indeterminate = false;
-	bool dirty = true;
-	int id = 0;
-	String submenu_name;
-	PopupMenu* submenu = nullptr;
-	String tooltip;
-	Key accel = Key::NONE;
-	int _ofs_cache = 0;
-	int _height_cache = 0;
-	int indent = 0;
-	Ref<Shortcut> shortcut;
-	bool shortcut_is_global = false;
-	bool shortcut_is_disabled = false;
-	bool allow_echo = false;
-	bool submenu_bound = false;
+	bool shortcut_keys_enabled = true;
 
-	Size2 get_icon_size() const { return icon.is_null() ? Size2() : icon->get_size(); }
+	bool virtual_keyboard_enabled = true;
+	bool virtual_keyboard_show_on_focus = true;
+	VirtualKeyboardType virtual_keyboard_type = KEYBOARD_TYPE_DEFAULT;
 
-	PopupMenuItem()
-	{
-		text_buf.instantiate();
-		accel_text_buf.instantiate();
-		checkable_type = CHECKABLE_TYPE_NONE;
-	}
+	bool middle_mouse_paste_enabled = true;
 
-	PopupMenuItem(bool p_dummy) { (void)p_dummy; }
+	bool drag_action = false;
+	bool drag_caret_force_displayed = false;
+
+	Ref<Texture2D> right_icon;
+	bool flat = false;
+	bool spin_box_mode = false;
+	float right_icon_scale = 1.0;
+
+	int sel_begin = 0;
+	int sel_end = 0;
+	int sel_start_column = 0;
+	bool sel_enabled = false;
+	bool sel_creating = false;
+	bool sel_double_click = false;
+	bool sel_drag_attempt = false;
+
+	using TextOperation = Pair<Pair<int, float>, String>;
+
+	List<TextOperation> undo_stack;
+	List<TextOperation>::Element* undo_stack_pos = nullptr;
+
+
+	uint64_t last_dblclk = 0;
+	Vector2 last_dblclk_pos;
+
+	bool caret_blink_enabled = false;
+	bool caret_force_displayed = false;
+	bool draw_caret = true;
+	float caret_blink_interval = 0.65;
+	double caret_blink_timer = 0.0;
+	bool caret_can_draw = false;
+
+	bool pending_select_all_on_focus = false;
+	bool select_all_on_focus = false;
+
+		Ref<StyleBox> tc_normal;
+		Ref<StyleBox> tc_read_only;
+		Ref<StyleBox> tc_focus;
+
+		Ref<Font> tc_font;
+		int tc_font_size = 0;
+		Color tc_font_color;
+		Color tc_font_uneditable_color;
+		Color tc_font_selected_color;
+		int tc_font_outline_size;
+		Color tc_font_outline_color;
+		Color tc_font_placeholder_color;
+		int tc_caret_width = 0;
+		Color tc_caret_color;
+		int tc_minimum_character_width = 0;
+		Color tc_selection_color;
+
+		Ref<Texture2D> tc_clear_icon;
+		Color tc_clear_button_color;
+		Color tc_clear_button_color_pressed;
+
+		float tc_base_scale = 1.0;
+
+
+	void _close_ime_window();
+	void _update_ime_window_position();
+
+	void _clear_undo_stack();
+	void _clear_redo();
+	void _create_undo_state();
+
+	Key _get_menu_action_accelerator(const String& p_action);
+	void _generate_context_menu();
+	void _update_context_menu();
+
+	void _shape();
+	void _fit_to_width();
+	void _text_changed();
+	void _emit_text_change();
+
+	void shift_selection_check_pre(bool);
+	void shift_selection_check_post(bool);
+
+	void selection_fill_at_caret();
+	void set_scroll_offset(float p_pos);
+	float get_scroll_offset() const;
+
+	void set_caret_at_pixel_pos(int p_x);
+	Vector2 get_caret_pixel_pos();
+
+	void _reset_caret_blink_timer();
+	void _toggle_draw_caret();
+	void _validate_caret_can_draw();
+
+	void clear_internal();
+
+	void _editor_settings_changed();
+
+	void _swap_current_input_direction();
+	void _move_caret_left(bool p_select, bool p_move_by_word = false);
+	void _move_caret_right(bool p_select, bool p_move_by_word = false);
+	void _move_caret_start(bool p_select);
+	void _move_caret_end(bool p_select);
+	void _backspace(bool p_word = false, bool p_all_to_left = false);
+	void _delete(bool p_word = false, bool p_all_to_right = false);
+	void _texture_changed();
+
+	void _edit(bool p_show_virtual_keyboard = true, bool p_hide_focus = false);
+	Point2 _get_right_icon_size(Ref<Texture2D> p_right_icon) const;
+
+protected:
+	bool _is_over_clear_button(const Point2& p_pos) const;
+
+	virtual void _update_theme_item_cache() override;
+
+	static void _bind_methods();
+
+
+	virtual void unhandled_key_input(const InputEvent& p_event) override;
+	virtual String _get_accessibility_name() const override;
+
+public:
+	void edit(bool p_hide_focus = false);
+	void unedit();
+	bool is_editing() const;
+	void set_keep_editing_on_text_submit(bool p_enabled);
+	bool is_editing_kept_on_text_submit() const;
+
+	bool has_ime_text() const;
+	void cancel_ime();
+	void apply_ime();
+
+	void set_horizontal_alignment(HorizontalAlignment p_alignment);
+	HorizontalAlignment get_horizontal_alignment() const;
+
+	virtual CursorShape get_cursor_shape(const Point2& p_pos) const override;
+
+	void menu_option(int p_option);
+	void set_context_menu_enabled(bool p_enable);
+	bool is_context_menu_enabled();
+	PopupMenu* get_menu() const;
+	bool is_menu_visible() const;
+
+	void show_emoji_and_symbol_picker();
+
+	void set_emoji_menu_enabled(bool p_enabled);
+	bool is_emoji_menu_enabled() const;
+
+	void set_backspace_deletes_composite_character_enabled(bool p_enabled);
+	bool is_backspace_deletes_composite_character_enabled() const;
+
+	void select(int p_from = 0, int p_to = -1);
+	void select_all();
+	void selection_delete();
+	void deselect();
+	bool has_selection() const;
+	String get_selected_text();
+	int get_selection_from_column() const;
+	int get_selection_to_column() const;
+
+	void delete_char();
+	void delete_text(int p_from_column, int p_to_column);
+
+	void _set_text(String p_text, bool p_emit_signal = false);
+	void set_text(String p_text);
+	String get_text() const;
+	void set_text_with_selection(const String& p_text); // Set text, while preserving selection.
+
+	void set_text_direction(TextDirection p_text_direction);
+	TextDirection get_text_direction() const;
+
+	void set_language(const String& p_language);
+	String get_language() const;
+
+	void set_draw_control_chars(bool p_draw_control_chars);
+	bool get_draw_control_chars() const;
+
+	void set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser);
+	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
+
+	void set_placeholder(String p_text);
+	String get_placeholder() const;
+
+	void set_caret_column(int p_column);
+	int get_caret_column() const;
+	int get_next_composite_character_column(int p_column) const;
+	int get_previous_composite_character_column(int p_column) const;
+
+	void set_max_length(int p_max_length);
+	int get_max_length() const;
+
+	void insert_text_at_caret(String p_text);
+	void clear();
+
+	void set_caret_mid_grapheme_enabled(const bool p_enabled);
+	bool is_caret_mid_grapheme_enabled() const;
+
+	bool is_caret_blink_enabled() const;
+	void set_caret_blink_enabled(const bool p_enabled);
+
+	float get_caret_blink_interval() const;
+	void set_caret_blink_interval(const float p_interval);
+
+	void set_caret_force_displayed(const bool p_enabled);
+	bool is_caret_force_displayed() const;
+
+	void copy_text();
+	void cut_text();
+	void paste_text();
+	bool has_undo() const;
+	bool has_redo() const;
+	void undo();
+	void redo();
+
+	void set_editable(bool p_editable);
+	bool is_editable() const;
+
+	void set_secret(bool p_secret);
+	bool is_secret() const;
+
+	void set_secret_character(const String& p_string);
+	String get_secret_character() const;
+
+	virtual Size2 get_minimum_size() const override;
+
+	void set_expand_to_text_length_enabled(bool p_enabled);
+	bool is_expand_to_text_length_enabled() const;
+
+	void set_clear_button_enabled(bool p_enabled);
+	bool is_clear_button_enabled() const;
+
+	void set_shortcut_keys_enabled(bool p_enabled);
+	bool is_shortcut_keys_enabled() const;
+
+	void set_virtual_keyboard_enabled(bool p_enable);
+	bool is_virtual_keyboard_enabled() const;
+
+	void set_virtual_keyboard_show_on_focus(bool p_show_on_focus);
+	bool get_virtual_keyboard_show_on_focus() const;
+
+	void set_virtual_keyboard_type(VirtualKeyboardType p_type);
+	VirtualKeyboardType get_virtual_keyboard_type() const;
+
+	void set_middle_mouse_paste_enabled(bool p_enabled);
+	bool is_middle_mouse_paste_enabled() const;
+
+	void set_selecting_enabled(bool p_enabled);
+	bool is_selecting_enabled() const;
+
+	void set_deselect_on_focus_loss_enabled(const bool p_enabled);
+	bool is_deselect_on_focus_loss_enabled() const;
+
+	void set_drag_and_drop_selection_enabled(const bool p_enabled);
+	bool is_drag_and_drop_selection_enabled() const;
+
+	void set_right_icon(const Ref<Texture2D>& p_icon);
+	Ref<Texture2D> get_right_icon();
+
+	void set_icon_expand_mode(ExpandMode p_mode);
+	ExpandMode get_icon_expand_mode() const;
+
+	void set_right_icon_scale(float p_scale);
+	float get_right_icon_scale() const;
+
+	void set_flat(bool p_enabled);
+	bool is_flat() const;
+
+	void set_spin_box_mode(bool p_enabled) { spin_box_mode = p_enabled; }
+	bool is_spin_box_mode() const { return spin_box_mode; }
+
+	void set_select_all_on_focus(bool p_enabled);
+	bool is_select_all_on_focus() const;
+	void clear_pending_select_all_on_focus(); // For other controls, e.g. SpinBox.
+
+	virtual bool is_text_field() const override;
+
+	PackedStringArray get_configuration_warnings() const override;
+
+	void show_virtual_keyboard();
+
+	LineEdit(const String& p_placeholder = String());
+	~LineEdit();
 };
+
 
 struct PopupMenuState
 {
@@ -2380,232 +2425,6 @@ public:
 
 
 
-class Label : public Control
-{
-private:
-	HorizontalAlignment horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT;
-	VerticalAlignment vertical_alignment = VERTICAL_ALIGNMENT_TOP;
-	String text;
-	String xl_text;
-	TextServer::AutowrapMode autowrap_mode = TextServer::AUTOWRAP_OFF;
-	uint32_t autowrap_flags_trim =
-		TextServer::BREAK_TRIM_START_EDGE_SPACES | TextServer::BREAK_TRIM_END_EDGE_SPACES;
-	uint32_t jst_flags =
-		TextServer::JUSTIFICATION_WORD_BOUND | TextServer::JUSTIFICATION_KASHIDA |
-		TextServer::JUSTIFICATION_SKIP_LAST_LINE |
-		TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE;
-	bool clip = false;
-	String el_char = U"…";
-	TextServer::OverrunBehavior overrun_behavior = TextServer::OVERRUN_NO_TRIMMING;
-	mutable Size2 minsize;
-	bool uppercase = false;
-
-	using Paragraph = Pair<Pair<Pair<bool, bool>, int>, Pair<String, Pair<RID, Vector<RID>>>>;
-
-	mutable bool dirty = true;
-	mutable bool font_dirty = true;
-	mutable bool text_dirty = true;
-	mutable Vector<Paragraph> paragraphs;
-	mutable int total_line_count = 0;
-	String paragraph_separator = "\\n";
-
-	String language;
-	TextDirection text_direction = TEXT_DIRECTION_AUTO;
-	TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
-	TextServer::VisibleCharactersBehavior visible_chars_behavior =
-		TextServer::VC_CHARS_BEFORE_SHAPING;
-	int visible_chars = -1;
-	float visible_ratio = 1.0;
-	int lines_skipped = 0;
-	int max_lines_visible = -1;
-	PackedFloat32Array tab_stops;
-
-	Ref<LabelSettings> settings;
-
-		Ref<StyleBox> tc_normal_style;
-		Ref<StyleBox> tc_focus_style;
-		Ref<Font> tc_font;
-
-		int tc_font_size = 0;
-		int tc_line_spacing = 0;
-		int tc_paragraph_spacing = 0;
-		Color tc_font_color;
-		Color tc_font_shadow_color;
-		Point2 tc_font_shadow_offset;
-		Color tc_font_outline_color;
-		int tc_font_outline_size;
-		int tc_font_shadow_outline_size;
-
-
-	Rect2 _get_line_rect(int p_para, int p_line) const;
-	void _ensure_shaped() const;
-	void _update_visible() const;
-	void _shape() const;
-	void _invalidate();
-	void _maximum_size_changed();
-
-protected:
-	RID get_line_rid(int p_line) const;
-	Rect2 get_line_rect(int p_line) const;
-	int get_layout_data(Vector2& r_offset, int& r_last_line, int& r_line_spacing) const;
-
-
-public:
-	virtual Size2 get_minimum_size() const override;
-	virtual Size2 get_desired_size() const override;
-	virtual PackedStringArray get_configuration_warnings() const override;
-
-	void set_horizontal_alignment(HorizontalAlignment p_alignment);
-	HorizontalAlignment get_horizontal_alignment() const;
-
-	void set_vertical_alignment(VerticalAlignment p_alignment);
-	VerticalAlignment get_vertical_alignment() const;
-
-	void set_text(const String& p_string);
-	String get_text() const;
-
-	void set_label_settings(const Ref<LabelSettings>& p_settings);
-	Ref<LabelSettings> get_label_settings() const;
-
-	void set_text_direction(TextDirection p_text_direction);
-	TextDirection get_text_direction() const;
-
-	void set_language(const String& p_language);
-	String get_language() const;
-
-	void set_paragraph_separator(const String& p_paragraph_separator);
-	String get_paragraph_separator() const;
-
-	void set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser);
-	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
-
-	void set_autowrap_mode(TextServer::AutowrapMode p_mode);
-	TextServer::AutowrapMode get_autowrap_mode() const;
-
-	void set_autowrap_trim_flags(uint32_t p_flags);
-	uint32_t get_autowrap_trim_flags() const;
-
-	void set_justification_flags(uint32_t p_flags);
-	uint32_t get_justification_flags() const;
-
-	void set_uppercase(bool p_uppercase);
-	bool is_uppercase() const;
-
-	void set_visible_characters_behavior(TextServer::VisibleCharactersBehavior p_behavior);
-	TextServer::VisibleCharactersBehavior get_visible_characters_behavior() const;
-
-	void set_visible_characters(int p_amount);
-	int get_visible_characters() const;
-	int get_total_character_count() const;
-
-	void set_visible_ratio(float p_ratio);
-	float get_visible_ratio() const;
-
-	void set_clip_text(bool p_clip);
-	bool is_clipping_text() const;
-
-	void set_tab_stops(const PackedFloat32Array& p_tab_stops);
-	PackedFloat32Array get_tab_stops() const;
-
-	void set_text_overrun_behavior(TextServer::OverrunBehavior p_behavior);
-	TextServer::OverrunBehavior get_text_overrun_behavior() const;
-
-	void set_ellipsis_char(const String& p_char);
-	String get_ellipsis_char() const;
-
-	void set_lines_skipped(int p_lines);
-	int get_lines_skipped() const;
-
-	void set_max_lines_visible(int p_lines);
-	int get_max_lines_visible() const;
-
-	int get_line_height(int p_line = -1) const;
-	int get_line_count() const;
-	int get_visible_line_count() const;
-
-	Rect2 get_character_bounds(int p_pos) const;
-
-	Label(const String& p_text = String()) : text(p_text) {}
-	~Label();
-
-	template <typename... VarArgsFunc, typename... VarArgs>
-	void draw_text(bool p_rtl, int p_ellipsis_pos, int p_ellipsis_gl_size,
-		const Glyph* p_ellipsis_glyphs, bool p_trim_chars, int p_para_start, int p_visible_chars,
-		bool p_trim_glyphs_ltr, int& p_processed_glyphs_step, int p_processed_glyphs,
-		int p_visible_glyphs, bool p_trim_glyphs_rtl, int p_total_glyphs, const RID& p_ci,
-		const Vector2& p_ofs, int p_gl_size, int p_trim_pos, const Glyph* p_glyphs,
-		const Color& p_color,
-		void (*p_draw_func)(const Glyph& p_gl, const RID& p_canvas,
-			const Color& p_font_outline_color, const Vector2& p_ofs, VarArgsFunc... p_args),
-		VarArgs&&... p_args)
-	{
-		p_processed_glyphs_step = p_processed_glyphs;
-		Vector2 offset_step = p_ofs; /* Draw RTL ellipsis string when necessary. */
-		if (p_rtl && p_ellipsis_pos >= 0) {
-			for (int gl_idx = p_ellipsis_gl_size - 1; gl_idx >= 0; gl_idx--) {
-				for (int j = 0; j < p_ellipsis_glyphs[gl_idx].repeat; j++) {
-					bool skip =
-						(p_trim_chars &&
-							p_ellipsis_glyphs[gl_idx].end + p_para_start > p_visible_chars) ||
-						(p_trim_glyphs_ltr && (p_processed_glyphs_step >= p_visible_glyphs)) ||
-						(p_trim_glyphs_rtl &&
-							(p_processed_glyphs_step < p_total_glyphs - p_visible_glyphs));
-					if (!skip) {
-						p_draw_func(p_ellipsis_glyphs[gl_idx], p_ci, p_color, offset_step,
-							std::forward<VarArgs>(p_args)...);
-					}
-					p_processed_glyphs_step++;
-					offset_step.x += p_ellipsis_glyphs[gl_idx].advance;
-				}
-			}
-		}									  /* Draw main text. */
-		for (int j = 0; j < p_gl_size; j++) { /* Trim when necessary. */
-			if (p_trim_pos >= 0) {
-				if (p_rtl) {
-					if (j < p_trim_pos) {
-						continue;
-					}
-				}
-				else {
-					if (j >= p_trim_pos) {
-						break;
-					}
-				}
-			}
-			for (int k = 0; k < p_glyphs[j].repeat; k++) {
-				bool skip = (p_trim_chars && p_glyphs[j].end + p_para_start > p_visible_chars) ||
-							(p_trim_glyphs_ltr && (p_processed_glyphs_step >= p_visible_glyphs)) ||
-							(p_trim_glyphs_rtl &&
-								(p_processed_glyphs_step < p_total_glyphs - p_visible_glyphs));
-				if (!skip) {
-					p_draw_func(
-						p_glyphs[j], p_ci, p_color, offset_step, std::forward<VarArgs>(p_args)...);
-				}
-				p_processed_glyphs_step++;
-				offset_step.x += p_glyphs[j].advance;
-			}
-		} /* Draw LTR ellipsis string when necessary. */
-		if (!p_rtl && p_ellipsis_pos >= 0) {
-			for (int gl_idx = 0; gl_idx < p_ellipsis_gl_size; gl_idx++) {
-				for (int j = 0; j < p_ellipsis_glyphs[gl_idx].repeat; j++) {
-					bool skip =
-						(p_trim_chars &&
-							p_ellipsis_glyphs[gl_idx].end + p_para_start > p_visible_chars) ||
-						(p_trim_glyphs_ltr && (p_processed_glyphs_step >= p_visible_glyphs)) ||
-						(p_trim_glyphs_rtl &&
-							(p_processed_glyphs_step < p_total_glyphs - p_visible_glyphs));
-					if (!skip) {
-						p_draw_func(p_ellipsis_glyphs[gl_idx], p_ci, p_color, offset_step,
-							std::forward<VarArgs>(p_args)...);
-					}
-					p_processed_glyphs_step++;
-					offset_step.x += p_ellipsis_glyphs[gl_idx].advance;
-				}
-			}
-		}
-	}
-};
-
 class ItemList : public Control
 {
 public:
@@ -2985,27 +2804,6 @@ public:
 	bool get_editor_only() const;
 };
 
-class Panel : public Control
-{
-		Ref<StyleBox> tc_panel_style;
-
-	bool fit_children = false;
-
-protected:
-	void _notification(int p_what);
-	VOLTAIRE_NOTIFICATION(Panel, Control)
-
-public:
-	void set_fit_children(bool p_fit) { fit_children = p_fit; }
-	bool is_fitting_children() const { return fit_children; }
-
-	virtual Size2 get_inner_combined_maximum_size() const override;
-
-	Panel(bool p_fit_children = false);
-};
-
-class LineEdit;
-
 using DialogChrome = FlatTuple<
 	Window*, Panel*, Label*, Control*, Button*, Button*,
 	bool, bool, String, String, bool, bool,
@@ -3038,11 +2836,7 @@ struct DialogState
 
 	explicit DialogState(bool p_with_cancel = false) : chrome(make_dialog_chrome(p_with_cancel)) {}
 };
-
-
-class DirAccess;
 class ItemList;
-class LineEdit;
 class MenuButton;
 class OptionButton;
 class Separator;
@@ -3191,6 +2985,8 @@ struct FileDialogState
 };
 
 
-class Label;
+inline PopupMenuState* _vp_pms(const Viewport* p_vp) { return static_cast<PopupMenuState*>(p_vp->_ensure_popup_menu_state_raw()); }
+inline DialogState* _vp_dlg(const Viewport* p_vp) { return static_cast<DialogState*>(p_vp->_ensure_dialog_state_raw()); }
+inline FileDialogState* _vp_fds(const Viewport* p_vp) { return static_cast<FileDialogState*>(p_vp->_ensure_file_dialog_state_raw()); }
 
 #endif // SCENE_MAIN_SCENE_GUI_WIDGETS_HH

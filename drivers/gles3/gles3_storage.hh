@@ -110,7 +110,6 @@ void godot_webgl2_glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr 
 #endif
 #endif
 
-class StringBuilder;
 
 class ShaderGLES3
 {

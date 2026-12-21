@@ -33,6 +33,7 @@
 #ifndef SCENE_MAIN_SCENE_GUI_EDITORS_HH
 #define SCENE_MAIN_SCENE_GUI_EDITORS_HH
 
+#include "scene/main/scene_nodes_2d.hh"
 #include "scene/main/scene_gui_widgets.hh"
 
 
@@ -257,14 +258,7 @@ public:
 
 inline GraphNode* node_as_graph_node(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_GRAPH_NODE)) ? static_cast<GraphNode*>(p_node) : nullptr; }
 inline const GraphNode* node_as_graph_node(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_GRAPH_NODE)) ? static_cast<const GraphNode*>(p_node) : nullptr; }
-
-class Button;
 class GraphEdit;
-class Label;
-class Line2D;
-class Panel;
-class ScrollBar;
-class Shortcut;
 class SpinBox;
 
 class GraphEditMinimap : public Control
@@ -688,16 +682,7 @@ public:
 
 	GraphEdit();
 };
-
-
-class Label;
-class LineEdit;
-class MenuButton;
-class OptionButton;
-class Slider;
 class SpinBox;
-class TextureRect;
-
 class ColorPicker : public Control
 {
 
@@ -1070,14 +1055,6 @@ public:
 	Color get_color() const;
 	void queue_redraw();
 };
-
-
-
-
-class ScrollBar;
-class Texture2D;
-class Timer;
-
 class RichTextLabel : public Control
 {
 	enum RTLDrawStep
@@ -1788,415 +1765,6 @@ public:
 
 
 
-class LineEdit : public Control
-{
-public:
-	enum MenuItems
-	{
-		MENU_CUT,
-		MENU_COPY,
-		MENU_PASTE,
-		MENU_CLEAR,
-		MENU_SELECT_ALL,
-		MENU_UNDO,
-		MENU_REDO,
-		MENU_SUBMENU_TEXT_DIR,
-		MENU_DIR_INHERITED,
-		MENU_DIR_AUTO,
-		MENU_DIR_LTR,
-		MENU_DIR_RTL,
-		MENU_DISPLAY_UCC,
-		MENU_SUBMENU_INSERT_UCC,
-		MENU_INSERT_LRM,
-		MENU_INSERT_RLM,
-		MENU_INSERT_LRE,
-		MENU_INSERT_RLE,
-		MENU_INSERT_LRO,
-		MENU_INSERT_RLO,
-		MENU_INSERT_PDF,
-		MENU_INSERT_ALM,
-		MENU_INSERT_LRI,
-		MENU_INSERT_RLI,
-		MENU_INSERT_FSI,
-		MENU_INSERT_PDI,
-		MENU_INSERT_ZWJ,
-		MENU_INSERT_ZWNJ,
-		MENU_INSERT_WJ,
-		MENU_INSERT_SHY,
-		MENU_EMOJI_AND_SYMBOL,
-		MENU_MAX
-	};
-
-	// Keep synced with DisplayServerEnums::VirtualKeyboardType enum.
-	enum VirtualKeyboardType
-	{
-		KEYBOARD_TYPE_DEFAULT,
-		KEYBOARD_TYPE_MULTILINE,
-		KEYBOARD_TYPE_NUMBER,
-		KEYBOARD_TYPE_NUMBER_DECIMAL,
-		KEYBOARD_TYPE_PHONE,
-		KEYBOARD_TYPE_EMAIL_ADDRESS,
-		KEYBOARD_TYPE_PASSWORD,
-		KEYBOARD_TYPE_URL
-	};
-
-	enum ExpandMode
-	{
-		EXPAND_MODE_ORIGINAL_SIZE,
-		EXPAND_MODE_FIT_TO_TEXT,
-		EXPAND_MODE_FIT_TO_LINE_EDIT,
-	};
-
-private:
-	HorizontalAlignment alignment = HORIZONTAL_ALIGNMENT_LEFT;
-
-	bool editing = false;
-	bool keep_editing_on_text_submit = false;
-	bool editable = false;
-	bool pass = false;
-	bool text_changed_dirty = false;
-	ExpandMode icon_expand_mode = EXPAND_MODE_ORIGINAL_SIZE;
-
-	enum AltInputMode
-	{
-		ALT_INPUT_NONE,
-		ALT_INPUT_UNICODE,
-		ALT_INPUT_OEM,
-		ALT_INPUT_WIN,
-	};
-
-	AltInputMode alt_mode = ALT_INPUT_NONE;
-	bool alt_start = false;
-	bool alt_start_no_hold = false;
-	uint32_t alt_code = 0;
-
-	String undo_text;
-	String text;
-	String placeholder;
-	String placeholder_translated;
-	String secret_character = U"•";
-	String ime_text;
-	Point2 ime_selection;
-
-	RID text_rid;
-	RID accessibility_text_root_element;
-	float full_width = 0.0;
-
-	bool selecting_enabled = true;
-	bool deselect_on_focus_loss_enabled = true;
-	bool drag_and_drop_selection_enabled = true;
-
-	bool context_menu_enabled = true;
-	bool emoji_menu_enabled = true;
-	bool backspace_deletes_composite_character_enabled = false;
-	PopupMenu* menu = nullptr;
-	PopupMenu* menu_dir = nullptr;
-	PopupMenu* menu_ctl = nullptr;
-
-	bool caret_mid_grapheme_enabled = false;
-
-	int caret_column = 0;
-	float scroll_offset = 0.0;
-	int max_length = 0; // 0 for no maximum.
-
-	String language;
-	TextDirection text_direction = TEXT_DIRECTION_AUTO;
-	TextDirection input_direction = TEXT_DIRECTION_LTR;
-	TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
-	bool draw_control_chars = false;
-
-	bool expand_to_text_length = false;
-	bool window_has_focus = true;
-
-	bool clear_button_enabled = false;
-
-	bool shortcut_keys_enabled = true;
-
-	bool virtual_keyboard_enabled = true;
-	bool virtual_keyboard_show_on_focus = true;
-	VirtualKeyboardType virtual_keyboard_type = KEYBOARD_TYPE_DEFAULT;
-
-	bool middle_mouse_paste_enabled = true;
-
-	bool drag_action = false;
-	bool drag_caret_force_displayed = false;
-
-	Ref<Texture2D> right_icon;
-	bool flat = false;
-	bool spin_box_mode = false;
-	float right_icon_scale = 1.0;
-
-	int sel_begin = 0;
-	int sel_end = 0;
-	int sel_start_column = 0;
-	bool sel_enabled = false;
-	bool sel_creating = false;
-	bool sel_double_click = false;
-	bool sel_drag_attempt = false;
-
-	using TextOperation = Pair<Pair<int, float>, String>;
-
-	List<TextOperation> undo_stack;
-	List<TextOperation>::Element* undo_stack_pos = nullptr;
-
-
-	uint64_t last_dblclk = 0;
-	Vector2 last_dblclk_pos;
-
-	bool caret_blink_enabled = false;
-	bool caret_force_displayed = false;
-	bool draw_caret = true;
-	float caret_blink_interval = 0.65;
-	double caret_blink_timer = 0.0;
-	bool caret_can_draw = false;
-
-	bool pending_select_all_on_focus = false;
-	bool select_all_on_focus = false;
-
-		Ref<StyleBox> tc_normal;
-		Ref<StyleBox> tc_read_only;
-		Ref<StyleBox> tc_focus;
-
-		Ref<Font> tc_font;
-		int tc_font_size = 0;
-		Color tc_font_color;
-		Color tc_font_uneditable_color;
-		Color tc_font_selected_color;
-		int tc_font_outline_size;
-		Color tc_font_outline_color;
-		Color tc_font_placeholder_color;
-		int tc_caret_width = 0;
-		Color tc_caret_color;
-		int tc_minimum_character_width = 0;
-		Color tc_selection_color;
-
-		Ref<Texture2D> tc_clear_icon;
-		Color tc_clear_button_color;
-		Color tc_clear_button_color_pressed;
-
-		float tc_base_scale = 1.0;
-
-
-	void _close_ime_window();
-	void _update_ime_window_position();
-
-	void _clear_undo_stack();
-	void _clear_redo();
-	void _create_undo_state();
-
-	Key _get_menu_action_accelerator(const String& p_action);
-	void _generate_context_menu();
-	void _update_context_menu();
-
-	void _shape();
-	void _fit_to_width();
-	void _text_changed();
-	void _emit_text_change();
-
-	void shift_selection_check_pre(bool);
-	void shift_selection_check_post(bool);
-
-	void selection_fill_at_caret();
-	void set_scroll_offset(float p_pos);
-	float get_scroll_offset() const;
-
-	void set_caret_at_pixel_pos(int p_x);
-	Vector2 get_caret_pixel_pos();
-
-	void _reset_caret_blink_timer();
-	void _toggle_draw_caret();
-	void _validate_caret_can_draw();
-
-	void clear_internal();
-
-	void _editor_settings_changed();
-
-	void _swap_current_input_direction();
-	void _move_caret_left(bool p_select, bool p_move_by_word = false);
-	void _move_caret_right(bool p_select, bool p_move_by_word = false);
-	void _move_caret_start(bool p_select);
-	void _move_caret_end(bool p_select);
-	void _backspace(bool p_word = false, bool p_all_to_left = false);
-	void _delete(bool p_word = false, bool p_all_to_right = false);
-	void _texture_changed();
-
-	void _edit(bool p_show_virtual_keyboard = true, bool p_hide_focus = false);
-	Point2 _get_right_icon_size(Ref<Texture2D> p_right_icon) const;
-
-protected:
-	bool _is_over_clear_button(const Point2& p_pos) const;
-
-	virtual void _update_theme_item_cache() override;
-
-	static void _bind_methods();
-
-
-	virtual void unhandled_key_input(const InputEvent& p_event) override;
-	virtual String _get_accessibility_name() const override;
-
-public:
-	void edit(bool p_hide_focus = false);
-	void unedit();
-	bool is_editing() const;
-	void set_keep_editing_on_text_submit(bool p_enabled);
-	bool is_editing_kept_on_text_submit() const;
-
-	bool has_ime_text() const;
-	void cancel_ime();
-	void apply_ime();
-
-	void set_horizontal_alignment(HorizontalAlignment p_alignment);
-	HorizontalAlignment get_horizontal_alignment() const;
-
-	virtual CursorShape get_cursor_shape(const Point2& p_pos) const override;
-
-	void menu_option(int p_option);
-	void set_context_menu_enabled(bool p_enable);
-	bool is_context_menu_enabled();
-	PopupMenu* get_menu() const;
-	bool is_menu_visible() const;
-
-	void show_emoji_and_symbol_picker();
-
-	void set_emoji_menu_enabled(bool p_enabled);
-	bool is_emoji_menu_enabled() const;
-
-	void set_backspace_deletes_composite_character_enabled(bool p_enabled);
-	bool is_backspace_deletes_composite_character_enabled() const;
-
-	void select(int p_from = 0, int p_to = -1);
-	void select_all();
-	void selection_delete();
-	void deselect();
-	bool has_selection() const;
-	String get_selected_text();
-	int get_selection_from_column() const;
-	int get_selection_to_column() const;
-
-	void delete_char();
-	void delete_text(int p_from_column, int p_to_column);
-
-	void _set_text(String p_text, bool p_emit_signal = false);
-	void set_text(String p_text);
-	String get_text() const;
-	void set_text_with_selection(const String& p_text); // Set text, while preserving selection.
-
-	void set_text_direction(TextDirection p_text_direction);
-	TextDirection get_text_direction() const;
-
-	void set_language(const String& p_language);
-	String get_language() const;
-
-	void set_draw_control_chars(bool p_draw_control_chars);
-	bool get_draw_control_chars() const;
-
-	void set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser);
-	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
-
-	void set_placeholder(String p_text);
-	String get_placeholder() const;
-
-	void set_caret_column(int p_column);
-	int get_caret_column() const;
-	int get_next_composite_character_column(int p_column) const;
-	int get_previous_composite_character_column(int p_column) const;
-
-	void set_max_length(int p_max_length);
-	int get_max_length() const;
-
-	void insert_text_at_caret(String p_text);
-	void clear();
-
-	void set_caret_mid_grapheme_enabled(const bool p_enabled);
-	bool is_caret_mid_grapheme_enabled() const;
-
-	bool is_caret_blink_enabled() const;
-	void set_caret_blink_enabled(const bool p_enabled);
-
-	float get_caret_blink_interval() const;
-	void set_caret_blink_interval(const float p_interval);
-
-	void set_caret_force_displayed(const bool p_enabled);
-	bool is_caret_force_displayed() const;
-
-	void copy_text();
-	void cut_text();
-	void paste_text();
-	bool has_undo() const;
-	bool has_redo() const;
-	void undo();
-	void redo();
-
-	void set_editable(bool p_editable);
-	bool is_editable() const;
-
-	void set_secret(bool p_secret);
-	bool is_secret() const;
-
-	void set_secret_character(const String& p_string);
-	String get_secret_character() const;
-
-	virtual Size2 get_minimum_size() const override;
-
-	void set_expand_to_text_length_enabled(bool p_enabled);
-	bool is_expand_to_text_length_enabled() const;
-
-	void set_clear_button_enabled(bool p_enabled);
-	bool is_clear_button_enabled() const;
-
-	void set_shortcut_keys_enabled(bool p_enabled);
-	bool is_shortcut_keys_enabled() const;
-
-	void set_virtual_keyboard_enabled(bool p_enable);
-	bool is_virtual_keyboard_enabled() const;
-
-	void set_virtual_keyboard_show_on_focus(bool p_show_on_focus);
-	bool get_virtual_keyboard_show_on_focus() const;
-
-	void set_virtual_keyboard_type(VirtualKeyboardType p_type);
-	VirtualKeyboardType get_virtual_keyboard_type() const;
-
-	void set_middle_mouse_paste_enabled(bool p_enabled);
-	bool is_middle_mouse_paste_enabled() const;
-
-	void set_selecting_enabled(bool p_enabled);
-	bool is_selecting_enabled() const;
-
-	void set_deselect_on_focus_loss_enabled(const bool p_enabled);
-	bool is_deselect_on_focus_loss_enabled() const;
-
-	void set_drag_and_drop_selection_enabled(const bool p_enabled);
-	bool is_drag_and_drop_selection_enabled() const;
-
-	void set_right_icon(const Ref<Texture2D>& p_icon);
-	Ref<Texture2D> get_right_icon();
-
-	void set_icon_expand_mode(ExpandMode p_mode);
-	ExpandMode get_icon_expand_mode() const;
-
-	void set_right_icon_scale(float p_scale);
-	float get_right_icon_scale() const;
-
-	void set_flat(bool p_enabled);
-	bool is_flat() const;
-
-	void set_spin_box_mode(bool p_enabled) { spin_box_mode = p_enabled; }
-	bool is_spin_box_mode() const { return spin_box_mode; }
-
-	void set_select_all_on_focus(bool p_enabled);
-	bool is_select_all_on_focus() const;
-	void clear_pending_select_all_on_focus(); // For other controls, e.g. SpinBox.
-
-	virtual bool is_text_field() const override;
-
-	PackedStringArray get_configuration_warnings() const override;
-
-	void show_virtual_keyboard();
-
-	LineEdit(const String& p_placeholder = String());
-	~LineEdit();
-};
-
 class SpinBox : public Control
 {
 	LineEdit* line_edit = nullptr;
@@ -2399,6 +1967,76 @@ public:
 };
 
 #include <type_traits>
+
+
+
+class TextEdit;
+
+class TextEdit;
+
+class CodeHighlighter : public Resource
+{
+private:
+	TextEdit* text_edit = nullptr;
+
+	Vector<String> color_regions;
+	HashMap<int, int> color_region_cache;
+
+	Color font_color;
+	Color member_color;
+	Color function_color;
+	Color symbol_color;
+	Color number_color;
+
+	bool uint_suffix_enabled = false;
+
+	void _lines_edited_from(int p_from_line, int p_to_line);
+
+public:
+	void clear_highlighting_cache();
+	void _clear_highlighting_cache();
+
+	void update_cache();
+	void _update_cache();
+
+	void set_text_edit(TextEdit* p_text_edit);
+	TextEdit* get_text_edit() const;
+
+	void add_keyword_color(const String& p_keyword, const Color& p_color);
+	void remove_keyword_color(const String& p_keyword);
+	bool has_keyword_color(const String& p_keyword) const;
+	Color get_keyword_color(const String& p_keyword) const;
+
+	void clear_keyword_colors();
+
+	void add_member_keyword_color(const String& p_member_keyword, const Color& p_color);
+	void remove_member_keyword_color(const String& p_member_keyword);
+	bool has_member_keyword_color(const String& p_member_keyword) const;
+	Color get_member_keyword_color(const String& p_member_keyword) const;
+
+	void clear_member_keyword_colors();
+
+	void add_color_region(const String& p_start_key, const String& p_end_key, const Color& p_color,
+		bool p_line_only = false);
+	void remove_color_region(const String& p_start_key);
+	bool has_color_region(const String& p_start_key) const;
+
+	void clear_color_regions();
+
+	void set_number_color(Color p_color);
+	Color get_number_color() const;
+
+	void set_symbol_color(Color p_color);
+	Color get_symbol_color() const;
+
+	void set_function_color(Color p_color);
+	Color get_function_color() const;
+
+	void set_member_variable_color(Color p_color);
+	Color get_member_variable_color() const;
+
+	void set_uint_suffix_enabled(bool p_enabled);
+};
 
 
 
@@ -3889,12 +3527,7 @@ public:
 	}
 	~TextEdit();
 };
-
-class LineEdit;
-class ScrollBar;
-class Slider;
 class TextEdit;
-class Timer;
 class Tree;
 
 class TreeItem

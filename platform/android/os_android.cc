@@ -34,8 +34,7 @@
 #include "core/io/net_socket.hh"
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
-#include "platform/android_win_web_drivers.hh"
-#include "main/main_runtime.hh"
+#include "platform/android/android_drivers.hh"
 
 #include <dlfcn.h>
 #include <sys/system_properties.h>
@@ -327,7 +326,7 @@ bool OS_Android::main_loop_iterate(bool *r_should_swap_buffers) {
 	DisplayServer::driver_as<DisplayServerAndroid>()->reset_swap_buffers_flag();
 	DisplayServer::driver_as<DisplayServerAndroid>()->process_events();
 	uint64_t current_frames_drawn = Engine::get_frames_drawn();
-	bool exit = Main::iteration();
+	bool exit = OS::main_lifecycle().iteration();
 
 	if (r_should_swap_buffers) {
 		*r_should_swap_buffers = !OS::is_in_low_processor_usage_mode() ||
@@ -4753,12 +4752,12 @@ static void _terminate(JNIEnv *env, bool p_restart = false) {
 	if (input_handler) {
 		delete input_handler;
 	}
-	// Whether restarting is handled by 'Main::cleanup()'
+	// Whether restarting is handled by 'OS::main_lifecycle().cleanup(false)'
 	bool restart_on_cleanup = false;
 	if (OS_Android::is_initialized()) {
 		restart_on_cleanup = OS::is_restart_on_exit_set();
 		OS_Android::main_loop_end();
-		Main::cleanup();
+		OS::main_lifecycle().cleanup(false);
 		OS::finalize();
 		OS::finalize_core();
 	}
@@ -4865,7 +4864,7 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env
 		}
 	}
 
-	Error err = Main::setup(OS_Android::ANDROID_EXEC_PATH, cmdlen, (char **)cmdline, false);
+	Error err = OS::main_lifecycle().setup(OS_Android::ANDROID_EXEC_PATH, cmdlen, (char **, true)cmdline, false);
 	if (cmdline) {
 		if (j_cmdline) {
 			for (int i = 0; i < cmdlen; ++i) {
@@ -4943,7 +4942,7 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_step(JNIEnv *env,
 	if (step.get() == STEP_SETUP) {
 		// Since Godot is initialized on the UI thread, main_thread_id was set to that thread's id,
 		// but for Godot purposes, the main thread is the one running the game loop
-		Main::setup2(false); // The logo is shown in the next frame otherwise we run into rendering issues
+		OS::main_lifecycle().setup2(false); // The logo is shown in the next frame otherwise we run into rendering issues
 		input_handler = new AndroidInputHandler();
 		step.increment();
 		return true;
@@ -4961,7 +4960,7 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_step(JNIEnv *env,
 		}
 #endif // XR_DISABLED
 		if (!xr_enabled) {
-			Main::setup_boot_logo();
+			OS::main_lifecycle().setup_boot_logo();
 		}
 
 		step.increment();
@@ -4969,7 +4968,7 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_step(JNIEnv *env,
 	}
 
 	if (step.get() == STEP_STARTED) {
-		if (Main::start() != EXIT_SUCCESS) {
+		if (OS::main_lifecycle().start() != EXIT_SUCCESS) {
 			return true; // should exit instead and print the error
 		}
 
@@ -5304,7 +5303,7 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onRendererResumed(JNI
 	}
 
 	// We force redraw to ensure we render at least once when resuming the app.
-	Main::force_redraw();
+	OS::main_lifecycle().force_redraw();
 	if (CameraServer::is_initialized()) {
 		CameraServer::handle_application_resume();
 	}
@@ -8757,24 +8756,31 @@ KeyLocation godot_location_from_android_code(unsigned int p_code) {
 
 #include <drivers/vulkan/godot_vulkan.h>
 
-const char *RenderingContextDriverVulkan::_get_platform_surface_extension() const {
-	return surface_mode == SURFACE_NONE ? nullptr : VK_KHR_ANDROID_SURFACE_EXTENSION_NAME;
+static const char* _plat_vk_get_surface_extension(RenderingContextDriverVulkan::SurfaceMode p_surface_mode)
+{
+	return p_surface_mode == RenderingContextDriverVulkan::SURFACE_NONE ? nullptr : VK_KHR_ANDROID_SURFACE_EXTENSION_NAME;
 }
 
-RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(const void *p_platform_data) {
-	const WindowPlatformData *wpd = (const WindowPlatformData *)(p_platform_data);
+static RenderingContextDriver::SurfaceID _plat_vk_surface_create(RenderingContextDriverVulkan* p_self, RenderingContextDriverVulkan::SurfaceMode p_surface_mode, const void* p_platform_data)
+{
+	const RenderingContextDriverVulkan::WindowPlatformData *wpd = (const RenderingContextDriverVulkan::WindowPlatformData *)(p_platform_data);
 
 	VkAndroidSurfaceCreateInfoKHR create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
 	create_info.window = (ANativeWindow *)(*wpd)[4];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-	VkResult err = vkCreateAndroidSurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
+	VkResult err = vkCreateAndroidSurfaceKHR(p_self->instance_get(), &create_info, RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+	ERR_FAIL_COND_V(err != VK_SUCCESS, RenderingContextDriver::SurfaceID());
 
-	Surface *surface = memnew(Surface(make_surface(vk_surface)));
-	return SurfaceID(surface);
+	RenderingContextDriverVulkan::Surface* surface = memnew(RenderingContextDriverVulkan::Surface(RenderingContextDriverVulkan::make_surface(vk_surface)));
+	return RenderingContextDriver::SurfaceID(surface);
 }
+
+namespace { struct AndroidVulkanSurfaceRegistrar { AndroidVulkanSurfaceRegistrar() {
+	RenderingContextDriverVulkan::platform_get_surface_extension_func = &_plat_vk_get_surface_extension;
+	RenderingContextDriverVulkan::platform_surface_create_func = &_plat_vk_surface_create;
+} } _s_androidvulkansurfaceregistrar; } // namespace
 
 #endif // VULKAN_ENABLED
 

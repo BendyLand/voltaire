@@ -60,7 +60,6 @@
 
 #ifdef TOOLS_ENABLED
 #define EditorString(m_name) SceneStrings::_get_data()->m_name
-#include "main/splash.gen.h"
 
 void EditorSettings::_set_initialized()
 {
@@ -868,8 +867,8 @@ inline void register_macos_exporter_types() {}
 inline void register_visionos_exporter_types() {}
 inline void register_web_exporter_types() {}
 inline void register_windows_exporter_types() {}
-#define DEFINE_EDITOR_EXPORTERS_AND_TRANSLATIONS
-#include "main/splash.gen.h"
+inline void register_exporters() {}
+inline void register_exporter_types() {}
 #endif
 
 // ---------------------------------------------------------------------------

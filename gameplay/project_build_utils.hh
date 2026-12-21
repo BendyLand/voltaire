@@ -30,8 +30,8 @@
 /**************************************************************************/
 
 #pragma once
-#ifndef MAIN_PROJECT_BUILD_UTILS_HH
-#define MAIN_PROJECT_BUILD_UTILS_HH
+#ifndef GAMEPLAY_PROJECT_BUILD_UTILS_HH
+#define GAMEPLAY_PROJECT_BUILD_UTILS_HH
 
 #include "core/voltaire_c.h"
 #include "core/os/os.hh"
@@ -70,4 +70,4 @@ namespace ProjectBuild
 	int read_build_exit_code(const String& p_log_path);
 } // namespace ProjectBuild
 
-#endif // MAIN_PROJECT_BUILD_UTILS_HH
+#endif // GAMEPLAY_PROJECT_BUILD_UTILS_HH

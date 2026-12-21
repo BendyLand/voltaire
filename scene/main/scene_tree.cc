@@ -6219,81 +6219,62 @@ Rect2 StatusIndicator::get_rect() const
 }
 
 // ---------------------------------------------------------------------------
-// ViewportTexture (flattened into Texture2D)
+// ViewportTexture Scene Hooks (registered into Texture2D::viewport_ops)
 // ---------------------------------------------------------------------------
 
-void Texture2D::_viewport_reset_local_to_scene()
+struct ViewportTextureSceneOps {
+static void reset_local(Texture2D* p_tex)
 {
-	if (!viewport_data) {
+	ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd) {
 		return;
 	}
-	if (viewport_data->vp) {
-		viewport_data->vp->vp.viewport_textures.erase(this);
-		viewport_data->vp = nullptr;
+	if (vd->vp) {
+		static_cast<Viewport*>(vd->vp)->vp.viewport_textures.erase(p_tex);
+		vd->vp = nullptr;
 	}
-	if (viewport_data->proxy.is_valid() && viewport_data->proxy_ph.is_null()) {
-		viewport_data->proxy_ph = Renderer::texture_2d_placeholder_create();
-		Renderer::texture_proxy_update(viewport_data->proxy, viewport_data->proxy_ph);
-	}
-}
-
-void Texture2D::set_viewport_path_in_scene(const NodePath& p_path)
-{
-	ViewportTextureData* vd = _ensure_viewport_data();
-	if (vd->path == p_path) {
-		return;
-	}
-
-	vd->path = p_path;
-
-	reset_local_to_scene();
-
-	if (get_local_scene() && !vd->path.is_empty()) {
-		setup_local_to_scene();
-	}
-	else {
-		emit_changed();
+	if (vd->proxy.is_valid() && vd->proxy_ph.is_null()) {
+		vd->proxy_ph = Renderer::texture_2d_placeholder_create();
+		Renderer::texture_proxy_update(vd->proxy, vd->proxy_ph);
 	}
 }
 
-NodePath Texture2D::get_viewport_path_in_scene() const
+static int get_width(const Texture2D* p_tex)
 {
-	return viewport_data ? viewport_data->path : NodePath();
-}
-
-int Texture2D::_viewport_get_width() const
-{
-	if (!viewport_data || !viewport_data->vp) {
-		_err_print_viewport_not_set();
+	const ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd || !vd->vp) {
+		p_tex->_err_print_viewport_not_set();
 		return 0;
 	}
-	Viewport* v = viewport_data->vp;
+	Viewport* v = static_cast<Viewport*>(vd->vp);
 	if (v->is_sub_viewport()) {
 		return v->vp.size.width;
 	}
 	return v->vp.size.width * v->get_stretch_transform().get_scale().width;
 }
 
-int Texture2D::_viewport_get_height() const
+static int get_height(const Texture2D* p_tex)
 {
-	if (!viewport_data || !viewport_data->vp) {
-		_err_print_viewport_not_set();
+	const ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd || !vd->vp) {
+		p_tex->_err_print_viewport_not_set();
 		return 0;
 	}
-	Viewport* v = viewport_data->vp;
+	Viewport* v = static_cast<Viewport*>(vd->vp);
 	if (v->is_sub_viewport()) {
 		return v->vp.size.height;
 	}
 	return v->vp.size.height * v->get_stretch_transform().get_scale().height;
 }
 
-Size2 Texture2D::_viewport_get_size() const
+static Size2 get_size(const Texture2D* p_tex)
 {
-	if (!viewport_data || !viewport_data->vp) {
-		_err_print_viewport_not_set();
+	const ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd || !vd->vp) {
+		p_tex->_err_print_viewport_not_set();
 		return Size2();
 	}
-	Viewport* v = viewport_data->vp;
+	Viewport* v = static_cast<Viewport*>(vd->vp);
 	if (v->is_sub_viewport()) {
 		return v->vp.size;
 	}
@@ -6301,9 +6282,9 @@ Size2 Texture2D::_viewport_get_size() const
 	return Size2(v->vp.size.width * scale.width, v->vp.size.height * scale.height).ceil();
 }
 
-RID Texture2D::_viewport_get_rid() const
+static RID get_rid(const Texture2D* p_tex)
 {
-	ViewportTextureData* vd = viewport_data ? viewport_data : const_cast<Texture2D*>(this)->_ensure_viewport_data();
+	ViewportTextureData* vd = const_cast<Texture2D*>(p_tex)->_ensure_viewport_data();
 	if (vd->proxy.is_null()) {
 		vd->proxy_ph = Renderer::texture_2d_placeholder_create();
 		vd->proxy = Renderer::texture_proxy_create(vd->proxy_ph);
@@ -6311,42 +6292,49 @@ RID Texture2D::_viewport_get_rid() const
 	return vd->proxy;
 }
 
-Ref<Image> Texture2D::_viewport_get_image() const
+static Ref<Image> get_image(const Texture2D* p_tex)
 {
-	if (!viewport_data || !viewport_data->vp) {
-		_err_print_viewport_not_set();
+	const ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd || !vd->vp) {
+		p_tex->_err_print_viewport_not_set();
 		return Ref<Image>();
 	}
-	return Renderer::texture_2d_get(viewport_data->vp->vp.texture_rid);
+	return Renderer::texture_2d_get(static_cast<Viewport*>(vd->vp)->vp.texture_rid);
 }
 
-void Texture2D::_err_print_viewport_not_set() const
+static void cleanup(Texture2D* p_tex)
 {
-	ERR_PRINT("Viewport Texture must be set to use it.");
-}
-
-void Texture2D::_viewport_cleanup()
-{
-	if (!viewport_data) {
+	ViewportTextureData* vd = p_tex->_get_viewport_data();
+	if (!vd) {
 		return;
 	}
-	if (viewport_data->vp) {
-		viewport_data->vp->vp.viewport_textures.erase(this);
-		viewport_data->vp = nullptr;
+	if (vd->vp) {
+		static_cast<Viewport*>(vd->vp)->vp.viewport_textures.erase(p_tex);
+		vd->vp = nullptr;
 	}
 	if (Renderer::data) {
-		if (viewport_data->proxy_ph.is_valid()) {
-			Renderer::free_rid(viewport_data->proxy_ph);
-			viewport_data->proxy_ph = RID();
+		if (vd->proxy_ph.is_valid()) {
+			Renderer::free_rid(vd->proxy_ph);
+			vd->proxy_ph = RID();
 		}
-		if (viewport_data->proxy.is_valid()) {
-			Renderer::free_rid(viewport_data->proxy);
-			viewport_data->proxy = RID();
+		if (vd->proxy.is_valid()) {
+			Renderer::free_rid(vd->proxy);
+			vd->proxy = RID();
 		}
 	}
-	memdelete(viewport_data);
-	viewport_data = nullptr;
 }
+
+ViewportTextureSceneOps() {
+	Texture2D::viewport_ops.get_width = &ViewportTextureSceneOps::get_width;
+	Texture2D::viewport_ops.get_height = &ViewportTextureSceneOps::get_height;
+	Texture2D::viewport_ops.get_size = &ViewportTextureSceneOps::get_size;
+	Texture2D::viewport_ops.get_rid = &ViewportTextureSceneOps::get_rid;
+	Texture2D::viewport_ops.get_image = &ViewportTextureSceneOps::get_image;
+	Texture2D::viewport_ops.reset_local_to_scene = &ViewportTextureSceneOps::reset_local;
+	Texture2D::viewport_ops.cleanup = &ViewportTextureSceneOps::cleanup;
+}
+};
+static ViewportTextureSceneOps _s_vp_tex_ops_binder;
 
 // ---------------------------------------------------------------------------
 // Viewport
@@ -6519,7 +6507,7 @@ void Viewport::_update_viewport_path()
 	}
 
 	for (ViewportTexture* E : vp.viewport_textures) {
-		Node* loc_scene = E->get_local_scene();
+		Node* loc_scene = static_cast<Node*>(E->get_local_scene());
 		if (loc_scene && loc_scene->is_inside_tree()) {
 			E->_ensure_viewport_data()->path = loc_scene->get_path_to(this);
 		}
@@ -8067,30 +8055,30 @@ void Viewport::_update_audio_listener_2d()
 	}
 }
 
-void Viewport::_audio_listener_2d_set(AudioListener2D* p_audio_listener)
+void Viewport::_audio_listener_2d_set(Node* p_audio_listener)
 {
 	if (vp.audio_listener_2d == p_audio_listener) {
 		return;
 	}
 	else if (vp.audio_listener_2d) {
-		vp.audio_listener_2d->clear_current();
+		static_cast<AudioListener2D*>(vp.audio_listener_2d)->clear_current();
 	}
 	vp.audio_listener_2d = p_audio_listener;
 }
 
-void Viewport::_audio_listener_2d_remove(AudioListener2D* p_audio_listener)
+void Viewport::_audio_listener_2d_remove(Node* p_audio_listener)
 {
 	if (vp.audio_listener_2d == p_audio_listener) {
 		vp.audio_listener_2d = nullptr;
 	}
 }
 
-void Viewport::_camera_2d_set(Camera2D* p_camera_2d)
+void Viewport::_camera_2d_set(Node* p_camera_2d)
 {
 	vp.camera_2d = p_camera_2d;
 }
 
-AudioListener2D* Viewport::get_audio_listener_2d() const
+Node* Viewport::get_audio_listener_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	return vp.audio_listener_2d;
@@ -8113,7 +8101,7 @@ bool Viewport::is_audio_listener_2d() const
 	return vp.is_audio_listener_2d_enabled;
 }
 
-Camera2D* Viewport::get_camera_2d() const
+Node* Viewport::get_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	return vp.camera_2d;
@@ -8128,13 +8116,13 @@ bool Viewport::is_camera_2d_override_enabled() const
 	return false;
 }
 
-Camera2D* Viewport::get_overridden_camera_2d() const
+Node* Viewport::get_overridden_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	ERR_FAIL_V(nullptr);
 }
 
-Camera2D* Viewport::get_override_camera_2d() const
+Node* Viewport::get_override_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	ERR_FAIL_V(nullptr);
@@ -8142,7 +8130,7 @@ Camera2D* Viewport::get_override_camera_2d() const
 #endif // DEBUG_ENABLED
 
 #ifndef _3D_DISABLED
-AudioListener3D* Viewport::get_audio_listener_3d() const
+Node* Viewport::get_audio_listener_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	return vp.audio_listener_3d;
@@ -8174,7 +8162,7 @@ void Viewport::_update_audio_listener_3d()
 
 void Viewport::_listener_transform_3d_changed_notify() {}
 
-void Viewport::_audio_listener_3d_set(AudioListener3D* p_listener)
+void Viewport::_audio_listener_3d_set(Node* p_listener)
 {
 	if (vp.audio_listener_3d == p_listener) {
 		return;
@@ -8186,13 +8174,13 @@ void Viewport::_audio_listener_3d_set(AudioListener3D* p_listener)
 	_listener_transform_3d_changed_notify();
 }
 
-bool Viewport::_audio_listener_3d_add(AudioListener3D* p_listener)
+bool Viewport::_audio_listener_3d_add(Node* p_listener)
 {
 	vp.audio_listener_3d_set.insert(p_listener);
 	return vp.audio_listener_3d_set.size() == 1;
 }
 
-void Viewport::_audio_listener_3d_remove(AudioListener3D* p_listener)
+void Viewport::_audio_listener_3d_remove(Node* p_listener)
 {
 	vp.audio_listener_3d_set.erase(p_listener);
 	if (vp.audio_listener_3d == p_listener) {
@@ -8200,10 +8188,11 @@ void Viewport::_audio_listener_3d_remove(AudioListener3D* p_listener)
 	}
 }
 
-void Viewport::_audio_listener_3d_make_next_current(AudioListener3D* p_exclude)
+void Viewport::_audio_listener_3d_make_next_current(Node* p_exclude)
 {
 	if (vp.audio_listener_3d_set.size() > 0) {
-		for (AudioListener3D* E : vp.audio_listener_3d_set) {
+		for (Node* _N : vp.audio_listener_3d_set) {
+			AudioListener3D* E = static_cast<AudioListener3D*>(_N);
 			if (p_exclude == E) {
 				continue;
 			}
@@ -8226,7 +8215,7 @@ void Viewport::_audio_listener_3d_make_next_current(AudioListener3D* p_exclude)
 	}
 }
 
-Camera3D* Viewport::get_camera_3d() const
+Node* Viewport::get_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	return vp.camera_3d;
@@ -8234,13 +8223,13 @@ Camera3D* Viewport::get_camera_3d() const
 
 void Viewport::_camera_3d_transform_changed_notify() {}
 
-bool Viewport::_camera_3d_add(Camera3D* p_camera)
+bool Viewport::_camera_3d_add(Node* p_camera)
 {
 	vp.camera_3d_set.insert(p_camera);
 	return vp.camera_3d_set.size() == 1;
 }
 
-void Viewport::_camera_3d_remove(Camera3D* p_camera)
+void Viewport::_camera_3d_remove(Node* p_camera)
 {
 	vp.camera_3d_set.erase(p_camera);
 	if (vp.camera_3d == p_camera) {
@@ -8248,9 +8237,10 @@ void Viewport::_camera_3d_remove(Camera3D* p_camera)
 	}
 }
 
-void Viewport::_camera_3d_make_next_current(Camera3D* p_exclude)
+void Viewport::_camera_3d_make_next_current(Node* p_exclude)
 {
-	for (Camera3D* E : vp.camera_3d_set) {
+	for (Node* _N : vp.camera_3d_set) {
+		Camera3D* E = static_cast<Camera3D*>(_N);
 		if (p_exclude == E) {
 			continue;
 		}
@@ -8274,13 +8264,13 @@ bool Viewport::is_camera_3d_override_enabled() const
 	return false;
 }
 
-Camera3D* Viewport::get_overridden_camera_3d() const
+Node* Viewport::get_overridden_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	ERR_FAIL_V(nullptr);
 }
 
-Camera3D* Viewport::get_override_camera_3d() const
+Node* Viewport::get_override_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
 	ERR_FAIL_V(nullptr);
@@ -8474,7 +8464,7 @@ PopupState* Viewport::_ensure_popup_state() const
 	return popup_state;
 }
 
-PopupMenuState* Viewport::_ensure_popup_menu_state() const
+void* Viewport::_ensure_popup_menu_state_raw() const
 {
 	if (!popup_menu_state) {
 		popup_menu_state = memnew(PopupMenuState);
@@ -8482,7 +8472,7 @@ PopupMenuState* Viewport::_ensure_popup_menu_state() const
 	return popup_menu_state;
 }
 
-DialogState* Viewport::_ensure_dialog_state() const
+void* Viewport::_ensure_dialog_state_raw() const
 {
 	if (!dialog_state) {
 		dialog_state = memnew(DialogState);
@@ -8490,7 +8480,7 @@ DialogState* Viewport::_ensure_dialog_state() const
 	return dialog_state;
 }
 
-FileDialogState* Viewport::_ensure_file_dialog_state() const
+void* Viewport::_ensure_file_dialog_state_raw() const
 {
 	if (!file_dialog_state) {
 		file_dialog_state = memnew(FileDialogState);
@@ -8519,15 +8509,15 @@ Viewport::~Viewport()
 		unbind_global_menu();
 	}
 	if (file_dialog_state) {
-		memdelete(file_dialog_state);
+		memdelete(static_cast<FileDialogState*>(file_dialog_state));
 		file_dialog_state = nullptr;
 	}
 	if (dialog_state) {
-		memdelete(dialog_state);
+		memdelete(static_cast<DialogState*>(dialog_state));
 		dialog_state = nullptr;
 	}
 	if (popup_menu_state) {
-		memdelete(popup_menu_state);
+		memdelete(static_cast<PopupMenuState*>(popup_menu_state));
 		popup_menu_state = nullptr;
 	}
 	if (popup_state) {
@@ -8550,7 +8540,7 @@ Viewport::~Viewport()
 	// Erase itself from viewport textures.
 	for (ViewportTexture* E : vp.viewport_textures) {
 		if (E->viewport_data) {
-			E->viewport_data->vp = nullptr;
+			E->_get_viewport_data()->vp = nullptr;
 		}
 	}
 	if (vp.world_2d.is_valid()) {
@@ -8604,10 +8594,10 @@ void Viewport::set_input_as_handled() { vp.local_input_handled = true; }
 
 bool Viewport::is_input_handled() const { return vp.local_input_handled; }
 
-void Viewport::_camera_3d_set(Camera3D* p_camera)
+void Viewport::_camera_3d_set(Node* p_camera)
 {
 	vp.camera_3d = p_camera;
-	Renderer::viewport_attach_camera(vp.viewport, p_camera ? p_camera->get_camera() : RID());
+	Renderer::viewport_attach_camera(vp.viewport, p_camera ? static_cast<Camera3D*>(p_camera)->get_camera() : RID());
 }
 
 bool Viewport::is_visible_subviewport() const { return false; }
@@ -8663,15 +8653,16 @@ Viewport::Viewport(ViewportKind p_kind, bool p_flag)
 			}
 		} break;
 		case VIEWPORT_POPUP_MENU: {
-			_ensure_popup_menu_state();
+			_vp_pms(this);
 			PopupTracker::configure_window(this);
 		} break;
 		case VIEWPORT_DIALOG: {
-			dialog_state = memnew(DialogState(p_flag));
-			dlg_chrome_init_controls(dialog_state->chrome, this);
+			DialogState* ds = memnew(DialogState(p_flag));
+			dialog_state = ds;
+			dlg_chrome_init_controls(ds->chrome, this);
 		} break;
 		case VIEWPORT_FILE_DIALOG: {
-			FileDialogState* fds = _ensure_file_dialog_state();
+			FileDialogState* fds = _vp_fds(this);
 			dlg_chrome_init_controls(fds->chrome, this);
 		} break;
 		default:

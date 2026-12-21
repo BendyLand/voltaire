@@ -4877,3 +4877,36 @@ void uninitialize_vhacd_module(ModuleInitializationLevel p_level) {
 }
 #endif // defined(MODULE_VHACD_ENABLED)
 #endif // PHYSICS_3D_DISABLED
+
+// ---------------------------------------------------------------------------
+// LightmapRaycaster
+// ---------------------------------------------------------------------------
+
+#if !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
+
+Ref<LightmapRaycaster> LightmapRaycaster::create() { return Ref<LightmapRaycaster>(); }
+
+bool LightmapRaycaster::intersect(Ray& p_ray) { return false; }
+
+void LightmapRaycaster::intersect(Vector<Ray>& r_rays) {}
+
+void LightmapRaycaster::add_mesh(const Vector<Vector3>& p_vertices,
+	const Vector<Vector3>& p_normals, const Vector<Vector2>& p_uv2s, unsigned int p_id)
+{
+}
+
+void LightmapRaycaster::set_mesh_alpha_texture(Ref<Image> p_alpha_texture, unsigned int p_id) {}
+
+void LightmapRaycaster::commit() {}
+
+void LightmapRaycaster::set_mesh_filter(const HashSet<int>& p_mesh_ids) {}
+
+void LightmapRaycaster::clear_mesh_filter() {}
+
+LightmapRaycaster::LightmapRaycaster() {}
+
+LightmapRaycaster::~LightmapRaycaster() {}
+
+#endif // !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
+
+

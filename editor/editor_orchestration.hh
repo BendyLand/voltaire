@@ -34,8 +34,8 @@
 #define EDITOR_ORCHESTRATION_HH
 
 #include "scene/main/scene_tree.hh"
-#include "main/project_build_utils.hh"
-#include "main/gameplay_runtime.hh"
+#include "gameplay/project_build_utils.hh"
+#include "gameplay/gameplay_runtime.hh"
 #include "editor/editor_data_importers.hh"
 #include "editor/editor_ui_widgets.hh"
 #include "editor/editor_source_utils.hh"

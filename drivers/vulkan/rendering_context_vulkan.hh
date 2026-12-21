@@ -251,6 +251,9 @@ private:
 	SurfaceMode surface_mode = SURFACE_NONE;
 
 public:
+	static inline const char* (*platform_get_surface_extension_func)(SurfaceMode p_mode) = nullptr;
+	static inline SurfaceID (*platform_surface_create_func)(RenderingContextDriverVulkan* p_self, SurfaceMode p_mode, const void* p_platform_data) = nullptr;
+
 	explicit RenderingContextDriverVulkan(SurfaceMode p_surface_mode = SURFACE_NONE);
 	virtual ~RenderingContextDriverVulkan() override;
 };

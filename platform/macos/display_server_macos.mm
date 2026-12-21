@@ -36,7 +36,7 @@
 #include "core/io/resource_io.hh"
 #include "core/io/net_socket.hh"
 #include "core/version_generated.gen.h"
-#include "platform/macos_apple_drivers.hh"
+#include "platform/macos/macos_drivers.hh"
 
 #if defined(GLES3_ENABLED) && defined(ANGLE_ENABLED)
 #import <EGL/eglext_angle.h>
@@ -2862,47 +2862,6 @@ bool DisplayServerMacOS::is_window_transparency_available() const {
 	return OS::is_layered_allowed();
 }
 
-Error DisplayServer::init_rendering_device() {
-#if defined(RD_ENABLED)
-	if (RenderingDevice::is_initialized()) {
-		return OK;
-	}
-
-	RenderingContextDriver *rcd = nullptr;
-
-#if defined(METAL_ENABLED)
-	rcd = memnew(RenderingContextDriverMetal);
-#endif
-#if defined(VULKAN_ENABLED)
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverVulkan);
-	}
-#endif
-
-	if (rcd == nullptr) {
-		return ERR_UNAVAILABLE;
-	}
-
-	Error err = rcd->initialize();
-	if (err != OK) {
-		memdelete(rcd);
-		return err;
-	}
-
-	RenderingContextDriver::Device device = rcd->device_get(0);
-
-	if (!RenderingDevice::is_initialized()) {
-		err = RenderingDevice::initialize(rcd, device);
-		if (err != OK) {
-			memdelete(rcd);
-			return err;
-		}
-	}
-	return OK;
-#else
-	return ERR_UNAVAILABLE;
-#endif
-}
 
 DisplayServerDriver *DisplayServerMacOS::create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
 	DisplayServerDriver *ds = memnew(DisplayServerMacOS(p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen, p_context, p_parent_window, r_error));

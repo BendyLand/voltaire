@@ -32,7 +32,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "main/project_build_utils.hh"
+#include "gameplay/project_build_utils.hh"
 #include "editor/editor_source_utils.hh"
 
 #ifdef TOOLS_ENABLED

@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "core/primitives.hh"
 #include "core/typedefs.hh"
 #include "core/os/memory.hh"
 #include "core/os/time.hh"

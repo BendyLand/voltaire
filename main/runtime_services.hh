@@ -104,7 +104,6 @@ void set_fixed_fps(int p_fixed_fps);
 MainFrameTime advance(double p_physics_step, int p_physics_ticks_per_second);
 } // namespace MainTimerSync
 
-template <typename T> class TypedArray;
 
 namespace Performance
 {

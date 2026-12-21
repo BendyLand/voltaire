@@ -6626,3 +6626,1239 @@ void uninitialize_navigation_2d_module(ModuleInitializationLevel p_level)
 #endif // NAVIGATION_2D_DISABLED
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// NavigationMesh
+// ---------------------------------------------------------------------------
+
+NavigationMesh::NavigationMesh() :
+		cell_size(NavigationDefaults3D::NAV_MESH_CELL_SIZE),
+		cell_height(NavigationDefaults3D::NAV_MESH_CELL_HEIGHT) {
+}
+
+void NavigationMesh::set_sample_partition_type(SamplePartitionType p_value)
+{
+	ERR_FAIL_INDEX(p_value, SAMPLE_PARTITION_MAX);
+	partition_type = p_value;
+}
+
+NavigationMesh::SamplePartitionType NavigationMesh::get_sample_partition_type() const
+{
+	return partition_type;
+}
+
+NavigationMesh::ParsedGeometryType NavigationMesh::get_parsed_geometry_type() const
+{
+	return parsed_geometry_type;
+}
+
+void NavigationMesh::set_collision_mask(uint32_t p_mask) { collision_mask = p_mask; }
+
+uint32_t NavigationMesh::get_collision_mask() const { return collision_mask; }
+
+void NavigationMesh::set_collision_mask_value(int p_layer_number, bool p_value)
+{
+	ERR_FAIL_COND_MSG(
+		p_layer_number < 1, "Collision layer number must be between 1 and 32 inclusive.");
+	ERR_FAIL_COND_MSG(
+		p_layer_number > 32, "Collision layer number must be between 1 and 32 inclusive.");
+	uint32_t mask = get_collision_mask();
+	if (p_value) {
+		mask |= 1 << (p_layer_number - 1);
+	}
+	else {
+		mask &= ~(1 << (p_layer_number - 1));
+	}
+	set_collision_mask(mask);
+}
+
+bool NavigationMesh::get_collision_mask_value(int p_layer_number) const
+{
+	ERR_FAIL_COND_V_MSG(
+		p_layer_number < 1, false, "Collision layer number must be between 1 and 32 inclusive.");
+	ERR_FAIL_COND_V_MSG(
+		p_layer_number > 32, false, "Collision layer number must be between 1 and 32 inclusive.");
+	return get_collision_mask() & (1 << (p_layer_number - 1));
+}
+
+NavigationMesh::SourceGeometryMode NavigationMesh::get_source_geometry_mode() const
+{
+	return source_geometry_mode;
+}
+
+void NavigationMesh::set_source_group_name(const String& p_group_name)
+{
+	source_group_name = p_group_name;
+}
+
+String NavigationMesh::get_source_group_name() const { return source_group_name; }
+
+void NavigationMesh::set_cell_size(float p_value)
+{
+	ERR_FAIL_COND(p_value <= 0);
+	cell_size = p_value;
+}
+
+float NavigationMesh::get_cell_size() const { return cell_size; }
+
+void NavigationMesh::set_cell_height(float p_value)
+{
+	ERR_FAIL_COND(p_value <= 0);
+	cell_height = p_value;
+}
+
+float NavigationMesh::get_cell_height() const { return cell_height; }
+
+void NavigationMesh::set_border_size(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	border_size = p_value;
+}
+
+float NavigationMesh::get_border_size() const { return border_size; }
+
+void NavigationMesh::set_agent_height(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	agent_height = p_value;
+}
+
+float NavigationMesh::get_agent_height() const { return agent_height; }
+
+void NavigationMesh::set_agent_radius(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	agent_radius = p_value;
+}
+
+float NavigationMesh::get_agent_radius() { return agent_radius; }
+
+void NavigationMesh::set_agent_max_climb(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	agent_max_climb = p_value;
+}
+
+float NavigationMesh::get_agent_max_climb() const { return agent_max_climb; }
+
+void NavigationMesh::set_agent_max_slope(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0 || p_value > 90);
+	agent_max_slope = p_value;
+}
+
+float NavigationMesh::get_agent_max_slope() const { return agent_max_slope; }
+
+void NavigationMesh::set_region_min_size(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	region_min_size = p_value;
+}
+
+float NavigationMesh::get_region_min_size() const { return region_min_size; }
+
+void NavigationMesh::set_region_merge_size(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	region_merge_size = p_value;
+}
+
+float NavigationMesh::get_region_merge_size() const { return region_merge_size; }
+
+void NavigationMesh::set_edge_max_length(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	edge_max_length = p_value;
+}
+
+float NavigationMesh::get_edge_max_length() const { return edge_max_length; }
+
+void NavigationMesh::set_edge_max_error(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	edge_max_error = p_value;
+}
+
+float NavigationMesh::get_edge_max_error() const { return edge_max_error; }
+
+void NavigationMesh::set_vertices_per_polygon(float p_value)
+{
+	ERR_FAIL_COND(p_value < 3);
+	vertices_per_polygon = p_value;
+}
+
+float NavigationMesh::get_vertices_per_polygon() const { return vertices_per_polygon; }
+
+void NavigationMesh::set_detail_sample_distance(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0.1);
+	detail_sample_distance = p_value;
+}
+
+float NavigationMesh::get_detail_sample_distance() const { return detail_sample_distance; }
+
+void NavigationMesh::set_detail_sample_max_error(float p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	detail_sample_max_error = p_value;
+}
+
+float NavigationMesh::get_detail_sample_max_error() const { return detail_sample_max_error; }
+
+void NavigationMesh::set_filter_low_hanging_obstacles(bool p_value)
+{
+	filter_low_hanging_obstacles = p_value;
+}
+
+bool NavigationMesh::get_filter_low_hanging_obstacles() const
+{
+	return filter_low_hanging_obstacles;
+}
+
+void NavigationMesh::set_filter_ledge_spans(bool p_value) { filter_ledge_spans = p_value; }
+
+bool NavigationMesh::get_filter_ledge_spans() const { return filter_ledge_spans; }
+
+void NavigationMesh::set_filter_walkable_low_height_spans(bool p_value)
+{
+	filter_walkable_low_height_spans = p_value;
+}
+
+bool NavigationMesh::get_filter_walkable_low_height_spans() const
+{
+	return filter_walkable_low_height_spans;
+}
+
+void NavigationMesh::set_filter_baking_aabb(const AABB& p_aabb)
+{
+	filter_baking_aabb = p_aabb;
+	emit_changed();
+}
+
+AABB NavigationMesh::get_filter_baking_aabb() const { return filter_baking_aabb; }
+
+void NavigationMesh::set_filter_baking_aabb_offset(const Vector3& p_aabb_offset)
+{
+	filter_baking_aabb_offset = p_aabb_offset;
+	emit_changed();
+}
+
+Vector3 NavigationMesh::get_filter_baking_aabb_offset() const { return filter_baking_aabb_offset; }
+
+Vector<Vector3> NavigationMesh::get_vertices() const
+{
+	RWLockRead read_lock(rwlock);
+	return vertices;
+}
+
+Vector<Vector<int>> NavigationMesh::get_polygons() const
+{
+	RWLockRead read_lock(rwlock);
+	return polygons;
+}
+
+int NavigationMesh::get_polygon_count() const
+{
+	RWLockRead read_lock(rwlock);
+	return polygons.size();
+}
+
+Vector<int> NavigationMesh::get_polygon(int p_idx)
+{
+	RWLockRead read_lock(rwlock);
+	ERR_FAIL_INDEX_V(p_idx, polygons.size(), Vector<int>());
+	return polygons[p_idx];
+}
+
+void NavigationMesh::clear_polygons()
+{
+	RWLockWrite write_lock(rwlock);
+	polygons.clear();
+}
+
+void NavigationMesh::clear()
+{
+	RWLockWrite write_lock(rwlock);
+	polygons.clear();
+	vertices.clear();
+}
+
+void NavigationMesh::set_data(
+	const Vector<Vector3>& p_vertices, const Vector<Vector<int>>& p_polygons)
+{
+	RWLockWrite write_lock(rwlock);
+	vertices = p_vertices;
+	polygons = p_polygons;
+}
+
+void NavigationMesh::get_data(Vector<Vector3>& r_vertices, Vector<Vector<int>>& r_polygons)
+{
+	RWLockRead read_lock(rwlock);
+	r_vertices = vertices;
+	r_polygons = polygons;
+}
+
+void NavigationMesh::set_vertices(const Vector<Vector3>& p_vertices) {}
+
+
+#if !defined(NAVIGATION_2D_DISABLED)
+#include <thirdparty/misc/polypartition.h>
+
+// ---------------------------------------------------------------------------
+// NavigationPolygon
+// ---------------------------------------------------------------------------
+
+NavigationPolygon::NavigationPolygon() :
+		cell_size(NavigationDefaults2D::NAV_MESH_CELL_SIZE) {
+}
+
+#ifdef DEBUG_ENABLED
+Rect2 NavigationPolygon::_edit_get_rect() const
+{
+	RWLockRead read_lock(rwlock);
+	if (rect_cache_dirty) {
+		item_rect = Rect2();
+		bool first = true;
+
+		for (int i = 0; i < outlines.size(); i++) {
+			const Vector<Vector2>& outline = outlines[i];
+			const int outline_size = outline.size();
+			if (outline_size < 3) {
+				continue;
+			}
+			const Vector2* p = outline.ptr();
+			for (int j = 0; j < outline_size; j++) {
+				if (first) {
+					item_rect = Rect2(p[j], Vector2(0, 0));
+					first = false;
+				}
+				else {
+					item_rect.expand_to(p[j]);
+				}
+			}
+		}
+
+		rect_cache_dirty = false;
+	}
+	return item_rect;
+}
+
+#endif // DEBUG_ENABLED
+
+void NavigationPolygon::set_vertices(const Vector<Vector2>& p_vertices)
+{
+	RWLockWrite write_lock(rwlock);
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+	vertices = p_vertices;
+	rect_cache_dirty = true;
+}
+
+const Vector<Vector2>& NavigationPolygon::get_vertices() const
+{
+	RWLockRead read_lock(rwlock);
+	return vertices;
+}
+
+void NavigationPolygon::add_polygon(const Vector<int>& p_polygon)
+{
+	RWLockWrite write_lock(rwlock);
+	polygons.push_back(p_polygon);
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+void NavigationPolygon::add_outline_at_index(const Vector<Vector2>& p_outline, int p_index)
+{
+	RWLockWrite write_lock(rwlock);
+	outlines.insert(p_index, p_outline);
+	rect_cache_dirty = true;
+}
+
+int NavigationPolygon::get_polygon_count() const
+{
+	RWLockRead read_lock(rwlock);
+	return polygons.size();
+}
+
+Vector<int> NavigationPolygon::get_polygon(int p_idx)
+{
+	RWLockRead read_lock(rwlock);
+	ERR_FAIL_INDEX_V(p_idx, polygons.size(), Vector<int>());
+	return polygons[p_idx];
+}
+
+void NavigationPolygon::clear_polygons()
+{
+	RWLockWrite write_lock(rwlock);
+	polygons.clear();
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+void NavigationPolygon::clear()
+{
+	RWLockWrite write_lock(rwlock);
+	polygons.clear();
+	vertices.clear();
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+void NavigationPolygon::set_data(
+	const Vector<Vector2>& p_vertices, const Vector<Vector<int>>& p_polygons)
+{
+	RWLockWrite write_lock(rwlock);
+	vertices = p_vertices;
+	polygons = p_polygons;
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+void NavigationPolygon::set_data(const Vector<Vector2>& p_vertices,
+	const Vector<Vector<int>>& p_polygons, const Vector<Vector<Vector2>>& p_outlines)
+{
+	RWLockWrite write_lock(rwlock);
+	vertices = p_vertices;
+	polygons = p_polygons;
+	outlines = p_outlines;
+	rect_cache_dirty = true;
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+void NavigationPolygon::get_data(Vector<Vector2>& r_vertices, Vector<Vector<int>>& r_polygons)
+{
+	RWLockRead read_lock(rwlock);
+	r_vertices = vertices;
+	r_polygons = polygons;
+}
+
+void NavigationPolygon::get_data(Vector<Vector2>& r_vertices, Vector<Vector<int>>& r_polygons,
+	Vector<Vector<Vector2>>& r_outlines)
+{
+	RWLockRead read_lock(rwlock);
+	r_vertices = vertices;
+	r_polygons = polygons;
+	r_outlines = outlines;
+}
+
+Ref<NavigationMesh> NavigationPolygon::get_navigation_mesh()
+{
+	MutexLock lock(navigation_mesh_generation);
+
+	if (navigation_mesh.is_null()) {
+		navigation_mesh.instantiate();
+		Vector<Vector3> verts;
+		Vector<Vector<int>> polys;
+		{
+			verts.resize(get_vertices().size());
+			Vector3* w = verts.ptrw();
+
+			const Vector2* r = get_vertices().ptr();
+
+			for (int i(0); i < get_vertices().size(); i++) {
+				w[i] = Vector3(r[i].x, 0.0, r[i].y);
+			}
+		}
+
+		for (int i(0); i < get_polygon_count(); i++) {
+			polys.push_back(get_polygon(i));
+		}
+
+		navigation_mesh->set_data(verts, polys);
+		navigation_mesh->set_cell_size(
+			cell_size); // Needed to not fail the cell size check on the server
+	}
+
+	return navigation_mesh;
+}
+
+void NavigationPolygon::set_outlines(const Vector<Vector<Vector2>>& p_outlines)
+{
+	RWLockWrite write_lock(rwlock);
+	outlines = p_outlines;
+	rect_cache_dirty = true;
+}
+
+Vector<Vector<Vector2>> NavigationPolygon::get_outlines() const
+{
+	RWLockRead read_lock(rwlock);
+	return outlines;
+}
+
+void NavigationPolygon::set_polygons(const Vector<Vector<int>>& p_polygons)
+{
+	RWLockWrite write_lock(rwlock);
+	polygons = p_polygons;
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+}
+
+Vector<Vector<int>> NavigationPolygon::get_polygons() const
+{
+	RWLockRead read_lock(rwlock);
+	return polygons;
+}
+
+void NavigationPolygon::add_outline(const Vector<Vector2>& p_outline)
+{
+	RWLockWrite write_lock(rwlock);
+	outlines.push_back(p_outline);
+	rect_cache_dirty = true;
+}
+
+int NavigationPolygon::get_outline_count() const
+{
+	RWLockRead read_lock(rwlock);
+	return outlines.size();
+}
+
+void NavigationPolygon::set_outline(int p_idx, const Vector<Vector2>& p_outline)
+{
+	RWLockWrite write_lock(rwlock);
+	ERR_FAIL_INDEX(p_idx, outlines.size());
+	outlines.write[p_idx] = p_outline;
+	rect_cache_dirty = true;
+}
+
+void NavigationPolygon::remove_outline(int p_idx)
+{
+	RWLockWrite write_lock(rwlock);
+	ERR_FAIL_INDEX(p_idx, outlines.size());
+	outlines.remove_at(p_idx);
+	rect_cache_dirty = true;
+}
+
+Vector<Vector2> NavigationPolygon::get_outline(int p_idx) const
+{
+	RWLockRead read_lock(rwlock);
+	ERR_FAIL_INDEX_V(p_idx, outlines.size(), Vector<Vector2>());
+	return outlines[p_idx];
+}
+
+void NavigationPolygon::clear_outlines()
+{
+	RWLockWrite write_lock(rwlock);
+	outlines.clear();
+	rect_cache_dirty = true;
+}
+
+#ifndef DISABLE_DEPRECATED
+void NavigationPolygon::make_polygons_from_outlines()
+{
+	RWLockWrite write_lock(rwlock);
+	WARN_PRINT("Function make_polygons_from_outlines() is deprecated."
+			   "\nUse NavigationServer2D.parse_source_geometry_data() and "
+			   "NavigationServer2D.bake_from_source_geometry_data() instead.");
+
+	{
+		MutexLock lock(navigation_mesh_generation);
+		navigation_mesh.unref();
+	}
+	List<TPPLPoly> in_poly, out_poly;
+
+	Vector2 outside_point(-1e10, -1e10);
+
+	for (int i = 0; i < outlines.size(); i++) {
+		Vector<Vector2> ol = outlines[i];
+		int olsize = ol.size();
+		if (olsize < 3) {
+			continue;
+		}
+		const Vector2* r = ol.ptr();
+		for (int j = 0; j < olsize; j++) {
+			outside_point = outside_point.max(r[j]);
+		}
+	}
+
+	outside_point += Vector2(0.7239784, 0.819238); // avoid precision issues
+
+	for (int i = 0; i < outlines.size(); i++) {
+		Vector<Vector2> ol = outlines[i];
+		int olsize = ol.size();
+		if (olsize < 3) {
+			continue;
+		}
+		const Vector2* r = ol.ptr();
+
+		int interscount = 0;
+		// test if this is an outer outline
+		for (int k = 0; k < outlines.size(); k++) {
+			if (i == k) {
+				continue; // no self intersect
+			}
+
+			Vector<Vector2> ol2 = outlines[k];
+			int olsize2 = ol2.size();
+			if (olsize2 < 3) {
+				continue;
+			}
+			const Vector2* r2 = ol2.ptr();
+
+			for (int l = 0; l < olsize2; l++) {
+				if (Geometry2D::segment_intersects_segment(
+						r[0], outside_point, r2[l], r2[(l + 1) % olsize2], nullptr)) {
+					interscount++;
+				}
+			}
+		}
+
+		bool outer = (interscount % 2) == 0;
+
+		TPPLPoly tp;
+		tp.Init(olsize);
+		for (int j = 0; j < olsize; j++) {
+			tp[j] = r[j];
+		}
+
+		if (outer) {
+			tp.SetOrientation(TPPL_ORIENTATION_CCW);
+		}
+		else {
+			tp.SetOrientation(TPPL_ORIENTATION_CW);
+			tp.SetHole(true);
+		}
+
+		in_poly.push_back(tp);
+	}
+
+	TPPLPartition tpart;
+	if (tpart.ConvexPartition_HM(&in_poly, &out_poly) == 0) { // failed!
+		ERR_PRINT("NavigationPolygon: Convex partition failed! Failed to convert outlines to a "
+				  "valid NavigationPolygon."
+				  "\nNavigationPolygon outlines can not overlap vertices or edges inside same "
+				  "outline or with other outlines or have any intersections."
+				  "\nAdd the outmost and largest outline first. To add holes inside this outline "
+				  "add the smaller outlines with same winding order.");
+		return;
+	}
+
+	polygons.clear();
+	vertices.clear();
+
+	HashMap<Vector2, int> points;
+	for (const TPPLPoly& tp : out_poly) {
+		Vector<int> p;
+
+		for (int64_t i = 0; i < tp.GetNumPoints(); i++) {
+			HashMap<Vector2, int>::Iterator E = points.find(tp[i]);
+			if (!E) {
+				E = points.insert(tp[i], vertices.size());
+				vertices.push_back(tp[i]);
+			}
+			p.push_back(E->value);
+		}
+
+		polygons.push_back(p);
+	}
+
+	emit_changed();
+}
+#endif // DISABLE_DEPRECATED
+
+void NavigationPolygon::set_cell_size(real_t p_cell_size)
+{
+	cell_size = p_cell_size;
+	get_navigation_mesh()->set_cell_size(cell_size);
+}
+
+real_t NavigationPolygon::get_cell_size() const { return cell_size; }
+
+void NavigationPolygon::set_border_size(real_t p_value)
+{
+	ERR_FAIL_COND(p_value < 0.0);
+	border_size = p_value;
+}
+
+real_t NavigationPolygon::get_border_size() const { return border_size; }
+
+void NavigationPolygon::set_sample_partition_type(SamplePartitionType p_value)
+{
+	ERR_FAIL_INDEX(p_value, SAMPLE_PARTITION_MAX);
+	partition_type = p_value;
+}
+
+NavigationPolygon::SamplePartitionType NavigationPolygon::get_sample_partition_type() const
+{
+	return partition_type;
+}
+
+NavigationPolygon::ParsedGeometryType NavigationPolygon::get_parsed_geometry_type() const
+{
+	return parsed_geometry_type;
+}
+
+void NavigationPolygon::set_parsed_collision_mask(uint32_t p_mask)
+{
+	parsed_collision_mask = p_mask;
+}
+
+uint32_t NavigationPolygon::get_parsed_collision_mask() const { return parsed_collision_mask; }
+
+void NavigationPolygon::set_parsed_collision_mask_value(int p_layer_number, bool p_value)
+{
+	ERR_FAIL_COND_MSG(
+		p_layer_number < 1, "Collision layer number must be between 1 and 32 inclusive.");
+	ERR_FAIL_COND_MSG(
+		p_layer_number > 32, "Collision layer number must be between 1 and 32 inclusive.");
+	uint32_t mask = get_parsed_collision_mask();
+	if (p_value) {
+		mask |= 1 << (p_layer_number - 1);
+	}
+	else {
+		mask &= ~(1 << (p_layer_number - 1));
+	}
+	set_parsed_collision_mask(mask);
+}
+
+bool NavigationPolygon::get_parsed_collision_mask_value(int p_layer_number) const
+{
+	ERR_FAIL_COND_V_MSG(
+		p_layer_number < 1, false, "Collision layer number must be between 1 and 32 inclusive.");
+	ERR_FAIL_COND_V_MSG(
+		p_layer_number > 32, false, "Collision layer number must be between 1 and 32 inclusive.");
+	return get_parsed_collision_mask() & (1 << (p_layer_number - 1));
+}
+
+NavigationPolygon::SourceGeometryMode NavigationPolygon::get_source_geometry_mode() const
+{
+	return source_geometry_mode;
+}
+
+void NavigationPolygon::set_source_geometry_group_name(const String& p_group_name)
+{
+	source_geometry_group_name = p_group_name;
+}
+
+String NavigationPolygon::get_source_geometry_group_name() const
+{
+	return source_geometry_group_name;
+}
+
+void NavigationPolygon::set_agent_radius(real_t p_value)
+{
+	ERR_FAIL_COND(p_value < 0);
+	agent_radius = p_value;
+}
+
+real_t NavigationPolygon::get_agent_radius() const { return agent_radius; }
+
+void NavigationPolygon::set_baking_rect(const Rect2& p_rect)
+{
+	baking_rect = p_rect;
+	emit_changed();
+}
+
+Rect2 NavigationPolygon::get_baking_rect() const { return baking_rect; }
+
+void NavigationPolygon::set_baking_rect_offset(const Vector2& p_rect_offset)
+{
+	baking_rect_offset = p_rect_offset;
+	emit_changed();
+}
+
+Vector2 NavigationPolygon::get_baking_rect_offset() const { return baking_rect_offset; }
+
+bool NavigationPolygon::_edit_is_selected_on_click(Vector2 const&, double) const { return false; }
+
+// ---------------------------------------------------------------------------
+// NavigationMeshSourceGeometryData2D
+// ---------------------------------------------------------------------------
+
+
+void NavigationMeshSourceGeometryData2D::clear()
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	traversable_outlines.clear();
+	obstruction_outlines.clear();
+	_projected_obstructions.clear();
+	bounds_dirty = true;
+}
+
+bool NavigationMeshSourceGeometryData2D::has_data()
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return traversable_outlines.size();
+}
+
+void NavigationMeshSourceGeometryData2D::clear_projected_obstructions()
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	_projected_obstructions.clear();
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData2D::_set_traversable_outlines(
+	const Vector<Vector<Vector2>>& p_traversable_outlines)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	traversable_outlines = p_traversable_outlines;
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData2D::_set_obstruction_outlines(
+	const Vector<Vector<Vector2>>& p_obstruction_outlines)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	obstruction_outlines = p_obstruction_outlines;
+	bounds_dirty = true;
+}
+
+const Vector<Vector<Vector2>>& NavigationMeshSourceGeometryData2D::_get_traversable_outlines() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return traversable_outlines;
+}
+
+const Vector<Vector<Vector2>>& NavigationMeshSourceGeometryData2D::_get_obstruction_outlines() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return obstruction_outlines;
+}
+
+void NavigationMeshSourceGeometryData2D::_add_traversable_outline(
+	const Vector<Vector2>& p_shape_outline)
+{
+	if (p_shape_outline.size() > 1) {
+		RWLockWrite write_lock(geometry_rwlock);
+		traversable_outlines.push_back(p_shape_outline);
+		bounds_dirty = true;
+	}
+}
+
+void NavigationMeshSourceGeometryData2D::_add_obstruction_outline(
+	const Vector<Vector2>& p_shape_outline)
+{
+	if (p_shape_outline.size() > 1) {
+		RWLockWrite write_lock(geometry_rwlock);
+		obstruction_outlines.push_back(p_shape_outline);
+		bounds_dirty = true;
+	}
+}
+
+void NavigationMeshSourceGeometryData2D::add_traversable_outline(
+	const PackedVector2Array& p_shape_outline)
+{
+	if (p_shape_outline.size() > 1) {
+		RWLockWrite write_lock(geometry_rwlock);
+		Vector<Vector2> traversable_outline;
+		traversable_outline.resize(p_shape_outline.size());
+		for (int i = 0; i < p_shape_outline.size(); i++) {
+			traversable_outline.write[i] = p_shape_outline[i];
+		}
+		traversable_outlines.push_back(traversable_outline);
+		bounds_dirty = true;
+	}
+}
+
+void NavigationMeshSourceGeometryData2D::add_obstruction_outline(
+	const PackedVector2Array& p_shape_outline)
+{
+	if (p_shape_outline.size() > 1) {
+		RWLockWrite write_lock(geometry_rwlock);
+		Vector<Vector2> obstruction_outline;
+		obstruction_outline.resize(p_shape_outline.size());
+		for (int i = 0; i < p_shape_outline.size(); i++) {
+			obstruction_outline.write[i] = p_shape_outline[i];
+		}
+		obstruction_outlines.push_back(obstruction_outline);
+		bounds_dirty = true;
+	}
+}
+
+void NavigationMeshSourceGeometryData2D::merge(
+	const Ref<NavigationMeshSourceGeometryData2D>& p_other_geometry)
+{
+	ERR_FAIL_COND(p_other_geometry.is_null());
+
+	Vector<Vector<Vector2>> other_traversable_outlines;
+	Vector<Vector<Vector2>> other_obstruction_outlines;
+	Vector<ProjectedObstruction> other_projected_obstructions;
+
+	p_other_geometry->get_data(
+		other_traversable_outlines, other_obstruction_outlines, other_projected_obstructions);
+
+	RWLockWrite write_lock(geometry_rwlock);
+	traversable_outlines.append_array(other_traversable_outlines);
+	obstruction_outlines.append_array(other_obstruction_outlines);
+	_projected_obstructions.append_array(other_projected_obstructions);
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData2D::add_projected_obstruction(
+	const Vector<Vector2>& p_vertices, bool p_carve)
+{
+	ERR_FAIL_COND(p_vertices.size() < 2);
+
+	ProjectedObstruction projected_obstruction;
+	projected_obstruction.first.first.resize(p_vertices.size() * 2);
+	projected_obstruction.first.second = p_carve;
+
+	float* obstruction_vertices_ptrw = projected_obstruction.first.first.ptrw();
+
+	int vertex_index = 0;
+	for (const Vector2& vertex : p_vertices) {
+		obstruction_vertices_ptrw[vertex_index++] = vertex.x;
+		obstruction_vertices_ptrw[vertex_index++] = vertex.y;
+	}
+
+	RWLockWrite write_lock(geometry_rwlock);
+	_projected_obstructions.push_back(projected_obstruction);
+	bounds_dirty = true;
+}
+
+Vector<NavigationMeshSourceGeometryData2D::ProjectedObstruction>
+NavigationMeshSourceGeometryData2D::_get_projected_obstructions() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return _projected_obstructions;
+}
+
+void NavigationMeshSourceGeometryData2D::set_data(
+	const Vector<Vector<Vector2>>& p_traversable_outlines,
+	const Vector<Vector<Vector2>>& p_obstruction_outlines,
+	Vector<ProjectedObstruction>& p_projected_obstructions)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	traversable_outlines = p_traversable_outlines;
+	obstruction_outlines = p_obstruction_outlines;
+	_projected_obstructions = p_projected_obstructions;
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData2D::get_data(Vector<Vector<Vector2>>& r_traversable_outlines,
+	Vector<Vector<Vector2>>& r_obstruction_outlines,
+	Vector<ProjectedObstruction>& r_projected_obstructions)
+{
+	RWLockRead read_lock(geometry_rwlock);
+	r_traversable_outlines = traversable_outlines;
+	r_obstruction_outlines = obstruction_outlines;
+	r_projected_obstructions = _projected_obstructions;
+}
+
+Rect2 NavigationMeshSourceGeometryData2D::get_bounds()
+{
+	geometry_rwlock.read_lock();
+
+	if (bounds_dirty) {
+		geometry_rwlock.read_unlock();
+		RWLockWrite write_lock(geometry_rwlock);
+
+		bounds_dirty = false;
+		bounds = Rect2();
+		bool first_vertex = true;
+
+		for (const Vector<Vector2>& traversable_outline : traversable_outlines) {
+			for (const Vector2& traversable_point : traversable_outline) {
+				if (first_vertex) {
+					first_vertex = false;
+					bounds.position = traversable_point;
+				}
+				else {
+					bounds.expand_to(traversable_point);
+				}
+			}
+		}
+
+		for (const Vector<Vector2>& obstruction_outline : obstruction_outlines) {
+			for (const Vector2& obstruction_point : obstruction_outline) {
+				if (first_vertex) {
+					first_vertex = false;
+					bounds.position = obstruction_point;
+				}
+				else {
+					bounds.expand_to(obstruction_point);
+				}
+			}
+		}
+
+		for (const ProjectedObstruction& projected_obstruction : _projected_obstructions) {
+			for (int i = 0; i < projected_obstruction.first.first.size() / 2; i++) {
+				const Vector2 vertex = Vector2(projected_obstruction.first.first[i * 2],
+					projected_obstruction.first.first[i * 2 + 1]);
+				if (first_vertex) {
+					first_vertex = false;
+					bounds.position = vertex;
+				}
+				else {
+					bounds.expand_to(vertex);
+				}
+			}
+		}
+	}
+	else {
+		geometry_rwlock.read_unlock();
+	}
+
+	RWLockRead read_lock(geometry_rwlock);
+	return bounds;
+}
+
+
+#endif // !defined(NAVIGATION_2D_DISABLED)
+
+#if !defined(_3D_DISABLED) && !defined(NAVIGATION_3D_DISABLED)
+// ---------------------------------------------------------------------------
+// NavigationMeshSourceGeometryData3D
+// ---------------------------------------------------------------------------
+
+void NavigationMeshSourceGeometryData3D::set_vertices(const Vector<float>& p_vertices)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	vertices = p_vertices;
+	bounds_dirty = true;
+}
+
+const Vector<float>& NavigationMeshSourceGeometryData3D::get_vertices() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return vertices;
+}
+
+void NavigationMeshSourceGeometryData3D::set_indices(const Vector<int>& p_indices)
+{
+	ERR_FAIL_COND(vertices.size() < p_indices.size());
+	RWLockWrite write_lock(geometry_rwlock);
+	indices = p_indices;
+	bounds_dirty = true;
+}
+
+const Vector<int>& NavigationMeshSourceGeometryData3D::get_indices() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return indices;
+}
+
+void NavigationMeshSourceGeometryData3D::append_arrays(
+	const Vector<float>& p_vertices, const Vector<int>& p_indices)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+
+	const int64_t number_of_vertices_before_merge = vertices.size();
+	const int64_t number_of_indices_before_merge = indices.size();
+
+	vertices.append_array(p_vertices);
+	indices.append_array(p_indices);
+
+	for (int64_t i = number_of_indices_before_merge; i < indices.size(); i++) {
+		indices.set(i, indices[i] + number_of_vertices_before_merge / 3);
+	}
+	bounds_dirty = true;
+}
+
+bool NavigationMeshSourceGeometryData3D::has_data()
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return vertices.size() && indices.size();
+}
+
+void NavigationMeshSourceGeometryData3D::clear()
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	vertices.clear();
+	indices.clear();
+	_projected_obstructions.clear();
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData3D::clear_projected_obstructions()
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	_projected_obstructions.clear();
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData3D::_add_vertex(const Vector3& p_vec3)
+{
+	vertices.push_back(p_vec3.x);
+	vertices.push_back(p_vec3.y);
+	vertices.push_back(p_vec3.z);
+}
+
+void NavigationMeshSourceGeometryData3D::_add_faces(
+	const PackedVector3Array& p_faces, const Transform3D& p_xform)
+{
+	ERR_FAIL_COND(p_faces.is_empty());
+	ERR_FAIL_COND(p_faces.size() % 3 != 0);
+	int face_count = p_faces.size() / 3;
+	int current_vertex_count = vertices.size() / 3;
+
+	for (int j = 0; j < face_count; j++) {
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 0]));
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 1]));
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 2]));
+
+		indices.push_back(current_vertex_count + (j * 3 + 0));
+		indices.push_back(current_vertex_count + (j * 3 + 2));
+		indices.push_back(current_vertex_count + (j * 3 + 1));
+	}
+}
+
+void NavigationMeshSourceGeometryData3D::add_mesh(
+	const Ref<Mesh>& p_mesh, const Transform3D& p_xform)
+{
+	ERR_FAIL_COND(p_mesh.is_null());
+
+#ifdef DEBUG_ENABLED
+	if (!Engine::is_editor_hint()) {
+		WARN_PRINT_ONCE(
+			"Source geometry parsing for navigation mesh baking had to parse Renderer meshes at runtime.\n\
+		This poses a significant performance issues as visual meshes store geometry data on the GPU and transferring this data back to the CPU blocks the rendering.\n\
+		For runtime (re)baking navigation meshes use and parse collision shapes as source geometry or create geometry data procedurally in scripts.");
+	}
+#endif
+
+	_add_mesh(p_mesh, root_node_transform * p_xform);
+}
+
+void NavigationMeshSourceGeometryData3D::add_faces(
+	const PackedVector3Array& p_faces, const Transform3D& p_xform)
+{
+	ERR_FAIL_COND(p_faces.size() % 3 != 0);
+	RWLockWrite write_lock(geometry_rwlock);
+	_add_faces(p_faces, root_node_transform * p_xform);
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData3D::merge(
+	const Ref<NavigationMeshSourceGeometryData3D>& p_other_geometry)
+{
+	ERR_FAIL_COND(p_other_geometry.is_null());
+
+	Vector<float> other_vertices;
+	Vector<int> other_indices;
+	Vector<ProjectedObstruction> other_projected_obstructions;
+
+	p_other_geometry->get_data(other_vertices, other_indices, other_projected_obstructions);
+
+	RWLockWrite write_lock(geometry_rwlock);
+	const int64_t number_of_vertices_before_merge = vertices.size();
+	const int64_t number_of_indices_before_merge = indices.size();
+
+	vertices.append_array(other_vertices);
+	indices.append_array(other_indices);
+
+	for (int64_t i = number_of_indices_before_merge; i < indices.size(); i++) {
+		indices.set(i, indices[i] + number_of_vertices_before_merge / 3);
+	}
+
+	_projected_obstructions.append_array(other_projected_obstructions);
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData3D::add_projected_obstruction(
+	const Vector<Vector3>& p_vertices, float p_elevation, float p_height, bool p_carve)
+{
+	ERR_FAIL_COND(p_vertices.size() < 3);
+	ERR_FAIL_COND(p_height < 0.0);
+
+	ProjectedObstruction projected_obstruction;
+	projected_obstruction.first.first.resize(p_vertices.size() * 3);
+	projected_obstruction.second.first = p_elevation;
+	projected_obstruction.second.second = p_height;
+	projected_obstruction.first.second = p_carve;
+
+	float* obstruction_vertices_ptrw = projected_obstruction.first.first.ptrw();
+
+	int vertex_index = 0;
+	for (const Vector3& vertex : p_vertices) {
+		obstruction_vertices_ptrw[vertex_index++] = vertex.x;
+		obstruction_vertices_ptrw[vertex_index++] = vertex.y;
+		obstruction_vertices_ptrw[vertex_index++] = vertex.z;
+	}
+
+	RWLockWrite write_lock(geometry_rwlock);
+	_projected_obstructions.push_back(projected_obstruction);
+	bounds_dirty = true;
+}
+
+Vector<NavigationMeshSourceGeometryData3D::ProjectedObstruction>
+NavigationMeshSourceGeometryData3D::_get_projected_obstructions() const
+{
+	RWLockRead read_lock(geometry_rwlock);
+	return _projected_obstructions;
+}
+
+void NavigationMeshSourceGeometryData3D::set_data(const Vector<float>& p_vertices,
+	const Vector<int>& p_indices, Vector<ProjectedObstruction>& p_projected_obstructions)
+{
+	RWLockWrite write_lock(geometry_rwlock);
+	vertices = p_vertices;
+	indices = p_indices;
+	_projected_obstructions = p_projected_obstructions;
+	bounds_dirty = true;
+}
+
+void NavigationMeshSourceGeometryData3D::get_data(Vector<float>& r_vertices, Vector<int>& r_indices,
+	Vector<ProjectedObstruction>& r_projected_obstructions)
+{
+	RWLockRead read_lock(geometry_rwlock);
+	r_vertices = vertices;
+	r_indices = indices;
+	r_projected_obstructions = _projected_obstructions;
+}
+
+AABB NavigationMeshSourceGeometryData3D::get_bounds()
+{
+	geometry_rwlock.read_lock();
+
+	if (bounds_dirty) {
+		geometry_rwlock.read_unlock();
+		RWLockWrite write_lock(geometry_rwlock);
+
+		bounds_dirty = false;
+		bounds = AABB();
+		bool first_vertex = true;
+
+		for (int i = 0; i < vertices.size() / 3; i++) {
+			const Vector3 vertex =
+				Vector3(vertices[i * 3], vertices[i * 3 + 1], vertices[i * 3 + 2]);
+			if (first_vertex) {
+				first_vertex = false;
+				bounds.position = vertex;
+			}
+			else {
+				bounds.expand_to(vertex);
+			}
+		}
+		for (const ProjectedObstruction& projected_obstruction : _projected_obstructions) {
+			for (int i = 0; i < projected_obstruction.first.first.size() / 3; i++) {
+				const Vector3 vertex = Vector3(projected_obstruction.first.first[i * 3],
+					projected_obstruction.first.first[i * 3 + 1],
+					projected_obstruction.first.first[i * 3 + 2]);
+				if (first_vertex) {
+					first_vertex = false;
+					bounds.position = vertex;
+				}
+				else {
+					bounds.expand_to(vertex);
+				}
+			}
+		}
+	}
+	else {
+		geometry_rwlock.read_unlock();
+	}
+
+	RWLockRead read_lock(geometry_rwlock);
+	return bounds;
+}
+
+void NavigationMeshSourceGeometryData3D::_add_mesh(Ref<Mesh> const&, Transform3D const&) {}
+#endif // !defined(_3D_DISABLED) && !defined(NAVIGATION_3D_DISABLED)
+

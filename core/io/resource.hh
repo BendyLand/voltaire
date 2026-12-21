@@ -39,12 +39,13 @@
 #include "core/templates/hash_map.hh"
 #include "core/templates/list.hh"
 #include "core/typedefs.hh"
+#include "core/templates/ref_counted.hh"
+#include "core/io/file_access.hh"
 
 // ---------------------------------------------------------------------------
 // ResourceUID, Resource & ResourceCache
 // ---------------------------------------------------------------------------
 
-class FileAccess;
 
 typedef void (*ResourceUIDScanForUIDOnStartup)();
 
@@ -102,8 +103,6 @@ namespace ResourceUID
 	void clear();
 } // namespace ResourceUID
 
-class Node;
-class RWLock;
 
 #define RES_BASE_EXTENSION(m_ext)                                                                  \
 public:                                                                                            \
@@ -138,7 +137,7 @@ struct ResourceData
 #endif
 	ResourceEmitChangedState emit_changed_state = RESOURCE_EMIT_CHANGED_UNBLOCKED;
 	bool local_to_scene = false;
-	Node* local_scene = nullptr;
+	void* local_scene = nullptr;
 };
 
 class Resource
@@ -180,7 +179,7 @@ protected:
 
 public:
 	Ref<Resource> duplicate(bool p_deep = false) const;
-	static Node* (*_get_local_scene_func)();		// Used by the editor.
+	static void* (*_get_local_scene_func)();		// Used by the editor.
 	static void (*_update_configuration_warning)(); // Used by the editor.
 
 	void update_configuration_warning();
@@ -212,13 +211,13 @@ public:
 	String get_scene_unique_id() const;
 
 	void configure_for_local_scene(
-		Node* p_for_scene, HashMap<Ref<Resource>, Ref<Resource>>& p_remap_cache);
+		void* p_for_scene, HashMap<Ref<Resource>, Ref<Resource>>& p_remap_cache);
 
 	void set_local_to_scene(bool p_enable);
 	bool is_local_to_scene() const;
 	virtual void setup_local_to_scene();
 
-	Node* get_local_scene() const;
+	void* get_local_scene() const;
 
 	void set_as_translation_remapped(bool p_remapped);
 

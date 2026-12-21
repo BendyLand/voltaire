@@ -29,23 +29,28 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-// Always include servers/display/display_server.hh; do not use #pragma once here because WANT_OPENXR_PLATFORM_INC re-enters this file after SERVERS_DISPLAY_SERVER_H is defined.
+// Always include servers/display/display_server.hh; do not use #pragma once here because WANT_OPENXR_PLATFORM_INC re-enters this file.
 #ifndef SERVERS_DISPLAY_SERVER_H
 #define SERVERS_DISPLAY_SERVER_H
 
-#include "servers/display/display_text_server.hh"
-#include "servers/audio_server_enums.hh"
+#include "servers/display/display_enums.hh"
+#include "servers/rendering/rendering_enums.hh"
+#include "servers/audio_server.hh"
+#include "servers/text_server.hh"
+#include "servers/resources_data.hh"
+#include "servers/resources_visual.hh"
 #include "servers/rendering/rendering_server_types.hh"
+#include "servers/display/display_window_server.hh"
+#include "servers/xr_camera_servers.hh"
 #include "servers/rendering/rendering_storage_types.hh"
+#include "servers/physics_2d.hh"
+#include "servers/physics_3d.hh"
+#include "servers/navigation_servers.hh"
 #include "servers/rendering/rendering_scene_cull.hh"
 #include "servers/rendering/rendering_shader_canvas.hh"
 #include "servers/rendering/rendering_rd_storage.hh"
 #include "servers/rendering/rendering_rd_scene.hh"
 #include "servers/rendering/rendering_forward_rd.hh"
-#include "servers/xr_camera_physics_servers.hh"
-#include "servers/physics_backends_2d_3d.hh"
-#include "servers/resources_2d_3d.hh"
-#include "servers/resources_meshes_shapes_nav.hh"
 
 void register_server_types();
 void unregister_server_types();
@@ -169,59 +174,6 @@ void uninitialize_text_server_adv_module(ModuleInitializationLevel p_level);
 
 // IWYU pragma: end_keep
 
-
-#if defined(D3D12_ENABLED)
-#ifdef D3D12_ENABLED
-
-
-// Always include this as late as possible.
-
-namespace OpenXRD3D12Extension
-{
-	HashMap<String, bool*> get_requested_extensions(XrVersion p_version);
-
-	void on_instance_created(const XrInstance p_instance);
-	void* set_session_create_and_get_next_pointer(void* p_next_pointer);
-
-	D3D_FEATURE_LEVEL get_feature_level();
-	LUID get_adapter_luid();
-	void set_device(ID3D12Device* p_device);
-	void set_command_queue(ID3D12CommandQueue* p_queue);
-	void cleanup_device();
-
-	void get_usable_swapchain_formats(Vector<int64_t>& p_usable_swap_chains);
-	void get_usable_depth_formats(Vector<int64_t>& p_usable_swap_chains);
-	String get_swapchain_format_name(int64_t p_swapchain_format);
-	bool get_swapchain_image_data(XrSwapchain p_swapchain, int64_t p_swapchain_format,
-		uint32_t p_width, uint32_t p_height, uint32_t p_sample_count, uint32_t p_array_size,
-		void** r_swapchain_graphics_data);
-	void cleanup_swapchain_graphics_data(void** p_swapchain_graphics_data);
-	bool create_projection_fov(
-		const XrFovf p_fov, double p_z_near, double p_z_far, Projection& r_camera_matrix);
-	RID get_texture(void* p_swapchain_graphics_data, int p_image_index);
-	inline RID get_density_map(void* p_swapchain_graphics_data, int p_image_index)
-	{
-		return RID();
-	}
-
-	extern XrGraphicsBindingD3D12KHR graphics_binding_d3d12;
-
-	using SwapchainGraphicsData = OpenXRSwapchainGraphicsData;
-
-	EXT_PROTO_XRRESULT_FUNC3(xrGetD3D12GraphicsRequirementsKHR, (XrInstance), p_instance, (XrSystemId), p_system_id, (XrGraphicsRequirementsD3D12KHR *), p_graphics_requirements)
-	EXT_PROTO_XRRESULT_FUNC4(xrEnumerateSwapchainImages, (XrSwapchain), p_swapchain, (uint32_t), p_image_capacity_input, (uint32_t *), p_image_count_output, (XrSwapchainImageBaseHeader *), p_images)
-
-	using Data = Pair<Microsoft::WRL::ComPtr<ID3D12Device>, Microsoft::WRL::ComPtr<ID3D12CommandQueue>>;
-
-	inline Data* data = nullptr;
-
-	void initialize();
-	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
-} // namespace OpenXRD3D12Extension
-
-#endif // D3D12_ENABLED
-#endif // defined(D3D12_ENABLED)
 
 #endif // OPENXR_PLATFORM_INC_EMITTED
 #endif // WANT_OPENXR_PLATFORM_INC

@@ -2720,7 +2720,7 @@ void Input::set_joy_light(int p_device, const Color& p_color)
 	}
 #ifdef SDL_ENABLED
 	Color linear = p_color.srgb_to_linear();
-	JoypadSDL::joypad_set_light(*static_cast<JoypadSDL::Joypad*>(joypad->features), linear);
+	if (Input::joypad_features_ops.set_light) { Input::joypad_features_ops.set_light(joypad->features, linear); }
 #endif
 }
 
@@ -2825,7 +2825,7 @@ void Input::set_joy_motion_sensors_enabled(int p_device, bool p_enable)
 		return;
 	}
 #ifdef SDL_ENABLED
-	JoypadSDL::joypad_set_motion_sensors_enabled(*static_cast<JoypadSDL::Joypad*>(joypad->features), p_enable);
+	if (Input::joypad_features_ops.set_motion_sensors_enabled) { Input::joypad_features_ops.set_motion_sensors_enabled(joypad->features, p_enable); }
 #endif
 	motion->sensors_enabled = p_enable;
 }
@@ -3646,14 +3646,14 @@ void Input::_update_joypad_features(int p_device)
 	if (!joypad || joypad->features == nullptr) {
 		return;
 	}
-	JoypadSDL::Joypad* feat = static_cast<JoypadSDL::Joypad*>(joypad->features);
-	if (JoypadSDL::joypad_has_vibration(*feat)) {
+	const void* feat = joypad->features;
+	if ((Input::joypad_features_ops.has_vibration && Input::joypad_features_ops.has_vibration(feat))) {
 		joypad->has_vibration = true;
 	}
-	if (JoypadSDL::joypad_has_light(*feat)) {
+	if ((Input::joypad_features_ops.has_light && Input::joypad_features_ops.has_light(feat))) {
 		joypad->has_light = true;
 	}
-	if (JoypadSDL::joypad_has_motion_sensors(*feat)) {
+	if ((Input::joypad_features_ops.has_motion_sensors && Input::joypad_features_ops.has_motion_sensors(feat))) {
 		MotionInfo& motion = data->joy_motion[p_device];
 
 		if (!motion.gamepad_motion) {
@@ -3664,8 +3664,8 @@ void Input::_update_joypad_features(int p_device)
 		}
 		motion.last_timestamp = OS::get_ticks_msec();
 	}
-	if (JoypadSDL::joypad_get_num_touchpads(*feat) > 0) {
-		data->joy_touch[p_device].first = JoypadSDL::joypad_get_num_touchpads(*feat);
+	if ((Input::joypad_features_ops.get_num_touchpads ? Input::joypad_features_ops.get_num_touchpads(feat) : 0) > 0) {
+		data->joy_touch[p_device].first = (Input::joypad_features_ops.get_num_touchpads ? Input::joypad_features_ops.get_num_touchpads(feat) : 0);
 	}
 #endif
 }
@@ -7977,7 +7977,6 @@ template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 
 #endif
 
-#include "platform_config.h" // IWYU pragma: keep. Can override the implementation.
 
 #ifndef PLATFORM_THREAD_OVERRIDE // See details in thread.h.
 

@@ -41,7 +41,7 @@
 #include "servers/display/display_server.hh"
 #include "drivers/gles3/gles3_rasterizer.hh"
 #include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
+#include "drivers/os_file_drivers.hh"
 #include "platform/linuxbsd/linuxbsd_os_drivers.hh"
 #ifdef WAYLAND_ENABLED
 #include "core/os/os.hh"
@@ -929,7 +929,6 @@ public:
 
 #endif // WAYLAND_ENABLED
 
-class Image;
 
 class WaylandThread
 {
@@ -2257,20 +2256,14 @@ public:
 
 #endif // WAYLAND_ENABLED
 
-struct InputEvent;
 
 #ifdef RD_ENABLED
-class RenderingDevice;
-class RenderingContextDriver;
 #endif
 
 #ifdef GLES3_ENABLED
-class EGLManager;
 #endif
 
 #ifdef DBUS_ENABLED
-class FreeDesktopPortalDesktop;
-class FreeDesktopAtSPIMonitor;
 #endif
 
 class DisplayServerWayland : public DisplayServerDriver

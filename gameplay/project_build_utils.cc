@@ -43,7 +43,7 @@
 #include <windows.h>
 #endif
 
-#include "main/project_build_utils.hh"
+#include "gameplay/project_build_utils.hh"
 
 // ---------------------------------------------------------------------------
 // GameModule: SDK Header Cache, Compiler Detection & Project Builder
@@ -886,49 +886,56 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 		h = _fnv1a_mix_str(h, sdk_flags[i]);
 	}
 	static const char* const k_sdk_headers[] = {
+		"core/primitives.hh",
+		"core/version_generated.gen.h",
 		"core/voltaire_c.h",
-		"core/voltaire_game.hh",
 		"core/typedefs.hh",
 		"core/os/memory.hh",
-		"core/os/time.hh",
-		"core/os/mutex.hh",
-		"core/os/condition_variable.hh",
 		"core/templates/list.hh",
 		"core/templates/rb_set.hh",
-		"core/math/vector2.hh",
+		"core/templates/ref_counted.hh",
 		"core/string/ustring.hh",
+		"core/os/mutex.hh",
+		"core/os/time.hh",
+		"core/math/vector2.hh",
+		"core/os/condition_variable.hh",
 		"core/math/math_3d.hh",
 		"core/templates/hash_map.hh",
-		"core/io/resource.hh",
 		"core/math/geometry.hh",
 		"core/io/ip.hh",
 		"core/io/file_access.hh",
+		"core/io/resource.hh",
 		"core/io/resource_io.hh",
 		"core/io/net_socket.hh",
 		"core/os/os.hh",
-		"servers/display/display_text_server.hh",
-		"servers/audio_server_enums.hh",
+		"servers/display/display_enums.hh",
+		"servers/rendering/rendering_enums.hh",
+		"servers/audio_server.hh",
+		"servers/text_server.hh",
+		"servers/resources_data.hh",
+		"servers/resources_visual.hh",
 		"servers/rendering/rendering_server_types.hh",
+		"servers/navigation_servers.hh",
+		"servers/physics_2d.hh",
+		"servers/physics_3d.hh",
+		"servers/display/display_window_server.hh",
+		"servers/xr_camera_servers.hh",
 		"servers/rendering/rendering_storage_types.hh",
 		"servers/rendering/rendering_scene_cull.hh",
 		"servers/rendering/rendering_shader_canvas.hh",
 		"servers/rendering/rendering_rd_storage.hh",
 		"servers/rendering/rendering_rd_scene.hh",
 		"servers/rendering/rendering_forward_rd.hh",
-		"servers/xr_camera_physics_servers.hh",
-		"servers/physics_backends_2d_3d.hh",
-		"servers/resources_2d_3d.hh",
-		"servers/resources_meshes_shapes_nav.hh",
 		"servers/display/display_server.hh",
+		"scene/theme/default_theme_assets.gen.h",
 		"scene/resources/scene_world_animation_resources.hh",
 		"scene/main/scene_node_core.hh",
-		"scene/main/scene_viewport_control_base.hh",
 		"scene/main/scene_nodes_2d.hh",
 		"scene/main/scene_nodes_3d.hh",
-		"scene/main/scene_3d_ik_csg_animation.hh",
 		"scene/main/scene_gui_widgets.hh",
 		"scene/main/scene_gui_editors.hh",
 		"scene/main/scene_tree.hh",
+		"core/voltaire_game.hh",
 	};
 	for (size_t i = 0; i < sizeof(k_sdk_headers) / sizeof(k_sdk_headers[0]); i++) {
 		String hp = engine_root.path_join(k_sdk_headers[i]);

@@ -31,7 +31,7 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
-#include "platform/android_win_web_drivers.hh"
+#include "platform/windows/windows_drivers.hh"
 #include "core/os/time.hh"
 #include "core/os/os.hh"
 #include "core/version_generated.gen.h"
@@ -8632,12 +8632,14 @@ WGLInfo detect_wgl() {
 
 #include <drivers/vulkan/godot_vulkan.h>
 
-const char *RenderingContextDriverVulkan::_get_platform_surface_extension() const {
-	return surface_mode == SURFACE_NONE ? nullptr : VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+static const char* _plat_vk_get_surface_extension(RenderingContextDriverVulkan::SurfaceMode p_surface_mode)
+{
+	return p_surface_mode == RenderingContextDriverVulkan::SURFACE_NONE ? nullptr : VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 }
 
-RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(const void *p_platform_data) {
-	const WindowPlatformData *wpd = (const WindowPlatformData *)(p_platform_data);
+static RenderingContextDriver::SurfaceID _plat_vk_surface_create(RenderingContextDriverVulkan* p_self, RenderingContextDriverVulkan::SurfaceMode p_surface_mode, const void* p_platform_data)
+{
+	const RenderingContextDriverVulkan::WindowPlatformData *wpd = (const RenderingContextDriverVulkan::WindowPlatformData *)(p_platform_data);
 
 	VkWin32SurfaceCreateInfoKHR create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
@@ -8645,12 +8647,17 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 	create_info.hwnd = (HWND)(*wpd)[4];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-	VkResult err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
+	VkResult err = vkCreateWin32SurfaceKHR(p_self->instance_get(), &create_info, RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+	ERR_FAIL_COND_V(err != VK_SUCCESS, RenderingContextDriver::SurfaceID());
 
-	Surface *surface = memnew(Surface(make_surface(vk_surface)));
-	return SurfaceID(surface);
+	RenderingContextDriverVulkan::Surface* surface = memnew(RenderingContextDriverVulkan::Surface(RenderingContextDriverVulkan::make_surface(vk_surface)));
+	return RenderingContextDriver::SurfaceID(surface);
 }
+
+namespace { struct WinVulkanSurfaceRegistrar { WinVulkanSurfaceRegistrar() {
+	RenderingContextDriverVulkan::platform_get_surface_extension_func = &_plat_vk_get_surface_extension;
+	RenderingContextDriverVulkan::platform_surface_create_func = &_plat_vk_surface_create;
+} } _s_winvulkansurfaceregistrar; } // namespace
 
 #endif // WINDOWS_ENABLED && VULKAN_ENABLED
 
@@ -8958,47 +8965,6 @@ HRESULT STDMETHODCALLTYPE DropTargetWindows::Drop(IDataObject *pDataObj, DWORD g
 	return S_OK;
 }
 
-Error DisplayServer::init_rendering_device() {
-#if defined(RD_ENABLED)
-	if (RenderingDevice::is_initialized()) {
-		return OK;
-	}
-
-	RenderingContextDriver *rcd = nullptr;
-
-#if defined(VULKAN_ENABLED)
-	rcd = memnew(RenderingContextDriverVulkan);
-#endif
-#if defined(D3D12_ENABLED)
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverD3D12);
-	}
-#endif
-
-	if (rcd == nullptr) {
-		return ERR_UNAVAILABLE;
-	}
-
-	Error err = rcd->initialize();
-	if (err != OK) {
-		memdelete(rcd);
-		return err;
-	}
-
-	RenderingContextDriver::Device device = rcd->device_get(0);
-
-	if (!RenderingDevice::is_initialized()) {
-		err = RenderingDevice::initialize(rcd, device);
-		if (err != OK) {
-			memdelete(rcd);
-			return err;
-		}
-	}
-	return OK;
-#else
-	return ERR_UNAVAILABLE;
-#endif
-}
 
 
 // ---------------------------------------------------------------------------

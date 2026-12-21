@@ -33,14 +33,16 @@ Voltaire intentionally favors a **lean, consolidated, native-first** design over
 
 ## Codebase Architecture & Guardrails
 
-Contributions to Voltaire's engine directories (`core/`, `drivers/`, `editor/`, `main/`, `platform/`, `scene/`, `servers/`) should respect the project's structural rules:
+Contributions to Voltaire's engine directories (`core/`, `servers/`, `drivers/`, `platform/`, `scene/`, `gameplay/`, `editor/`, `main/`) should respect the project's structural rules:
 
 1. **Consolidated Translation Units (`<= 15,000` Lines Per File)**
    - Engine headers and sources are consolidated into ~40 balanced translation units rather than thousands of tiny files.
    - Every non-generated, non-thirdparty engine source and header file must remain **strictly `<= 15,000` lines**. When adding substantial logic near the cap, place helpers in a sibling translation unit with headroom or split into balanced, logically grouped files (~10k–14.8k lines) and update `premake5.lua`.
-2. **Rendering Backend Parity**
+2. **Strict Upward Dependency Graph (`python3 scripts/verify_tiers.py`)**
+   - Every engine file sits at an explicit integer Level (`1..48`), where Level 1 (`core/primitives.hh`) defines only language primitives and every Level `L > 1` includes strictly from levels `< L` (never from level `L` or `> L`), with zero `.inc` fragments and zero cross-file forward declarations to same-level or higher-level types. Run `python3 scripts/verify_tiers.py` to validate.
+3. **Rendering Backend Parity**
    - Renderer, material, lighting, and display-server changes should preserve visual and input parity between **Vulkan (`RenderingDevice` / Forward+)** and **OpenGL 3.3 (`GLES3`)**.
-3. **Polyglot Gameplay Compatibility**
+4. **Polyglot Gameplay Compatibility**
    - Public C gameplay entrypoints in `core/voltaire_c.h` must remain strict **C99-compatible** (`extern "C"`, fixed-width integer/handle types, and runtime resolution via `vltr_get_proc_address`) so non-C++ languages (C, Rust, Odin, Zig, C3, Nim) work without C++ ABI coupling.
 
 ---

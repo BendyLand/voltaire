@@ -53,8 +53,7 @@ public:
 #endif // VISIONOS_ENABLED
 
 #include "servers/display/display_server.hh"
-#include "platform/macos_apple_drivers.hh"
-#include "main/main_runtime.hh"
+#include "platform/apple_embedded/apple_embedded_drivers.hh"
 
 using DisplayServerVisionOS = DisplayServerAppleEmbedded;
 static void register_visionos_display_driver();
@@ -243,7 +242,7 @@ int apple_embedded_main(int argc, char **argv) {
 
 	godot_init_profiler();
 
-	Error err = Main::setup(fargv[0], argc - 1, &fargv[1], false);
+	Error err = OS::main_lifecycle().setup(fargv[0], argc - 1, &fargv[1], false);
 
 	if (err != OK) {
 		if (err == ERR_HELP) { // Returned by --help and --version, so success.
@@ -258,7 +257,7 @@ int apple_embedded_main(int argc, char **argv) {
 }
 
 void apple_embedded_finish() {
-	Main::cleanup();
+	OS::main_lifecycle().cleanup(false);
 	godot_cleanup_profiler();
 	OS::finalize();
 	OS::finalize_core();

@@ -35,12 +35,12 @@
 
 #include "drivers/gles3/gles3_rasterizer.hh"
 #include "drivers/vulkan/rendering_context_vulkan.hh"
-#include "drivers/unix_and_audio_drivers.hh"
+#include "drivers/os_file_drivers.hh"
+#include "drivers/audio_midi_drivers.hh"
 
 #ifndef VOLTAIRE_GAME_MODULE
 #if defined(LINUXBSD_ENABLED)
 
-class JoypadSDL;
 
 #ifdef FONTCONFIG_ENABLED
 typedef struct _FcConfig FcConfig;

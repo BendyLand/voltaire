@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_textures_materials.cc                                           */
+/*  server_textures_materials.cc                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -52,7 +52,6 @@
 #include "core/io/net_socket.hh"
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
-#include "scene/main/scene_tree.hh"
 
 // ---------------------------------------------------------------------------
 // Texture2D Plain C Payload Structs (DEPTH = 0)
@@ -4198,178 +4197,6 @@ void BitMap::blit(const Vector2i& p_pos, const Ref<BitMap>& p_bitmap)
 		}
 	}
 }
-
-// ---------------------------------------------------------------------------
-// SpriteFrames
-// ---------------------------------------------------------------------------
-
-void SpriteFrames::add_frame(
-	const String& p_anim, const Ref<Texture2D>& p_texture, float p_duration, int p_at_pos)
-{
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-
-	p_duration = MAX(SPRITE_FRAME_MINIMUM_DURATION, p_duration);
-
-	Frame frame = {p_texture, p_duration};
-
-	if (p_at_pos >= 0 && p_at_pos < E->value.second.size()) {
-		E->value.second.insert(p_at_pos, frame);
-	}
-	else {
-		E->value.second.push_back(frame);
-	}
-
-	emit_changed();
-}
-
-void SpriteFrames::set_frame(
-	const String& p_anim, int p_idx, const Ref<Texture2D>& p_texture, float p_duration)
-{
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-	ERR_FAIL_COND(p_idx < 0);
-	if (p_idx >= E->value.second.size()) {
-		return;
-	}
-
-	p_duration = MAX(SPRITE_FRAME_MINIMUM_DURATION, p_duration);
-
-	Frame frame = {p_texture, p_duration};
-
-	E->value.second.write[p_idx] = frame;
-
-	emit_changed();
-}
-
-int SpriteFrames::get_frame_count(const String& p_anim) const
-{
-	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
-	ERR_FAIL_COND_V_MSG(!E, 0, "Animation '" + String(p_anim) + "' doesn't exist.");
-
-	return E->value.second.size();
-}
-
-void SpriteFrames::remove_frame(const String& p_anim, int p_idx)
-{
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-
-	E->value.second.remove_at(p_idx);
-
-	emit_changed();
-}
-
-void SpriteFrames::clear(const String& p_anim)
-{
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-
-	E->value.second.clear();
-
-	emit_changed();
-}
-
-void SpriteFrames::clear_all()
-{
-	animations.clear();
-	add_animation(SceneString(default_));
-}
-
-void SpriteFrames::add_animation(const String& p_anim)
-{
-	ERR_FAIL_COND_MSG(
-		animations.has(p_anim), "SpriteFrames already has animation '" + p_anim + "'.");
-
-	animations[p_anim] = {{5.0, LOOP_LINEAR}, Vector<Frame>()};
-}
-
-bool SpriteFrames::has_animation(const String& p_anim) const { return animations.has(p_anim); }
-
-void SpriteFrames::duplicate_animation(const String& p_from, const String& p_to)
-{
-	ERR_FAIL_COND_MSG(
-		!animations.has(p_from), vformat("SpriteFrames doesn't have animation '%s'.", p_from));
-	ERR_FAIL_COND_MSG(animations.has(p_to), vformat("Animation '%s' already exists.", p_to));
-	animations[p_to] = animations[p_from];
-}
-
-void SpriteFrames::remove_animation(const String& p_anim) { animations.erase(p_anim); }
-
-void SpriteFrames::rename_animation(const String& p_prev, const String& p_next)
-{
-	ERR_FAIL_COND_MSG(
-		!animations.has(p_prev), "SpriteFrames doesn't have animation '" + String(p_prev) + "'.");
-	ERR_FAIL_COND_MSG(animations.has(p_next), "Animation '" + String(p_next) + "' already exists.");
-
-	Anim anim = animations[p_prev];
-	animations.erase(p_prev);
-	animations[p_next] = anim;
-}
-
-void SpriteFrames::get_animation_list(List<String>* r_animations) const
-{
-	for (const KeyValue<String, Anim>& E : animations) {
-		r_animations->push_back(E.key);
-	}
-}
-
-Vector<String> SpriteFrames::get_animation_names() const
-{
-	Vector<String> names;
-	for (const KeyValue<String, Anim>& E : animations) {
-		names.push_back(E.key);
-	}
-	names.sort();
-	return names;
-}
-
-void SpriteFrames::set_animation_speed(const String& p_anim, double p_fps)
-{
-	ERR_FAIL_COND_MSG(p_fps < 0, "Animation speed cannot be negative (" + itos(p_fps) + ").");
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-	E->value.first.first = p_fps;
-}
-
-double SpriteFrames::get_animation_speed(const String& p_anim) const
-{
-	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
-	ERR_FAIL_COND_V_MSG(!E, 0, "Animation '" + String(p_anim) + "' doesn't exist.");
-	return E->value.first.first;
-}
-
-#ifndef DISABLE_DEPRECATED
-void SpriteFrames::set_animation_loop(const String& p_anim, bool p_loop)
-{
-	set_animation_loop_mode(p_anim, p_loop ? LOOP_LINEAR : LOOP_NONE);
-}
-
-bool SpriteFrames::get_animation_loop(const String& p_anim) const
-{
-	return get_animation_loop_mode(p_anim) == LOOP_LINEAR;
-}
-#endif
-
-void SpriteFrames::set_animation_loop_mode(const String& p_anim, LoopMode p_loop_mode)
-{
-	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
-	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-	E->value.first.second = p_loop_mode;
-}
-
-SpriteFrames::LoopMode SpriteFrames::get_animation_loop_mode(const String& p_anim) const
-{
-	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
-	ERR_FAIL_COND_V_MSG(
-		!E, LoopMode::LOOP_NONE, "Animation '" + String(p_anim) + "' doesn't exist.");
-	return E->value.first.second;
-}
-
-SpriteFrames::SpriteFrames() { add_animation(SceneString(default_)); }
-
-void SpriteFrames::get_argument_options(
-	const String& p_function, int p_idx, List<String>* r_options) const {}
 
 // ---------------------------------------------------------------------------
 // Texture2D — KIND_COMPRESSED
@@ -9919,3 +9746,28 @@ void ShaderInclude::set_include_path(const String& p_path) { include_path = p_pa
 void set_code(const String& p_text) {}
 
 void ShaderInclude::set_code(const String& p_code) {}
+
+
+int Texture2D::_viewport_get_width() const { return viewport_ops.get_width ? viewport_ops.get_width(this) : 0; }
+int Texture2D::_viewport_get_height() const { return viewport_ops.get_height ? viewport_ops.get_height(this) : 0; }
+Size2 Texture2D::_viewport_get_size() const { return viewport_ops.get_size ? viewport_ops.get_size(this) : Size2(); }
+RID Texture2D::_viewport_get_rid() const { return viewport_ops.get_rid ? viewport_ops.get_rid(this) : RID(); }
+Ref<Image> Texture2D::_viewport_get_image() const { return viewport_ops.get_image ? viewport_ops.get_image(this) : Ref<Image>(); }
+void Texture2D::_viewport_reset_local_to_scene() { if (viewport_ops.reset_local_to_scene) viewport_ops.reset_local_to_scene(this); }
+void Texture2D::_viewport_cleanup() { if (viewport_ops.cleanup) viewport_ops.cleanup(this); }
+void Texture2D::_err_print_viewport_not_set() const { ERR_PRINT("Viewport Texture must be set to use it."); }
+void Texture2D::set_viewport_path_in_scene(const NodePath& p_path)
+{
+	ViewportTextureData* vd = _ensure_viewport_data();
+	if (vd->path == p_path) {
+		return;
+	}
+	vd->path = p_path;
+	reset_local_to_scene();
+	if (get_local_scene() && !vd->path.is_empty()) {
+		setup_local_to_scene();
+	} else {
+		emit_changed();
+	}
+}
+NodePath Texture2D::get_viewport_path_in_scene() const { return viewport_data ? viewport_data->path : NodePath(); }

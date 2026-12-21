@@ -4127,9 +4127,9 @@ project "voltaire"
         "editor/editor_orchestration.cc",
 
         -- Runtime Utilities, Gameplay C ABI/Lua & Top-Level Main Orchestration (Tiers 24-26)
-        "main/project_build_utils.cc",
+        "gameplay/project_build_utils.cc",
         "main/runtime_services.cc",
-        "main/voltaire_scripting_c_api.cc",
+        "gameplay/voltaire_scripting_c_api.cc",
         "main/main_loop.cc",
         "main/main.cc",
 
@@ -4159,7 +4159,9 @@ project "voltaire"
         "scene/main/scene_physics_nav_3d.cc",
         "scene/resources/scene_resources.cc",
         "scene/resources/scene_meshes_fonts.cc",
-        "scene/resources/scene_textures_materials.cc",
+        "servers/server_resources_data.cc",
+        "servers/server_textures_materials.cc",
+        "servers/server_meshes_fonts.cc",
         "scene/resources/scene_animation_world.cc",
         "scene/resources/scene_text_theme.cc",
         "servers/rendering/rendering_server.cc",
@@ -4247,7 +4249,9 @@ project "voltaire"
             files {
                 "platform/linuxbsd/xkbcommon-so_wrap.c",
                 "platform/linuxbsd/wayland_x11_so_wrap.c",
-                "platform/linuxbsd/x11_audio_so_wrap.c",
+                "drivers/alsa_so_wrap.c",
+                "drivers/pulse_so_wrap.c",
+                "platform/linuxbsd/x11_dbus_so_wrap.c",
                 "platform/linuxbsd/linuxbsd_so_wrap.c",
             }
         elseif opt_bool("wayland") then

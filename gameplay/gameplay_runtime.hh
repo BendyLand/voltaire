@@ -30,12 +30,12 @@
 /**************************************************************************/
 
 #pragma once
-#ifndef MAIN_GAMEPLAY_RUNTIME_HH
-#define MAIN_GAMEPLAY_RUNTIME_HH
+#ifndef GAMEPLAY_RUNTIME_HH
+#define GAMEPLAY_RUNTIME_HH
 
 #include "core/voltaire_c.h"
 #include "scene/main/scene_tree.hh"
-#include "main/project_build_utils.hh"
+#include "gameplay/project_build_utils.hh"
 
 namespace VoltaireCApi
 {
@@ -86,4 +86,4 @@ namespace GameplayRuntime
 	void install_scene_hooks();
 } // namespace GameplayRuntime
 
-#endif // MAIN_GAMEPLAY_RUNTIME_HH
+#endif // GAMEPLAY_RUNTIME_HH

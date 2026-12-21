@@ -33,8 +33,11 @@
 #ifndef SERVERS_RENDERING_SERVER_TYPES_H
 #define SERVERS_RENDERING_SERVER_TYPES_H
 
-#include "servers/display/display_text_server.hh"
-#include "servers/audio_server_enums.hh"
+#include "servers/display/display_enums.hh"
+#include "servers/rendering/rendering_enums.hh"
+#include "servers/audio_server.hh"
+#include "servers/text_server.hh"
+#include "servers/resources_visual.hh"
 
 
 namespace RendererFog
@@ -4399,6 +4402,9 @@ namespace Utils
 	_ALWAYS_INLINE_ constexpr uint32_t clear_flag(uint32_t p_value, uint32_t p_flag) { return p_value &= ~p_flag; }
 }; // namespace Utils
 
+#else
+class RenderingContextDriver;
+class RenderingDevice;
 #endif // !VOLTAIRE_GAME_MODULE
 
 

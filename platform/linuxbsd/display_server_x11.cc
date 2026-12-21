@@ -6148,53 +6148,6 @@ void DisplayServerX11::_update_context(DisplayServerX11::WindowData&) {}
 
 void DisplayServerX11::_xim_preedit_draw_callback(_XIM*, char*, _XIMPreeditDrawCallbackStruct*) {}
 
-Error DisplayServer::init_rendering_device()
-{
-#if defined(RD_ENABLED)
-	if (RD::is_initialized()) {
-		return OK;
-	}
-
-	RenderingContextDriver* rcd = nullptr;
-
-#if defined(VULKAN_ENABLED)
-	rcd = memnew(RenderingContextDriverVulkan);
-#endif
-#if defined(D3D12_ENABLED)
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverD3D12);
-	}
-#endif
-#if defined(METAL_ENABLED)
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverMetal);
-	}
-#endif
-
-	if (rcd == nullptr) {
-		return ERR_UNAVAILABLE;
-	}
-
-	Error err = rcd->initialize();
-	if (err != OK) {
-		memdelete(rcd);
-		return err;
-	}
-
-	RenderingContextDriver::Device device = rcd->device_get(0);
-
-	if (!RD::is_initialized()) {
-		err = RD::initialize(rcd, device);
-		if (err != OK) {
-			memdelete(rcd);
-			return err;
-		}
-	}
-	return OK;
-#else
-	return ERR_UNAVAILABLE;
-#endif
-}
 
 DisplayServerX11::DisplayServerX11(const String& p_rendering_driver,
 	DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode,

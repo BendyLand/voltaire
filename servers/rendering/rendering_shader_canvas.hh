@@ -30,844 +30,8 @@
 /**************************************************************************/
 
 #pragma once
-#ifndef SERVERS_RENDERING_SHADER_CANVAS_HH
-#define SERVERS_RENDERING_SHADER_CANVAS_HH
 
 #include "servers/rendering/rendering_scene_cull.hh"
-
-class ShaderInclude;
-
-#ifndef VOLTAIRE_GAME_MODULE
-class Renderer;
-
-typedef uint64_t PolygonID;
-
-namespace RCR // RendererCanvasRender
-{
-
-struct Item
-{
-	static constexpr size_t COMMAND_BLOCK_MAX_SIZE = 4096;
-	using CommandBlock = Pair<uint32_t, uint8_t*>;
-
-	struct Command
-	{
-		enum Type
-		{
-			TYPE_RECT,
-			TYPE_NINEPATCH,
-			TYPE_POLYGON,
-			TYPE_PRIMITIVE,
-			TYPE_MESH,
-			TYPE_MULTIMESH,
-			TYPE_PARTICLES,
-			TYPE_TRANSFORM,
-			TYPE_CLIP_IGNORE,
-			TYPE_ANIMATION_SLICE,
-		};
-
-		Command* next = nullptr;
-		Type type = TYPE_RECT;
-
-		Rect2 rect;
-		Rect2 source;
-		Color modulate;
-		Color color;
-		RID texture;
-		RID mesh;
-		RID mesh_instance;
-		RID multimesh;
-		RID particles;
-		Transform2D transform;
-		Transform2D xform;
-		PolygonID polygon_id = 0;
-		Vector2 points[4];
-		Vector2 uvs[4];
-		Color colors[4];
-		double animation_length = 0;
-		double slice_begin = 0;
-		double slice_end = 0;
-		double offset = 0;
-		float margin[4] = {};
-		float outline = 0;
-		float px_range = 1;
-		uint32_t point_count = 0;
-		RSE::PrimitiveType primitive = RSE::PRIMITIVE_MAX;
-		RSE::NinePatchAxisMode axis_x = RSE::NINE_PATCH_STRETCH;
-		RSE::NinePatchAxisMode axis_y = RSE::NINE_PATCH_STRETCH;
-		uint16_t flags = 0;
-		bool draw_center = true;
-		bool ignore = false;
-
-		explicit Command(Type p_type = TYPE_RECT) : type(p_type) {}
-
-		void create_polygon(const Vector<int>& p_indices, const Vector<Point2>& p_points,
-			const Vector<Color>& p_colors, const Vector<Point2>& p_uvs = Vector<Point2>(),
-			const Vector<int>& p_bones = Vector<int>(),
-			const Vector<float>& p_weights = Vector<float>(), int p_count = -1);
-	};
-
-	using CommandRect = Command;
-	using CommandNinePatch = Command;
-	using CommandPolygon = Command;
-	using CommandPrimitive = Command;
-	using CommandMesh = Command;
-	using CommandMultiMesh = Command;
-	using CommandParticles = Command;
-	using CommandTransform = Command;
-	using CommandClipIgnore = Command;
-	using CommandAnimationSlice = Command;
-
-
-	Transform2D xform_curr;
-	Transform2D xform_prev;
-
-	bool clip : 1;
-	bool visible : 1;
-	bool behind : 1;
-	bool update_when_visible : 1;
-	bool on_interpolate_transform_list : 1;
-	bool interpolated : 1;
-	bool use_identity_transform : 1;
-
-	using CanvasGroup = Pair<Pair<RSE::CanvasGroupMode, bool>, Pair<float, Pair<bool, float>>>;
-
-	CanvasGroup* canvas_group = nullptr;
-	bool use_canvas_group = false;
-	int light_mask;
-	int z_final;
-
-	mutable bool custom_rect;
-	mutable bool rect_dirty;
-	mutable Rect2 rect;
-	RID material;
-	RID skeleton;
-
-	int32_t instance_allocated_shader_uniforms_offset = -1;
-
-	Item* next = nullptr;
-
-	Rect2 copy_back_buffer_rect;
-	bool has_copy_back_buffer = false;
-	bool copy_back_buffer_full = false;
-
-	Color final_modulate;
-	Transform2D final_transform;
-	Rect2 final_clip_rect;
-	Item* final_clip_owner = nullptr;
-	Item* material_owner = nullptr;
-	Item* canvas_group_owner = nullptr;
-	bool distance_field;
-	bool light_masked;
-	bool repeat_source;
-	Point2 repeat_size;
-	int repeat_times = 1;
-	Item* repeat_source_item = nullptr;
-
-	Rect2 global_rect_cache;
-
-	const Rect2& get_rect() const;
-
-	Command* commands = nullptr;
-	Command* last_command = nullptr;
-	Vector<CommandBlock> blocks;
-	uint32_t current_block;
-#ifdef DEBUG_ENABLED
-	mutable double debug_redraw_time = 0;
-#endif
-
-	Command* alloc_command(Command::Type p_type)
-	{
-		Command* command = nullptr;
-		if (commands == nullptr) {
-			command = memnew_placement(memalloc(sizeof(Command)), Command(p_type));
-			command->next = nullptr;
-			commands = command;
-			last_command = command;
-		}
-		else {
-			while (true) {
-				if (unlikely(current_block == (uint32_t)blocks.size())) {
-					CommandBlock cb(0, (uint8_t*)memalloc(COMMAND_BLOCK_MAX_SIZE));
-					blocks.push_back(cb);
-				}
-
-				CommandBlock* c = &blocks.write[current_block];
-				size_t space_left = COMMAND_BLOCK_MAX_SIZE - c->first;
-				if (space_left < sizeof(Command)) {
-					current_block++;
-					continue;
-				}
-
-				void* memory = c->second + c->first;
-				command = memnew_placement(memory, Command(p_type));
-				command->next = nullptr;
-				last_command->next = command;
-				last_command = command;
-				c->first += sizeof(Command);
-				break;
-			}
-		}
-
-		rect_dirty = true;
-		return command;
-	}
-
-	void clear();
-
-	RSE::CanvasItemTextureFilter texture_filter;
-	RSE::CanvasItemTextureRepeat texture_repeat;
-
-	Item()
-	{
-		commands = nullptr;
-		last_command = nullptr;
-		current_block = 0;
-		light_mask = 1;
-		next = nullptr;
-		final_clip_owner = nullptr;
-		canvas_group_owner = nullptr;
-		clip = false;
-		final_modulate = Color(1, 1, 1, 1);
-		visible = true;
-		rect_dirty = true;
-		custom_rect = false;
-		behind = false;
-		material_owner = nullptr;
-		has_copy_back_buffer = false;
-		distance_field = false;
-		light_masked = false;
-		update_when_visible = false;
-		z_final = 0;
-		texture_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
-		texture_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
-		repeat_source = false;
-		on_interpolate_transform_list = false;
-		interpolated = true;
-		use_identity_transform = false;
-	}
-
-	~Item()
-	{
-		clear();
-		for (int i = 0; i < blocks.size(); i++) {
-			memfree(blocks[i].second);
-		}
-	}
-};
-
-}; // namespace RCR
-#endif // !VOLTAIRE_GAME_MODULE
-
-#ifndef VOLTAIRE_GAME_MODULE
-class RendererCanvasRender
-{
-public:
-	RendererCanvasRender() = delete;
-	RendererCanvasRender(const RendererCanvasRender&) = delete;
-	~RendererCanvasRender() = delete;
-
-	enum CanvasRectFlags
-	{
-		CANVAS_RECT_REGION = 1,
-		CANVAS_RECT_TILE = 2,
-		CANVAS_RECT_FLIP_H = 4,
-		CANVAS_RECT_FLIP_V = 8,
-		CANVAS_RECT_TRANSPOSE = 16,
-		CANVAS_RECT_CLIP_UV = 32,
-		CANVAS_RECT_IS_GROUP = 64,
-		CANVAS_RECT_MSDF = 128,
-		CANVAS_RECT_LCD = 256,
-	};
-
-	struct Light
-	{
-		bool enabled : 1;
-		bool on_interpolate_transform_list : 1;
-		bool interpolated : 1;
-		Color color;
-		Transform2D xform_curr;
-		Transform2D xform_prev;
-		float height;
-		float energy;
-		float scale;
-		int z_min;
-		int z_max;
-		int layer_min;
-		int layer_max;
-		int item_mask;
-		int item_shadow_mask;
-		float directional_distance;
-		RSE::CanvasLightMode mode;
-		RSE::CanvasLightBlendMode blend_mode;
-		RID texture;
-		Vector2 texture_offset;
-		RID canvas;
-		bool use_shadow;
-		int shadow_buffer_size;
-		RSE::CanvasLightShadowFilter shadow_filter;
-		Color shadow_color;
-		float shadow_smooth;
-
-		Rect2 rect_cache;
-		Transform2D xform_cache;
-		float radius_cache;
-
-		Transform2D light_shader_xform;
-
-		Light* shadows_next_ptr = nullptr;
-		Light* filter_next_ptr = nullptr;
-		Light* next_ptr = nullptr;
-		Light* directional_next_ptr = nullptr;
-
-		RID light_internal;
-		uint64_t version;
-
-		int32_t render_index_cache;
-
-		Light()
-		{
-			version = 0;
-			enabled = true;
-			on_interpolate_transform_list = false;
-			interpolated = true;
-			color = Color(1, 1, 1);
-			shadow_color = Color(0, 0, 0, 0);
-			height = 0;
-			z_min = -1024;
-			z_max = 1024;
-			layer_min = 0;
-			layer_max = 0;
-			item_mask = 1;
-			scale = 1.0;
-			energy = 1.0;
-			item_shadow_mask = 1;
-			mode = RSE::CANVAS_LIGHT_MODE_POINT;
-			blend_mode = RSE::CANVAS_LIGHT_BLEND_MODE_ADD;
-			next_ptr = nullptr;
-			directional_next_ptr = nullptr;
-			filter_next_ptr = nullptr;
-			use_shadow = false;
-			shadow_buffer_size = 2048;
-			shadow_filter = RSE::CANVAS_LIGHT_FILTER_NONE;
-			shadow_smooth = 0.0;
-			render_index_cache = -1;
-			directional_distance = 10000.0;
-		}
-	};
-
-	static inline PolygonID (*request_polygon)(const Vector<int>& p_indices,
-		const Vector<Point2>& p_points, const Vector<Color>& p_colors, const Vector<Point2>& p_uvs,
-		const Vector<int>& p_bones, const Vector<float>& p_weights, int p_count) = nullptr;
-	static inline void (*free_polygon)(PolygonID p_polygon) = nullptr;
-
-	struct LightOccluderInstance
-	{
-		bool enabled : 1;
-		bool on_interpolate_transform_list : 1;
-		bool sdf_collision = false;
-		bool interpolated : 1;
-		RID canvas;
-		RID polygon;
-		RID occluder;
-		Rect2 aabb_cache;
-		Transform2D xform_curr;
-		Transform2D xform_prev;
-		Transform2D xform_cache;
-		int light_mask;
-		RSE::CanvasOccluderPolygonCullMode cull_cache;
-
-		LightOccluderInstance* next = nullptr;
-
-		LightOccluderInstance()
-		{
-			enabled = true;
-			on_interpolate_transform_list = false;
-			interpolated = false;
-			sdf_collision = false;
-			next = nullptr;
-			light_mask = 1;
-			cull_cache = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
-		}
-	};
-
-	// Lifecycle dispatch
-	static inline void (*initialize)() = nullptr;
-	static inline void (*finalize)() = nullptr;
-
-	// Draw and update dispatch
-	static inline void (*canvas_render_items)(RID p_to_render_target, RCR::Item* p_item_list,
-		const Color& p_modulate, Light* p_light_list, Light* p_directional_list,
-		const Transform2D& p_canvas_transform, RSE::CanvasItemTextureFilter p_default_filter,
-		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel,
-		bool& r_sdf_used, RenderingServerTypes::RenderInfo* r_render_info) = nullptr;
-
-	static inline void (*set_time)(double p_time) = nullptr;
-	static inline void (*update)() = nullptr;
-
-	// Lighting and occluder dispatch
-	static inline RID (*light_create)() = nullptr;
-	static inline void (*light_set_texture)(RID p_rid, RID p_texture) = nullptr;
-	static inline void (*light_set_use_shadow)(RID p_rid, bool p_enable) = nullptr;
-	static inline void (*light_update_shadow)(RID p_rid, int p_shadow_index,
-		const Transform2D& p_light_xform, int p_light_mask, float p_near, float p_far,
-		LightOccluderInstance* p_occluders, const Rect2& p_light_rect) = nullptr;
-	static inline void (*light_update_directional_shadow)(RID p_rid, int p_shadow_index,
-		const Transform2D& p_light_xform, int p_light_mask, float p_cull_distance,
-		const Rect2& p_clip_rect, LightOccluderInstance* p_occluders) = nullptr;
-
-	static inline void (*render_sdf)(
-		RID p_render_target, LightOccluderInstance* p_occluders) = nullptr;
-
-	static inline RID (*occluder_polygon_create)() = nullptr;
-	static inline void (*occluder_polygon_set_shape)(
-		RID p_occluder, const Vector<Vector2>& p_points, bool p_closed) = nullptr;
-	static inline void (*occluder_polygon_set_cull_mode)(
-		RID p_occluder, RSE::CanvasOccluderPolygonCullMode p_mode) = nullptr;
-	static inline void (*set_shadow_texture_size)(int p_size) = nullptr;
-
-	// Resource cleanup and diagnostics
-	static inline bool (*free)(RID p_rid) = nullptr;
-	static inline void (*set_debug_redraw)(
-		bool p_enabled, double p_time, const Color& p_color) = nullptr;
-	static inline uint32_t (*get_pipeline_compilations)(RSE::PipelineSource p_source) = nullptr;
-
-    template <typename T>
-    static void bind()
-    {
-        initialize = &T::initialize;
-        finalize = &T::finalize;
-
-        request_polygon = &T::request_polygon;
-        free_polygon = &T::free_polygon;
-
-        canvas_render_items = &T::canvas_render_items;
-        set_time = &T::set_time;
-        update = &T::update;
-        free = &T::free;
-        set_debug_redraw = &T::set_debug_redraw;
-        get_pipeline_compilations = &T::get_pipeline_compilations;
-
-        light_create = &T::light_create;
-        light_set_texture = &T::light_set_texture;
-        light_set_use_shadow = &T::light_set_use_shadow;
-        light_update_shadow = &T::light_update_shadow;
-        light_update_directional_shadow = &T::light_update_directional_shadow;
-
-        render_sdf = &T::render_sdf;
-
-        occluder_polygon_create = &T::occluder_polygon_create;
-        occluder_polygon_set_shape = &T::occluder_polygon_set_shape;
-        occluder_polygon_set_cull_mode = &T::occluder_polygon_set_cull_mode;
-        set_shadow_texture_size = &T::set_shadow_texture_size;
-    }
-};
-
-class RendererCanvasCull
-{
-	static void _dependency_changed(
-		Dependency::DependencyChangedNotification p_notification, DependencyTracker* p_tracker);
-	static void _dependency_deleted(const RID& p_dependency, DependencyTracker* p_tracker);
-
-public:
-	struct Item : public RCR::Item
-	{
-		RID parent; // canvas it belongs to
-		RID self;
-		List<Item*>::Element* E;
-		int z_index;
-		bool z_relative;
-		bool sort_y;
-		Color modulate;
-		Color self_modulate;
-		bool use_parent_material;
-		int index;
-		bool children_order_dirty;
-		int ysort_children_count;
-		Color ysort_modulate;
-		Transform2D ysort_xform; // Relative to y-sorted subtree's root item (identity for such
-								 // root). Its `origin.y` is used for sorting.
-		int ysort_index;
-		int ysort_parent_abs_z_index; // Absolute Z index of parent. Only populated and used when
-									  // y-sorting.
-		uint32_t visibility_layer = 0xffffffff;
-
-		Vector<Item*> child_items;
-
-		struct VisibilityNotifierData
-		{
-			Rect2 area;
-			bool just_visible = false;
-			uint64_t visible_in_frame = 0;
-			SelfList<VisibilityNotifierData> visible_element;
-
-			VisibilityNotifierData() : visible_element(this) {}
-		};
-
-		VisibilityNotifierData* visibility_notifier = nullptr;
-
-		DependencyTracker dependency_tracker;
-		InstanceUniforms instance_uniforms;
-		SelfList<Item> update_item;
-
-		bool update_dependencies = false;
-
-		Item() : update_item(this)
-		{
-			children_order_dirty = true;
-			E = nullptr;
-			z_index = 0;
-			modulate = Color(1, 1, 1, 1);
-			self_modulate = Color(1, 1, 1, 1);
-			sort_y = false;
-			use_parent_material = false;
-			z_relative = true;
-			index = 0;
-			ysort_children_count = -1;
-			ysort_xform = Transform2D();
-			ysort_index = 0;
-			ysort_parent_abs_z_index = 0;
-
-			dependency_tracker.userdata = this;
-			dependency_tracker.changed_callback = &RendererCanvasCull::_dependency_changed;
-			dependency_tracker.deleted_callback = &RendererCanvasCull::_dependency_deleted;
-		}
-	};
-
-	void _item_queue_update(Item* p_item, bool p_update_dependencies);
-	SelfList<Item>::List _item_update_list;
-
-
-	using LightOccluderPolygon = FlatTuple<bool, Rect2, RSE::CanvasOccluderPolygonCullMode, RID, HashSet<RendererCanvasRender::LightOccluderInstance*>>;
-
-	RID_Owner<LightOccluderPolygon, true> canvas_light_occluder_polygon_owner;
-
-	RID_Owner<RendererCanvasRender::LightOccluderInstance, true> canvas_light_occluder_owner;
-
-	struct Canvas
-	{
-		HashSet<RID> viewports;
-
-		HashSet<RendererCanvasRender::Light*> lights;
-		HashSet<RendererCanvasRender::Light*> directional_lights;
-
-		HashSet<RendererCanvasRender::LightOccluderInstance*> occluders;
-
-		bool children_order_dirty;
-		Vector<Item*> child_items;
-		Color modulate;
-		RID parent;
-		float parent_scale;
-
-		int find_item(Item* p_item)
-		{
-			for (int i = 0; i < child_items.size(); i++) {
-				if (child_items[i] == p_item) {
-					return i;
-				}
-			}
-			return -1;
-		}
-
-		void erase_item(Item* p_item)
-		{
-			int idx = find_item(p_item);
-			if (idx >= 0) {
-				child_items.remove_at(idx);
-			}
-		}
-
-		Canvas()
-		{
-			modulate = Color(1, 1, 1, 1);
-			children_order_dirty = true;
-			parent_scale = 1.0;
-		}
-	};
-
-	mutable RID_Owner<Canvas, true> canvas_owner;
-	RID_Owner<Item, true> canvas_item_owner{65536, 4194304};
-	RID_Owner<RendererCanvasRender::Light, true> canvas_light_owner;
-
-	bool disable_scale;
-	bool sdf_used = false;
-	bool snapping_2d_transforms_to_pixel = false;
-
-	bool debug_redraw = false;
-	double debug_redraw_time = 0;
-	Color debug_redraw_color;
-
-	PagedAllocator<Item::VisibilityNotifierData> visibility_notifier_allocator;
-	SelfList<Item::VisibilityNotifierData>::List visibility_notifier_list;
-
-	_FORCE_INLINE_ void _attach_canvas_item_for_draw(Item* ci, Item* p_canvas_clip,
-		RCR::Item** r_z_list, RCR::Item** r_z_last_list,
-		const Transform2D& p_transform, const Rect2& p_clip_rect, Rect2 p_global_rect,
-		const Color& modulate, int p_z, RendererCanvasCull::Item* p_material_owner,
-		bool p_use_canvas_group, RCR::Item* r_canvas_group_from);
-
-private:
-	void _render_canvas_item_tree(RID p_to_render_target, Item** p_child_items,
-		int p_child_item_count, const Transform2D& p_transform, const Rect2& p_clip_rect,
-		const Color& p_modulate, RendererCanvasRender::Light* p_lights,
-		RendererCanvasRender::Light* p_directional_lights,
-		RSE::CanvasItemTextureFilter p_default_filter,
-		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel,
-		uint32_t p_canvas_cull_mask, RenderingServerTypes::RenderInfo* r_render_info = nullptr);
-	void _cull_canvas_item(Item* p_canvas_item, const Transform2D& p_parent_xform,
-		const Rect2& p_clip_rect, const Color& p_modulate, int p_z,
-		RCR::Item** r_z_list, RCR::Item** r_z_last_list,
-		Item* p_canvas_clip, Item* p_material_owner, bool p_is_already_y_sorted,
-		uint32_t p_canvas_cull_mask, const Point2& p_repeat_size, int p_repeat_times,
-		RCR::Item* p_repeat_source_item);
-
-	void _collect_ysort_children(RendererCanvasCull::Item* p_canvas_item,
-		RendererCanvasCull::Item* p_material_owner, const Color& p_modulate,
-		RendererCanvasCull::Item** r_items, int& r_index, int& r_ysort_children_count, int p_z,
-		uint32_t p_canvas_cull_mask);
-	int _count_ysort_children(RendererCanvasCull::Item* p_canvas_item);
-	void _mark_ysort_dirty(RendererCanvasCull::Item* ysort_owner);
-
-	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
-
-	RCR::Item** z_list = nullptr;
-	RCR::Item** z_last_list = nullptr;
-
-	Transform2D _current_camera_transform;
-
-public:
-	void render_canvas(RID p_render_target, Canvas* p_canvas, const Transform2D& p_transform,
-		RendererCanvasRender::Light* p_lights, RendererCanvasRender::Light* p_directional_lights,
-		const Rect2& p_clip_rect, RSE::CanvasItemTextureFilter p_default_filter,
-		RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_transforms_to_pixel,
-		bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask,
-		RenderingServerTypes::RenderInfo* r_render_info = nullptr);
-
-	bool was_sdf_used();
-
-	RID canvas_allocate();
-	void canvas_initialize(RID p_rid);
-
-	void canvas_set_item_mirroring(RID p_canvas, RID p_item, const Point2& p_mirroring);
-	void canvas_set_item_repeat(RID p_item, const Point2& p_repeat_size, int p_repeat_times);
-	void canvas_set_modulate(RID p_canvas, const Color& p_color);
-	void canvas_set_parent(RID p_canvas, RID p_parent, float p_scale);
-	void canvas_set_disable_scale(bool p_disable);
-
-	RID canvas_item_allocate();
-	void canvas_item_initialize(RID p_rid);
-
-	void canvas_item_set_parent(RID p_item, RID p_parent);
-
-	void canvas_item_set_visible(RID p_item, bool p_visible);
-	void canvas_item_set_light_mask(RID p_item, int p_mask);
-
-	void canvas_item_set_visibility_layer(RID p_item, uint32_t p_layer);
-	uint32_t canvas_item_get_visibility_layer(RID p_item);
-
-	void canvas_item_set_transform(RID p_item, const Transform2D& p_transform);
-	void canvas_item_set_clip(RID p_item, bool p_clip);
-	void canvas_item_set_distance_field_mode(RID p_item, bool p_enable);
-	void canvas_item_set_custom_rect(RID p_item, bool p_custom_rect, const Rect2& p_rect = Rect2());
-	void canvas_item_set_modulate(RID p_item, const Color& p_color);
-	void canvas_item_set_self_modulate(RID p_item, const Color& p_color);
-
-	void canvas_item_set_draw_behind_parent(RID p_item, bool p_enable);
-	void canvas_item_set_use_identity_transform(RID p_item, bool p_enable);
-
-	void canvas_item_set_update_when_visible(RID p_item, bool p_update);
-
-	float canvas_item_get_compensated_antialiasing_width(float p_width) const;
-
-	void canvas_item_add_line(RID p_item, const Point2& p_from, const Point2& p_to,
-		const Color& p_color, float p_width = -1.0, bool p_antialiased = false);
-	void canvas_item_add_polyline(RID p_item, const Vector<Point2>& p_points,
-		const Vector<Color>& p_colors, float p_width = -1.0, bool p_antialiased = false);
-	void canvas_item_add_multiline(RID p_item, const Vector<Point2>& p_points,
-		const Vector<Color>& p_colors, float p_width = -1.0, bool p_antialiased = false);
-	void canvas_item_add_rect(
-		RID p_item, const Rect2& p_rect, const Color& p_color, bool p_antialiased);
-	void canvas_item_add_ellipse(RID p_item, const Point2& p_pos, float p_major, float p_minor,
-		const Color& p_color, bool p_antialiased = false);
-	void canvas_item_add_circle(
-		RID p_item, const Point2& p_pos, float p_radius, const Color& p_color, bool p_antialiased);
-	void canvas_item_add_texture_rect(RID p_item, const Rect2& p_rect, RID p_texture,
-		bool p_tile = false, const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false);
-	void canvas_item_add_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
-		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1), bool p_transpose = false,
-		bool p_clip_uv = false);
-	void canvas_item_add_msdf_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
-		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1), int p_outline_size = 0,
-		float p_px_range = 1.0, float p_scale = 1.0);
-	void canvas_item_add_lcd_texture_rect_region(RID p_item, const Rect2& p_rect, RID p_texture,
-		const Rect2& p_src_rect, const Color& p_modulate = Color(1, 1, 1));
-	void canvas_item_add_nine_patch(RID p_item, const Rect2& p_rect, const Rect2& p_source,
-		RID p_texture, const Vector2& p_topleft, const Vector2& p_bottomright,
-		RSE::NinePatchAxisMode p_x_axis_mode = RSE::NINE_PATCH_STRETCH,
-		RSE::NinePatchAxisMode p_y_axis_mode = RSE::NINE_PATCH_STRETCH, bool p_draw_center = true,
-		const Color& p_modulate = Color(1, 1, 1));
-	void canvas_item_add_primitive(RID p_item, const Vector<Point2>& p_points,
-		const Vector<Color>& p_colors, const Vector<Point2>& p_uvs, RID p_texture);
-	void canvas_item_add_polygon(RID p_item, const Vector<Point2>& p_points,
-		const Vector<Color>& p_colors, const Vector<Point2>& p_uvs = Vector<Point2>(),
-		RID p_texture = RID());
-	void canvas_item_add_triangle_array(RID p_item, const Vector<int>& p_indices,
-		const Vector<Point2>& p_points, const Vector<Color>& p_colors,
-		const Vector<Point2>& p_uvs = Vector<Point2>(), const Vector<int>& p_bones = Vector<int>(),
-		const Vector<float>& p_weights = Vector<float>(), RID p_texture = RID(), int p_count = -1);
-	void canvas_item_add_mesh(RID p_item, const RID& p_mesh,
-		const Transform2D& p_transform = Transform2D(), const Color& p_modulate = Color(1, 1, 1),
-		RID p_texture = RID());
-	void canvas_item_add_multimesh(RID p_item, RID p_mesh, RID p_texture = RID());
-	void canvas_item_add_particles(RID p_item, RID p_particles, RID p_texture);
-	void canvas_item_add_set_transform(RID p_item, const Transform2D& p_transform);
-	void canvas_item_add_clip_ignore(RID p_item, bool p_ignore);
-	void canvas_item_add_animation_slice(RID p_item, double p_animation_length,
-		double p_slice_begin, double p_slice_end, double p_offset);
-
-	void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable);
-	void canvas_item_set_z_index(RID p_item, int p_z);
-	void canvas_item_set_z_as_relative_to_parent(RID p_item, bool p_enable);
-	void canvas_item_set_copy_to_backbuffer(RID p_item, bool p_enable, const Rect2& p_rect);
-	void canvas_item_attach_skeleton(RID p_item, RID p_skeleton);
-
-	void canvas_item_clear(RID p_item);
-	void canvas_item_set_draw_index(RID p_item, int p_index);
-
-	void canvas_item_set_material(RID p_item, RID p_material);
-
-	void canvas_item_set_use_parent_material(RID p_item, bool p_enable);
-
-	void canvas_item_set_canvas_group_mode(RID p_item, RSE::CanvasGroupMode p_mode,
-		float p_clear_margin = 5.0, bool p_fit_empty = false, float p_fit_margin = 0.0,
-		bool p_blur_mipmaps = false);
-
-	void canvas_item_set_debug_redraw(bool p_enabled);
-	bool canvas_item_get_debug_redraw() const;
-
-	void canvas_item_set_interpolated(RID p_item, bool p_interpolated);
-	void canvas_item_reset_physics_interpolation(RID p_item);
-	void canvas_item_transform_physics_interpolation(RID p_item, const Transform2D& p_transform);
-
-	RID canvas_light_allocate();
-	void canvas_light_initialize(RID p_rid);
-
-	void update();
-
-	void canvas_light_set_mode(RID p_light, RSE::CanvasLightMode p_mode);
-	void canvas_light_attach_to_canvas(RID p_light, RID p_canvas);
-	void canvas_light_set_enabled(RID p_light, bool p_enabled);
-	void canvas_light_set_texture_scale(RID p_light, float p_scale);
-	void canvas_light_set_transform(RID p_light, const Transform2D& p_transform);
-	void canvas_light_set_texture(RID p_light, RID p_texture);
-	void canvas_light_set_texture_offset(RID p_light, const Vector2& p_offset);
-	void canvas_light_set_color(RID p_light, const Color& p_color);
-	void canvas_light_set_height(RID p_light, float p_height);
-	void canvas_light_set_energy(RID p_light, float p_energy);
-	void canvas_light_set_z_range(RID p_light, int p_min_z, int p_max_z);
-	void canvas_light_set_layer_range(RID p_light, int p_min_layer, int p_max_layer);
-	void canvas_light_set_item_cull_mask(RID p_light, int p_mask);
-	void canvas_light_set_item_shadow_cull_mask(RID p_light, int p_mask);
-	void canvas_light_set_directional_distance(RID p_light, float p_distance);
-
-	void canvas_light_set_blend_mode(RID p_light, RSE::CanvasLightBlendMode p_mode);
-
-	void canvas_light_set_shadow_enabled(RID p_light, bool p_enabled);
-	void canvas_light_set_shadow_filter(RID p_light, RSE::CanvasLightShadowFilter p_filter);
-	void canvas_light_set_shadow_color(RID p_light, const Color& p_color);
-	void canvas_light_set_shadow_smooth(RID p_light, float p_smooth);
-
-	void canvas_light_set_interpolated(RID p_light, bool p_interpolated);
-	void canvas_light_reset_physics_interpolation(RID p_light);
-	void canvas_light_transform_physics_interpolation(RID p_light, const Transform2D& p_transform);
-
-	RID canvas_light_occluder_allocate();
-	void canvas_light_occluder_initialize(RID p_rid);
-
-	void canvas_light_occluder_attach_to_canvas(RID p_occluder, RID p_canvas);
-	void canvas_light_occluder_set_enabled(RID p_occluder, bool p_enabled);
-	void canvas_light_occluder_set_polygon(RID p_occluder, RID p_polygon);
-	void canvas_light_occluder_set_as_sdf_collision(RID p_occluder, bool p_enable);
-	void canvas_light_occluder_set_transform(RID p_occluder, const Transform2D& p_xform);
-	void canvas_light_occluder_set_light_mask(RID p_occluder, int p_mask);
-
-	void canvas_light_occluder_set_interpolated(RID p_occluder, bool p_interpolated);
-	void canvas_light_occluder_reset_physics_interpolation(RID p_occluder);
-	void canvas_light_occluder_transform_physics_interpolation(
-		RID p_occluder, const Transform2D& p_transform);
-
-	RID canvas_occluder_polygon_allocate();
-	void canvas_occluder_polygon_initialize(RID p_rid);
-
-	void canvas_occluder_polygon_set_shape(
-		RID p_occluder_polygon, const Vector<Vector2>& p_shape, bool p_closed);
-
-	void canvas_occluder_polygon_set_cull_mode(
-		RID p_occluder_polygon, RSE::CanvasOccluderPolygonCullMode p_mode);
-
-	void canvas_set_shadow_texture_size(int p_size);
-
-	RID canvas_texture_allocate();
-	void canvas_texture_initialize(RID p_rid);
-
-	void canvas_texture_set_channel(
-		RID p_canvas_texture, RSE::CanvasTextureChannel p_channel, RID p_texture);
-	void canvas_texture_set_shading_parameters(
-		RID p_canvas_texture, const Color& p_base_color, float p_shininess);
-
-	void canvas_texture_set_texture_filter(RID p_item, RSE::CanvasItemTextureFilter p_filter);
-	void canvas_texture_set_texture_repeat(RID p_item, RSE::CanvasItemTextureRepeat p_repeat);
-
-	void canvas_item_set_default_texture_filter(RID p_item, RSE::CanvasItemTextureFilter p_filter);
-	void canvas_item_set_default_texture_repeat(RID p_item, RSE::CanvasItemTextureRepeat p_repeat);
-
-	void update_visibility_notifiers();
-
-	void _update_dirty_item(Item* p_item);
-
-	Rect2 _debug_canvas_item_get_rect(RID p_item);
-
-	void finalize();
-
-	/* INTERPOLATION */
-
-	void tick();
-	void update_interpolation_tick(bool p_process = true);
-
-	void set_physics_interpolation_enabled(bool p_enabled)
-	{
-		interpolation_enabled = p_enabled;
-	}
-
-	void notify_free_canvas_item(RID p_rid, RendererCanvasCull::Item& r_canvas_item);
-	void notify_free_canvas_light(RID p_rid, RendererCanvasRender::Light& r_canvas_light);
-	void notify_free_canvas_light_occluder(
-		RID p_rid, RendererCanvasRender::LightOccluderInstance& r_canvas_light_occluder);
-
-	LocalVector<RID> canvas_item_transform_update_lists[2];
-	LocalVector<RID>* canvas_item_transform_update_list_curr =
-		&canvas_item_transform_update_lists[0];
-	LocalVector<RID>* canvas_item_transform_update_list_prev =
-		&canvas_item_transform_update_lists[1];
-
-	LocalVector<RID> canvas_light_transform_update_lists[2];
-	LocalVector<RID>* canvas_light_transform_update_list_curr =
-		&canvas_light_transform_update_lists[0];
-	LocalVector<RID>* canvas_light_transform_update_list_prev =
-		&canvas_light_transform_update_lists[1];
-
-	LocalVector<RID> canvas_light_occluder_transform_update_lists[2];
-	LocalVector<RID>* canvas_light_occluder_transform_update_list_curr =
-		&canvas_light_occluder_transform_update_lists[0];
-	LocalVector<RID>* canvas_light_occluder_transform_update_list_prev =
-		&canvas_light_occluder_transform_update_lists[1];
-
-	bool interpolation_enabled = false;
-
-	RendererCanvasCull();
-	~RendererCanvasCull();
-};
-#endif // !VOLTAIRE_GAME_MODULE
 
 
 #ifdef DEBUG_ENABLED
@@ -2304,12 +1468,10 @@ namespace ShaderIncludeDB
 	String parse_include_files(const String& p_code);
 } // namespace ShaderIncludeDB
 
+
 #ifndef VOLTAIRE_GAME_MODULE
-
-class DependencyTracker;
-class Image;
-
 class RasterizerSceneDummy;
+
 
 class RasterizerDummy final
 {
@@ -4166,7 +3328,232 @@ public:
 	~RasterizerDummy() = delete;
 };
 
+
+class RasterizerSceneDummy final : public RendererSceneRender
+{
+public:
+	PagedAllocator<RenderGeometryInstance> geometry_instance_alloc;
+
+public:
+	RenderGeometryInstance* geometry_instance_create(RID p_base) override
+	{
+		RSE::InstanceType type = RasterizerDummy::get_base_type(p_base);
+		ERR_FAIL_COND_V(!((1 << type) & RSE::INSTANCE_GEOMETRY_MASK), nullptr);
+
+		return geometry_instance_alloc.alloc();
+	}
+
+	void geometry_instance_free(RenderGeometryInstance* p_geometry_instance) override
+	{
+		ERR_FAIL_NULL(p_geometry_instance);
+		geometry_instance_alloc.free(p_geometry_instance);
+	}
+
+	uint32_t geometry_instance_get_pair_mask() override { return 0; }
+
+	virtual uint32_t get_max_lights_total() override { return 0; }
+
+	virtual uint32_t get_max_lights_per_mesh() override { return 0; }
+
+	/* PIPELINES */
+
+	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) override {}
+
+	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) override { return 0; }
+
+	/* SDFGI UPDATE */
+
+	void sdfgi_update(const Ref<RenderSceneBuffers>& p_render_buffers, RID p_environment,
+		const Vector3& p_world_position) override
+	{
+	}
+
+	int sdfgi_get_pending_region_count(
+		const Ref<RenderSceneBuffers>& p_render_buffers) const override
+	{
+		return 0;
+	}
+
+	AABB sdfgi_get_pending_region_bounds(
+		const Ref<RenderSceneBuffers>& p_render_buffers, int p_region) const override
+	{
+		return AABB();
+	}
+
+	uint32_t sdfgi_get_pending_region_cascade(
+		const Ref<RenderSceneBuffers>& p_render_buffers, int p_region) const override
+	{
+		return 0;
+	}
+
+	/* SKY API */
+
+	RID sky_allocate() override { return RID(); }
+
+	void sky_initialize(RID p_rid) override {}
+
+	void sky_set_radiance_size(RID p_sky, int p_radiance_size) override {}
+
+	void sky_set_mode(RID p_sky, RSE::SkyMode p_samples) override {}
+
+	void sky_set_material(RID p_sky, RID p_material) override {}
+
+	Ref<Image> sky_bake_panorama(
+		RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i& p_size) override
+	{
+		return Ref<Image>();
+	}
+
+	/* ENVIRONMENT API */
+
+	void environment_glow_set_use_bicubic_upscale(bool p_enable) override {}
+
+	void environment_set_ssr_half_size(bool p_half_size) override {}
+
+	void environment_set_ssr_roughness_quality(
+		RSE::EnvironmentSSRRoughnessQuality p_quality) override
+	{
+	}
+
+	void environment_set_ssao_quality(RSE::EnvironmentSSAOQuality p_quality, bool p_half_size,
+		float p_adaptive_target, int p_blur_passes, float p_fadeout_from,
+		float p_fadeout_to) override
+	{
+	}
+
+	void environment_set_ssil_quality(RSE::EnvironmentSSILQuality p_quality, bool p_half_size,
+		float p_adaptive_target, int p_blur_passes, float p_fadeout_from,
+		float p_fadeout_to) override
+	{
+	}
+
+	void environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount p_ray_count) override {}
+
+	void environment_set_sdfgi_frames_to_converge(
+		RSE::EnvironmentSDFGIFramesToConverge p_frames) override
+	{
+	}
+
+	void environment_set_sdfgi_frames_to_update_light(
+		RSE::EnvironmentSDFGIFramesToUpdateLight p_update) override
+	{
+	}
+
+	void environment_set_volumetric_fog_volume_size(int p_size, int p_depth) override {}
+
+	void environment_set_volumetric_fog_filter_active(bool p_enable) override {}
+
+	Ref<Image> environment_bake_panorama(
+		RID p_env, bool p_bake_irradiance, const Size2i& p_size) override
+	{
+		return Ref<Image>();
+	}
+
+	void positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) override {}
+
+	void directional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) override {}
+
+	RID fog_volume_instance_create(RID p_fog_volume) override { return RID(); }
+
+	void fog_volume_instance_set_transform(
+		RID p_fog_volume_instance, const Transform3D& p_transform) override
+	{
+	}
+
+	void fog_volume_instance_set_active(RID p_fog_volume_instance, bool p_active) override {}
+
+	RID fog_volume_instance_get_volume(RID p_fog_volume_instance) const override { return RID(); }
+
+	Vector3 fog_volume_instance_get_position(RID p_fog_volume_instance) const override
+	{
+		return Vector3();
+	}
+
+	RID voxel_gi_instance_create(RID p_voxel_gi) override { return RID(); }
+
+	void voxel_gi_instance_set_transform_to_data(RID p_probe, const Transform3D& p_xform) override
+	{
+	}
+
+	bool voxel_gi_needs_update(RID p_probe) const override { return false; }
+
+	void voxel_gi_update(RID p_probe, bool p_update_light_instances,
+		const Vector<RID>& p_light_instances,
+		const PagedArray<RenderGeometryInstance*>& p_dynamic_objects) override
+	{
+	}
+
+	void voxel_gi_set_quality(RSE::VoxelGIQuality) override {}
+
+	void render_scene(const Ref<RenderSceneBuffers>& p_render_buffers,
+		const CameraData* p_camera_data, const CameraData* p_prev_camera_data,
+		const PagedArray<RenderGeometryInstance*>& p_instances, const PagedArray<RID>& p_lights,
+		const PagedArray<RID>& p_reflection_probes, const PagedArray<RID>& p_voxel_gi_instances,
+		const PagedArray<RID>& p_decals, const PagedArray<RID>& p_lightmaps,
+		const PagedArray<RID>& p_fog_volumes, RID p_environment, RID p_camera_attributes,
+		RID p_compositor, RID p_shadow_atlas, RID p_occluder_debug_tex, RID p_reflection_atlas,
+		RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold,
+		const RenderShadowData* p_render_shadows, int p_render_shadow_count,
+		const RenderSDFGIData* p_render_sdfgi_regions, int p_render_sdfgi_region_count,
+		float p_window_output_max_value, const RenderSDFGIUpdateData* p_sdfgi_update_data = nullptr,
+		RenderingServerTypes::RenderInfo* r_info = nullptr) override
+	{
+	}
+
+	void render_material(const Transform3D& p_cam_transform, const Projection& p_cam_projection,
+		bool p_cam_orthogonal, const PagedArray<RenderGeometryInstance*>& p_instances,
+		RID p_framebuffer, const Rect2i& p_region) override
+	{
+	}
+
+	void render_particle_collider_heightfield(RID p_collider, const Transform3D& p_transform,
+		const PagedArray<RenderGeometryInstance*>& p_instances) override
+	{
+	}
+
+	void set_scene_pass(uint64_t p_pass) override {}
+
+	void set_time(double p_time, double p_step) override {}
+
+	void set_debug_draw_mode(RSE::ViewportDebugDraw p_debug_draw) override {}
+
+	Ref<RenderSceneBuffers> render_buffers_create() override { return Ref<RenderSceneBuffers>(); }
+
+	void gi_set_use_half_resolution(bool p_enable) override {}
+
+	void screen_space_roughness_limiter_set_active(
+		bool p_enable, float p_amount, float p_curve) override
+	{
+	}
+
+	bool screen_space_roughness_limiter_is_active() const { return false; }
+
+	void sub_surface_scattering_set_quality(RSE::SubSurfaceScatteringQuality p_quality) override {}
+
+	void sub_surface_scattering_set_scale(float p_scale, float p_depth_scale) override {}
+
+	bool free(RID p_rid) override;
+
+	void update() override {}
+
+	void sdfgi_set_debug_probe_select(const Vector3& p_position, const Vector3& p_dir) override {}
+
+	virtual void decals_set_filter(RSE::DecalFilter p_filter) override {}
+
+	virtual void light_projectors_set_filter(RSE::LightProjectorFilter p_filter) override {}
+
+	virtual void lightmaps_set_bicubic_filter(bool p_enable) override {}
+
+	virtual void material_set_use_debanding(bool p_enable) override {}
+
+	RasterizerSceneDummy() {}
+
+	~RasterizerSceneDummy() {}
+};
+
+using RDummy = RasterizerDummy;
+
+
+#define DEFINE_RD_SHADERS_GEN
+
 #endif // !VOLTAIRE_GAME_MODULE
-
-
-#endif // SERVERS_RENDERING_SHADER_CANVAS_HH

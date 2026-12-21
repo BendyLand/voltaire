@@ -31,14 +31,16 @@
 /*
  * Voltaire Engine — Canonical Process Entrypoint & Frame Loop Driver
  *
- * Architectural Tiers (strictly upward `#include` dependency chain):
- *   1. core/                 — Memory, math, containers, strings, OS & file I/O, C99 ABI (voltaire_c.h)
- *   2. servers/ & drivers/   — Display, Rendering (Vulkan/D3D12/Metal/GLES3), Physics (Jolt 3D / 2D), Audio, Text
- *   3. platform/             — Host OS windowing, input, threads, and system integration
- *   4. scene/                — Flat Node tree (Node2D, Node3D, Control, Viewport, SceneTree) & Resources
- *   5. editor/               — Voltaire Editor UI, asset importers, and Project Manager (TOOLS_ENABLED)
- *   6. main/                 — Process entrypoint (main.cc), engine setup & frame tick (main_loop.cc),
- *                              frame timer/metrics (runtime_services.cc), C ABI & Lua host (voltaire_scripting_c_api.cc)
+ * Architectural Subsystems & Strict Upward 48-Level Dependency DAG (`scripts/verify_tiers.py`):
+ *   1. core/      (Levels  1..12) — Level 1 language primitives (`core/primitives.hh`), C99 ABI (`core/voltaire_c.h`),
+ *                                   memory, containers, strings, 2D/3D math, file/network/crypto I/O, and OS base
+ *   2. servers/   (Levels 13..25) — Audio, Text, Display, Rendering (RD/Forward+/Canvas), Physics (2D & Jolt 3D), XR, Navigation
+ *   3. drivers/   (Levels 26..29) — Vulkan, D3D12, Metal, OpenGL 3.3/GLES3, ALSA, PulseAudio, CoreAudio, WASAPI, Unix/Win32 OS & SDL
+ *   4. platform/  (Levels 30..33) — Per-OS windowing, display servers, and entrypoints (`linuxbsd`, `windows`, `macos`, `android`, `ios`, `visionos`, `web`)
+ *   5. scene/     (Levels 34..39) — Scene resources, flat `Node` tree (`Control`, `Viewport`, `Node2D`, `Node3D`, GUI widgets/editors), `SceneTree`
+ *   6. gameplay/  (Levels 40..42) — Single-header C++17 SDK (`core/voltaire_game.hh`), `--build-game` builder (`project_build_utils`), C ABI + Lua host
+ *   7. editor/    (Levels 43..46) — Immediate-mode `EditorUI`, `ProjectManager`, source writeback, and asset importers (`TOOLS_ENABLED`)
+ *   8. main/      (Levels 47..48) — Canonical process entrypoint (`main.cc`), startup/frame loop (`main_loop.cc`), and runtime metrics (`runtime_services.cc`)
  *
  * Execution Flow:
  *   main() -> Main::execute(execpath, argc, argv)
@@ -62,11 +64,32 @@
 #if defined(ASAN_ENABLED)
 #include <sys/resource.h>
 #endif
-#elif defined(WINDOWS_ENABLED) || defined(WEB_ENABLED)
-#include "platform/android_win_web_drivers.hh"
+#elif defined(WINDOWS_ENABLED)
+#include "platform/windows/windows_drivers.hh"
+#elif defined(WEB_ENABLED)
+#include "platform/web/web_drivers.hh"
 #elif defined(MACOS_ENABLED)
 extern "C" int voltaire_macos_entry_main(int argc, char** argv);
 #endif
+
+
+namespace {
+struct _MainLifecycleRegistrar {
+	_MainLifecycleRegistrar() {
+		OS::MainLifecycleCallbacks cb;
+		cb.setup = &Main::setup;
+		cb.setup2 = &Main::setup2;
+		cb.setup_boot_logo = &Main::setup_boot_logo;
+		cb.start = &Main::start;
+		cb.run = &Main::run;
+		cb.iteration = &Main::iteration;
+		cb.force_redraw = &Main::force_redraw;
+		cb.cleanup = &Main::cleanup;
+		cb.execute = &Main::execute;
+		OS::set_main_lifecycle_callbacks(cb);
+	}
+} _s_main_lifecycle_registrar;
+} // namespace
 
 void Main::run()
 {

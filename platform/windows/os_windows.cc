@@ -31,8 +31,7 @@
 #define VOLTAIRE_BACKEND_DRIVERS 1
 
 #include "servers/display/display_server.hh"
-#include "platform/android_win_web_drivers.hh"
-#include "main/main_runtime.hh"
+#include "platform/windows/windows_drivers.hh"
 
 // ---------------------------------------------------------------------------
 // Windows Locale Language Table
@@ -2401,7 +2400,7 @@ String OS_Windows::get_processor_name() {
 }
 
 void OS_Windows::run() {
-	Main::run();
+	OS::main_lifecycle().run();
 }
 
 uint64_t OS_Windows::get_embedded_pck_offset() {
@@ -3448,7 +3447,7 @@ int widechar_main(int argc, wchar_t **argv) {
 		argv_utf8[i] = wc_to_utf8(argv[i]);
 	}
 
-	const int exit_code = Main::execute(argv_utf8[0], argc - 1, &argv_utf8[1]);
+	const int exit_code = OS::main_lifecycle().execute(argv_utf8[0], argc - 1, &argv_utf8[1]);
 
 	for (int i = 0; i < argc; ++i) {
 		delete[] argv_utf8[i];

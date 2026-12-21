@@ -82,1789 +82,6 @@ void uninitialize_enet_module(ModuleInitializationLevel p_level)
 
 
 // ---------------------------------------------------------------------------
-// MbedTLS Crypto, TLS & DTLS
-// ---------------------------------------------------------------------------
-
-#if defined(MODULE_MBEDTLS_ENABLED)
-extern "C" {
-#include <mbedtls/psa_util.h>
-}
-#include <mbedtls/debug.h>
-#include <mbedtls/ssl.h>
-#include <mbedtls/ssl_cookie.h>
-#include <mbedtls/timing.h>
-
-
-#if MBEDTLS_VERSION_MAJOR < 4
-int godot_mbedtls_random_compat(void* p_rng, unsigned char* r_output, size_t p_output_len);
-#define GODOT_MBEDTLS_COMPAT_ARGS(x) x, godot_mbedtls_random_compat, nullptr
-#define GODOT_MBEDTLS_COMPAT_SSL_CONF                                                              \
-	mbedtls_ssl_conf_rng(&conf, godot_mbedtls_random_compat, nullptr);
-#else
-#define GODOT_MBEDTLS_COMPAT_ARGS(x) x
-#define GODOT_MBEDTLS_COMPAT_SSL_CONF
-#endif
-
-namespace MbedTLSModule
-{
-void initialize_crypto();
-void finalize_crypto();
-Ref<X509Certificate> get_default_certificates();
-psa_algorithm_t psa_alg_from_hashtype(HashingContext::HashType p_hash_type, int& r_size);
-mbedtls_md_type_t md_type_from_hashtype(HashingContext::HashType p_hash_type, int& r_size);
-} // namespace MbedTLSModule
-
-class TLSContextMbedTLS final
-{
-	VOLTAIRE_REFCOUNT_BODY(TLSContextMbedTLS)
-
-private:
-	bool inited = false;
-	bool cookie_inited = false;
-	mbedtls_ssl_cookie_ctx cookie_ctx;
-	mbedtls_pk_context pk;
-	Ref<X509Certificate> certs;
-	Ref<TLSContextMbedTLS> cookies;
-	mbedtls_ssl_context tls;
-	mbedtls_ssl_config conf;
-
-	Error _setup(int p_endpoint, int p_transport, int p_authmode);
-
-public:
-	static void print_mbedtls_error(int p_ret);
-
-	Error setup_cookies();
-	void clear_cookies();
-
-	Error init_server(int p_transport, Ref<TLSOptions> p_options,
-		Ref<TLSContextMbedTLS> p_cookies = Ref<TLSContextMbedTLS>());
-	Error init_client(int p_transport, const String& p_hostname, Ref<TLSOptions> p_options);
-	void clear();
-
-	mbedtls_ssl_context* get_context();
-
-	TLSContextMbedTLS();
-	~TLSContextMbedTLS();
-};
-
-struct MbedTLSState
-{
-	enum { PACKET_BUFFER_SIZE = 65536 };
-
-	// CryptoKey state
-	psa_key_id_t pk_slot = PSA_KEY_ID_NULL;
-	psa_key_type_t pk_type = PSA_KEY_TYPE_NONE;
-	size_t pk_size = 0;
-	bool public_only = true;
-
-	// X509Certificate state
-	mbedtls_x509_crt cert;
-	int locks = 0;
-
-	// HMACContext state
-	psa_mac_operation_t mac_op = PSA_MAC_OPERATION_INIT;
-	psa_key_id_t key_slot = PSA_KEY_ID_NULL;
-	int hash_len = 0;
-
-	// StreamPeer (KIND_TLS) / PacketPeer (KIND_DTLS) / DTLSServer state
-	int status = 0;
-	String hostname;
-	Ref<StreamPeer> tls_base;
-	Ref<PacketPeer> dtls_base;
-	Ref<TLSContextMbedTLS> tls_ctx;
-	Ref<TLSOptions> tls_options;
-	Ref<TLSContextMbedTLS> cookies;
-	mbedtls_timing_delay_context timer = {};
-	LocalVector<uint8_t> packet_buffer;
-
-	_FORCE_INLINE_ void lock() { locks++; }
-	_FORCE_INLINE_ void unlock() { locks--; }
-
-	void clear_key();
-	int parse_key(const uint8_t* p_buf, int p_size, bool p_public_only);
-	psa_key_id_t reimport(psa_key_usage_t p_usage, psa_algorithm_t p_alg);
-	static Ref<CryptoKey> generate(psa_key_type_t p_type, size_t p_size);
-
-	void clear_hmac();
-	static bool is_hash_type_allowed(HashingContext::HashType p_hash_type);
-
-	static int tls_bio_recv(void* ctx, unsigned char* buf, size_t len);
-	static int tls_bio_send(void* ctx, const unsigned char* buf, size_t len);
-	void tls_cleanup();
-	Error tls_do_handshake(StreamPeer* p_owner);
-
-	static int dtls_bio_recv(void* ctx, unsigned char* buf, size_t len);
-	static int dtls_bio_send(void* ctx, const unsigned char* buf, size_t len);
-	void dtls_cleanup();
-	Error dtls_do_handshake();
-	int dtls_set_cookie();
-	Error accept_peer(Ref<PacketPeer> p_base, Ref<TLSOptions> p_options,
-		Ref<TLSContextMbedTLS> p_cookies = Ref<TLSContextMbedTLS>());
-};
-
-#include <mbedtls/psa_util.h>
-
-#ifdef MBEDTLS_ECDSA_DER_MAX_LEN
-#define GODOT_MBEDTLS_ECDSA_DER_MAX_LEN MBEDTLS_ECDSA_DER_MAX_LEN
-#else
-#define GODOT_MBEDTLS_ECDSA_DER_MAX_LEN 192
-#endif
-
-// The compatibility functions defined in <mbedtls/psa_util.h> are not guarded by
-// __cplusplus ifdefs which results in incorrect symbols when included from C++.
-// For this reason, (and to avoid problems if this is fixed in future versions of
-// the header) we define our own wrappers implemented in pure C.
-#ifdef __cplusplus
-extern "C" {
-#endif
-int godot_mbedtls_ecdsa_raw_to_der(size_t bits, const unsigned char *raw, size_t raw_len, unsigned char *der, size_t der_size, size_t *der_len);
-int godot_mbedtls_ecdsa_der_to_raw(size_t bits, const unsigned char *der, size_t der_len, unsigned char *raw, size_t raw_size, size_t *raw_len);
-#ifdef __cplusplus
-}
-#endif
-#include "servers/display/display_server.hh"
-
-#include <mbedtls/debug.h>
-#include <mbedtls/md.h>
-#include <mbedtls/pem.h>
-#include <mbedtls/psa_util.h>
-#include <psa/crypto.h>
-
-#include "core/core_assets.gen.h"
-
-#ifdef TOOLS_ENABLED
-#include "servers/display/display_server.hh"
-#endif // TOOLS_ENABLED
-
-#define PEM_BEGIN_CRT "-----BEGIN CERTIFICATE-----\n"
-#define PEM_END_CRT "-----END CERTIFICATE-----\n"
-#define PEM_MIN_SIZE 54
-
-#if MBEDTLS_VERSION_MAJOR < 4
-int godot_mbedtls_random_compat(void* p_rng, unsigned char* r_output, size_t p_output_len)
-{
-	return psa_generate_random(r_output, p_output_len);
-}
-#endif
-
-static Ref<X509Certificate> default_certs;
-
-
-namespace MbedTLSModule
-{
-
-void initialize_crypto() {}
-
-void finalize_crypto()
-{
-	default_certs = nullptr;
-}
-
-Ref<X509Certificate> get_default_certificates()
-{
-	return default_certs;
-}
-
-psa_algorithm_t psa_alg_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_MD5:
-		r_size = 16;
-		return PSA_ALG_MD5;
-	case HashingContext::HASH_SHA1:
-		r_size = 20;
-		return PSA_ALG_SHA_1;
-	case HashingContext::HASH_SHA256:
-		r_size = 32;
-		return PSA_ALG_SHA_256;
-	default:
-		r_size = 0;
-		ERR_FAIL_V_MSG(PSA_ALG_NONE, "Invalid hash type.");
-	}
-}
-
-mbedtls_md_type_t md_type_from_hashtype(HashingContext::HashType p_hash_type, int& r_size)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_MD5:
-		r_size = 16;
-		return MBEDTLS_MD_MD5;
-	case HashingContext::HASH_SHA1:
-		r_size = 20;
-		return MBEDTLS_MD_SHA1;
-	case HashingContext::HASH_SHA256:
-		r_size = 32;
-		return MBEDTLS_MD_SHA256;
-	default:
-		r_size = 0;
-		ERR_FAIL_V_MSG(MBEDTLS_MD_NONE, "Invalid hash type.");
-	}
-}
-
-} // namespace MbedTLSModule
-
-static void my_debug(void* ctx, int level, const char* file, int line, const char* str)
-{
-	printf("%s:%04d: %s", file, line, str);
-	fflush(stdout);
-}
-
-void TLSContextMbedTLS::print_mbedtls_error(int p_ret)
-{
-	printf("mbedtls error: returned -0x%x\n\n", -p_ret);
-	fflush(stdout);
-}
-
-Error TLSContextMbedTLS::setup_cookies()
-{
-	ERR_FAIL_COND_V_MSG(cookie_inited, ERR_ALREADY_IN_USE, "This cookie context is already in use");
-
-	mbedtls_ssl_cookie_init(&cookie_ctx);
-	cookie_inited = true;
-
-	int ret = mbedtls_ssl_cookie_setup(GODOT_MBEDTLS_COMPAT_ARGS(&cookie_ctx));
-	if (ret != 0) {
-		clear_cookies();
-		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_cookie_setup returned an error " + itos(ret));
-	}
-	return OK;
-}
-
-void TLSContextMbedTLS::clear_cookies()
-{
-	if (!cookie_inited) {
-		return;
-	}
-	mbedtls_ssl_cookie_free(&cookie_ctx);
-	cookie_inited = false;
-}
-
-Error TLSContextMbedTLS::_setup(int p_endpoint, int p_transport, int p_authmode)
-{
-	ERR_FAIL_COND_V_MSG(inited, ERR_ALREADY_IN_USE, "This SSL context is already active");
-
-	mbedtls_ssl_init(&tls);
-	mbedtls_ssl_config_init(&conf);
-	mbedtls_pk_init(&pk);
-	inited = true;
-
-	int ret =
-		mbedtls_ssl_config_defaults(&conf, p_endpoint, p_transport, MBEDTLS_SSL_PRESET_DEFAULT);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(FAILED, "mbedtls_ssl_config_defaults returned an error" + itos(ret));
-	}
-	mbedtls_ssl_conf_authmode(&conf, p_authmode);
-	GODOT_MBEDTLS_COMPAT_SSL_CONF;
-	mbedtls_ssl_conf_dbg(&conf, my_debug, stdout);
-	return OK;
-}
-
-Error TLSContextMbedTLS::init_server(
-	int p_transport, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
-{
-	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
-
-	// Check key and certificate(s)
-	Ref<CryptoKey> pkey = p_options->get_private_key();
-	certs = p_options->get_own_certificate();
-	ERR_FAIL_COND_V(pkey.is_null() || certs.is_null(), ERR_INVALID_PARAMETER);
-
-	Error err =
-		_setup(MBEDTLS_SSL_IS_SERVER, p_transport, MBEDTLS_SSL_VERIFY_NONE); // TODO client auth.
-	ERR_FAIL_COND_V(err != OK, err);
-
-	// Locking key and certificate(s)
-	certs->get_data()->lock();
-
-	// Adding key and certificate
-	int ret = mbedtls_pk_copy_from_psa(pkey->get_data()->pk_slot, &pk);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Failed to import key " + itos(ret));
-	}
-	ret = mbedtls_ssl_conf_own_cert(&conf, &certs->get_data()->cert, &pk);
-	if (ret != 0) {
-		clear();
-		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Invalid cert/key combination " + itos(ret));
-	}
-	// Adding CA chain if available.
-	if (certs->get_data()->cert.next) {
-		mbedtls_ssl_conf_ca_chain(&conf, certs->get_data()->cert.next, nullptr);
-	}
-	// DTLS Cookies
-	if (p_transport == MBEDTLS_SSL_TRANSPORT_DATAGRAM) {
-		if (p_cookies.is_null() || !p_cookies->cookie_inited) {
-			clear();
-			ERR_FAIL_V(ERR_BUG);
-		}
-		cookies = p_cookies;
-		mbedtls_ssl_conf_dtls_cookies(
-			&conf, mbedtls_ssl_cookie_write, mbedtls_ssl_cookie_check, &(cookies->cookie_ctx));
-	}
-
-	mbedtls_ssl_setup(&tls, &conf);
-	return OK;
-}
-
-Error TLSContextMbedTLS::init_client(
-	int p_transport, const String& p_hostname, Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(p_options.is_null() || p_options->is_server(), ERR_INVALID_PARAMETER);
-
-	int authmode = MBEDTLS_SSL_VERIFY_REQUIRED;
-	bool unsafe = p_options->is_unsafe_client();
-	if (unsafe && p_options->get_trusted_ca_chain().is_null()) {
-		authmode = MBEDTLS_SSL_VERIFY_NONE;
-	}
-
-	Error err = _setup(MBEDTLS_SSL_IS_CLIENT, p_transport, authmode);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	if (unsafe) {
-		// No hostname verification for unsafe clients.
-		mbedtls_ssl_set_hostname(&tls, nullptr);
-	}
-	else {
-		String cn = p_options->get_common_name_override();
-		if (cn.is_empty()) {
-			cn = p_hostname;
-		}
-		mbedtls_ssl_set_hostname(&tls, cn.utf8().get_data());
-	}
-
-	Ref<X509Certificate> cas;
-
-	if (p_options->get_trusted_ca_chain().is_valid()) {
-		// Locking CA certificates
-		certs = p_options->get_trusted_ca_chain();
-		certs->get_data()->lock();
-		cas = certs;
-	}
-	else {
-		// Fall back to default certificates (no need to lock those).
-		cas = MbedTLSModule::get_default_certificates();
-		if (cas.is_null()) {
-			clear();
-			ERR_FAIL_V_MSG(ERR_UNCONFIGURED, "SSL module failed to initialize!");
-		}
-	}
-
-	// Set valid CAs
-	mbedtls_ssl_conf_ca_chain(&conf, &cas->get_data()->cert, nullptr);
-	mbedtls_ssl_setup(&tls, &conf);
-	return OK;
-}
-
-void TLSContextMbedTLS::clear()
-{
-	if (!inited) {
-		return;
-	}
-	mbedtls_ssl_free(&tls);
-	mbedtls_ssl_config_free(&conf);
-	mbedtls_pk_free(&pk);
-	// Unlock certificates
-	if (certs.is_valid()) {
-		certs->get_data()->unlock();
-	}
-	certs = Ref<X509Certificate>();
-	cookies = Ref<TLSContextMbedTLS>();
-	inited = false;
-}
-
-mbedtls_ssl_context* TLSContextMbedTLS::get_context()
-{
-	ERR_FAIL_COND_V(!inited, nullptr);
-	return &tls;
-}
-
-TLSContextMbedTLS::TLSContextMbedTLS() {}
-
-TLSContextMbedTLS::~TLSContextMbedTLS() { clear(); clear_cookies(); }
-
-Ref<CryptoKey> MbedTLSState::generate(psa_key_type_t p_type, size_t p_size)
-{
-	psa_key_id_t slot = PSA_KEY_ID_NULL;
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, p_type);
-	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
-	psa_set_key_bits(&attr, p_size);
-	int ret = psa_generate_key(&attr, &slot);
-	ERR_FAIL_COND_V(ret != 0, nullptr);
-	Ref<CryptoKey> out;
-	out.instantiate();
-	out->get_data()->public_only = false;
-	out->get_data()->pk_slot = slot;
-	out->get_data()->pk_type = p_type;
-	out->get_data()->pk_size = p_size;
-	return out;
-}
-
-psa_key_id_t MbedTLSState::reimport(psa_key_usage_t p_usage, psa_algorithm_t p_alg)
-{
-	ERR_FAIL_COND_V(pk_slot == PSA_KEY_ID_NULL, PSA_KEY_ID_NULL);
-
-	// We can't copy the key, as we are not allowed to change the usage/algorithm.
-	// We will need to export and reimport the key.
-	psa_key_id_t slot = PSA_KEY_ID_NULL;
-	int size = PSA_EXPORT_KEY_OUTPUT_SIZE(pk_type, pk_size);
-	uint8_t* buf = (uint8_t*)alloca(size);
-	size_t out_size = 0;
-	int ret = psa_export_key(pk_slot, buf, size, &out_size);
-	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to export the key: " + itos(ret));
-
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, pk_type);
-	psa_set_key_bits(&attr, pk_size);
-	psa_set_key_usage_flags(&attr, p_usage);
-	psa_set_key_algorithm(&attr, p_alg);
-	ret = psa_import_key(&attr, buf, out_size, &slot);
-	mbedtls_platform_zeroize(buf, size);
-
-	ERR_FAIL_COND_V_MSG(ret, slot, "Failed to re-import key: " + itos(ret));
-	return slot;
-}
-
-void MbedTLSState::clear_key()
-{
-	psa_destroy_key(pk_slot);
-	pk_slot = PSA_KEY_ID_NULL;
-	pk_type = PSA_KEY_TYPE_NONE;
-	pk_size = 0;
-}
-
-int MbedTLSState::parse_key(const uint8_t* p_buf, int p_size, bool p_public_only)
-{
-	clear_key();
-
-	// Not yet fully supported via PSA
-	// See: https://github.com/ARM-software/psa-api/issues/50
-	psa_key_usage_t flags = PSA_KEY_USAGE_VERIFY_HASH;
-	mbedtls_pk_context ctx;
-	mbedtls_pk_init(&ctx);
-	int ret = -1;
-	if (p_public_only) {
-		ret = mbedtls_pk_parse_public_key(&ctx, p_buf, p_size);
-	}
-	else {
-		flags = PSA_KEY_USAGE_SIGN_HASH;
-		ret = mbedtls_pk_parse_key(&ctx, p_buf, p_size, nullptr, GODOT_MBEDTLS_COMPAT_ARGS(0));
-	}
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to parse key " + itos(ret));
-	}
-	psa_key_attributes_t import_attr = PSA_KEY_ATTRIBUTES_INIT;
-	ret = mbedtls_pk_get_psa_attributes(&ctx, flags, &import_attr);
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(PSA_ERROR_GENERIC_ERROR, "Failed to get key attributes " + itos(ret));
-	}
-	pk_type = psa_get_key_type(&import_attr);
-	pk_size = psa_get_key_bits(&import_attr);
-	psa_reset_key_attributes(&import_attr);
-
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, pk_type);
-	psa_set_key_bits(&attr, pk_size);
-	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
-	ret = mbedtls_pk_import_into_psa(&ctx, &attr, &pk_slot);
-	mbedtls_pk_free(&ctx);
-	if (ret != PSA_SUCCESS) {
-		clear_key();
-	}
-	return ret;
-}
-
-bool MbedTLSState::is_hash_type_allowed(HashingContext::HashType p_hash_type)
-{
-	switch (p_hash_type) {
-	case HashingContext::HASH_SHA1:
-	case HashingContext::HASH_SHA256:
-		return true;
-	default:
-		return false;
-	}
-}
-
-void MbedTLSState::clear_hmac()
-{
-	if (key_slot == PSA_KEY_ID_NULL) {
-		return;
-	}
-	hash_len = 0;
-	psa_mac_abort(&mac_op);
-	mac_op = PSA_MAC_OPERATION_INIT;
-	psa_destroy_key(key_slot);
-	key_slot = PSA_KEY_ID_NULL;
-}
-
-int MbedTLSState::tls_bio_send(void* ctx, const unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int sent;
-	Error err = sp->tls_base->put_partial_data((const uint8_t*)buf, len, sent);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	if (sent == 0) {
-		return MBEDTLS_ERR_SSL_WANT_WRITE;
-	}
-	return sent;
-}
-
-int MbedTLSState::tls_bio_recv(void* ctx, unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int got;
-	Error err = sp->tls_base->get_partial_data((uint8_t*)buf, len, got);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	if (got == 0) {
-		return MBEDTLS_ERR_SSL_WANT_READ;
-	}
-	return got;
-}
-
-void MbedTLSState::tls_cleanup()
-{
-	tls_ctx->clear();
-	tls_base = Ref<StreamPeer>();
-	status = StreamPeer::TLS_STATUS_DISCONNECTED;
-}
-
-Error MbedTLSState::tls_do_handshake(StreamPeer* p_owner)
-{
-	int ret = mbedtls_ssl_handshake(tls_ctx->get_context());
-	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		return OK;
-	}
-	else if (ret != 0) {
-		ERR_PRINT("TLS handshake error: " + itos(ret));
-		TLSContextMbedTLS::print_mbedtls_error(ret);
-		p_owner->disconnect_from_stream();
-		status = StreamPeer::TLS_STATUS_ERROR;
-		return FAILED;
-	}
-
-	status = StreamPeer::TLS_STATUS_CONNECTED;
-	return OK;
-}
-
-int MbedTLSState::dtls_bio_send(void* ctx, const unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	Error err = sp->dtls_base->put_packet((const uint8_t*)buf, len);
-	if (err == ERR_BUSY) {
-		return MBEDTLS_ERR_SSL_WANT_WRITE;
-	}
-	else if (err != OK) {
-		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
-	}
-	return len;
-}
-
-int MbedTLSState::dtls_bio_recv(void* ctx, unsigned char* buf, size_t len)
-{
-	if (buf == nullptr || len == 0) {
-		return 0;
-	}
-
-	MbedTLSState* sp = static_cast<MbedTLSState*>(ctx);
-
-	ERR_FAIL_NULL_V(sp, 0);
-
-	int pc = sp->dtls_base->get_available_packet_count();
-	if (pc == 0) {
-		return MBEDTLS_ERR_SSL_WANT_READ;
-	}
-	else if (pc < 0) {
-		ERR_FAIL_V(MBEDTLS_ERR_SSL_INTERNAL_ERROR);
-	}
-
-	const uint8_t* buffer;
-	int buffer_size = 0;
-	Error err = sp->dtls_base->get_packet(&buffer, buffer_size);
-	if (err != OK) {
-		return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-	}
-	memcpy(buf, buffer, buffer_size);
-	return buffer_size;
-}
-
-void MbedTLSState::dtls_cleanup()
-{
-	tls_ctx->clear();
-	dtls_base = Ref<PacketPeer>();
-	status = PacketPeer::STATUS_DISCONNECTED;
-}
-
-int MbedTLSState::dtls_set_cookie()
-{
-	uint8_t client_id[18];
-	IPAddress addr = dtls_base->get_packet_address();
-	uint16_t port = dtls_base->get_packet_port();
-	memcpy(client_id, addr.get_ipv6(), 16);
-	memcpy(&client_id[16], (uint8_t*)&port, 2);
-	return mbedtls_ssl_set_client_transport_id(tls_ctx->get_context(), client_id, 18);
-}
-
-Error MbedTLSState::dtls_do_handshake()
-{
-	int ret = 0;
-	while ((ret = mbedtls_ssl_handshake(tls_ctx->get_context())) != 0) {
-		if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-			if (ret != MBEDTLS_ERR_SSL_HELLO_VERIFY_REQUIRED) {
-				ERR_PRINT("TLS handshake error: " + itos(ret));
-				TLSContextMbedTLS::print_mbedtls_error(ret);
-			}
-			dtls_cleanup();
-			status = PacketPeer::STATUS_ERROR;
-			return FAILED;
-		}
-		return OK;
-	}
-
-	status = PacketPeer::STATUS_CONNECTED;
-	return OK;
-}
-
-Error MbedTLSState::accept_peer(
-	Ref<PacketPeer> p_base, Ref<TLSOptions> p_options, Ref<TLSContextMbedTLS> p_cookies)
-{
-	ERR_FAIL_COND_V(p_base.is_null() || p_base->get_kind() != PacketPeer::KIND_UDP ||
-		!p_base->is_socket_connected(), ERR_INVALID_PARAMETER);
-
-	Error err = tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_DATAGRAM, p_options, p_cookies);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	dtls_base = p_base;
-	dtls_base->set_blocking_mode(false);
-
-	mbedtls_ssl_session_reset(tls_ctx->get_context());
-
-	int ret = dtls_set_cookie();
-	if (ret != 0) {
-		dtls_cleanup();
-		ERR_FAIL_V_MSG(FAILED, "Error setting DTLS client cookie");
-	}
-
-	mbedtls_ssl_set_bio(tls_ctx->get_context(), this, dtls_bio_send, dtls_bio_recv, nullptr);
-	mbedtls_ssl_set_timer_cb(
-		tls_ctx->get_context(), &timer, mbedtls_timing_set_delay, mbedtls_timing_get_delay);
-
-	status = PacketPeer::STATUS_HANDSHAKING;
-
-	if (dtls_do_handshake() != OK) {
-		status = PacketPeer::STATUS_ERROR;
-		return FAILED;
-	}
-
-	return OK;
-}
-
-CryptoKey::CryptoKey()
-{
-	data = memnew(MbedTLSState);
-}
-
-CryptoKey::~CryptoKey()
-{
-	if (data) {
-		data->clear_key();
-		memdelete(data);
-		data = nullptr;
-	}
-}
-
-CryptoKey* CryptoKey::create(bool p_notify_postinitialize)
-{
-	return memnew(CryptoKey);
-}
-
-bool CryptoKey::is_available()
-{
-	return true;
-}
-
-bool CryptoKey::is_public_only() const
-{
-	return data->public_only;
-}
-
-Error CryptoKey::load(const String& p_path, bool p_public_only)
-{
-	PackedByteArray out;
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	ERR_FAIL_COND_V_MSG(
-		f.is_null(), ERR_INVALID_PARAMETER, "Cannot open CryptoKey file '" + p_path + "'.");
-
-	uint64_t flen = f->get_length();
-	out.resize(flen + 1);
-	f->get_buffer(out.ptrw(), flen);
-	out.write[flen] = 0; // string terminator
-
-	int ret = data->parse_key(out.ptr(), out.size(), p_public_only);
-	// We MUST zeroize the memory for safety!
-	mbedtls_platform_zeroize(out.ptrw(), out.size());
-	ERR_FAIL_COND_V_MSG(ret, FAILED, "Error parsing key '" + itos(ret) + "'.");
-
-	data->public_only = p_public_only;
-	return OK;
-}
-
-Error CryptoKey::save(const String& p_path, bool p_public_only)
-{
-	ERR_FAIL_COND_V_MSG(data->public_only && !p_public_only, ERR_INVALID_PARAMETER,
-		"The key only has the public part. Cannot save as a private key.");
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(
-		f.is_null(), ERR_INVALID_PARAMETER, "Cannot save CryptoKey file '" + p_path + "'.");
-
-	mbedtls_pk_context ctx;
-	mbedtls_pk_init(&ctx);
-	int ret = 0;
-	if (p_public_only) {
-		ret = mbedtls_pk_copy_public_from_psa(data->pk_slot, &ctx);
-	}
-	else {
-		ret = mbedtls_pk_copy_from_psa(data->pk_slot, &ctx);
-	}
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(FAILED, "Failed to import key: " + itos(ret));
-	}
-
-	unsigned char w[16000];
-	memset(w, 0, sizeof(w));
-	if (p_public_only) {
-		ret = mbedtls_pk_write_pubkey_pem(&ctx, w, sizeof(w));
-	}
-	else {
-		ret = mbedtls_pk_write_key_pem(&ctx, w, sizeof(w));
-	}
-	mbedtls_pk_free(&ctx);
-
-	if (ret != 0) {
-		mbedtls_platform_zeroize(w, sizeof(w)); // Zeroize anything we might have written.
-		ERR_FAIL_V_MSG(FAILED, "Error writing key '" + itos(ret) + "'.");
-	}
-
-	size_t len = strlen((char*)w);
-	f->store_buffer(w, len);
-	mbedtls_platform_zeroize(w, sizeof(w)); // Zeroize temporary buffer.
-	return OK;
-}
-
-Error CryptoKey::load_from_string(const String& p_string_key, bool p_public_only)
-{
-	const CharString string_key_utf8 = p_string_key.utf8();
-	int ret = data->parse_key(
-		(const unsigned char*)string_key_utf8.get_data(), string_key_utf8.size(), p_public_only);
-	ERR_FAIL_COND_V_MSG(ret, FAILED, "Error parsing key '" + itos(ret) + "'.");
-
-	data->public_only = p_public_only;
-	return OK;
-}
-
-String CryptoKey::save_to_string(bool p_public_only)
-{
-	ERR_FAIL_COND_V_MSG(data->public_only && !p_public_only, "",
-		"The key only has the public part. Cannot save as a private key.");
-	mbedtls_pk_context ctx;
-	mbedtls_pk_init(&ctx);
-	int ret = 0;
-	if (p_public_only) {
-		ret = mbedtls_pk_copy_public_from_psa(data->pk_slot, &ctx);
-	}
-	else {
-		ret = mbedtls_pk_copy_from_psa(data->pk_slot, &ctx);
-	}
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG("", "Failed to import key: " + itos(ret));
-	}
-
-	unsigned char w[16000];
-	memset(w, 0, sizeof(w));
-	if (p_public_only) {
-		ret = mbedtls_pk_write_pubkey_pem(&ctx, w, sizeof(w));
-	}
-	else {
-		ret = mbedtls_pk_write_key_pem(&ctx, w, sizeof(w));
-	}
-	mbedtls_pk_free(&ctx);
-	if (ret != 0) {
-		mbedtls_platform_zeroize(w, sizeof(w));
-		ERR_FAIL_V_MSG("", "Error saving key '" + itos(ret) + "'.");
-	}
-	String s = String::utf8((char*)w);
-	mbedtls_platform_zeroize(w, sizeof(w));
-	return s;
-}
-
-X509Certificate::X509Certificate()
-{
-	data = memnew(MbedTLSState);
-	mbedtls_x509_crt_init(&data->cert);
-}
-
-X509Certificate::~X509Certificate()
-{
-	if (data) {
-		int locks = data->locks;
-		mbedtls_x509_crt_free(&data->cert);
-		memdelete(data);
-		data = nullptr;
-		ERR_FAIL_COND(locks);
-	}
-}
-
-X509Certificate* X509Certificate::create(bool p_notify_postinitialize)
-{
-	return memnew(X509Certificate);
-}
-
-bool X509Certificate::is_available()
-{
-	return true;
-}
-
-Error X509Certificate::load(const String& p_path)
-{
-	ERR_FAIL_COND_V_MSG(data->locks, ERR_ALREADY_IN_USE, "Certificate is already in use.");
-
-	PackedByteArray out;
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_INVALID_PARAMETER,
-		vformat("Cannot open X509Certificate file '%s'.", p_path));
-
-	uint64_t flen = f->get_length();
-	out.resize(flen + 1);
-	f->get_buffer(out.ptrw(), flen);
-	out.write[flen] = 0; // string terminator
-
-	int ret = mbedtls_x509_crt_parse(&data->cert, out.ptr(), out.size());
-	ERR_FAIL_COND_V_MSG(ret < 0, FAILED,
-		vformat("Error parsing X509 certificates from file '%s': %d.", p_path, ret));
-	if (ret > 0) { // Some certs parsed fine, don't error.
-		print_verbose(vformat("MbedTLS: Some X509 certificates could not be parsed from file '%s' "
-							  "(%d certificates skipped).",
-			p_path, ret));
-	}
-
-	return OK;
-}
-
-Error X509Certificate::load_from_memory(const uint8_t* p_buffer, int p_len)
-{
-	ERR_FAIL_COND_V_MSG(data->locks, ERR_ALREADY_IN_USE, "Certificate is already in use.");
-
-	int ret = mbedtls_x509_crt_parse(&data->cert, p_buffer, p_len);
-	ERR_FAIL_COND_V_MSG(ret < 0, FAILED, vformat("Error parsing X509 certificates: %d.", ret));
-	if (ret > 0) { // Some certs parsed fine, don't error.
-		print_verbose(vformat(
-			"MbedTLS: Some X509 certificates could not be parsed (%d certificates skipped).", ret));
-	}
-	return OK;
-}
-
-Error X509Certificate::save(const String& p_path)
-{
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_INVALID_PARAMETER,
-		vformat("Cannot save X509Certificate file '%s'.", p_path));
-
-	mbedtls_x509_crt* crt = &data->cert;
-	while (crt) {
-		unsigned char w[4096];
-		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(
-			PEM_BEGIN_CRT, PEM_END_CRT, data->cert.raw.p, data->cert.raw.len, w, sizeof(w), &wrote);
-		if (ret != 0 || wrote == 0) {
-			ERR_FAIL_V_MSG(FAILED, "Error writing certificate '" + itos(ret) + "'.");
-		}
-
-		f->store_buffer(w, wrote - 1); // don't write the string terminator
-		crt = crt->next;
-	}
-	return OK;
-}
-
-String X509Certificate::save_to_string()
-{
-	String buffer;
-	mbedtls_x509_crt* crt = &data->cert;
-	while (crt) {
-		unsigned char w[4096];
-		size_t wrote = 0;
-		int ret = mbedtls_pem_write_buffer(
-			PEM_BEGIN_CRT, PEM_END_CRT, data->cert.raw.p, data->cert.raw.len, w, sizeof(w), &wrote);
-		ERR_FAIL_COND_V_MSG(ret != 0 || wrote == 0, String(), "Error saving the certificate.");
-
-		// PEM is base64, aka ascii
-		buffer += String::ascii(Span((char*)w, wrote));
-		crt = crt->next;
-	}
-	if (buffer.length() <= PEM_MIN_SIZE) {
-		// When the returned value of variable 'buffer' would consist of no Base-64 data, return an
-		// empty String instead.
-		return String();
-	}
-	return buffer;
-}
-
-Error X509Certificate::load_from_string(const String& p_string_key)
-{
-	ERR_FAIL_COND_V_MSG(data->locks, ERR_ALREADY_IN_USE, "Certificate is already in use.");
-	CharString cs = p_string_key.utf8();
-
-	int ret = mbedtls_x509_crt_parse(&data->cert, (const unsigned char*)cs.get_data(), cs.size());
-	ERR_FAIL_COND_V_MSG(ret < 0, FAILED, vformat("Error parsing X509 certificates: %d.", ret));
-	if (ret > 0) { // Some certs parsed fine, don't error.
-		print_verbose(vformat(
-			"MbedTLS: Some X509 certificates could not be parsed (%d certificates skipped).", ret));
-	}
-
-	return OK;
-}
-
-HMACContext::HMACContext()
-{
-	data = memnew(MbedTLSState);
-}
-
-HMACContext::~HMACContext()
-{
-	if (data) {
-		data->clear_hmac();
-		memdelete(data);
-		data = nullptr;
-	}
-}
-
-HMACContext* HMACContext::create(bool p_notify_postinitialize)
-{
-	return memnew(HMACContext);
-}
-
-bool HMACContext::is_available()
-{
-	return true;
-}
-
-Error HMACContext::start(HashingContext::HashType p_hash_type, const PackedByteArray& p_key)
-{
-	ERR_FAIL_COND_V_MSG(data->key_slot != PSA_KEY_ID_NULL, ERR_FILE_ALREADY_IN_USE,
-		"HMACContext already started.");
-
-	// HMAC keys can be any size.
-	ERR_FAIL_COND_V_MSG(p_key.is_empty(), ERR_INVALID_PARAMETER, "Key must not be empty.");
-
-	bool allowed = MbedTLSState::is_hash_type_allowed(p_hash_type);
-	ERR_FAIL_COND_V_MSG(!allowed, ERR_INVALID_PARAMETER, "Unsupported hash type.");
-
-	psa_algorithm_t ht =
-		PSA_ALG_HMAC(MbedTLSModule::psa_alg_from_hashtype(p_hash_type, data->hash_len));
-	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
-	psa_set_key_algorithm(&attr, ht);
-	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
-	int ret = psa_import_key(&attr, p_key.ptr(), p_key.size(), &data->key_slot);
-	ERR_FAIL_COND_V_MSG(ret != PSA_SUCCESS, FAILED, "Error import key: " + itos(ret));
-
-	ret = psa_mac_sign_setup(&data->mac_op, data->key_slot, ht);
-	if (ret != PSA_SUCCESS) {
-		data->clear_hmac();
-		ERR_FAIL_V_MSG(FAILED, "Failed to setup HMAC signing: " + itos(ret));
-	}
-	return OK;
-}
-
-Error HMACContext::update(const PackedByteArray& p_data)
-{
-	ERR_FAIL_COND_V_MSG(data->key_slot == PSA_KEY_ID_NULL, ERR_INVALID_DATA,
-		"Start must be called before update.");
-
-	ERR_FAIL_COND_V_MSG(p_data.is_empty(), ERR_INVALID_PARAMETER, "Src must not be empty.");
-
-	int ret = psa_mac_update(&data->mac_op, (const uint8_t*)p_data.ptr(), (size_t)p_data.size());
-	ERR_FAIL_COND_V_MSG(ret != PSA_SUCCESS, FAILED, "Failed to update HMAC: " + itos(ret));
-	return OK;
-}
-
-PackedByteArray HMACContext::finish()
-{
-	ERR_FAIL_COND_V_MSG(data->key_slot == PSA_KEY_ID_NULL, PackedByteArray(),
-		"Start must be called before finish.");
-	ERR_FAIL_COND_V_MSG(data->hash_len == 0, PackedByteArray(), "Unsupported hash type.");
-
-	PackedByteArray out;
-	out.resize(data->hash_len);
-	size_t mac_length = 0;
-	int ret = psa_mac_sign_finish(&data->mac_op, out.ptrw(), (size_t)out.size(), &mac_length);
-	data->clear_hmac();
-	ERR_FAIL_COND_V_MSG(ret, PackedByteArray(), "Error received while finishing HMAC");
-	ERR_FAIL_COND_V(mac_length != (size_t)out.size(), PackedByteArray()); // Bug?
-	return out;
-}
-
-Crypto* Crypto::create(bool p_notify_postinitialize)
-{
-	return memnew(Crypto);
-}
-
-bool Crypto::is_available()
-{
-	return true;
-}
-
-Crypto::Crypto() {}
-
-Crypto::~Crypto() {}
-
-void Crypto::load_default_certificates(const String& p_path)
-{
-	ERR_FAIL_COND(default_certs.is_valid());
-
-	default_certs = memnew(X509Certificate);
-	ERR_FAIL_COND(default_certs.is_null());
-
-	if (!p_path.is_empty()) {
-		// Use certs defined in project settings.
-		default_certs->load(p_path);
-	}
-	else {
-		// Try to use system certs otherwise.
-		String system_certs = OS::get_system_ca_certificates();
-		if (!system_certs.is_empty()) {
-			CharString cs = system_certs.utf8();
-			default_certs->load_from_memory((const uint8_t*)cs.get_data(), cs.size());
-			print_verbose("Loaded system CA certificates");
-		}
-#ifdef BUILTIN_CERTS_ENABLED
-		else {
-			// Use builtin certs if there are no system certs.
-			PackedByteArray certs;
-			certs.resize(_certs_uncompressed_size + 1);
-			const int64_t decompressed_size =
-				Compression::decompress(certs.ptrw(), _certs_uncompressed_size, _certs_compressed,
-					_certs_compressed_size, Compression::MODE_DEFLATE);
-			ERR_FAIL_COND_MSG(decompressed_size != _certs_uncompressed_size,
-				"Error decompressing builtin CA certificates. Decompressed size did not match "
-				"expected size.");
-			certs.write[_certs_uncompressed_size] = 0; // Make sure it ends with string terminator
-			default_certs->load_from_memory(certs.ptr(), certs.size());
-			print_verbose("Loaded builtin CA certificates");
-		}
-#endif
-	}
-}
-
-Ref<CryptoKey> Crypto::generate_rsa(int p_bits)
-{
-	return MbedTLSState::generate(PSA_KEY_TYPE_RSA_KEY_PAIR, p_bits);
-}
-
-Ref<X509Certificate> Crypto::generate_self_signed_certificate(Ref<CryptoKey> p_key,
-	const String& p_issuer_name, const String& p_not_before, const String& p_not_after)
-{
-	ERR_FAIL_COND_V_MSG(p_key.is_null(), nullptr, "Invalid private key argument.");
-
-	uint8_t rand_serial[20] = {};
-	int ret = psa_generate_random(rand_serial, sizeof(rand_serial));
-	ERR_FAIL_COND_V(ret, nullptr);
-
-	mbedtls_pk_context ctx;
-	mbedtls_pk_init(&ctx);
-	ret = mbedtls_pk_copy_from_psa(p_key->get_data()->pk_slot, &ctx);
-	if (ret) {
-		mbedtls_pk_free(&ctx);
-		ERR_FAIL_V_MSG(nullptr, "Failed to import private key: " + itos(ret));
-	}
-
-	mbedtls_x509write_cert crt;
-	mbedtls_x509write_crt_init(&crt);
-	mbedtls_x509write_crt_set_subject_key(&crt, &ctx);
-	mbedtls_x509write_crt_set_issuer_key(&crt, &ctx);
-	mbedtls_x509write_crt_set_subject_name(&crt, p_issuer_name.utf8().get_data());
-	mbedtls_x509write_crt_set_issuer_name(&crt, p_issuer_name.utf8().get_data());
-	mbedtls_x509write_crt_set_version(&crt, MBEDTLS_X509_CRT_VERSION_3);
-	mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
-	mbedtls_x509write_crt_set_serial_raw(&crt, rand_serial, sizeof(rand_serial));
-	mbedtls_x509write_crt_set_validity(
-		&crt, p_not_before.utf8().get_data(), p_not_after.utf8().get_data());
-	mbedtls_x509write_crt_set_basic_constraints(&crt, 1, 0);
-
-	unsigned char buf[4096];
-	memset(buf, 0, 4096);
-
-	ret = mbedtls_x509write_crt_pem(&crt, buf, GODOT_MBEDTLS_COMPAT_ARGS(4096));
-	mbedtls_x509write_crt_free(&crt);
-	mbedtls_pk_free(&ctx);
-	ERR_FAIL_COND_V_MSG(ret != 0, nullptr, "Failed to generate certificate: " + itos(ret));
-	buf[4095] = '\0'; // Make sure strlen can't fail.
-
-	Ref<X509Certificate> out;
-	out.instantiate();
-	out->load_from_memory(buf, strlen((char*)buf) + 1); // Use strlen to find correct output size.
-	return out;
-}
-
-PackedByteArray Crypto::generate_random_bytes(int p_bytes)
-{
-	ERR_FAIL_COND_V(p_bytes < 0, PackedByteArray());
-	PackedByteArray out;
-	out.resize(p_bytes);
-	int ret = psa_generate_random(out.ptrw(), out.size());
-	ERR_FAIL_COND_V(ret != PSA_SUCCESS, PackedByteArray());
-	return out;
-}
-
-Vector<uint8_t> Crypto::sign(
-	HashingContext::HashType p_hash_type, const Vector<uint8_t>& p_hash, Ref<CryptoKey> p_key)
-{
-	int size;
-	psa_algorithm_t hash_type = MbedTLSModule::psa_alg_from_hashtype(p_hash_type, size);
-	ERR_FAIL_COND_V_MSG(hash_type == PSA_ALG_NONE, Vector<uint8_t>(), "Invalid hash type.");
-	ERR_FAIL_COND_V_MSG(p_hash.size() != size, Vector<uint8_t>(),
-		"Invalid hash provided. Size must be " + itos(size));
-	ERR_FAIL_COND_V_MSG(p_key.is_null(), Vector<uint8_t>(), "Invalid key provided.");
-	ERR_FAIL_COND_V_MSG(p_key->is_public_only(), Vector<uint8_t>(),
-		"Invalid key provided. Cannot sign with public_only keys.");
-	psa_key_type_t key_type = p_key->get_data()->pk_type;
-	psa_algorithm_t alg = PSA_ALG_NONE;
-	if (PSA_KEY_TYPE_IS_RSA(key_type)) {
-		alg = PSA_ALG_RSA_PKCS1V15_SIGN(hash_type);
-	}
-	else if (PSA_KEY_TYPE_IS_ECC(key_type)) {
-		alg = PSA_ALG_ECDSA(hash_type);
-	}
-	ERR_FAIL_COND_V_MSG(
-		alg == PSA_ALG_NONE, Vector<uint8_t>(), "Unknown key type: " + itos(key_type));
-	unsigned char buf[PSA_SIGNATURE_MAX_SIZE];
-	psa_key_id_t pk = p_key->get_data()->reimport(PSA_KEY_USAGE_SIGN_HASH, alg);
-	size_t sig_size = 0;
-	int ret = psa_sign_hash(pk, alg, p_hash.ptr(), p_hash.size(), buf, sizeof(buf), &sig_size);
-	psa_destroy_key(pk);
-	ERR_FAIL_COND_V_MSG(ret, Vector<uint8_t>(), "Error while signing: " + itos(ret));
-
-	Vector<uint8_t> out;
-	if (PSA_KEY_TYPE_IS_ECC(key_type)) {
-		// Historically, mbedTLS used DER format for ECDA signatures.
-		// We need to convert the output from raw to DER before returning it for compatility.
-		size_t key_size = p_key->get_data()->pk_size;
-		size_t out_size = 0;
-		uint8_t der[GODOT_MBEDTLS_ECDSA_DER_MAX_LEN];
-		ret = godot_mbedtls_ecdsa_raw_to_der(key_size, buf, sig_size, der, sizeof(der), &out_size);
-		ERR_FAIL_COND_V_MSG(
-			ret, Vector<uint8_t>(), "Failed to convert signature to DER format: " + itos(ret));
-		out.resize(out_size);
-		memcpy(out.ptrw(), der, out_size);
-	}
-	else {
-		out.resize(sig_size);
-		memcpy(out.ptrw(), buf, sig_size);
-	}
-	return out;
-}
-
-bool Crypto::verify(HashingContext::HashType p_hash_type, const Vector<uint8_t>& p_hash,
-	const Vector<uint8_t>& p_signature, Ref<CryptoKey> p_key)
-{
-	int size;
-	psa_algorithm_t hash_type = MbedTLSModule::psa_alg_from_hashtype(p_hash_type, size);
-	ERR_FAIL_COND_V_MSG(hash_type == PSA_ALG_NONE, false, "Invalid hash type.");
-	ERR_FAIL_COND_V_MSG(
-		p_hash.size() != size, false, "Invalid hash provided. Size must be " + itos(size));
-	ERR_FAIL_COND_V_MSG(p_key.is_null(), false, "Invalid key provided.");
-	psa_key_type_t key_type = p_key->get_data()->pk_type;
-	psa_algorithm_t alg = PSA_ALG_NONE;
-	Vector<uint8_t> sig;
-	if (PSA_KEY_TYPE_IS_RSA(key_type)) {
-		alg = PSA_ALG_RSA_PKCS1V15_SIGN(hash_type);
-		sig = p_signature;
-	}
-	else if (PSA_KEY_TYPE_IS_ECC(key_type)) {
-		alg = PSA_ALG_ECDSA(hash_type);
-		// Historically, mbedTLS used DER format for ECDA signatures.
-		// We need to convert the input from DER to raw before returning it for compatility.
-		size_t key_size = p_key->get_data()->pk_size;
-		size_t out_size = 0;
-		uint8_t raw_sig[PSA_SIGNATURE_MAX_SIZE];
-		int ret = godot_mbedtls_ecdsa_der_to_raw(
-			key_size, p_signature.ptr(), p_signature.size(), raw_sig, sizeof(raw_sig), &out_size);
-		if (ret) {
-			return false;
-		}
-		sig.resize(out_size);
-		memcpy(sig.ptrw(), raw_sig, out_size);
-	}
-	ERR_FAIL_COND_V_MSG(alg == PSA_ALG_NONE, false, "Unknown key type: " + itos(key_type));
-	psa_key_id_t pk = p_key->get_data()->reimport(PSA_KEY_USAGE_VERIFY_HASH, alg);
-	int ret = psa_verify_hash(pk, alg, p_hash.ptr(), p_hash.size(), sig.ptr(), sig.size());
-	psa_destroy_key(pk);
-	return ret == PSA_SUCCESS;
-}
-
-Vector<uint8_t> Crypto::encrypt(Ref<CryptoKey> p_key, const Vector<uint8_t>& p_plaintext)
-{
-	ERR_FAIL_COND_V_MSG(p_key.is_null(), Vector<uint8_t>(), "Invalid key provided.");
-	uint8_t buf[PSA_ASYMMETRIC_ENCRYPT_OUTPUT_MAX_SIZE];
-	size_t size;
-	psa_key_id_t pk = p_key->get_data()->reimport(PSA_KEY_USAGE_ENCRYPT, PSA_ALG_RSA_PKCS1V15_CRYPT);
-	int ret = psa_asymmetric_encrypt(pk, PSA_ALG_RSA_PKCS1V15_CRYPT, p_plaintext.ptr(),
-		p_plaintext.size(), nullptr, 0, buf, sizeof(buf), &size);
-	psa_destroy_key(pk);
-	ERR_FAIL_COND_V_MSG(ret, Vector<uint8_t>(), "Error while encrypting: " + itos(ret));
-	Vector<uint8_t> out;
-	out.resize(size);
-	memcpy(out.ptrw(), buf, size);
-	return out;
-}
-
-Vector<uint8_t> Crypto::decrypt(Ref<CryptoKey> p_key, const Vector<uint8_t>& p_ciphertext)
-{
-	ERR_FAIL_COND_V_MSG(p_key.is_null(), Vector<uint8_t>(), "Invalid key provided.");
-	ERR_FAIL_COND_V_MSG(p_key->is_public_only(), Vector<uint8_t>(),
-		"Invalid key provided. Cannot decrypt using a public_only key.");
-	psa_key_id_t pk = p_key->get_data()->reimport(PSA_KEY_USAGE_DECRYPT, PSA_ALG_RSA_PKCS1V15_CRYPT);
-	uint8_t buf[PSA_ASYMMETRIC_DECRYPT_OUTPUT_MAX_SIZE];
-	size_t size;
-	int ret = psa_asymmetric_decrypt(pk, PSA_ALG_RSA_PKCS1V15_CRYPT, p_ciphertext.ptr(),
-		p_ciphertext.size(), nullptr, 0, buf, sizeof(buf), &size);
-	psa_destroy_key(pk);
-	ERR_FAIL_COND_V_MSG(ret, Vector<uint8_t>(), "Error while decrypting: " + itos(ret));
-	Vector<uint8_t> out;
-	out.resize(size);
-	memcpy(out.ptrw(), buf, size);
-	return out;
-}
-
-Error StreamPeer::connect_to_stream(
-	Ref<StreamPeer> p_base, const String& p_common_name, Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(kind != KIND_TLS || !tls_data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(p_base.is_null(), ERR_INVALID_PARAMETER);
-
-	Error err = tls_data->tls_ctx->init_client(MBEDTLS_SSL_TRANSPORT_STREAM, p_common_name,
-		p_options.is_valid() ? p_options : TLSOptions::client());
-	ERR_FAIL_COND_V(err != OK, err);
-
-	tls_data->tls_base = p_base;
-	mbedtls_ssl_set_bio(tls_data->tls_ctx->get_context(), tls_data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
-
-	tls_data->status = TLS_STATUS_HANDSHAKING;
-
-	if (tls_data->tls_do_handshake(this) != OK) {
-		tls_data->status = TLS_STATUS_ERROR_HOSTNAME_MISMATCH;
-		return FAILED;
-	}
-
-	return OK;
-}
-
-Error StreamPeer::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(kind != KIND_TLS || !tls_data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(p_base.is_null(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
-
-	Error err = tls_data->tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_STREAM, p_options);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	tls_data->tls_base = p_base;
-
-	mbedtls_ssl_set_bio(tls_data->tls_ctx->get_context(), tls_data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
-
-	tls_data->status = TLS_STATUS_HANDSHAKING;
-
-	if (tls_data->tls_do_handshake(this) != OK) {
-		return FAILED;
-	}
-
-	tls_data->status = TLS_STATUS_CONNECTED;
-	return OK;
-}
-
-Error StreamPeer::_tls_put_data(const uint8_t* p_data, int p_bytes)
-{
-	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	Error err;
-	int sent = 0;
-
-	while (p_bytes > 0) {
-		err = _tls_put_partial_data(p_data, p_bytes, sent);
-
-		if (err != OK) {
-			return err;
-		}
-
-		p_data += sent;
-		p_bytes -= sent;
-	}
-
-	return OK;
-}
-
-Error StreamPeer::_tls_put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	r_sent = 0;
-
-	if (p_bytes == 0) {
-		return OK;
-	}
-
-	do {
-		int ret =
-			mbedtls_ssl_write(tls_data->tls_ctx->get_context(), &p_data[r_sent], p_bytes - r_sent);
-		if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-			break;
-		}
-		else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			disconnect_from_stream();
-			return ERR_FILE_EOF;
-		}
-		else if (ret <= 0) {
-			TLSContextMbedTLS::print_mbedtls_error(ret);
-			disconnect_from_stream();
-			return ERR_CONNECTION_ERROR;
-		}
-		r_sent += ret;
-
-	} while (r_sent < p_bytes);
-
-	return OK;
-}
-
-Error StreamPeer::_tls_get_data(uint8_t* p_buffer, int p_bytes)
-{
-	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	Error err;
-
-	int got = 0;
-	while (p_bytes > 0) {
-		err = _tls_get_partial_data(p_buffer, p_bytes, got);
-
-		if (err != OK) {
-			return err;
-		}
-
-		p_buffer += got;
-		p_bytes -= got;
-	}
-
-	return OK;
-}
-
-Error StreamPeer::_tls_get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	r_received = 0;
-
-	do {
-		int ret = mbedtls_ssl_read(
-			tls_data->tls_ctx->get_context(), &p_buffer[r_received], p_bytes - r_received);
-		if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-			break;
-		}
-		else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			disconnect_from_stream();
-			return ERR_FILE_EOF;
-		}
-		else if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
-			continue;
-		}
-		else if (ret <= 0) {
-			TLSContextMbedTLS::print_mbedtls_error(ret);
-			disconnect_from_stream();
-			return ERR_CONNECTION_ERROR;
-		}
-
-		r_received += ret;
-
-	} while (r_received < p_bytes);
-
-	return OK;
-}
-
-void StreamPeer::poll_tls()
-{
-	ERR_FAIL_COND(!tls_data || (tls_data->status != TLS_STATUS_CONNECTED && tls_data->status != TLS_STATUS_HANDSHAKING));
-	ERR_FAIL_COND(tls_data->tls_base.is_null());
-
-	if (tls_data->status == TLS_STATUS_HANDSHAKING) {
-		tls_data->tls_do_handshake(this);
-		return;
-	}
-
-	uint8_t byte;
-	int ret = mbedtls_ssl_read(tls_data->tls_ctx->get_context(), &byte, 0);
-
-	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		// Nothing to read/write (non blocking IO)
-	}
-	else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-		disconnect_from_stream();
-		return;
-	}
-	else if (ret < 0) {
-		TLSContextMbedTLS::print_mbedtls_error(ret);
-		disconnect_from_stream();
-		return;
-	}
-
-	if (tls_data->tls_base.is_valid() && tls_data->tls_base->get_kind() == KIND_SOCKET &&
-		tls_data->tls_base->get_socket_status() != SOCKET_STATUS_CONNECTED) {
-		disconnect_from_stream();
-		return;
-	}
-}
-
-int StreamPeer::_tls_get_available_bytes() const
-{
-	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, 0);
-	return mbedtls_ssl_get_bytes_avail(tls_data->tls_ctx->get_context());
-}
-
-void StreamPeer::_tls_init()
-{
-	tls_data = memnew(MbedTLSState);
-	tls_data->tls_ctx.instantiate();
-}
-
-void StreamPeer::_tls_free()
-{
-	if (tls_data) {
-		disconnect_from_stream();
-		memdelete(tls_data);
-		tls_data = nullptr;
-	}
-}
-
-void StreamPeer::disconnect_from_stream()
-{
-	if (!tls_data || (tls_data->status != TLS_STATUS_CONNECTED && tls_data->status != TLS_STATUS_HANDSHAKING)) {
-		return;
-	}
-
-	if (tls_data->tls_base.is_valid() && tls_data->tls_base->get_kind() == KIND_SOCKET &&
-		tls_data->tls_base->get_socket_status() == SOCKET_STATUS_CONNECTED) {
-		mbedtls_ssl_close_notify(tls_data->tls_ctx->get_context());
-	}
-
-	tls_data->tls_cleanup();
-}
-
-StreamPeer::TlsStatus StreamPeer::get_tls_status() const
-{
-	return tls_data ? static_cast<TlsStatus>(tls_data->status) : TLS_STATUS_DISCONNECTED;
-}
-
-Ref<StreamPeer> StreamPeer::get_stream() const
-{
-	return tls_data ? tls_data->tls_base : Ref<StreamPeer>();
-}
-
-StreamPeer* StreamPeer::create_tls(bool p_notify_postinitialize)
-{
-	return memnew(StreamPeer(KIND_TLS));
-}
-
-bool StreamPeer::is_tls_available()
-{
-	return true;
-}
-
-Error PacketPeer::connect_to_peer(
-	Ref<PacketPeer> p_base, const String& p_hostname, Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(kind != KIND_DTLS || !dtls_data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(p_base.is_null() || p_base->get_kind() != KIND_UDP ||
-		!p_base->is_socket_connected(), ERR_INVALID_PARAMETER);
-
-	Error err = dtls_data->tls_ctx->init_client(MBEDTLS_SSL_TRANSPORT_DATAGRAM, p_hostname,
-		p_options.is_valid() ? p_options : TLSOptions::client());
-	ERR_FAIL_COND_V(err != OK, err);
-
-	dtls_data->dtls_base = p_base;
-
-	mbedtls_ssl_set_bio(dtls_data->tls_ctx->get_context(), dtls_data, MbedTLSState::dtls_bio_send, MbedTLSState::dtls_bio_recv, nullptr);
-	mbedtls_ssl_set_timer_cb(
-		dtls_data->tls_ctx->get_context(), &dtls_data->timer, mbedtls_timing_set_delay, mbedtls_timing_get_delay);
-
-	dtls_data->status = STATUS_HANDSHAKING;
-
-	if (dtls_data->dtls_do_handshake() != OK) {
-		dtls_data->status = STATUS_ERROR_HOSTNAME_MISMATCH;
-		return FAILED;
-	}
-
-	return OK;
-}
-
-Error PacketPeer::_dtls_put_packet(const uint8_t* p_buffer, int p_bytes)
-{
-	ERR_FAIL_COND_V(!dtls_data || dtls_data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	if (p_bytes == 0) {
-		return OK;
-	}
-
-	int ret = mbedtls_ssl_write(dtls_data->tls_ctx->get_context(), p_buffer, p_bytes);
-	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		// Non blocking io.
-	}
-	else if (ret <= 0) {
-		TLSContextMbedTLS::print_mbedtls_error(ret);
-		dtls_data->dtls_cleanup();
-		return ERR_CONNECTION_ERROR;
-	}
-
-	return OK;
-}
-
-Error PacketPeer::_dtls_get_packet(const uint8_t** r_buffer, int& r_bytes)
-{
-	ERR_FAIL_COND_V(!dtls_data || dtls_data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
-
-	r_bytes = 0;
-
-	int ret = mbedtls_ssl_read(
-		dtls_data->tls_ctx->get_context(), dtls_data->packet_buffer.ptr(), MbedTLSState::PACKET_BUFFER_SIZE);
-	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		ret = 0; // non blocking io
-	}
-	else if (ret <= 0) {
-		if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			disconnect_from_peer();
-		}
-		else {
-			dtls_data->dtls_cleanup();
-			dtls_data->status = STATUS_ERROR;
-			TLSContextMbedTLS::print_mbedtls_error(ret);
-		}
-		return ERR_CONNECTION_ERROR;
-	}
-	*r_buffer = dtls_data->packet_buffer.ptr();
-	r_bytes = ret;
-
-	return OK;
-}
-
-void PacketPeer::_dtls_poll()
-{
-	ERR_FAIL_NULL(dtls_data);
-	if (dtls_data->status == STATUS_HANDSHAKING) {
-		dtls_data->dtls_do_handshake();
-		return;
-	}
-	else if (dtls_data->status != STATUS_CONNECTED) {
-		return;
-	}
-
-	ERR_FAIL_COND(dtls_data->dtls_base.is_null());
-
-	int ret = mbedtls_ssl_read(dtls_data->tls_ctx->get_context(), nullptr, 0);
-
-	if (ret < 0 && ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-		if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			disconnect_from_peer();
-		}
-		else {
-			dtls_data->dtls_cleanup();
-			dtls_data->status = STATUS_ERROR;
-			TLSContextMbedTLS::print_mbedtls_error(ret);
-		}
-	}
-}
-
-int PacketPeer::_dtls_get_available_packet_count() const
-{
-	ERR_FAIL_COND_V(!dtls_data || dtls_data->status != STATUS_CONNECTED, 0);
-
-	return mbedtls_ssl_get_bytes_avail(dtls_data->tls_ctx->get_context()) > 0 ? 1 : 0;
-}
-
-int PacketPeer::_dtls_get_max_packet_size() const
-{
-	return 488; // 512 (UDP) - 24 (DTLS header)
-}
-
-void PacketPeer::_dtls_init()
-{
-	dtls_data = memnew(MbedTLSState);
-	dtls_data->tls_ctx.instantiate();
-	dtls_data->packet_buffer.resize(MbedTLSState::PACKET_BUFFER_SIZE);
-}
-
-void PacketPeer::_dtls_destroy()
-{
-	if (dtls_data) {
-		disconnect_from_peer();
-		memdelete(dtls_data);
-		dtls_data = nullptr;
-	}
-}
-
-void PacketPeer::disconnect_from_peer()
-{
-	if (kind != KIND_DTLS || !dtls_data) {
-		return;
-	}
-	if (dtls_data->status != STATUS_CONNECTED && dtls_data->status != STATUS_HANDSHAKING) {
-		return;
-	}
-
-	if (dtls_data->status == STATUS_CONNECTED) {
-		int ret = 0;
-		do {
-			ret = mbedtls_ssl_close_notify(dtls_data->tls_ctx->get_context());
-		} while (ret == MBEDTLS_ERR_SSL_WANT_WRITE);
-	}
-
-	dtls_data->dtls_cleanup();
-}
-
-PacketPeer::Status PacketPeer::get_status() const
-{
-	return dtls_data ? static_cast<Status>(dtls_data->status) : STATUS_DISCONNECTED;
-}
-
-PacketPeer* PacketPeer::create_dtls(bool)
-{
-	return memnew(PacketPeer(KIND_DTLS));
-}
-
-bool PacketPeer::is_dtls_available()
-{
-	return true;
-}
-
-/// DTLSServer
-
-Error DTLSServer::setup(Ref<TLSOptions> p_options)
-{
-	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(data->cookies->setup_cookies() != OK, ERR_ALREADY_IN_USE);
-	data->tls_options = p_options;
-	return OK;
-}
-
-void DTLSServer::stop()
-{
-	data->cookies->clear_cookies();
-}
-
-Ref<PacketPeer> DTLSServer::take_connection(Ref<PacketPeer> p_udp_peer)
-{
-	Ref<PacketPeer> out;
-
-	ERR_FAIL_COND_V(data->tls_options.is_null(), out);
-	ERR_FAIL_COND_V(p_udp_peer.is_null() || p_udp_peer->get_kind() != PacketPeer::KIND_UDP, out);
-
-	out = Ref<PacketPeer>(memnew(PacketPeer(PacketPeer::KIND_DTLS)));
-	out->get_dtls_data()->accept_peer(p_udp_peer, data->tls_options, data->cookies);
-	return out;
-}
-
-DTLSServer* DTLSServer::create(bool p_notify_postinitialize)
-{
-	return memnew(DTLSServer);
-}
-
-bool DTLSServer::is_available()
-{
-	return true;
-}
-
-DTLSServer::DTLSServer()
-{
-	data = memnew(MbedTLSState);
-	data->cookies.instantiate();
-}
-
-DTLSServer::~DTLSServer()
-{
-	if (data) {
-		stop();
-		memdelete(data);
-		data = nullptr;
-	}
-}
-
-/// Module registration
-
-static bool godot_mbedtls_initialized = false;
-
-void initialize_mbedtls_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
-		return;
-	}
-
-#ifdef DEBUG_ENABLED
-	if (OS::is_stdout_verbose()) {
-		mbedtls_debug_set_threshold(1);
-	}
-#endif
-
-	godot_mbedtls_initialized = true;
-
-	MbedTLSModule::initialize_crypto();
-}
-
-void uninitialize_mbedtls_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
-		return;
-	}
-
-	if (!godot_mbedtls_initialized) {
-		return;
-	}
-
-	MbedTLSModule::finalize_crypto();
-	godot_mbedtls_initialized = false;
-}
-
-int godot_mbedtls_ecdsa_raw_to_der(size_t bits, const unsigned char *raw, size_t raw_len, unsigned char *der, size_t der_size, size_t *der_len) {
-	return mbedtls_ecdsa_raw_to_der(bits, raw, raw_len, der, der_size, der_len);
-}
-int godot_mbedtls_ecdsa_der_to_raw(size_t bits, const unsigned char *der, size_t der_len, unsigned char *raw, size_t raw_size, size_t *raw_len) {
-	return mbedtls_ecdsa_der_to_raw(bits, der, der_len, raw, raw_size, raw_len);
-}
-#endif // defined(MODULE_MBEDTLS_ENABLED)
-
-// ---------------------------------------------------------------------------
 // Network Modules & Server Type Registration
 // ---------------------------------------------------------------------------
 
@@ -7022,559 +5239,2223 @@ void CameraFeed::deactivate_feed()
 #endif
 }
 
+
+#ifdef ACCESSKIT_ENABLED
+
+#include <accesskit.h>
+
+/* AccessKit accessibility server state. */
+struct AccessibilityServer::AccessibilityKitState
+{
+	static AccessibilityKitState* create_func(Error& r_error);
+	static void destroy_func(AccessibilityKitState* p_state);
+
+	/* AccessKit accessibility tree node record owned by rid_owner. */
+	struct AccessibilityElement
+	{
+		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+		RID parent;
+		LocalVector<RID> children;
+		Vector3i run;
+		String name;
+		String extra_info;
+		int64_t meta = 0;
+		accesskit_role role = ACCESSKIT_ROLE_UNKNOWN;
+		accesskit_node* node = nullptr;
+	};
+
+	mutable RID_PtrOwner<AccessibilityElement> rid_owner{65536, 1048576};
+
+#ifdef WINDOWS_ENABLED
+	using WindowAdapterPtr = accesskit_windows_subclassing_adapter*;
+#elif defined(MACOS_ENABLED)
+	using WindowAdapterPtr = accesskit_macos_subclassing_adapter*;
+#elif defined(LINUXBSD_ENABLED)
+	using WindowAdapterPtr = accesskit_unix_adapter*;
+#else
+	using WindowAdapterPtr = void*;
+#endif
+	/* Per-window AccessKit platform adapter, root element RID, focus/activation flags, and dirty element set. */
+	struct WindowData
+	{
+		WindowAdapterPtr adapter = nullptr;
+		RID root_id;
+		bool focused = false;
+		HashSet<RID> dirty_set;
+		bool activated = false;
+	};
+
+	RID focus;
+	HashMap<DisplayServerEnums::WindowID, WindowData> windows;
+	HashMap<AccessibilityServerEnums::AccessibilityRole, accesskit_role> role_map;
+	HashMap<AccessibilityServerEnums::AccessibilityAction, accesskit_action> action_map;
+	bool in_accessibility_update = false;
+
+	_FORCE_INLINE_ accesskit_role _accessibility_role(
+		AccessibilityServerEnums::AccessibilityRole p_role) const;
+	_FORCE_INLINE_ accesskit_action _accessibility_action(
+		AccessibilityServerEnums::AccessibilityAction p_action) const;
+
+	void _free_recursive(WindowData* p_wd, const RID& p_id);
+	_FORCE_INLINE_ void _ensure_node(const RID& p_id, AccessibilityElement* p_ae);
+
+	static void _accessibility_action_callback(
+		struct accesskit_action_request* p_request, void* p_user_data);
+	static accesskit_tree_update* _accessibility_initial_tree_update_callback(void* p_user_data);
+	static void _accessibility_deactivation_callback(void* p_user_data);
+	static accesskit_tree_update* _accessibility_build_tree_update(void* p_user_data);
+
+	bool is_supported() const { return true; }
+
+	bool window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle);
+	void window_destroy(DisplayServerEnums::WindowID p_window_id);
+
+	RID create_element(DisplayServerEnums::WindowID p_window_id,
+		AccessibilityServerEnums::AccessibilityRole p_role);
+	RID create_sub_element(const RID& p_parent_rid,
+		AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos = -1);
+	RID create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text,
+		float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false);
+	bool has_element(const RID& p_id) const;
+	void free_element(const RID& p_id);
+
+	void update_set_focus(const RID& p_id);
+	RID get_window_root(DisplayServerEnums::WindowID p_window_id) const;
+
+	void set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out,
+		const Rect2& p_rect_in);
+	void set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused);
+	void window_activation_completed(DisplayServerEnums::WindowID p_window_id);
+	void window_deactivation_completed(DisplayServerEnums::WindowID p_window_id);
+
+	void update_set_role(
+		const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role);
+	void update_set_name(const RID& p_id, const String& p_name);
+	void update_set_braille_label(const RID& p_id, const String& p_name);
+	void update_set_braille_role_description(const RID& p_id, const String& p_description);
+	void update_set_extra_info(const RID& p_id, const String& p_name_extra_info);
+	void update_set_description(const RID& p_id, const String& p_description);
+	void update_set_value(const RID& p_id, const String& p_value);
+	void update_set_tooltip(const RID& p_id, const String& p_tooltip);
+	void update_set_bounds(const RID& p_id, const Rect2& p_rect);
+	void update_set_transform(const RID& p_id, const Transform2D& p_transform);
+	void update_add_child(const RID& p_id, const RID& p_child_id);
+	void update_add_related_controls(const RID& p_id, const RID& p_related_id);
+	void update_add_related_details(const RID& p_id, const RID& p_related_id);
+	void update_add_related_described_by(const RID& p_id, const RID& p_related_id);
+	void update_add_related_flow_to(const RID& p_id, const RID& p_related_id);
+	void update_add_related_labeled_by(const RID& p_id, const RID& p_related_id);
+	void update_add_related_radio_group(const RID& p_id, const RID& p_related_id);
+	void update_set_active_descendant(const RID& p_id, const RID& p_other_id);
+	void update_set_next_on_line(const RID& p_id, const RID& p_other_id);
+	void update_set_previous_on_line(const RID& p_id, const RID& p_other_id);
+	void update_set_member_of(const RID& p_id, const RID& p_group_id);
+	void update_set_in_page_link_target(const RID& p_id, const RID& p_other_id);
+	void update_set_error_message(const RID& p_id, const RID& p_other_id);
+	void update_set_live(
+		const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live);
+	void update_add_custom_action(
+		const RID& p_id, int p_action_id, const String& p_action_description);
+	void update_set_table_row_count(const RID& p_id, int p_count);
+	void update_set_table_column_count(const RID& p_id, int p_count);
+	void update_set_table_row_index(const RID& p_id, int p_index);
+	void update_set_table_column_index(const RID& p_id, int p_index);
+	void update_set_table_cell_position(
+		const RID& p_id, int p_row_index, int p_column_index);
+	void update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span);
+	void update_set_list_item_count(const RID& p_id, int p_size);
+	void update_set_list_item_index(const RID& p_id, int p_index);
+	void update_set_list_item_level(const RID& p_id, int p_level);
+	void update_set_list_item_selected(const RID& p_id, bool p_selected);
+	void update_set_list_item_expanded(const RID& p_id, bool p_expanded);
+	void update_set_popup_type(
+		const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup);
+	void update_set_checked(const RID& p_id, bool p_checekd);
+	void update_set_num_value(const RID& p_id, double p_position);
+	void update_set_num_range(const RID& p_id, double p_min, double p_max);
+	void update_set_num_step(const RID& p_id, double p_step);
+	void update_set_num_jump(const RID& p_id, double p_jump);
+	void update_set_scroll_x(const RID& p_id, double p_position);
+	void update_set_scroll_x_range(const RID& p_id, double p_min, double p_max);
+	void update_set_scroll_y(const RID& p_id, double p_position);
+	void update_set_scroll_y_range(const RID& p_id, double p_min, double p_max);
+	void update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough,
+		bool p_overline, const Color& p_color);
+	void update_set_text_align(const RID& p_id, HorizontalAlignment p_align);
+	void update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char,
+		const RID& p_text_end_id, int p_end_char);
+	void update_set_flag(const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag,
+		bool p_value);
+	void update_set_classname(const RID& p_id, const String& p_classname);
+	void update_set_placeholder(const RID& p_id, const String& p_placeholder);
+	void update_set_language(const RID& p_id, const String& p_language);
+	void update_set_text_orientation(const RID& p_id, bool p_vertical);
+	void update_set_list_orientation(const RID& p_id, bool p_vertical);
+	void update_set_shortcut(const RID& p_id, const String& p_shortcut);
+	void update_set_url(const RID& p_id, const String& p_url);
+	void update_set_role_description(const RID& p_id, const String& p_description);
+	void update_set_state_description(const RID& p_id, const String& p_description);
+	void update_set_color_value(const RID& p_id, const Color& p_color);
+	void update_set_background_color(const RID& p_id, const Color& p_color);
+	void update_set_foreground_color(const RID& p_id, const Color& p_color);
+
+	static void register_create_func();
+
+	AccessibilityKitState();
+	~AccessibilityKitState();
+};
+
+#endif // ACCESSKIT_ENABLED
+
+
 // ---------------------------------------------------------------------------
-// RegEx & ZIP Modules
+// AccessKit Accessibility Driver (AccessibilityServer)
 // ---------------------------------------------------------------------------
 
-#if defined(MODULE_REGEX_ENABLED)
+#ifdef ACCESSKIT_ENABLED
 
-extern "C"
+
+_FORCE_INLINE_ accesskit_role AccessibilityServer::AccessibilityKitState::_accessibility_role(
+	AccessibilityServerEnums::AccessibilityRole p_role) const
 {
-#include <pcre2.h>
-}
-
-static void* _regex_malloc(PCRE2_SIZE size, void* user) { return memalloc(size); }
-
-static void _regex_free(void* ptr, void* user)
-{
-	if (ptr) {
-		memfree(ptr);
+	if (role_map.has(p_role)) {
+		return role_map[p_role];
 	}
+	return ACCESSKIT_ROLE_UNKNOWN;
 }
 
-String RegExMatch::get_subject() const { return subject; }
-
-int RegExMatch::get_group_count() const
+_FORCE_INLINE_ accesskit_action AccessibilityServer::AccessibilityKitState::_accessibility_action(
+	AccessibilityServerEnums::AccessibilityAction p_action) const
 {
-	if (data.is_empty()) {
-		return 0;
+	if (action_map.has(p_action)) {
+		return action_map[p_action];
 	}
-	return data.size() - 1;
+	return ACCESSKIT_ACTION_CLICK;
 }
 
-PackedStringArray RegExMatch::get_strings() const
+bool AccessibilityServer::AccessibilityKitState::window_create(
+	DisplayServerEnums::WindowID p_window_id, void* p_handle)
 {
-	PackedStringArray result;
+	ERR_FAIL_COND_V(windows.has(p_window_id), false);
+
+	WindowData& wd = windows[p_window_id];
+
+	AccessibilityElement* ae = memnew(AccessibilityElement);
+	ae->role = ACCESSKIT_ROLE_WINDOW;
+	ae->window_id = p_window_id;
+	wd.root_id = rid_owner.make_rid(ae);
+
+#ifdef WINDOWS_ENABLED
+	wd.adapter = accesskit_windows_subclassing_adapter_new(static_cast<HWND>(p_handle),
+		&_accessibility_initial_tree_update_callback, (void*)(size_t)p_window_id,
+		&_accessibility_action_callback, (void*)(size_t)p_window_id);
+#endif
+#ifdef MACOS_ENABLED
+	wd.adapter = accesskit_macos_subclassing_adapter_for_window(p_handle,
+		&_accessibility_initial_tree_update_callback, (void*)(size_t)p_window_id,
+		&_accessibility_action_callback, (void*)(size_t)p_window_id);
+#endif
+#ifdef LINUXBSD_ENABLED
+	wd.adapter = accesskit_unix_adapter_new(&_accessibility_initial_tree_update_callback,
+		(void*)(size_t)p_window_id, &_accessibility_action_callback, (void*)(size_t)p_window_id,
+		&_accessibility_deactivation_callback, (void*)(size_t)p_window_id);
+#endif
+	print_verbose(vformat("Accessibility: window %d adapter created.", p_window_id));
+
+	if (wd.adapter == nullptr) {
+		memdelete(ae);
+		rid_owner.free(wd.root_id);
+		windows.erase(p_window_id);
 
-	int size = data.size();
-
-	for (int i = 0; i < size; i++) {
-		int start = data[i].first;
-
-		if (start == -1) {
-			result.append(String());
-			continue;
-		}
-
-		int length = data[i].second - start;
-
-		result.append(subject.substr(start, length));
-	}
-
-	return result;
-}
-
-void RegEx::_pattern_info(uint32_t what, void* where) const
-{
-	pcre2_pattern_info_32((pcre2_code_32*)code, what, where);
-}
-
-Ref<RegEx> RegEx::create_from_string(const String& p_pattern, bool p_show_error)
-{
-	Ref<RegEx> ret;
-	ret.instantiate();
-	ret->compile(p_pattern, p_show_error);
-	return ret;
-}
-
-void RegEx::clear()
-{
-	if (code) {
-		pcre2_code_free_32((pcre2_code_32*)code);
-		code = nullptr;
-	}
-}
-
-Error RegEx::compile(const String& p_pattern, bool p_show_error)
-{
-	pattern = p_pattern;
-	clear();
-
-	int err;
-	PCRE2_SIZE offset;
-	uint32_t flags = PCRE2_DUPNAMES;
-
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_compile_context_32* cctx = pcre2_compile_context_create_32(gctx);
-	PCRE2_SPTR32 p = (PCRE2_SPTR32)pattern.get_data();
-
-	code = pcre2_compile_32(p, pattern.length(), flags, &err, &offset, cctx);
-
-	pcre2_compile_context_free_32(cctx);
-
-	if (!code) {
-		if (p_show_error) {
-			PCRE2_UCHAR32 buf[256];
-			pcre2_get_error_message_32(err, buf, 256);
-			String message = String::num_int64(offset) + ": " + String((const char32_t*)buf);
-			ERR_PRINT(message);
-		}
-		return FAILED;
-	}
-	return OK;
-}
-
-Ref<RegExMatch> RegEx::search(const String& p_subject, int p_offset, int p_end) const
-{
-	ERR_FAIL_COND_V(!is_valid(), nullptr);
-	ERR_FAIL_COND_V_MSG(p_offset < 0, nullptr, "RegEx search offset must be >= 0");
-
-	Ref<RegExMatch> result = memnew(RegExMatch);
-
-	int length = p_subject.length();
-	if (p_end >= 0 && p_end < length) {
-		length = p_end;
-	}
-
-	pcre2_code_32* c = (pcre2_code_32*)code;
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_match_context_32* mctx = pcre2_match_context_create_32(gctx);
-	PCRE2_SPTR32 s = (PCRE2_SPTR32)p_subject.get_data();
-
-	pcre2_match_data_32* match = pcre2_match_data_create_from_pattern_32(c, gctx);
-
-	int res = pcre2_match_32(c, s, length, p_offset, 0, match, mctx);
-
-	if (res < 0) {
-		pcre2_match_data_free_32(match);
-		pcre2_match_context_free_32(mctx);
-
-		return nullptr;
-	}
-
-	uint32_t size = pcre2_get_ovector_count_32(match);
-	PCRE2_SIZE* ovector = pcre2_get_ovector_pointer_32(match);
-
-	result->data.resize(size);
-
-	for (uint32_t i = 0; i < size; i++) {
-		result->data.write[i].first = ovector[i * 2];
-		result->data.write[i].second = ovector[i * 2 + 1];
-	}
-
-	pcre2_match_data_free_32(match);
-	pcre2_match_context_free_32(mctx);
-
-	result->subject = p_subject;
-
-	uint32_t count;
-	const char32_t* table;
-	uint32_t entry_size;
-
-	_pattern_info(PCRE2_INFO_NAMECOUNT, &count);
-	_pattern_info(PCRE2_INFO_NAMETABLE, &table);
-	_pattern_info(PCRE2_INFO_NAMEENTRYSIZE, &entry_size);
-
-	for (uint32_t i = 0; i < count; i++) {
-		char32_t id = table[i * entry_size];
-		if (result->data[id].first == -1) {
-			continue;
-		}
-		String name = &table[i * entry_size + 1];
-		if (result->names.has(name)) {
-			continue;
-		}
-
-		result->names.insert(name, id);
-	}
-
-	return result;
-}
-
-int RegEx::_sub(const String& p_subject, const String& p_replacement, int p_offset, int p_end,
-	uint32_t p_flags, String& r_output) const
-{
-	// `safety_zone` is the number of chars we allocate in addition to the number of chars expected
-	// in order to guard against the PCRE API writing one additional `\0` at the end. PCRE's API
-	// docs are unclear on whether PCRE understands outlength in `pcre2_substitute(`) as counting an
-	// implicit additional terminating char or not. Always allocating one char more than telling
-	// PCRE has us on the safe side.
-	const int safety_zone = 1;
-
-	PCRE2_SIZE olength =
-		p_subject.length() + 1; // Space for output string and one terminating `\0` character.
-	Vector<char32_t> output;
-	output.resize(olength + safety_zone);
-
-	PCRE2_SIZE length = p_subject.length();
-	if (p_end >= 0 && (uint32_t)p_end < length) {
-		length = p_end;
-	}
-
-	pcre2_code_32* c = (pcre2_code_32*)code;
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_match_context_32* mctx = pcre2_match_context_create_32(gctx);
-	PCRE2_SPTR32 s = (PCRE2_SPTR32)p_subject.get_data();
-	PCRE2_SPTR32 r = (PCRE2_SPTR32)p_replacement.get_data();
-	PCRE2_UCHAR32* o = (PCRE2_UCHAR32*)output.ptrw();
-
-	pcre2_match_data_32* match = pcre2_match_data_create_from_pattern_32(c, gctx);
-
-	int res = pcre2_substitute_32(
-		c, s, length, p_offset, p_flags, match, mctx, r, p_replacement.length(), o, &olength);
-
-	if (res == PCRE2_ERROR_NOMEMORY) {
-		output.resize(olength + safety_zone);
-		o = (PCRE2_UCHAR32*)output.ptrw();
-		res = pcre2_substitute_32(
-			c, s, length, p_offset, p_flags, match, mctx, r, p_replacement.length(), o, &olength);
-	}
-
-	pcre2_match_data_free_32(match);
-	pcre2_match_context_free_32(mctx);
-
-	if (res >= 0) {
-		r_output = String::utf32(Span(output.ptr(), olength)) + p_subject.substr(length);
-	}
-
-	return res;
-}
-
-String RegEx::sub(
-	const String& p_subject, const String& p_replacement, bool p_all, int p_offset, int p_end) const
-{
-	ERR_FAIL_COND_V(!is_valid(), String());
-	ERR_FAIL_COND_V_MSG(p_offset < 0, String(), "RegEx sub offset must be >= 0");
-
-	uint32_t flags = PCRE2_SUBSTITUTE_OVERFLOW_LENGTH | PCRE2_SUBSTITUTE_UNSET_EMPTY;
-	if (p_all) {
-		flags |= PCRE2_SUBSTITUTE_GLOBAL;
-	}
-
-	String output;
-	const int res = _sub(p_subject, p_replacement,
-p_offset, p_end, flags, output);
-
-	if (res < 0) {
-		PCRE2_UCHAR32 buf[256];
-		pcre2_get_error_message_32(res, buf, 256);
-		String message = "PCRE2 Error: " + String((const char32_t*)buf);
-		ERR_PRINT(message);
-
-		if (res == PCRE2_ERROR_NOSUBSTRING) {
-			flags |= PCRE2_SUBSTITUTE_UNKNOWN_UNSET;
-			_sub(p_subject, p_replacement, p_offset, p_end, flags, output);
-		}
-	}
-
-	return output;
-}
-
-bool RegEx::is_valid() const { return (code != nullptr); }
-
-String RegEx::get_pattern() const { return pattern; }
-
-int RegEx::get_group_count() const
-{
-	ERR_FAIL_COND_V(!is_valid(), 0);
-
-	uint32_t count;
-
-	_pattern_info(PCRE2_INFO_CAPTURECOUNT, &count);
-
-	return count;
-}
-
-PackedStringArray RegEx::get_names() const
-{
-	PackedStringArray result;
-
-	ERR_FAIL_COND_V(!is_valid(), result);
-
-	uint32_t count;
-	const char32_t* table;
-	uint32_t entry_size;
-
-	_pattern_info(PCRE2_INFO_NAMECOUNT, &count);
-	_pattern_info(PCRE2_INFO_NAMETABLE, &table);
-	_pattern_info(PCRE2_INFO_NAMEENTRYSIZE, &entry_size);
-
-	for (uint32_t i = 0; i < count; i++) {
-		String name = &table[i * entry_size + 1];
-		if (!result.has(name)) {
-			result.append(name);
-		}
-	}
-
-	return result;
-}
-
-RegEx::RegEx()
-{
-	general_ctx = pcre2_general_context_create_32(&_regex_malloc, &_regex_free, nullptr);
-}
-
-RegEx::RegEx(const String& p_pattern)
-{
-	general_ctx = pcre2_general_context_create_32(&_regex_malloc, &_regex_free, nullptr);
-	compile(p_pattern);
-}
-
-RegEx::~RegEx()
-{
-	if (code) {
-		pcre2_code_free_32((pcre2_code_32*)code);
-	}
-	pcre2_general_context_free_32((pcre2_general_context_32*)general_ctx);
-}
-
-
-void initialize_regex_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-
-void uninitialize_regex_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-#endif // defined(MODULE_REGEX_ENABLED)
-
-#if defined(MODULE_ZIP_ENABLED)
-
-// ZIPPacker
-
-Error ZIPPacker::open(const String& p_path, ZipAppend p_append)
-{
-	if (fa.is_valid()) {
-		close();
-	}
-
-	zlib_filefunc_def io = zipio_create_io(&fa);
-	zf = zipOpen2(p_path.utf8().get_data(), p_append, nullptr, &io);
-	return zf != nullptr ? OK : FAILED;
-}
-
-Error ZIPPacker::close()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker cannot be closed because it is not open.");
-
-	Error err = zipClose(zf, nullptr) == ZIP_OK ? OK : FAILED;
-	if (err == OK) {
-		DEV_ASSERT(fa.is_null());
-		directories.clear();
-		zf = nullptr;
-	}
-
-	return err;
-}
-
-void ZIPPacker::set_compression_level(int p_compression_level)
-{
-	ERR_FAIL_COND_MSG(
-		p_compression_level < Z_DEFAULT_COMPRESSION || p_compression_level > Z_BEST_COMPRESSION,
-		"Invalid compression level.");
-	compression_level = p_compression_level;
-}
-
-int ZIPPacker::get_compression_level() const { return compression_level; }
-
-Error ZIPPacker::write_file(const Vector<uint8_t>& p_data)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker must be opened before use.");
-
-	return zipWriteInFileInZip(zf, p_data.ptr(), p_data.size()) == ZIP_OK ? OK : FAILED;
-}
-
-Error ZIPPacker::close_file()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker must be opened before use.");
-
-	return zipCloseFileInZip(zf) == ZIP_OK ? OK : FAILED;
-}
-
-ZIPPacker::ZIPPacker() {}
-
-ZIPPacker::~ZIPPacker()
-{
-	if (fa.is_valid()) {
-		close();
-	}
-}
-
-Error ZIPPacker::start_file(
-	const String& p_path, uint32_t p_permissions, uint64_t p_modified_time)
-{
-	return OK;
-}
-
-// ZIPReader
-
-Error ZIPReader::open(const String& p_path)
-{
-	if (fa.is_valid()) {
-		close();
-	}
-
-	zlib_filefunc_def io = zipio_create_io(&fa);
-	uzf = unzOpen2(p_path.utf8().get_data(), &io);
-	return uzf != nullptr ? OK : FAILED;
-}
-
-Error ZIPReader::close()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPReader cannot be closed because it is not open.");
-
-	Error err = unzClose(uzf) == UNZ_OK ? OK : FAILED;
-	if (err == OK) {
-		DEV_ASSERT(fa.is_null());
-		uzf = nullptr;
-	}
-
-	return err;
-}
-
-PackedStringArray ZIPReader::get_files()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), PackedStringArray(), "ZIPReader must be opened before use.");
-
-	unz_global_info gi;
-	int err = unzGetGlobalInfo(uzf, &gi);
-	ERR_FAIL_COND_V(err != UNZ_OK, PackedStringArray());
-	if (gi.number_entry == 0) {
-		return PackedStringArray();
-	}
-
-	err = unzGoToFirstFile(uzf);
-	ERR_FAIL_COND_V(err != UNZ_OK, PackedStringArray());
-
-	List<String> s;
-	do {
-		unz_file_info64 file_info;
-		String filepath;
-
-		err = godot_unzip_get_current_file_info(uzf, file_info, filepath);
-		if (err == UNZ_OK) {
-			s.push_back(filepath);
-		}
-	} while (unzGoToNextFile(uzf) == UNZ_OK);
-
-	PackedStringArray arr;
-	arr.resize(s.size());
-	int idx = 0;
-	for (const List<String>::Element* E = s.front(); E; E = E->next()) {
-		arr.set(idx++, E->get());
-	}
-	return arr;
-}
-
-PackedByteArray ZIPReader::read_file(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), PackedByteArray(), "ZIPReader must be opened before use.");
-
-	int err = UNZ_OK;
-
-	// Locate and open the file.
-	err = godot_unzip_locate_file(uzf, p_path, p_case_sensitive);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "File does not exist in zip archive: " + p_path);
-	err = unzOpenCurrentFile(uzf);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "Could not open file within zip archive.");
-
-	// Read the file info.
-	unz_file_info info;
-	err = unzGetCurrentFileInfo(uzf, &info, nullptr, 0, nullptr, 0, nullptr, 0);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "Unable to read file information from zip archive.");
-	ERR_FAIL_COND_V_MSG(info.uncompressed_size > INT_MAX, PackedByteArray(),
-		"File contents too large to read from zip archive (>2 GB).");
-
-	// Read the file data.
-	PackedByteArray data;
-	data.resize(info.uncompressed_size);
-	uint8_t* buffer = data.ptrw();
-	int to_read = data.size();
-	while (to_read > 0) {
-		int bytes_read = unzReadCurrentFile(uzf, buffer, to_read);
-		ERR_FAIL_COND_V_MSG(
-			bytes_read < 0, PackedByteArray(), "IO/zlib error reading file from zip archive.");
-		ERR_FAIL_COND_V_MSG(bytes_read == UNZ_EOF && to_read != 0, PackedByteArray(),
-			"Incomplete file read from zip archive.");
-		DEV_ASSERT(bytes_read <= to_read);
-		buffer += bytes_read;
-		to_read -= bytes_read;
-	}
-
-	// Verify the data and return.
-	err = unzCloseCurrentFile(uzf);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "CRC error reading file from zip archive.");
-	return data;
-}
-
-bool ZIPReader::file_exists(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), false, "ZIPReader must be opened before use.");
-
-	int cs = p_case_sensitive ? 1 : 2;
-	if (unzLocateFile(uzf, p_path.utf8().get_data(), cs) != UNZ_OK) {
 		return false;
 	}
-	if (unzOpenCurrentFile(uzf) != UNZ_OK) {
-		return false;
-	}
-
-	unzCloseCurrentFile(uzf);
-	return true;
-}
-
-int ZIPReader::get_compression_level(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), -1, "ZIPReader must be opened before use.");
-
-	int cs = p_case_sensitive ? 1 : 2;
-	if (unzLocateFile(uzf, p_path.utf8().get_data(), cs) != UNZ_OK) {
-		return -1;
-	}
-
-	int method;
-	int level;
-	if (unzOpenCurrentFile2(uzf, &method, &level, 1) != UNZ_OK) {
-		return -1;
-	}
-
-	unzCloseCurrentFile(uzf);
-
-	return level;
-}
-
-ZIPReader::ZIPReader() {}
-
-ZIPReader::~ZIPReader()
-{
-	if (fa.is_valid()) {
-		close();
+	else {
+		return true;
 	}
 }
 
-// Module registration
-
-void initialize_zip_module(ModuleInitializationLevel p_level)
+void AccessibilityServer::AccessibilityKitState::window_destroy(DisplayServerEnums::WindowID p_window_id)
 {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+	WindowData* wd = windows.getptr(p_window_id);
+	if (!wd) {
 		return;
 	}
+
+	print_verbose(vformat("Accessibility: window %d adapter destroyed.", p_window_id));
+
+#ifdef WINDOWS_ENABLED
+	accesskit_windows_subclassing_adapter_free(wd->adapter);
+#endif
+#ifdef MACOS_ENABLED
+	accesskit_macos_subclassing_adapter_free(wd->adapter);
+#endif
+#ifdef LINUXBSD_ENABLED
+	accesskit_unix_adapter_free(wd->adapter);
+#endif
+	free_element(wd->root_id);
+
+	windows.erase(p_window_id);
 }
 
-void uninitialize_zip_module(ModuleInitializationLevel p_level)
+void AccessibilityServer::AccessibilityKitState::_accessibility_deactivation_callback(void* p_user_data)
 {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
+	ERR_FAIL_NULL(self);
+
+	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
+	WindowData* wd = self->windows.getptr(window_id);
+	ERR_FAIL_NULL(wd);
+
+	print_verbose(vformat("Accessibility: window %d adapter deactivated.", window_id));
+
+	if (self->focus.is_valid()) {
+		AccessibilityElement* ae = self->rid_owner.get_or_null(self->focus);
+		if (ae && ae->window_id == window_id) {
+			self->focus = RID();
+		}
+	}
+
+	wd->activated = false;
+	wd->dirty_set.clear();
+}
+
+void AccessibilityServer::AccessibilityKitState::_accessibility_action_callback(
+	struct accesskit_action_request* p_request, void* p_user_data)
+{
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
+	ERR_FAIL_NULL(self);
+
+	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
+	ERR_FAIL_COND(!self->windows.has(window_id));
+
+	RID rid = RID::from_uint64(p_request->target_node);
+	AccessibilityElement* ae = self->rid_owner.get_or_null(rid);
+	ERR_FAIL_NULL(ae);
+}
+
+accesskit_tree_update* AccessibilityServer::AccessibilityKitState::_accessibility_initial_tree_update_callback(
+	void* p_user_data)
+{
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
+	ERR_FAIL_NULL_V(self, nullptr);
+
+	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
+	WindowData* wd = self->windows.getptr(window_id);
+	ERR_FAIL_NULL_V(wd, nullptr);
+
+	accesskit_node* win_node = accesskit_node_new(ACCESSKIT_ROLE_WINDOW);
+	accesskit_node_set_label(win_node, "Godot Engine");
+	accesskit_node_set_busy(win_node);
+
+	accesskit_node_id win_id = (accesskit_node_id)wd->root_id.get_id();
+
+	accesskit_tree_update* tree_update = accesskit_tree_update_with_capacity_and_focus(1, win_id);
+
+	accesskit_tree_update_set_tree(tree_update, accesskit_tree_new(win_id));
+	accesskit_tree_update_push_node(tree_update, win_id, win_node);
+
+	print_verbose(vformat("Accessibility: window %d adapter activated.", window_id));
+
+	wd->activated = true;
+
+	return tree_update;
+}
+
+void AccessibilityServer::AccessibilityKitState::window_activation_completed(
+	DisplayServerEnums::WindowID p_window_id)
+{
+	WindowData* wd = windows.getptr(p_window_id);
+	if (!wd) {
 		return;
 	}
+
+	print_verbose(
+		vformat("Accessibility: window %d adapter initial update completed.", p_window_id));
+
+	wd->focused = true;
 }
-#endif // defined(MODULE_ZIP_ENABLED)
+
+void AccessibilityServer::AccessibilityKitState::window_deactivation_completed(
+	DisplayServerEnums::WindowID p_window_id)
+{
+	WindowData* wd = windows.getptr(p_window_id);
+	if (!wd) {
+		return;
+	}
+
+	print_verbose(vformat("Accessibility: window %d adapter deactivation completed.", p_window_id));
+
+#ifdef DEV_ENABLED
+	LocalVector<RID> to_delete;
+	for (const RID& rid : rid_owner.get_owned_list()) {
+		AccessibilityElement* ae = rid_owner.get_or_null(rid);
+		if (rid != wd->root_id && ae && ae->window_id == p_window_id) {
+			ERR_PRINT(vformat("Accessibility/BUG: Accessibility element %d was not deleted on "
+							  "window %d adapter deactivation.",
+				rid.get_id(), p_window_id));
+			to_delete.push_back(rid);
+		}
+	}
+	for (const RID& rid : to_delete) {
+		_free_recursive(wd, rid);
+	}
+#endif
+	wd->focused = false;
+}
+
+RID AccessibilityServer::AccessibilityKitState::create_element(
+	DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role)
+{
+	AccessibilityElement* ae = memnew(AccessibilityElement);
+	ae->role = _accessibility_role(p_role);
+	ae->window_id = p_window_id;
+	RID rid = rid_owner.make_rid(ae);
+
+	return rid;
+}
+
+RID AccessibilityServer::AccessibilityKitState::create_sub_element(
+	const RID& p_parent_rid, AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos)
+{
+	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
+	ERR_FAIL_NULL_V(parent_ae, RID());
+
+	WindowData* wd = windows.getptr(parent_ae->window_id);
+	ERR_FAIL_NULL_V(wd, RID());
+
+	AccessibilityElement* ae = memnew(AccessibilityElement);
+	ae->role = _accessibility_role(p_role);
+	ae->window_id = parent_ae->window_id;
+	ae->parent = p_parent_rid;
+	ae->node = accesskit_node_new(ae->role);
+	RID rid = rid_owner.make_rid(ae);
+	if (p_insert_pos == -1) {
+		parent_ae->children.push_back(rid);
+	}
+	else {
+		parent_ae->children.insert(p_insert_pos, rid);
+	}
+	wd->dirty_set.insert(rid);
+
+	return rid;
+}
+
+RID AccessibilityServer::AccessibilityKitState::create_sub_text_edit_elements(const RID& p_parent_rid,
+	const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line)
+{
+	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
+	ERR_FAIL_NULL_V(parent_ae, RID());
+
+	WindowData* wd = windows.getptr(parent_ae->window_id);
+	ERR_FAIL_NULL_V(wd, RID());
+
+	AccessibilityElement* root_ae = memnew(AccessibilityElement);
+	root_ae->role = ACCESSKIT_ROLE_GENERIC_CONTAINER;
+	root_ae->window_id = parent_ae->window_id;
+	root_ae->parent = p_parent_rid;
+	root_ae->node = accesskit_node_new(root_ae->role);
+	RID root_rid = rid_owner.make_rid(root_ae);
+	if (p_insert_pos == -1) {
+		parent_ae->children.push_back(root_rid);
+	}
+	else {
+		parent_ae->children.insert(p_insert_pos, root_rid);
+	}
+	wd->dirty_set.insert(root_rid);
+
+	float text_width = 0;
+	float text_height = p_min_height;
+	Vector<int32_t> words;
+	int64_t run_count = 0; // Note: runs in visual order.
+	const Glyph* gl = nullptr;
+	float run_off_x = 0.0;
+	Vector2i full_range;
+
+	if (p_shaped_text.is_valid()) {
+		text_width = TS->shaped_text_get_size(p_shaped_text).x;
+		text_height = MAX(text_height, TS->shaped_text_get_size(p_shaped_text).y);
+		words = TS->shaped_text_get_word_breaks(p_shaped_text);
+		run_count = TS->shaped_get_run_count(p_shaped_text);
+		gl = TS->shaped_text_get_glyphs(p_shaped_text);
+		full_range = TS->shaped_text_get_range(p_shaped_text);
+	}
+
+	accesskit_rect root_rect;
+	root_rect.x0 = 0;
+	root_rect.y0 = 0;
+	root_rect.x1 = text_width;
+	root_rect.y1 = MAX(p_min_height, text_height);
+	accesskit_node_set_bounds(root_ae->node, root_rect);
+
+	// Create text element for each run.
+	Vector<AccessibilityElement*> text_elements;
+	for (int64_t i = 0; i < run_count; i++) {
+		const Vector2i range = TS->shaped_get_run_range(p_shaped_text, i);
+		const Vector2i gl_range = TS->shaped_get_run_glyph_range(p_shaped_text, i);
+		String run_t = TS->shaped_get_run_text(p_shaped_text, i);
+		TextServer::Direction dir = TS->shaped_get_run_direction(p_shaped_text, i);
+
+		if (run_t.is_empty()) {
+			continue;
+		}
+
+		// Split long runs in to < 254 char subruns due to AccessKit limitation.
+		Vector<Vector2i> subrun_ranges;
+		Vector<Vector<uint8_t>> subrun_word_starts;
+		{
+			Vector2i cur_range = range;
+			bool slice = false;
+			do {
+				// Word starts.
+				Vector<uint8_t> word_starts;
+				word_starts.push_back(0);
+
+				slice = false;
+				for (int j = 0; j < words.size(); j += 2) {
+					if (words[j] <= cur_range.x) {
+						continue;
+					}
+					if (words[j] >= cur_range.y) {
+						break;
+					}
+					int32_t wstart = words[j] - cur_range.x;
+					int32_t wend = words[j + 1] - cur_range.x;
+					if (wend >= 254) {
+						cur_range.y = words[j];
+						slice = true;
+						break;
+					}
+					word_starts.push_back(wstart);
+				}
+				subrun_ranges.push_back(cur_range);
+				subrun_word_starts.push_back(word_starts);
+
+				if (slice) {
+					cur_range.x = cur_range.y;
+					cur_range.y = range.y;
+				}
+			} while (slice);
+		}
+
+		// Process subruns.
+		int start, end, delta;
+		if (dir == TextServer::DIRECTION_LTR) {
+			start = 0;
+			end = subrun_ranges.size();
+			delta = +1;
+		}
+		else {
+			start = subrun_ranges.size() - 1;
+			end = -1;
+			delta = -1;
+		}
+		for (int rr = start; rr != end; rr += delta) {
+			// Word starts.
+			const Vector<uint8_t>& word_starts = subrun_word_starts[rr];
+			const Vector2i& cur_range = subrun_ranges[rr];
+
+			AccessibilityElement* ae = memnew(AccessibilityElement);
+			ae->role = ACCESSKIT_ROLE_TEXT_RUN;
+			ae->window_id = parent_ae->window_id;
+			ae->parent = root_rid;
+			ae->run = Vector3i(cur_range.x, cur_range.y, i);
+			ae->node = accesskit_node_new(ae->role);
+
+			text_elements.push_back(ae);
+
+			String sub_t = run_t.substr(cur_range.x - range.x, cur_range.y - cur_range.x);
+			if (sub_t.is_empty()) {
+				continue;
+			}
+
+			// UTF-8 text and char lengths.
+			Vector<uint8_t> char_lengths;
+			CharString text = sub_t.utf8(&char_lengths);
+
+			accesskit_node_set_value(ae->node, text.ptr());
+			accesskit_node_set_character_lengths(ae->node, char_lengths.size(), char_lengths.ptr());
+
+			accesskit_node_set_word_starts(ae->node, word_starts.size(), word_starts.ptr());
+
+			// Char widths and positions.
+			Vector<float> char_positions;
+			Vector<float> char_widths;
+
+			char_positions.resize_initialized(sub_t.length());
+			float* positions_ptr = char_positions.ptrw();
+
+			char_widths.resize_initialized(sub_t.length());
+			float* widths_ptr = char_widths.ptrw();
+
+			float size_x = 0.0;
+			for (int j = gl_range.x; j <= gl_range.y; j += gl[j].count) {
+				if (gl[j].start >= ae->run.y || gl[j].start < ae->run.x) {
+					continue;
+				}
+
+				float advance = 0.0; // Graphame advance.
+				for (int k = 0; k < gl[j].count; k++) {
+					advance += gl[j + k].advance;
+				}
+				int chars = gl[j].end - gl[j].start;
+				float adv_per_char = advance / (float)chars;
+
+				for (int k = 0; k < chars; k++) {
+					int index = gl[j].start + k - ae->run.x;
+					ERR_CONTINUE(index < 0 || index >= sub_t.length());
+					positions_ptr[index] = size_x + adv_per_char * k;
+					widths_ptr[index] = adv_per_char;
+				}
+				size_x += advance * gl[j].repeat;
+			}
+			positions_ptr[sub_t.length() - 1] = size_x;
+			widths_ptr[sub_t.length() - 1] = 1.0;
+
+			accesskit_node_set_character_positions(
+				ae->node, char_positions.size(), char_positions.ptr());
+			accesskit_node_set_character_widths(ae->node, char_widths.size(), char_widths.ptr());
+
+			RID font_rid = TS->shaped_get_run_font_rid(p_shaped_text, i);
+			if (font_rid != RID()) {
+				CharString font_name = TS->font_get_name(font_rid).utf8();
+				if (font_name.length() > 0) {
+					accesskit_node_set_font_family(ae->node, font_name.ptr());
+				}
+				if ((TS->font_get_style(font_rid) & (TextServer::FONT_ITALIC)) != 0) {
+					accesskit_node_set_italic(ae->node);
+				}
+				accesskit_node_set_font_weight(ae->node, TS->font_get_weight(font_rid));
+			}
+			accesskit_node_set_font_size(ae->node, TS->shaped_get_run_font_size(p_shaped_text, i));
+			CharString language = TS->shaped_get_run_language(p_shaped_text, i).utf8();
+			if (language.length() > 0) {
+				accesskit_node_set_language(ae->node, language.ptr());
+			}
+			accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+
+			accesskit_rect rect;
+			rect.x0 = run_off_x;
+			rect.y0 = 0;
+			rect.x1 = run_off_x + size_x;
+			rect.y1 = text_height;
+			accesskit_node_set_bounds(ae->node, rect);
+			accesskit_node_add_action(ae->node, ACCESSKIT_ACTION_SCROLL_INTO_VIEW);
+
+			run_off_x += size_x;
+		}
+	}
+	if (!p_is_last_line || text_elements.is_empty()) {
+		// Add "\n" at the end.
+		AccessibilityElement* ae = memnew(AccessibilityElement);
+		ae->role = ACCESSKIT_ROLE_TEXT_RUN;
+		ae->window_id = parent_ae->window_id;
+		ae->parent = root_rid;
+		ae->run = Vector3i(full_range.y, full_range.y, run_count);
+		ae->node = accesskit_node_new(ae->role);
+
+		text_elements.push_back(ae);
+
+		if (!p_is_last_line) {
+			accesskit_node_set_value(ae->node, "\n");
+
+			Vector<uint8_t> char_lengths;
+			Vector<float> char_positions;
+			Vector<float> char_widths;
+			char_lengths.push_back(1);
+			char_positions.push_back(0.0);
+			char_widths.push_back(1.0);
+
+			accesskit_node_set_character_lengths(ae->node, char_lengths.size(), char_lengths.ptr());
+			accesskit_node_set_character_positions(
+				ae->node, char_positions.size(), char_positions.ptr());
+			accesskit_node_set_character_widths(ae->node, char_widths.size(), char_widths.ptr());
+		}
+		else {
+			accesskit_node_set_value(ae->node, "");
+		}
+		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+
+		accesskit_rect rect;
+		rect.x0 = run_off_x;
+		rect.y0 = 0;
+		rect.x1 = run_off_x + 1;
+		rect.y1 = text_height;
+		accesskit_node_set_bounds(ae->node, rect);
+	}
+
+	// Sort runs in logical order.
+	auto run_cmp = [](const AccessibilityElement* l, const AccessibilityElement* r) { return l->run.x < r->run.x; };
+	text_elements.sort_custom<decltype(run_cmp)>(run_cmp);
+	for (int i = 0; i < text_elements.size(); i++) {
+		RID rid = rid_owner.make_rid(text_elements[i]);
+		root_ae->children.push_back(rid);
+		wd->dirty_set.insert(rid);
+
+		// Link adjacent TextRuns on the same line.
+		if (i > 0) {
+			RID prev_rid = root_ae->children[i - 1];
+			AccessibilityElement* prev_ae = rid_owner.get_or_null(prev_rid);
+			accesskit_node_set_previous_on_line(
+				text_elements[i]->node, (accesskit_node_id)prev_rid.get_id());
+			accesskit_node_set_next_on_line(prev_ae->node, (accesskit_node_id)rid.get_id());
+		}
+	}
+
+	return root_rid;
+}
+
+bool AccessibilityServer::AccessibilityKitState::has_element(const RID& p_id) const
+{
+	return rid_owner.owns(p_id);
+}
+
+void AccessibilityServer::AccessibilityKitState::_free_recursive(WindowData* p_wd, const RID& p_id)
+{
+	if (p_wd && p_wd->dirty_set.has(p_id)) {
+		p_wd->dirty_set.erase(p_id);
+	}
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	for (const RID& rid : ae->children) {
+		_free_recursive(p_wd, rid);
+	}
+	if (ae->node) {
+		accesskit_node_free(ae->node);
+	}
+	memdelete(ae);
+	rid_owner.free(p_id);
+}
+
+void AccessibilityServer::AccessibilityKitState::free_element(const RID& p_id)
+{
+	ERR_FAIL_COND_MSG(in_accessibility_update,
+		"Element can't be removed inside NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	if (ae) {
+		WindowData* wd = windows.getptr(ae->window_id);
+		AccessibilityElement* parent_ae = rid_owner.get_or_null(ae->parent);
+		if (parent_ae) {
+			parent_ae->children.erase(p_id);
+		}
+		_free_recursive(wd, p_id);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_focus(const RID& p_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	if (p_id.is_valid() && rid_owner.owns(p_id)) {
+		focus = p_id;
+	}
+	else {
+		focus = RID();
+	}
+}
+
+RID AccessibilityServer::AccessibilityKitState::get_window_root(DisplayServerEnums::WindowID p_window_id) const
+{
+	const WindowData* wd = windows.getptr(p_window_id);
+	ERR_FAIL_NULL_V(wd, RID());
+
+	return wd->root_id;
+}
+
+accesskit_tree_update* AccessibilityServer::AccessibilityKitState::_accessibility_build_tree_update(
+	void* p_user_data)
+{
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
+	ERR_FAIL_NULL_V(self, nullptr);
+
+	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
+
+	ERR_FAIL_COND_V(!self->windows.has(window_id), nullptr);
+	WindowData& wd = self->windows[window_id];
+
+	self->in_accessibility_update = false;
+
+	AccessibilityElement* focus_ae = self->rid_owner.get_or_null(self->focus);
+	uint32_t update_size = wd.dirty_set.size();
+
+	accesskit_node_id ac_focus = (accesskit_node_id)wd.root_id.get_id();
+	if (focus_ae && focus_ae->window_id == window_id) {
+		ac_focus = (accesskit_node_id)self->focus.get_id();
+	}
+	accesskit_tree_update* tree_update =
+		(update_size > 0) ? accesskit_tree_update_with_capacity_and_focus(update_size, ac_focus)
+						  : accesskit_tree_update_with_focus(ac_focus);
+	for (const RID& rid : wd.dirty_set) {
+		AccessibilityElement* ae = self->rid_owner.get_or_null(rid);
+		if (ae && ae->node) {
+			for (const RID& child_rid : ae->children) {
+				accesskit_node_push_child(ae->node, (accesskit_node_id)child_rid.get_id());
+			}
+			accesskit_tree_update_push_node(tree_update, (accesskit_node_id)rid.get_id(), ae->node);
+			ae->node = nullptr;
+		}
+	}
+	wd.dirty_set.clear();
+
+	return tree_update;
+}
+
+_FORCE_INLINE_ void AccessibilityServer::AccessibilityKitState::_ensure_node(
+	const RID& p_id, AccessibilityElement* p_ae)
+{
+	if (unlikely(!p_ae->node)) {
+		WindowData* wd = windows.getptr(p_ae->window_id);
+		ERR_FAIL_NULL(wd);
+
+		wd->dirty_set.insert(p_id);
+		p_ae->node = accesskit_node_new(p_ae->role);
+
+		// Re-apply stored name if any, so nodes recreated by _ensure_node
+		// retain their label even if the caller doesn't re-set all properties.
+		String full_name = (p_ae->name + " " + p_ae->extra_info).strip_edges();
+		if (!full_name.is_empty()) {
+			accesskit_node_set_label(p_ae->node, full_name.utf8().ptr());
+		}
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::set_window_rect(
+	DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in)
+{
+#ifdef LINUXBSD_ENABLED
+	const WindowData* wd = windows.getptr(p_window_id);
+	ERR_FAIL_NULL(wd);
+
+	accesskit_rect outer_bounds = {p_rect_out.position.x, p_rect_out.position.y,
+		p_rect_out.position.x + p_rect_out.size.width,
+		p_rect_out.position.y + p_rect_out.size.height};
+	accesskit_rect inner_bounds = {p_rect_in.position.x, p_rect_in.position.y,
+		p_rect_in.position.x + p_rect_in.size.width, p_rect_in.position.y + p_rect_in.size.height};
+	accesskit_unix_adapter_set_root_window_bounds(wd->adapter, outer_bounds, inner_bounds);
+#endif
+}
+
+void AccessibilityServer::AccessibilityKitState::set_window_focused(
+	DisplayServerEnums::WindowID p_window_id, bool p_focused)
+{
+	const WindowData* wd = windows.getptr(p_window_id);
+	ERR_FAIL_NULL(wd);
+
+#ifdef LINUXBSD_ENABLED
+	accesskit_unix_adapter_update_window_focus_state(wd->adapter, p_focused);
+#endif
+#ifdef MACOS_ENABLED
+	accesskit_macos_queued_events* events =
+		accesskit_macos_subclassing_adapter_update_view_focus_state(wd->adapter, p_focused);
+	if (events != nullptr) {
+		accesskit_macos_queued_events_raise(events);
+	}
+#endif
+	// Note: On Windows, the subclassing adapter takes care of this.
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_role(
+	const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	if (ae->role == _accessibility_role(p_role)) {
+		return;
+	}
+	ae->role = _accessibility_role(p_role);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_role(ae->node, ae->role);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_name(const RID& p_id, const String& p_name)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	ae->name = p_name;
+	String full_name = (ae->name + " " + ae->extra_info).strip_edges();
+	if (!full_name.is_empty()) {
+		accesskit_node_set_label(ae->node, full_name.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_label(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_braille_label(const RID& p_id, const String& p_name)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_name.is_empty()) {
+		accesskit_node_set_braille_label(ae->node, p_name.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_braille_label(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_braille_role_description(
+	const RID& p_id, const String& p_description)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_description.is_empty()) {
+		accesskit_node_set_braille_role_description(ae->node, p_description.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_braille_role_description(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_extra_info(
+	const RID& p_id, const String& p_name_extra_info)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	ae->extra_info = p_name_extra_info;
+	String full_name = (ae->name + " " + ae->extra_info).strip_edges();
+	if (!full_name.is_empty()) {
+		accesskit_node_set_label(ae->node, full_name.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_label(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_description(
+	const RID& p_id, const String& p_description)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_description.is_empty()) {
+		accesskit_node_set_description(ae->node, p_description.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_description(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_value(const RID& p_id, const String& p_value)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_value.is_empty()) {
+		Vector<uint8_t> ch_length;
+		accesskit_node_set_value(ae->node, p_value.utf8(&ch_length).ptr());
+		accesskit_node_set_character_lengths(ae->node, ch_length.size(), ch_length.ptr());
+	}
+	else {
+		accesskit_node_clear_value(ae->node);
+		accesskit_node_clear_character_lengths(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_tooltip(const RID& p_id, const String& p_tooltip)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_tooltip.is_empty()) {
+		accesskit_node_set_tooltip(ae->node, p_tooltip.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_tooltip(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_bounds(const RID& p_id, const Rect2& p_rect)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_rect rect;
+	rect.x0 = p_rect.position.x;
+	rect.y0 = p_rect.position.y;
+	rect.x1 = p_rect.position.x + p_rect.size.x;
+	rect.y1 = p_rect.position.y + p_rect.size.y;
+	accesskit_node_set_bounds(ae->node, rect);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_transform(
+	const RID& p_id, const Transform2D& p_transform)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_affine transform = {p_transform.columns[0][0], p_transform.columns[0][1],
+		p_transform.columns[1][0], p_transform.columns[1][1], p_transform.columns[2][0],
+		p_transform.columns[2][1]};
+	accesskit_node_set_transform(ae->node, transform);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_child(const RID& p_id, const RID& p_child_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_child_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_child(ae->node, (accesskit_node_id)p_child_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_controls(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_controlled(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_details(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_detail(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_described_by(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_described_by(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_flow_to(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_flow_to(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_labeled_by(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_labelled_by(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_related_radio_group(
+	const RID& p_id, const RID& p_related_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_push_to_radio_group(ae->node, (accesskit_node_id)p_related_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_active_descendant(
+	const RID& p_id, const RID& p_other_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_active_descendant(ae->node, (accesskit_node_id)p_other_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_next_on_line(const RID& p_id, const RID& p_other_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_next_on_line(ae->node, (accesskit_node_id)p_other_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_previous_on_line(
+	const RID& p_id, const RID& p_other_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_previous_on_line(ae->node, (accesskit_node_id)p_other_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_member_of(const RID& p_id, const RID& p_group_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_group_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_member_of(ae->node, (accesskit_node_id)p_group_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_in_page_link_target(
+	const RID& p_id, const RID& p_other_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_in_page_link_target(ae->node, (accesskit_node_id)p_other_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_error_message(const RID& p_id, const RID& p_other_id)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
+	ERR_FAIL_NULL(other_ae);
+	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_error_message(ae->node, (accesskit_node_id)p_other_id.get_id());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_live(
+	const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	switch (p_live) {
+	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_OFF: {
+		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_OFF);
+	} break;
+	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_POLITE: {
+		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_POLITE);
+	} break;
+	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_ASSERTIVE: {
+		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_ASSERTIVE);
+	} break;
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_add_custom_action(
+	const RID& p_id, int p_action_id, const String& p_action_description)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_action_description.is_empty()) {
+		accesskit_custom_action* ca = accesskit_custom_action_new(p_action_id);
+		accesskit_custom_action_set_description(ca, p_action_description.utf8().ptr());
+		accesskit_node_push_custom_action(ae->node, ca);
+	}
+	else {
+		String cs_name = vformat("Custom Action %d", p_action_id);
+		accesskit_custom_action* ca = accesskit_custom_action_new(p_action_id);
+		accesskit_custom_action_set_description(ca, cs_name.utf8().ptr());
+		accesskit_node_push_custom_action(ae->node, ca);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_row_count(const RID& p_id, int p_count)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_row_count(ae->node, p_count);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_column_count(const RID& p_id, int p_count)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_column_count(ae->node, p_count);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_row_index(const RID& p_id, int p_index)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_row_index(ae->node, p_index);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_column_index(const RID& p_id, int p_index)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_column_index(ae->node, p_index);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_cell_position(
+	const RID& p_id, int p_row_index, int p_column_index)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_row_index(ae->node, p_row_index);
+	accesskit_node_set_column_index(ae->node, p_column_index);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_table_cell_span(
+	const RID& p_id, int p_row_span, int p_column_span)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_row_span(ae->node, p_row_span);
+	accesskit_node_set_column_span(ae->node, p_column_span);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_count(const RID& p_id, int p_size)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_size_of_set(ae->node, p_size);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_index(const RID& p_id, int p_index)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_position_in_set(ae->node, p_index);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_level(const RID& p_id, int p_level)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_level(ae->node, p_level);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_selected(const RID& p_id, bool p_selected)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_selected(ae->node, p_selected);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_expanded(const RID& p_id, bool p_expanded)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_expanded(ae->node, p_expanded);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_popup_type(
+	const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	switch (p_popup) {
+	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_MENU: {
+		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_MENU);
+	} break;
+	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_LIST: {
+		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_LISTBOX);
+	} break;
+	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_TREE: {
+		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_TREE);
+	} break;
+	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_DIALOG: {
+		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_DIALOG);
+	} break;
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_checked(const RID& p_id, bool p_checekd)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (p_checekd) {
+		accesskit_node_set_toggled(ae->node, ACCESSKIT_TOGGLED_TRUE);
+	}
+	else {
+		accesskit_node_set_toggled(ae->node, ACCESSKIT_TOGGLED_FALSE);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_num_value(const RID& p_id, double p_position)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_numeric_value(ae->node, p_position);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_num_range(const RID& p_id, double p_min, double p_max)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_min_numeric_value(ae->node, p_min);
+	accesskit_node_set_max_numeric_value(ae->node, p_max);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_num_step(const RID& p_id, double p_step)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_numeric_value_step(ae->node, p_step);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_num_jump(const RID& p_id, double p_jump)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_numeric_value_jump(ae->node, p_jump);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_x(const RID& p_id, double p_position)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_scroll_x(ae->node, p_position);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_x_range(
+	const RID& p_id, double p_min, double p_max)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_scroll_x_min(ae->node, p_min);
+	accesskit_node_set_scroll_x_max(ae->node, p_max);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_y(const RID& p_id, double p_position)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_scroll_y(ae->node, p_position);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_y_range(
+	const RID& p_id, double p_min, double p_max)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_scroll_y_min(ae->node, p_min);
+	accesskit_node_set_scroll_y_max(ae->node, p_max);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_text_decorations(
+	const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline, const Color& p_color)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_color color;
+	color.red = p_color.get_r8();
+	color.blue = p_color.get_b8();
+	color.green = p_color.get_g8();
+	color.alpha = p_color.get_a8();
+
+	if (p_underline) {
+		accesskit_node_set_underline(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+	}
+	else {
+		accesskit_node_clear_underline(ae->node);
+	}
+	if (p_overline) {
+		accesskit_node_set_overline(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+	}
+	else {
+		accesskit_node_clear_overline(ae->node);
+	}
+	if (p_strikethrough) {
+		accesskit_node_set_strikethrough(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+	}
+	else {
+		accesskit_node_clear_strikethrough(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_text_align(
+	const RID& p_id, HorizontalAlignment p_align)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	switch (p_align) {
+	case HORIZONTAL_ALIGNMENT_LEFT: {
+		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_LEFT);
+	} break;
+	case HORIZONTAL_ALIGNMENT_CENTER: {
+		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_RIGHT);
+	} break;
+	case HORIZONTAL_ALIGNMENT_RIGHT: {
+		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_CENTER);
+	} break;
+	case HORIZONTAL_ALIGNMENT_FILL: {
+		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_JUSTIFY);
+	} break;
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_text_selection(const RID& p_id,
+	const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	AccessibilityElement* start_ae = rid_owner.get_or_null(p_text_start_id);
+	ERR_FAIL_NULL(start_ae);
+	ERR_FAIL_COND(start_ae->window_id != ae->window_id);
+	AccessibilityElement* end_ae = rid_owner.get_or_null(p_text_end_id);
+	ERR_FAIL_NULL(end_ae);
+	ERR_FAIL_COND(end_ae->window_id != ae->window_id);
+
+	int start_pos = p_start_char;
+	int end_pos = p_end_char;
+	RID start_rid;
+	RID end_rid;
+	for (const RID& rid : start_ae->children) {
+		const AccessibilityElement* child_ae = rid_owner.get_or_null(rid);
+		if (child_ae && child_ae->role == ACCESSKIT_ROLE_TEXT_RUN) {
+			if (p_start_char >= child_ae->run.x && p_start_char <= child_ae->run.y) {
+				start_rid = rid;
+				start_pos = p_start_char - child_ae->run.x;
+				break;
+			}
+		}
+	}
+	for (const RID& rid : end_ae->children) {
+		const AccessibilityElement* child_ae = rid_owner.get_or_null(rid);
+		if (child_ae && child_ae->role == ACCESSKIT_ROLE_TEXT_RUN) {
+			if (p_end_char >= child_ae->run.x && p_end_char <= child_ae->run.y) {
+				end_rid = rid;
+				end_pos = p_end_char - child_ae->run.x;
+				break;
+			}
+		}
+	}
+	ERR_FAIL_COND(start_rid.is_null() && end_rid.is_null());
+	_ensure_node(p_id, ae);
+
+	accesskit_text_selection sel;
+	sel.anchor.node = (accesskit_node_id)start_rid.get_id();
+	sel.anchor.character_index = start_pos;
+	sel.focus.node = (accesskit_node_id)end_rid.get_id();
+	sel.focus.character_index = end_pos;
+	accesskit_node_set_text_selection(ae->node, sel);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_flag(
+	const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (p_value) {
+		ae->meta |= (1ULL << (uint64_t)p_flag);
+	}
+	else {
+		ae->meta &= ~(1ULL << (uint64_t)p_flag);
+	}
+	switch (p_flag) {
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_HIDDEN: {
+		if (p_value) {
+			accesskit_node_set_hidden(ae->node);
+		}
+		else {
+			accesskit_node_clear_hidden(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_MULTISELECTABLE: {
+		if (p_value) {
+			accesskit_node_set_multiselectable(ae->node);
+		}
+		else {
+			accesskit_node_clear_multiselectable(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_REQUIRED: {
+		if (p_value) {
+			accesskit_node_set_required(ae->node);
+		}
+		else {
+			accesskit_node_clear_required(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_VISITED: {
+		if (p_value) {
+			accesskit_node_set_visited(ae->node);
+		}
+		else {
+			accesskit_node_clear_visited(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_BUSY: {
+		if (p_value) {
+			accesskit_node_set_busy(ae->node);
+		}
+		else {
+			accesskit_node_clear_busy(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_MODAL: {
+		if (p_value) {
+			accesskit_node_set_modal(ae->node);
+		}
+		else {
+			accesskit_node_clear_modal(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_TOUCH_PASSTHROUGH: {
+		if (p_value) {
+			accesskit_node_set_touch_transparent(ae->node);
+		}
+		else {
+			accesskit_node_clear_touch_transparent(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY: {
+		if (p_value) {
+			accesskit_node_set_read_only(ae->node);
+		}
+		else {
+			accesskit_node_clear_read_only(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_DISABLED: {
+		if (p_value) {
+			accesskit_node_set_disabled(ae->node);
+		}
+		else {
+			accesskit_node_clear_disabled(ae->node);
+		}
+	} break;
+	case AccessibilityServerEnums::AccessibilityFlags::FLAG_CLIPS_CHILDREN: {
+		if (p_value) {
+			accesskit_node_set_clips_children(ae->node);
+		}
+		else {
+			accesskit_node_clear_clips_children(ae->node);
+		}
+	} break;
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_classname(const RID& p_id, const String& p_classname)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_classname.is_empty()) {
+		accesskit_node_set_class_name(ae->node, p_classname.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_class_name(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_placeholder(
+	const RID& p_id, const String& p_placeholder)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_placeholder.is_empty()) {
+		accesskit_node_set_placeholder(ae->node, p_placeholder.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_placeholder(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_language(const RID& p_id, const String& p_language)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_node_set_language(ae->node, p_language.utf8().ptr());
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_text_orientation(const RID& p_id, bool p_vertical)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (p_vertical) {
+		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_TOP_TO_BOTTOM);
+	}
+	else {
+		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_list_orientation(const RID& p_id, bool p_vertical)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (p_vertical) {
+		accesskit_node_set_orientation(ae->node, ACCESSKIT_ORIENTATION_VERTICAL);
+	}
+	else {
+		accesskit_node_set_orientation(ae->node, ACCESSKIT_ORIENTATION_HORIZONTAL);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_shortcut(const RID& p_id, const String& p_shortcut)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_shortcut.is_empty()) {
+		accesskit_node_set_keyboard_shortcut(ae->node, p_shortcut.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_keyboard_shortcut(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_url(const RID& p_id, const String& p_url)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_url.is_empty()) {
+		accesskit_node_set_url(ae->node, p_url.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_url(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_role_description(
+	const RID& p_id, const String& p_description)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_description.is_empty()) {
+		accesskit_node_set_role_description(ae->node, p_description.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_role_description(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_state_description(
+	const RID& p_id, const String& p_description)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	if (!p_description.is_empty()) {
+		accesskit_node_set_state_description(ae->node, p_description.utf8().ptr());
+	}
+	else {
+		accesskit_node_clear_state_description(ae->node);
+	}
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_color_value(const RID& p_id, const Color& p_color)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_color color;
+	color.red = p_color.get_r8();
+	color.blue = p_color.get_b8();
+	color.green = p_color.get_g8();
+	color.alpha = p_color.get_a8();
+
+	accesskit_node_set_color_value(ae->node, color);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_background_color(
+	const RID& p_id, const Color& p_color)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_color color;
+	color.red = p_color.get_r8();
+	color.blue = p_color.get_b8();
+	color.green = p_color.get_g8();
+	color.alpha = p_color.get_a8();
+
+	accesskit_node_set_background_color(ae->node, color);
+}
+
+void AccessibilityServer::AccessibilityKitState::update_set_foreground_color(
+	const RID& p_id, const Color& p_color)
+{
+	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
+												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
+
+	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
+	ERR_FAIL_NULL(ae);
+	_ensure_node(p_id, ae);
+
+	accesskit_color color;
+	color.red = p_color.get_r8();
+	color.blue = p_color.get_b8();
+	color.green = p_color.get_g8();
+	color.alpha = p_color.get_a8();
+
+	accesskit_node_set_foreground_color(ae->node, color);
+}
+
+AccessibilityServer::AccessibilityKitState* AccessibilityServer::AccessibilityKitState::create_func(Error& r_error)
+{
+	print_verbose("Accessibility: AccessKit driver loaded.");
+	r_error = OK;
+	return memnew(AccessibilityKitState);
+}
+
+void AccessibilityServer::AccessibilityKitState::destroy_func(AccessibilityKitState* p_state)
+{
+	if (p_state) {
+		memdelete(p_state);
+	}
+}
+
+AccessibilityServer::AccessibilityKitState::AccessibilityKitState()
+{
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_UNKNOWN] = ACCESSKIT_ROLE_UNKNOWN;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_DEFAULT_BUTTON] =
+		ACCESSKIT_ROLE_DEFAULT_BUTTON;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_AUDIO] = ACCESSKIT_ROLE_AUDIO;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_VIDEO] = ACCESSKIT_ROLE_VIDEO;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_STATIC_TEXT] = ACCESSKIT_ROLE_LABEL;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_CONTAINER] =
+		ACCESSKIT_ROLE_GENERIC_CONTAINER;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_PANEL] = ACCESSKIT_ROLE_PANE;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_BUTTON] = ACCESSKIT_ROLE_BUTTON;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_LINK] = ACCESSKIT_ROLE_LINK;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_CHECK_BOX] =
+		ACCESSKIT_ROLE_CHECK_BOX;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_RADIO_BUTTON] =
+		ACCESSKIT_ROLE_RADIO_BUTTON;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_CHECK_BUTTON] =
+		ACCESSKIT_ROLE_SWITCH;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_SCROLL_BAR] =
+		ACCESSKIT_ROLE_SCROLL_BAR;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_SCROLL_VIEW] =
+		ACCESSKIT_ROLE_SCROLL_VIEW;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_SPLITTER] = ACCESSKIT_ROLE_SPLITTER;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_SLIDER] = ACCESSKIT_ROLE_SLIDER;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_SPIN_BUTTON] =
+		ACCESSKIT_ROLE_SPIN_BUTTON;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_PROGRESS_INDICATOR] =
+		ACCESSKIT_ROLE_PROGRESS_INDICATOR;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TEXT_FIELD] =
+		ACCESSKIT_ROLE_TEXT_INPUT;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MULTILINE_TEXT_FIELD] =
+		ACCESSKIT_ROLE_MULTILINE_TEXT_INPUT;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_COLOR_PICKER] =
+		ACCESSKIT_ROLE_COLOR_WELL;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TABLE] = ACCESSKIT_ROLE_TABLE;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_CELL] = ACCESSKIT_ROLE_CELL;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_ROW] = ACCESSKIT_ROLE_ROW;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_ROW_GROUP] =
+		ACCESSKIT_ROLE_ROW_GROUP;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_ROW_HEADER] =
+		ACCESSKIT_ROLE_ROW_HEADER;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_COLUMN_HEADER] =
+		ACCESSKIT_ROLE_COLUMN_HEADER;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TREE] = ACCESSKIT_ROLE_TREE;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TREE_ITEM] =
+		ACCESSKIT_ROLE_TREE_ITEM;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_LIST] = ACCESSKIT_ROLE_LIST;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_LIST_ITEM] =
+		ACCESSKIT_ROLE_LIST_ITEM;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_LIST_BOX] = ACCESSKIT_ROLE_LIST_BOX;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_LIST_BOX_OPTION] =
+		ACCESSKIT_ROLE_LIST_BOX_OPTION;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TAB_BAR] = ACCESSKIT_ROLE_TAB_LIST;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TAB] = ACCESSKIT_ROLE_TAB;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TAB_PANEL] =
+		ACCESSKIT_ROLE_TAB_PANEL;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MENU_BAR] = ACCESSKIT_ROLE_MENU_BAR;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MENU] = ACCESSKIT_ROLE_MENU;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MENU_ITEM] =
+		ACCESSKIT_ROLE_MENU_ITEM;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MENU_ITEM_CHECK_BOX] =
+		ACCESSKIT_ROLE_MENU_ITEM_CHECK_BOX;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_MENU_ITEM_RADIO] =
+		ACCESSKIT_ROLE_MENU_ITEM_RADIO;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_IMAGE] = ACCESSKIT_ROLE_IMAGE;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_WINDOW] = ACCESSKIT_ROLE_WINDOW;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TITLE_BAR] =
+		ACCESSKIT_ROLE_TITLE_BAR;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_DIALOG] = ACCESSKIT_ROLE_DIALOG;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TOOLTIP] = ACCESSKIT_ROLE_TOOLTIP;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_REGION] = ACCESSKIT_ROLE_REGION;
+	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_TEXT_RUN] = ACCESSKIT_ROLE_TEXT_RUN;
+
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_CLICK] =
+		ACCESSKIT_ACTION_CLICK;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS] =
+		ACCESSKIT_ACTION_FOCUS;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_BLUR] = ACCESSKIT_ACTION_BLUR;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_COLLAPSE] =
+		ACCESSKIT_ACTION_COLLAPSE;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_EXPAND] =
+		ACCESSKIT_ACTION_EXPAND;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_DECREMENT] =
+		ACCESSKIT_ACTION_DECREMENT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT] =
+		ACCESSKIT_ACTION_INCREMENT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_HIDE_TOOLTIP] =
+		ACCESSKIT_ACTION_HIDE_TOOLTIP;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SHOW_TOOLTIP] =
+		ACCESSKIT_ACTION_SHOW_TOOLTIP;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_TEXT_SELECTION] =
+		ACCESSKIT_ACTION_SET_TEXT_SELECTION;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_REPLACE_SELECTED_TEXT] =
+		ACCESSKIT_ACTION_REPLACE_SELECTED_TEXT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_BACKWARD] =
+		ACCESSKIT_ACTION_SCROLL_UP;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_DOWN] =
+		ACCESSKIT_ACTION_SCROLL_DOWN;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_FORWARD] =
+		ACCESSKIT_ACTION_SCROLL_DOWN;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_LEFT] =
+		ACCESSKIT_ACTION_SCROLL_LEFT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_RIGHT] =
+		ACCESSKIT_ACTION_SCROLL_RIGHT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_UP] =
+		ACCESSKIT_ACTION_SCROLL_UP;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_INTO_VIEW] =
+		ACCESSKIT_ACTION_SCROLL_INTO_VIEW;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_TO_POINT] =
+		ACCESSKIT_ACTION_SCROLL_TO_POINT;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SCROLL_OFFSET] =
+		ACCESSKIT_ACTION_SET_SCROLL_OFFSET;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE] =
+		ACCESSKIT_ACTION_SET_VALUE;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_SHOW_CONTEXT_MENU] =
+		ACCESSKIT_ACTION_SHOW_CONTEXT_MENU;
+	action_map[AccessibilityServerEnums::AccessibilityAction::ACTION_CUSTOM] =
+		ACCESSKIT_ACTION_CUSTOM_ACTION;
+}
+
+AccessibilityServer::AccessibilityKitState::~AccessibilityKitState() {}
+
+void AccessibilityServer::AccessibilityKitState::register_create_func()
+{
+	AccessibilityServer::register_create_function("accesskit", create_func, destroy_func);
+}
+
+#endif // ACCESSKIT_ENABLED
+
+#ifdef ACCESSKIT_ENABLED
+#define VLTR_AK_CALL(m_call) do { if (kit_state) { kit_state->m_call; } } while (0)
+#define VLTR_AK_RET(m_call, m_def) (kit_state ? kit_state->m_call : (m_def))
+#else
+#define VLTR_AK_CALL(m_call) do {} while (0)
+#define VLTR_AK_RET(m_call, m_def) (m_def)
+#endif
+
+bool AccessibilityServer::is_supported() { return VLTR_AK_RET(is_supported(), false); }
+bool AccessibilityServer::window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle) { return VLTR_AK_RET(window_create(p_window_id, p_handle), true); }
+void AccessibilityServer::window_destroy(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_destroy(p_window_id)); }
+RID AccessibilityServer::create_element(DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role) { return VLTR_AK_RET(create_element(p_window_id, p_role), RID()); }
+RID AccessibilityServer::create_sub_element(const RID& p_parent_rid, AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos) { return VLTR_AK_RET(create_sub_element(p_parent_rid, p_role, p_insert_pos), RID()); }
+RID AccessibilityServer::create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line) { return VLTR_AK_RET(create_sub_text_edit_elements(p_parent_rid, p_shaped_text, p_min_height, p_insert_pos, p_is_last_line), RID()); }
+bool AccessibilityServer::has_element(const RID& p_id) { return VLTR_AK_RET(has_element(p_id), false); }
+void AccessibilityServer::free_element(const RID& p_id) { VLTR_AK_CALL(free_element(p_id)); }
+RID AccessibilityServer::get_window_root(DisplayServerEnums::WindowID p_window_id) { return VLTR_AK_RET(get_window_root(p_window_id), RID()); }
+void AccessibilityServer::update_set_focus(const RID& p_id) { VLTR_AK_CALL(update_set_focus(p_id)); }
+void AccessibilityServer::set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in) { VLTR_AK_CALL(set_window_rect(p_window_id, p_rect_out, p_rect_in)); }
+void AccessibilityServer::set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused) { VLTR_AK_CALL(set_window_focused(p_window_id, p_focused)); }
+void AccessibilityServer::window_activation_completed(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_activation_completed(p_window_id)); }
+void AccessibilityServer::window_deactivation_completed(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_deactivation_completed(p_window_id)); }
+void AccessibilityServer::update_set_role(const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role) { VLTR_AK_CALL(update_set_role(p_id, p_role)); }
+void AccessibilityServer::update_set_name(const RID& p_id, const String& p_name) { VLTR_AK_CALL(update_set_name(p_id, p_name)); }
+void AccessibilityServer::update_set_braille_label(const RID& p_id, const String& p_name) { VLTR_AK_CALL(update_set_braille_label(p_id, p_name)); }
+void AccessibilityServer::update_set_braille_role_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_braille_role_description(p_id, p_description)); }
+void AccessibilityServer::update_set_extra_info(const RID& p_id, const String& p_name_extra_info) { VLTR_AK_CALL(update_set_extra_info(p_id, p_name_extra_info)); }
+void AccessibilityServer::update_set_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_description(p_id, p_description)); }
+void AccessibilityServer::update_set_value(const RID& p_id, const String& p_value) { VLTR_AK_CALL(update_set_value(p_id, p_value)); }
+void AccessibilityServer::update_set_tooltip(const RID& p_id, const String& p_tooltip) { VLTR_AK_CALL(update_set_tooltip(p_id, p_tooltip)); }
+void AccessibilityServer::update_set_bounds(const RID& p_id, const Rect2& p_rect) { VLTR_AK_CALL(update_set_bounds(p_id, p_rect)); }
+void AccessibilityServer::update_set_transform(const RID& p_id, const Transform2D& p_transform) { VLTR_AK_CALL(update_set_transform(p_id, p_transform)); }
+void AccessibilityServer::update_add_child(const RID& p_id, const RID& p_child_id) { VLTR_AK_CALL(update_add_child(p_id, p_child_id)); }
+void AccessibilityServer::update_add_related_controls(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_controls(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_details(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_details(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_described_by(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_described_by(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_flow_to(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_flow_to(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_labeled_by(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_labeled_by(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_radio_group(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_radio_group(p_id, p_related_id)); }
+void AccessibilityServer::update_set_active_descendant(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_active_descendant(p_id, p_other_id)); }
+void AccessibilityServer::update_set_next_on_line(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_next_on_line(p_id, p_other_id)); }
+void AccessibilityServer::update_set_previous_on_line(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_previous_on_line(p_id, p_other_id)); }
+void AccessibilityServer::update_set_member_of(const RID& p_id, const RID& p_group_id) { VLTR_AK_CALL(update_set_member_of(p_id, p_group_id)); }
+void AccessibilityServer::update_set_in_page_link_target(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_in_page_link_target(p_id, p_other_id)); }
+void AccessibilityServer::update_set_error_message(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_error_message(p_id, p_other_id)); }
+void AccessibilityServer::update_set_live(const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live) { VLTR_AK_CALL(update_set_live(p_id, p_live)); }
+void AccessibilityServer::update_add_custom_action(const RID& p_id, int p_action_id, const String& p_action_description) { VLTR_AK_CALL(update_add_custom_action(p_id, p_action_id, p_action_description)); }
+void AccessibilityServer::update_set_table_row_count(const RID& p_id, int p_count) { VLTR_AK_CALL(update_set_table_row_count(p_id, p_count)); }
+void AccessibilityServer::update_set_table_column_count(const RID& p_id, int p_count) { VLTR_AK_CALL(update_set_table_column_count(p_id, p_count)); }
+void AccessibilityServer::update_set_table_row_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_table_row_index(p_id, p_index)); }
+void AccessibilityServer::update_set_table_column_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_table_column_index(p_id, p_index)); }
+void AccessibilityServer::update_set_table_cell_position(const RID& p_id, int p_row_index, int p_column_index) { VLTR_AK_CALL(update_set_table_cell_position(p_id, p_row_index, p_column_index)); }
+void AccessibilityServer::update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span) { VLTR_AK_CALL(update_set_table_cell_span(p_id, p_row_span, p_column_span)); }
+void AccessibilityServer::update_set_list_item_count(const RID& p_id, int p_size) { VLTR_AK_CALL(update_set_list_item_count(p_id, p_size)); }
+void AccessibilityServer::update_set_list_item_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_list_item_index(p_id, p_index)); }
+void AccessibilityServer::update_set_list_item_level(const RID& p_id, int p_level) { VLTR_AK_CALL(update_set_list_item_level(p_id, p_level)); }
+void AccessibilityServer::update_set_list_item_selected(const RID& p_id, bool p_selected) { VLTR_AK_CALL(update_set_list_item_selected(p_id, p_selected)); }
+void AccessibilityServer::update_set_list_item_expanded(const RID& p_id, bool p_expanded) { VLTR_AK_CALL(update_set_list_item_expanded(p_id, p_expanded)); }
+void AccessibilityServer::update_set_popup_type(const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup) { VLTR_AK_CALL(update_set_popup_type(p_id, p_popup)); }
+void AccessibilityServer::update_set_checked(const RID& p_id, bool p_checekd) { VLTR_AK_CALL(update_set_checked(p_id, p_checekd)); }
+void AccessibilityServer::update_set_num_value(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_num_value(p_id, p_position)); }
+void AccessibilityServer::update_set_num_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_num_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_num_step(const RID& p_id, double p_step) { VLTR_AK_CALL(update_set_num_step(p_id, p_step)); }
+void AccessibilityServer::update_set_num_jump(const RID& p_id, double p_jump) { VLTR_AK_CALL(update_set_num_jump(p_id, p_jump)); }
+void AccessibilityServer::update_set_scroll_x(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_scroll_x(p_id, p_position)); }
+void AccessibilityServer::update_set_scroll_x_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_scroll_x_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_scroll_y(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_scroll_y(p_id, p_position)); }
+void AccessibilityServer::update_set_scroll_y_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_scroll_y_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline, const Color& p_color) { VLTR_AK_CALL(update_set_text_decorations(p_id, p_underline, p_strikethrough, p_overline, p_color)); }
+void AccessibilityServer::update_set_text_align(const RID& p_id, HorizontalAlignment p_align) { VLTR_AK_CALL(update_set_text_align(p_id, p_align)); }
+void AccessibilityServer::update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char) { VLTR_AK_CALL(update_set_text_selection(p_id, p_text_start_id, p_start_char, p_text_end_id, p_end_char)); }
+void AccessibilityServer::update_set_flag(const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value) { VLTR_AK_CALL(update_set_flag(p_id, p_flag, p_value)); }
+void AccessibilityServer::update_set_classname(const RID& p_id, const String& p_classname) { VLTR_AK_CALL(update_set_classname(p_id, p_classname)); }
+void AccessibilityServer::update_set_placeholder(const RID& p_id, const String& p_placeholder) { VLTR_AK_CALL(update_set_placeholder(p_id, p_placeholder)); }
+void AccessibilityServer::update_set_language(const RID& p_id, const String& p_language) { VLTR_AK_CALL(update_set_language(p_id, p_language)); }
+void AccessibilityServer::update_set_text_orientation(const RID& p_id, bool p_vertical) { VLTR_AK_CALL(update_set_text_orientation(p_id, p_vertical)); }
+void AccessibilityServer::update_set_list_orientation(const RID& p_id, bool p_vertical) { VLTR_AK_CALL(update_set_list_orientation(p_id, p_vertical)); }
+void AccessibilityServer::update_set_shortcut(const RID& p_id, const String& p_shortcut) { VLTR_AK_CALL(update_set_shortcut(p_id, p_shortcut)); }
+void AccessibilityServer::update_set_url(const RID& p_id, const String& p_url) { VLTR_AK_CALL(update_set_url(p_id, p_url)); }
+void AccessibilityServer::update_set_role_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_role_description(p_id, p_description)); }
+void AccessibilityServer::update_set_state_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_state_description(p_id, p_description)); }
+void AccessibilityServer::update_set_color_value(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_color_value(p_id, p_color)); }
+void AccessibilityServer::update_set_background_color(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_background_color(p_id, p_color)); }
+void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_foreground_color(p_id, p_color)); }
+
+#undef VLTR_AK_CALL
+#undef VLTR_AK_RET
+
+
+
+#ifdef ACCESSKIT_ENABLED
+namespace {
+struct _AccessKitAutoReg {
+	_AccessKitAutoReg() { AccessibilityServer::AccessibilityKitState::register_create_func(); }
+} _s_accesskit_auto_reg;
+} // namespace
+#endif
+
+
+Error DisplayServer::init_rendering_device()
+{
+#if defined(RD_ENABLED)
+	if (RenderingDevice::is_initialized()) {
+		return OK;
+	}
+	RenderingContextDriver* rcd = DisplayServer::create_default_rendering_context
+		? DisplayServer::create_default_rendering_context()
+		: nullptr;
+	if (rcd == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
+	Error err = rcd->initialize();
+	if (err != OK) {
+		memdelete(rcd);
+		return err;
+	}
+	RenderingContextDriver::Device device = rcd->device_get(0);
+	if (!RenderingDevice::is_initialized()) {
+		err = RenderingDevice::initialize(rcd, device);
+		if (err != OK) {
+			memdelete(rcd);
+			return err;
+		}
+	}
+	return OK;
+#else
+	return ERR_UNAVAILABLE;
+#endif
+}

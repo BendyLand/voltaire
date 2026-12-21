@@ -2663,8 +2663,11 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning()
 	Ref<World3D> world_3d = get_world_3d();
 	ERR_FAIL_COND_V(world_3d.is_null(), output_volume_vector);
 
-	HashSet<Camera3D*> cameras(world_3d->get_cameras());
-	cameras.insert(get_viewport()->get_camera_3d());
+	HashSet<Camera3D*> cameras;
+	for (void* cam_ptr : world_3d->get_cameras()) {
+		cameras.insert(static_cast<Camera3D*>(cam_ptr));
+	}
+	cameras.insert(static_cast<Camera3D*>(get_viewport()->get_camera_3d()));
 
 #ifndef PHYSICS_3D_DISABLED
 	PhysicsDirectSpaceState3D* space_state =
@@ -2700,7 +2703,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning()
 
 		Node3D* listener_node = camera;
 
-		AudioListener3D* listener = vp->get_audio_listener_3d();
+		AudioListener3D* listener = static_cast<AudioListener3D*>(vp->get_audio_listener_3d());
 		if (listener) {
 			listener_node = listener;
 		}
@@ -6713,7 +6716,7 @@ void CPUParticles3D::_update_particle_data_buffer()
 		}
 		else if (draw_order == DRAW_ORDER_VIEW_DEPTH) {
 			ERR_FAIL_NULL(get_viewport());
-			Camera3D* c = get_viewport()->get_camera_3d();
+			Camera3D* c = static_cast<Camera3D*>(get_viewport()->get_camera_3d());
 			if (c) {
 				Vector3 dir = c->get_global_transform().basis.get_column(2); // far away to close
 
@@ -7719,7 +7722,7 @@ void GPUParticlesCollision3D::_notification(int p_what)
 		}
 
 		if (follow_camera_mode && get_viewport()) {
-			Camera3D* cam = get_viewport()->get_camera_3d();
+			Camera3D* cam = static_cast<Camera3D*>(get_viewport()->get_camera_3d());
 			if (cam) {
 				Transform3D xform = get_global_transform();
 				Vector3 x_axis = xform.basis.get_column(Vector3::AXIS_X).normalized();

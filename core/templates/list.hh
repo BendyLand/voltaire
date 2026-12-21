@@ -872,3 +872,10 @@ template <typename T, typename A> void List<T, A>::Element::transfer_to_back(Lis
 }
 
 
+
+// Lightweight TypedArray container template (legacy Variant/Array signatures).
+template <typename T>
+class TypedArray {
+public:
+	TypedArray() = default;
+};

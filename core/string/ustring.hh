@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -38,7 +39,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "core/math/vector2.hh"
 #include "core/os/memory.hh"
 #include "core/typedefs.hh"
 
@@ -2779,6 +2779,25 @@ struct NaturalNoCaseComparator
 
 inline void dbg::_print_string(FILE* p_f, const String& p_s) { fprintf(p_f, "\"%s\"", p_s.utf8().get_data()); }
 
+// String-formatted error reporting overloads (declared once String is defined).
+_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
+	const String& p_error, bool p_editor_notify = false,
+	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
+_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
+	const String& p_error, const char* p_message, bool p_editor_notify = false,
+	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
+_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
+	const char* p_error, const String& p_message, bool p_editor_notify = false,
+	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
+_NO_INLINE_ void _err_print_error(const char* p_function, const char* p_file, int p_line,
+	const String& p_error, const String& p_message, bool p_editor_notify = false,
+	ErrorHandlerType p_type = ERR_HANDLER_ERROR);
+void _err_print_error_asap(const String& p_error, ErrorHandlerType p_type = ERR_HANDLER_ERROR);
+_NO_INLINE_ void _err_print_index_error(const char* p_function, const char* p_file, int p_line,
+	int64_t p_index, int64_t p_size, const char* p_index_str, const char* p_size_str,
+	const String& p_message, bool p_editor_notify = false, bool p_fatal = false);
+
+
 /* end of namespace */
 
 // Tool translate (TTR and variants) for the editor UI,
@@ -3491,3 +3510,84 @@ public:
 
 	_FORCE_INLINE_ operator String() const { return as_string(); }
 };
+
+// ---------------------------------------------------------------------------
+// NodePath
+// ---------------------------------------------------------------------------
+
+// Represents a path to a node or property in a hierarchy of nodes
+// Note that NodePath is (effectively) const: If you hold a NodePath,
+// you can expect it to remain unchanged, even if you make copies of
+// it. This is achieved through copy-on-write (CoW).
+class [[nodiscard]] _WARN_UNUSED_ NodePath
+{
+	// Copy-on-write plain C storage for parsed NodePath names, subnames, and cached hash.
+	struct Data {
+		SafeRefCount refcount; Vector<String> path; Vector<String> subpath;
+		String concatenated_path; String concatenated_subpath;
+		bool absolute = false; bool hash_cache_valid = false; uint32_t hash_cache = 0;
+	};
+
+	mutable Data* data = nullptr;
+	void unref();
+
+	void _update_hash_cache() const;
+
+	// Copies the underlying data.
+	// Every non-const function must call this before starting to mutate data.
+	void _copy_on_write();
+
+public:
+	bool is_absolute() const;
+	int get_name_count() const;
+	String get_name(int p_idx) const;
+	int get_subname_count() const;
+	String get_subname(int p_idx) const;
+	int get_total_name_count() const;
+	Vector<String> get_names() const;
+	Vector<String> get_subnames() const;
+	String get_concatenated_names() const;
+	String get_concatenated_subnames() const;
+	NodePath slice(int p_begin, int p_end = INT_MAX) const;
+
+	NodePath rel_path_to(const NodePath& p_np) const;
+	NodePath get_as_property_path() const;
+
+	void prepend_period();
+
+	_FORCE_INLINE_ uint32_t hash() const
+	{
+		if (!data) {
+			return 0;
+		}
+		if (!data->hash_cache_valid) {
+			_update_hash_cache();
+		}
+		return data->hash_cache;
+	}
+
+	explicit operator String() const;
+	bool is_empty() const;
+
+	bool operator==(const NodePath& p_path) const;
+	bool operator!=(const NodePath& p_path) const;
+	void operator=(const NodePath& p_path);
+
+	void simplify();
+	NodePath simplified() const;
+
+	NodePath(const Vector<String>& p_path, bool p_absolute);
+	NodePath(
+		const Vector<String>& p_path, const Vector<String>& p_subpath, bool p_absolute);
+	NodePath(const NodePath& p_path);
+	NodePath(const String& p_path);
+
+	NodePath() {}
+
+	~NodePath();
+};
+
+// Zero-constructing NodePath initializes data to nullptr (and thus empty).
+template <> inline constexpr bool is_zero_constructible_v<NodePath> = true;
+
+

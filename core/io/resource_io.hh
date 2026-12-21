@@ -72,9 +72,7 @@ namespace CoreBind
 class ResourceLoader;
 }
 
-class ConditionVariable;
 
-template <int Tag> class SafeBinaryMutex;
 
 /*
  * Function-pointer dispatch table for loading resources of a specific format.

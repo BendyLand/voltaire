@@ -29,13 +29,15 @@ Games can target desktop platforms (**Linux / \*BSD**, **Windows**, **macOS**), 
 - **Per-Device Display & Layer Scaling**: Independently adjustable scale controls for global UI, toolbars, docks, script text, and 2D/3D game viewports (`Ctrl +/-`, `Ctrl+0`, or the toolbar **Scale** modal), persisted per device.
 
 ### Consolidated Codebase Layout & Execution Trace
-- **Strict Upward Layer Tiers**: Every subsystem sits in an explicit upward `#include` hierarchy with zero circular cross-layer dependencies:
-  1. `core/` — Memory, math, containers, strings, filesystem/OS abstractions, and the pure C99 ABI (`core/voltaire_c.h`) & C++17 SDK (`core/voltaire_game.hh`).
-  2. `servers/` & `drivers/` — Display, Rendering (`Renderer` over Vulkan/D3D12/Metal Forward+ and OpenGL 3.3/GLES3), Physics (Jolt 3D & 2D), Audio, Navigation, and Text servers.
-  3. `platform/` — Host OS windowing, input, threading, and native system integration (`linuxbsd`, `windows`, `macos`, `android`, `ios`, `visionos`, `web`).
-  4. `scene/` — Flat `Node` tree (`Node2D`, `Node3D`, `Control`, `Viewport`, `SceneTree`) using explicit `node_type_flags` bitmasks instead of deep inheritance hierarchies, plus scene `Resource` types.
-  5. `editor/` — Immediate-mode `EditorUI`, `ProjectManager`, and asset importers (`TOOLS_ENABLED`).
-  6. `main/` — Canonical `main()` entrypoint (`main/main.cc`), startup/frame orchestration (`main/main_loop.cc`), frame timing/metrics (`main/runtime_services.cc`), and the C ABI + Lua runtime host (`main/voltaire_scripting_c_api.cc`).
+- **Strict Upward 48-Level Dependency Graph (`scripts/verify_tiers.py`)**: Every header and translation unit sits at an explicit integer Level (`1..48`), where Level 1 (`core/primitives.hh`) defines only language primitives and every Level `L > 1` includes strictly from levels `< L` (zero same-level includes, zero downward includes, and zero cross-file same/higher-level forward declarations) across 8 logically separated subsystems:
+  1. `core/` (Levels `1..12`) — Pure language primitives (`core/primitives.hh`), pure C99 ABI (`core/voltaire_c.h`), memory, containers, strings, 2D/3D math, filesystem/network/crypto I/O, and OS abstractions.
+  2. `servers/` (Levels `13..25`) — Audio, Text, Display, Rendering (`Renderer` & `RenderingDevice` Forward+/Mobile/Canvas), 2D & Jolt 3D Physics, XR/Camera, Navigation, and server-level visual/data resources.
+  3. `drivers/` (Levels `26..29`) — Hardware and OS backends (Vulkan, D3D12, Metal, OpenGL 3.3/GLES3, Unix/Win32 filesystem & process drivers, SDL joypads, ALSA/PulseAudio/CoreAudio/WASAPI/XAudio2).
+  4. `platform/` (Levels `30..33`) — Per-platform windowing, input, and host integration (`platform/linuxbsd`, `platform/windows`, `platform/macos`, `platform/android`, `platform/apple_embedded`, `platform/ios`, `platform/visionos`, `platform/web`).
+  5. `scene/` (Levels `34..39`) — Scene resources and flat `Node` tree (`Control`, `Viewport`, `Node2D`, `Node3D`, GUI widgets & editors, `SceneTree`) using explicit `node_type_flags` bitmasks.
+  6. `gameplay/` (Levels `40..42`) — Single-header C++17 Game SDK (`core/voltaire_game.hh`), `--build-game` polyglot project builder (`gameplay/project_build_utils.cc`), and the C ABI + Lua runtime host (`gameplay/voltaire_scripting_c_api.cc`).
+  7. `editor/` (Levels `43..46`) — Immediate-mode `EditorUI`, `ProjectManager`, source writeback, and asset importers (`TOOLS_ENABLED`).
+  8. `main/` (Levels `47..48`) — Canonical `main()` entrypoint (`main/main.cc`), startup/frame orchestration (`main/main_loop.cc`), and frame timing/metrics (`main/runtime_services.cc`).
 - **Linear Runtime Lifecycle (`main/main.cc` -> `Main::execute`)**:
   1. `OS::initialize_core()` — Bootstraps clocks, allocators, threads, and filesystem access.
   2. `Main::setup()` & `Main::setup2()` — Registers platform drivers, parses CLI flags, loads `project.vltr`, opens the display window & GPU backend, and initializes servers and scene types.

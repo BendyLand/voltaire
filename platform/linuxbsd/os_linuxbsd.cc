@@ -37,7 +37,6 @@
 #include "core/os/os.hh"
 #include "servers/display/display_server.hh"
 #include "platform/linuxbsd/linuxbsd_os_drivers.hh"
-#include "main/main_runtime.hh"
 
 #ifdef SDL_ENABLED
 #endif
@@ -2304,7 +2303,7 @@ bool OS_LinuxBSD::_test_create_rendering_device(const String& p_display_driver)
 
 void OS_LinuxBSD::run()
 {
-	Main::run();
+	OS::main_lifecycle().run();
 }
 
 // ---------------------------------------------------------------------------
@@ -3752,13 +3751,13 @@ void TTS_Linux::speech_init_thread_func(void* p_userdata) {}
 
 #include <drivers/vulkan/godot_vulkan.h>
 
-const char* RenderingContextDriverVulkan::_get_platform_surface_extension() const
+static const char* _plat_vk_get_surface_extension(RenderingContextDriverVulkan::SurfaceMode p_surface_mode)
 {
-	if (surface_mode == SURFACE_NONE) {
+	if (p_surface_mode == RenderingContextDriverVulkan::SURFACE_NONE) {
 		return nullptr;
 	}
 #ifdef WAYLAND_ENABLED
-	if (surface_mode == SURFACE_WAYLAND) {
+	if (p_surface_mode == RenderingContextDriverVulkan::SURFACE_WAYLAND) {
 		return VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME;
 	}
 #endif
@@ -3769,21 +3768,20 @@ const char* RenderingContextDriverVulkan::_get_platform_surface_extension() cons
 #endif
 }
 
-RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
-	const void* p_platform_data)
+static RenderingContextDriver::SurfaceID _plat_vk_surface_create(RenderingContextDriverVulkan* p_self, RenderingContextDriverVulkan::SurfaceMode p_surface_mode, const void* p_platform_data)
 {
-	const WindowPlatformData* wpd = (const WindowPlatformData*)(p_platform_data);
+	const RenderingContextDriverVulkan::WindowPlatformData* wpd = (const RenderingContextDriverVulkan::WindowPlatformData*)(p_platform_data);
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = VK_ERROR_INITIALIZATION_FAILED;
 
 #ifdef WAYLAND_ENABLED
-	if (surface_mode == SURFACE_WAYLAND) {
+	if (p_surface_mode == RenderingContextDriverVulkan::SURFACE_WAYLAND) {
 		VkWaylandSurfaceCreateInfoKHR create_info = {};
 		create_info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
 		create_info.display = (struct wl_display*)(*wpd)[0];
 		create_info.surface = (struct wl_surface*)(*wpd)[1];
-		err = vkCreateWaylandSurfaceKHR(instance_get(), &create_info,
-			get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+		err = vkCreateWaylandSurfaceKHR(p_self->instance_get(), &create_info,
+			RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	} else
 #endif
 	{
@@ -3792,15 +3790,20 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
 		create_info.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
 		create_info.dpy = (Display*)(*wpd)[0];
 		create_info.window = (::Window)(*wpd)[2];
-		err = vkCreateXlibSurfaceKHR(instance_get(), &create_info,
-			get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+		err = vkCreateXlibSurfaceKHR(p_self->instance_get(), &create_info,
+			RenderingContextDriverVulkan::get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 #endif
 	}
-	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
+	ERR_FAIL_COND_V(err != VK_SUCCESS, RenderingContextDriver::SurfaceID());
 
-	Surface* surface = memnew(Surface(make_surface(vk_surface)));
-	return SurfaceID(surface);
+	RenderingContextDriverVulkan::Surface* surface = memnew(RenderingContextDriverVulkan::Surface(RenderingContextDriverVulkan::make_surface(vk_surface)));
+	return RenderingContextDriver::SurfaceID(surface);
 }
+
+namespace { struct LinuxVulkanSurfaceRegistrar { LinuxVulkanSurfaceRegistrar() {
+	RenderingContextDriverVulkan::platform_get_surface_extension_func = &_plat_vk_get_surface_extension;
+	RenderingContextDriverVulkan::platform_surface_create_func = &_plat_vk_surface_create;
+} } _s_linuxvulkansurfaceregistrar; } // namespace
 
 #endif // VULKAN_ENABLED
 #ifdef Status

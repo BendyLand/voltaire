@@ -252,7 +252,7 @@ void Resource::set_local_to_scene(bool p_enable) { res_data.local_to_scene = p_e
 
 bool Resource::is_local_to_scene() const { return res_data.local_to_scene; }
 
-Node* Resource::get_local_scene() const
+void* Resource::get_local_scene() const
 {
 	if (res_data.local_scene) {
 		return res_data.local_scene;
@@ -282,7 +282,7 @@ String Resource::_to_string()
 		   ")";
 }
 
-Node* (*Resource::_get_local_scene_func)() = nullptr;
+void* (*Resource::_get_local_scene_func)() = nullptr;
 void (*Resource::_update_configuration_warning)() = nullptr;
 
 void Resource::set_as_translation_remapped(bool p_remapped)

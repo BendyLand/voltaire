@@ -33,10 +33,10 @@
 
 #include "core/typedefs.hh"
 #include "core/os/memory.hh"
+#include "core/string/ustring.hh"
 
 template <typename MutexT>
 class MutexLock;
-class ConditionVariable;
 
 #if defined(UNIX_ENABLED)
 
@@ -91,7 +91,6 @@ public:
 
 template <typename MutexT>
 class [[nodiscard]] MutexLock {
-	friend class ConditionVariable;
 #ifdef THREADS_ENABLED
 	const MutexT &mutex;
 
@@ -103,6 +102,10 @@ public:
 
 	~MutexLock() {
 		mutex.unlock();
+	}
+
+	_ALWAYS_INLINE_ const MutexT &_get_mutex() const {
+		return mutex;
 	}
 
 	_ALWAYS_INLINE_ void temp_relock() const {
@@ -210,9 +213,7 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 // Thread
 // ---------------------------------------------------------------------------
 
-#include "platform_config.h" // IWYU pragma: keep. Can override the implementation.
 
-// Define PLATFORM_THREAD_OVERRIDE in your platform's `platform_config.h`
 // to use a custom Thread implementation defined in `platform/[your_platform]/platform_thread.h`.
 // Overriding the Thread implementation is required in some proprietary platforms.
 
@@ -233,7 +234,6 @@ extern template class MutexLock<MutexImpl<THREADING_NAMESPACE::mutex>>;
 #endif
 #endif
 
-class String;
 
 class Thread {
 public:
@@ -745,3 +745,15 @@ public:
 };
 
 #endif // UNIX_ENABLED
+
+
+// Global lock macro, relies on the static global mutex.
+void _global_lock();
+void _global_unlock();
+
+struct _GlobalLockScope {
+	_GlobalLockScope() { _global_lock(); }
+	~_GlobalLockScope() { _global_unlock(); }
+};
+
+#define GLOBAL_LOCK_FUNCTION _GlobalLockScope _global_lock_scope_;

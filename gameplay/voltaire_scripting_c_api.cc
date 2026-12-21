@@ -53,7 +53,7 @@
 #include "core/io/ip.hh"
 #include "servers/display/display_server.hh"
 #include "scene/main/scene_tree.hh"
-#include "main/gameplay_runtime.hh"
+#include "gameplay/gameplay_runtime.hh"
 
 #if defined(UNIX_ENABLED) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <dlfcn.h>

@@ -266,6 +266,7 @@ public:
 	~HashingContext();
 };
 
+
 struct MbedTLSState;
 
 class CryptoKey : public Resource

@@ -878,10 +878,10 @@ RID Viewport::get_focused_accessibility_element() const
 		return Node::get_focused_accessibility_element();
 	}
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		if (_ensure_popup_menu_state()->mouse_over == -1) {
+		if (_vp_pms(this)->mouse_over == -1) {
 			return get_accessibility_element();
 		}
-		const Item& item = _ensure_popup_menu_state()->items[_ensure_popup_menu_state()->mouse_over];
+		const Item& item = _vp_pms(this)->items[_vp_pms(this)->mouse_over];
 		return item.accessibility_item_element;
 	}
 	if (_ensure_window_state()->window_id == DisplayServerEnums::MAIN_WINDOW_ID) {
@@ -1920,7 +1920,7 @@ void Viewport::_notification(int p_what)
 			PopupTracker::deinitialize_visible_parents(_ensure_popup_state()->tracker, this);
 		} break;
 		case VIEWPORT_POPUP_MENU: {
-			PopupTracker::deinitialize_visible_parents(_ensure_popup_menu_state()->tracker, this);
+			PopupTracker::deinitialize_visible_parents(_vp_pms(this)->tracker, this);
 		} break;
 		default:
 			break;
@@ -1950,12 +1950,12 @@ void Viewport::_notification(int p_what)
 	switch (vp_kind) {
 	case VIEWPORT_DIALOG: {
 		if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-			tuple_get<7>(_ensure_dialog_state()->chrome) = false;
+			tuple_get<7>(_vp_dlg(this)->chrome) = false;
 		}
 	} break;
 	case VIEWPORT_FILE_DIALOG: {
 		if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-			tuple_get<7>(_ensure_file_dialog_state()->chrome) = false;
+			tuple_get<7>(_vp_fds(this)->chrome) = false;
 		}
 	} break;
 	case VIEWPORT_POPUP: {
@@ -2018,7 +2018,7 @@ void Viewport::_notification(int p_what)
 		}
 	} break;
 	case VIEWPORT_POPUP_MENU: {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		if (p_what == NOTIFICATION_VISIBILITY_CHANGED) {
 			if (is_visible()) {
 				pms->tracker.second.second = HIDE_REASON_NONE;
@@ -2125,7 +2125,7 @@ void Viewport::_popup_base(const Rect2i& p_screen_rect)
 		return;
 	}
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		bool native = pms->global_menu.is_valid();
 #ifdef TOOLS_ENABLED
 		if (is_part_of_edited_scene()) {
@@ -2155,16 +2155,16 @@ void Viewport::_post_popup()
 {
 	switch (vp_kind) {
 	case VIEWPORT_DIALOG:
-		dlg_chrome_post_popup(_ensure_dialog_state()->chrome);
+		dlg_chrome_post_popup(_vp_dlg(this)->chrome);
 		break;
 	case VIEWPORT_FILE_DIALOG:
-		dlg_chrome_post_popup(_ensure_file_dialog_state()->chrome);
+		dlg_chrome_post_popup(_vp_fds(this)->chrome);
 		break;
 	case VIEWPORT_POPUP:
 		PopupTracker::post_popup(_ensure_popup_state()->tracker);
 		break;
 	case VIEWPORT_POPUP_MENU:
-		PopupTracker::post_popup(_ensure_popup_menu_state()->tracker);
+		PopupTracker::post_popup(_vp_pms(this)->tracker);
 		break;
 	default:
 		break;
@@ -2205,7 +2205,7 @@ PackedStringArray Viewport::get_configuration_warnings() const
 		if (check_style && !DisplayServer::is_window_transparency_available() &&
 			!GLOBAL_GET_CACHED(bool, "display/window/subwindows/embed_subwindows")) {
 			Ref<StyleBox> sb = (vp_kind == VIEWPORT_POPUP_MENU)
-				? _ensure_popup_menu_state()->tc_panel_style
+				? _vp_pms(this)->tc_panel_style
 				: _ensure_popup_state()->tc_panel_style;
 			if (sb.is_valid() && sb->get_style_type() == StyleBox::STYLE_FLAT &&
 				(sb->get_shadow_size() > 0 || sb->get_corner_radius(CORNER_TOP_LEFT) > 0 ||
@@ -2227,10 +2227,10 @@ PackedStringArray Viewport::get_configuration_warnings() const
 bool Viewport::_property_can_revert(const String& p_name) const
 {
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		return _ensure_popup_menu_state()->property_helper.property_can_revert(p_name);
+		return _vp_pms(this)->property_helper.property_can_revert(p_name);
 	}
 	if (vp_kind == VIEWPORT_FILE_DIALOG) {
-		return _ensure_file_dialog_state()->property_helper.property_can_revert(p_name);
+		return _vp_fds(this)->property_helper.property_can_revert(p_name);
 	}
 	return false;
 }
@@ -2238,7 +2238,7 @@ bool Viewport::_property_can_revert(const String& p_name) const
 Viewport::HideReason Viewport::get_hide_reason() const
 {
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		return _ensure_popup_menu_state()->tracker.second.second;
+		return _vp_pms(this)->tracker.second.second;
 	}
 	if (vp_kind == VIEWPORT_POPUP) {
 		return _ensure_popup_state()->tracker.second.second;
@@ -2996,16 +2996,16 @@ void Viewport::_dialog_cancel_pressed()
 void Viewport::_dialog_update_child_rects()
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	dlg_chrome_update_child_rects(ch, this);
 }
 
 void Viewport::_ok_pressed()
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	if (tuple_get<10>(ch)) {
 		hide();
 	}
@@ -3014,149 +3014,147 @@ void Viewport::_ok_pressed()
 Label* Viewport::get_label()
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<2>(ch);
 }
 
 Button* Viewport::get_ok_button()
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<4>(ch);
 }
 
 Button* Viewport::get_cancel_button()
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<5>(ch);
 }
 
 void Viewport::set_cancel_button_enabled(bool p_enabled)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	tuple_get<6>(ch) = p_enabled;
 }
 
 bool Viewport::is_cancel_button_enabled() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<6>(ch);
 }
 
 void Viewport::set_cancel_button_text(String p_cancel_button_text)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	dlg_chrome_set_cancel_button_text(ch, p_cancel_button_text);
 }
 
 String Viewport::get_cancel_button_text() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return dlg_chrome_get_cancel_button_text(ch);
 }
 
 void Viewport::set_hide_on_ok(bool p_hide)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	tuple_get<10>(ch) = p_hide;
 }
 
 bool Viewport::get_hide_on_ok() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<10>(ch);
 }
 
 void Viewport::set_close_on_escape(bool p_enable)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	tuple_get<11>(ch) = p_enable;
 }
 
 bool Viewport::get_close_on_escape() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<11>(ch);
 }
 
 void Viewport::set_text(String p_text)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	dlg_chrome_set_text(ch, this, p_text);
 }
 
 String Viewport::get_text() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return dlg_chrome_get_text(ch);
 }
 
 void Viewport::set_autowrap(bool p_autowrap)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	dlg_chrome_set_autowrap(ch, p_autowrap);
 }
 
 bool Viewport::has_autowrap() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return dlg_chrome_has_autowrap(ch);
 }
 
 void Viewport::set_ok_button_text(String p_ok_button_text)
 {
 	DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	dlg_chrome_set_ok_button_text(ch, this, p_ok_button_text);
 }
 
 String Viewport::get_ok_button_text() const
 {
 	const DialogChrome& ch = (vp_kind == VIEWPORT_FILE_DIALOG)
-		? _ensure_file_dialog_state()->chrome
-		: _ensure_dialog_state()->chrome;
+		? _vp_fds(this)->chrome
+		: _vp_dlg(this)->chrome;
 	return tuple_get<8>(ch);
 }
 
-Control* Viewport::get_vbox() { return _ensure_file_dialog_state()->main_vbox; }
+Control* Viewport::get_vbox() { return _vp_fds(this)->main_vbox; }
 
-LineEdit* Viewport::get_line_edit() { return _ensure_file_dialog_state()->filename_edit; }
 
-ItemList* Viewport::get_file_item_list() { return _ensure_file_dialog_state()->file_list; }
 
 Color Viewport::_get_folder_color(const String& p_path) const
 {
 	(void)p_path;
-	return _ensure_file_dialog_state()->tc_folder_icon_color;
+	return _vp_fds(this)->tc_folder_icon_color;
 }
 
 // ---------------------------------------------------------------------------
@@ -3171,18 +3169,18 @@ void Viewport::popup_file_dialog()
 
 void Viewport::_focus_file_text()
 {
-	int lp = _ensure_file_dialog_state()->filename_edit->get_text().rfind_char('.');
+	int lp = _vp_fds(this)->filename_edit->get_text().rfind_char('.');
 	if (lp != -1) {
-		_ensure_file_dialog_state()->filename_edit->select(0, lp);
-		if (_ensure_file_dialog_state()->filename_edit->is_inside_tree() && !is_part_of_edited_scene()) {
-			_ensure_file_dialog_state()->filename_edit->grab_focus();
+		_vp_fds(this)->filename_edit->select(0, lp);
+		if (_vp_fds(this)->filename_edit->is_inside_tree() && !is_part_of_edited_scene()) {
+			_vp_fds(this)->filename_edit->grab_focus();
 		}
 	}
 }
 
 bool Viewport::_can_use_native_popup() const
 {
-	if (_ensure_file_dialog_state()->access == ACCESS_RESOURCES || _ensure_file_dialog_state()->access == ACCESS_USERDATA || _ensure_file_dialog_state()->options.size() > 0) {
+	if (_vp_fds(this)->access == ACCESS_RESOURCES || _vp_fds(this)->access == ACCESS_USERDATA || _vp_fds(this)->options.size() > 0) {
 		return DisplayServer::has_feature(
 			DisplayServerEnums::FEATURE_NATIVE_DIALOG_FILE_EXTRA);
 	}
@@ -3190,25 +3188,25 @@ bool Viewport::_can_use_native_popup() const
 		DisplayServerEnums::FEATURE_NATIVE_DIALOG_FILE);
 }
 
-Vector2i Viewport::_get_list_mode_icon_size() const { return _ensure_file_dialog_state()->tc_file->get_size(); }
+Vector2i Viewport::_get_list_mode_icon_size() const { return _vp_fds(this)->tc_file->get_size(); }
 
 void Viewport::_clear_changed_status()
 {
-	_ensure_file_dialog_state()->favorites_changed = false;
-	_ensure_file_dialog_state()->recents_changed = false;
+	_vp_fds(this)->favorites_changed = false;
+	_vp_fds(this)->recents_changed = false;
 }
 
 bool Viewport::_should_use_native_popup() const
 {
-	return _can_use_native_popup() && (_ensure_file_dialog_state()->use_native_dialog || OS::is_sandboxed());
+	return _can_use_native_popup() && (_vp_fds(this)->use_native_dialog || OS::is_sandboxed());
 }
 
 Vector<String> Viewport::get_selected_files() const
 {
-	const String current_dir = _ensure_file_dialog_state()->dir_access->get_current_dir();
+	const String current_dir = _vp_fds(this)->dir_access->get_current_dir();
 	Vector<String> list;
-	for (int idx : _ensure_file_dialog_state()->file_list->get_selected_items()) {
-		list.push_back(current_dir.path_join(_ensure_file_dialog_state()->file_list->get_item_text(idx)));
+	for (int idx : _vp_fds(this)->file_list->get_selected_items()) {
+		list.push_back(current_dir.path_join(_vp_fds(this)->file_list->get_item_text(idx)));
 	}
 	return list;
 }
@@ -3217,31 +3215,31 @@ void Viewport::_dir_submitted(String p_dir)
 {
 	String new_dir = OS::expand_path(p_dir);
 #ifdef WINDOWS_ENABLED
-	if (_ensure_file_dialog_state()->root_prefix.is_empty() &&
-		_ensure_file_dialog_state()->drives && _ensure_file_dialog_state()->drives->is_visible() &&
+	if (_vp_fds(this)->root_prefix.is_empty() &&
+		_vp_fds(this)->drives && _vp_fds(this)->drives->is_visible() &&
 		!new_dir.is_network_share_path() && new_dir.is_absolute_path() &&
 		new_dir.find(":/") == -1 && new_dir.find(":\\") == -1) {
 		// Non network path without X:/ prefix on Windows, add drive letter.
-		Ref<DirAccess> da = _ensure_file_dialog_state()->dir_access;
-		int drv = _ensure_file_dialog_state()->selected_drive;
+		Ref<DirAccess> da = _vp_fds(this)->dir_access;
+		int drv = _vp_fds(this)->selected_drive;
 		if (da.is_valid() && drv >= 0 && drv < da->get_drive_count()) {
 			new_dir = da->get_drive(drv).path_join(new_dir);
 		}
 	}
 #endif
-	if (!_ensure_file_dialog_state()->root_prefix.is_empty()) {
-		new_dir = _ensure_file_dialog_state()->root_prefix.path_join(new_dir);
+	if (!_vp_fds(this)->root_prefix.is_empty()) {
+		new_dir = _vp_fds(this)->root_prefix.path_join(new_dir);
 	}
 	_change_dir(new_dir);
-	if (_ensure_file_dialog_state()->mode != FILE_MODE_SAVE_FILE) {
-		_ensure_file_dialog_state()->filename_edit->set_text("");
+	if (_vp_fds(this)->mode != FILE_MODE_SAVE_FILE) {
+		_vp_fds(this)->filename_edit->set_text("");
 	}
 	_push_history();
 }
 
 void Viewport::_file_dialog_cancel_pressed()
 {
-	_ensure_file_dialog_state()->filename_edit->set_text("");
+	_vp_fds(this)->filename_edit->set_text("");
 	hide();
 }
 
@@ -3253,20 +3251,20 @@ void Viewport::_go_up()
 
 int Viewport::_get_selected_file_idx()
 {
-	const PackedInt32Array selected = _ensure_file_dialog_state()->file_list->get_selected_items();
+	const PackedInt32Array selected = _vp_fds(this)->file_list->get_selected_items();
 	return selected.is_empty() ? -1 : selected[0];
 }
 
 void Viewport::update_file_name()
 {
-	int idx = _ensure_file_dialog_state()->filter->get_selected() - 1;
-	if ((idx == -1 && _ensure_file_dialog_state()->filter->get_item_count() == 2) ||
-		(_ensure_file_dialog_state()->filter->get_item_count() > 2 && idx >= 0 && idx < _ensure_file_dialog_state()->filter->get_item_count() - 2)) {
+	int idx = _vp_fds(this)->filter->get_selected() - 1;
+	if ((idx == -1 && _vp_fds(this)->filter->get_item_count() == 2) ||
+		(_vp_fds(this)->filter->get_item_count() > 2 && idx >= 0 && idx < _vp_fds(this)->filter->get_item_count() - 2)) {
 		if (idx == -1) {
 			idx += 1;
 		}
-		String filter_str = _ensure_file_dialog_state()->filters[idx];
-		String file_str = _ensure_file_dialog_state()->filename_edit->get_text();
+		String filter_str = _vp_fds(this)->filters[idx];
+		String file_str = _vp_fds(this)->filename_edit->get_text();
 		String base_name = file_str.get_basename();
 		Vector<String> filter_substr = filter_str.split(";");
 		if (filter_substr.size() >= 2) {
@@ -3275,7 +3273,7 @@ void Viewport::update_file_name()
 		else {
 			file_str = base_name + "." + filter_str.strip_edges().get_extension().to_lower();
 		}
-		_ensure_file_dialog_state()->filename_edit->set_text(file_str);
+		_vp_fds(this)->filename_edit->set_text(file_str);
 	}
 }
 
@@ -3304,8 +3302,8 @@ void Viewport::_filter_selected(int)
 
 void Viewport::_file_list_select_first()
 {
-	if (_ensure_file_dialog_state()->file_list->get_item_count() > 0) {
-		_ensure_file_dialog_state()->file_list->select(0);
+	if (_vp_fds(this)->file_list->get_item_count() > 0) {
+		_vp_fds(this)->file_list->select(0);
 		_file_list_selected(0);
 	}
 }
@@ -3321,15 +3319,15 @@ void Viewport::_delete_confirm()
 
 void Viewport::update_filename_filter()
 {
-	if (_ensure_file_dialog_state()->filename_filter->get_text() == _ensure_file_dialog_state()->file_name_filter) {
+	if (_vp_fds(this)->filename_filter->get_text() == _vp_fds(this)->file_name_filter) {
 		return;
 	}
-	set_filename_filter(_ensure_file_dialog_state()->filename_filter->get_text());
+	set_filename_filter(_vp_fds(this)->filename_filter->get_text());
 }
 
 void Viewport::clear_filters()
 {
-	_ensure_file_dialog_state()->filters.clear();
+	_vp_fds(this)->filters.clear();
 	update_filters();
 	invalidate();
 }
@@ -3340,13 +3338,13 @@ void Viewport::add_filter(
 	ERR_FAIL_COND_MSG(
 		p_filter.begins_with("."), "Filter must be \"filename.extension\", can't start with dot.");
 	if (p_description.is_empty() && p_mime.is_empty()) {
-		_ensure_file_dialog_state()->filters.push_back(p_filter);
+		_vp_fds(this)->filters.push_back(p_filter);
 	}
 	else if (p_mime.is_empty()) {
-		_ensure_file_dialog_state()->filters.push_back(vformat("%s ; %s", p_filter, p_description));
+		_vp_fds(this)->filters.push_back(vformat("%s ; %s", p_filter, p_description));
 	}
 	else {
-		_ensure_file_dialog_state()->filters.push_back(vformat("%s ; %s ; %s", p_filter, p_description, p_mime));
+		_vp_fds(this)->filters.push_back(vformat("%s ; %s ; %s", p_filter, p_description, p_mime));
 	}
 	update_filters();
 	invalidate();
@@ -3354,31 +3352,31 @@ void Viewport::add_filter(
 
 void Viewport::set_filters(const Vector<String>& p_filters)
 {
-	if (_ensure_file_dialog_state()->filters == p_filters) {
+	if (_vp_fds(this)->filters == p_filters) {
 		return;
 	}
-	_ensure_file_dialog_state()->filters = p_filters;
+	_vp_fds(this)->filters = p_filters;
 	update_filters();
 	invalidate();
 }
 
-Vector<String> Viewport::get_filters() const { return _ensure_file_dialog_state()->filters; }
+Vector<String> Viewport::get_filters() const { return _vp_fds(this)->filters; }
 
-String Viewport::get_filename_filter() const { return _ensure_file_dialog_state()->file_name_filter; }
+String Viewport::get_filename_filter() const { return _vp_fds(this)->file_name_filter; }
 
-String Viewport::get_current_dir() const { return _ensure_file_dialog_state()->full_dir; }
+String Viewport::get_current_dir() const { return _vp_fds(this)->full_dir; }
 
-String Viewport::get_current_file() const { return _ensure_file_dialog_state()->filename_edit->get_text(); }
+String Viewport::get_current_file() const { return _vp_fds(this)->filename_edit->get_text(); }
 
 String Viewport::get_current_path() const
 {
-	return _ensure_file_dialog_state()->full_dir.path_join(_ensure_file_dialog_state()->filename_edit->get_text());
+	return _vp_fds(this)->full_dir.path_join(_vp_fds(this)->filename_edit->get_text());
 }
 
 void Viewport::set_current_dir(const String& p_dir)
 {
 	if (p_dir.is_relative_path()) {
-		_ensure_file_dialog_state()->dir_access->change_dir(OS::get_resource_dir());
+		_vp_fds(this)->dir_access->change_dir(OS::get_resource_dir());
 	}
 	_change_dir(p_dir);
 
@@ -3387,10 +3385,10 @@ void Viewport::set_current_dir(const String& p_dir)
 
 void Viewport::set_current_file(const String& p_file)
 {
-	if (_ensure_file_dialog_state()->filename_edit->get_text() == p_file) {
+	if (_vp_fds(this)->filename_edit->get_text() == p_file) {
 		return;
 	}
-	_ensure_file_dialog_state()->filename_edit->set_text(p_file);
+	_vp_fds(this)->filename_edit->set_text(p_file);
 	update_dir();
 	invalidate();
 	_focus_file_text();
@@ -3418,36 +3416,36 @@ void Viewport::set_current_path(const String& p_path)
 
 void Viewport::set_root_subfolder(const String& p_root)
 {
-	_ensure_file_dialog_state()->root_subfolder = p_root;
+	_vp_fds(this)->root_subfolder = p_root;
 	ERR_FAIL_COND_MSG(
-		!_ensure_file_dialog_state()->dir_access->dir_exists(p_root), "root_subfolder must be an existing sub-directory.");
+		!_vp_fds(this)->dir_access->dir_exists(p_root), "root_subfolder must be an existing sub-directory.");
 
-	_ensure_file_dialog_state()->local_history.clear();
-	_ensure_file_dialog_state()->local_history_pos = -1;
+	_vp_fds(this)->local_history.clear();
+	_vp_fds(this)->local_history_pos = -1;
 
-	_ensure_file_dialog_state()->dir_access->change_dir(_ensure_file_dialog_state()->root_subfolder);
-	if (_ensure_file_dialog_state()->root_subfolder.is_empty()) {
-		_ensure_file_dialog_state()->root_prefix = "";
+	_vp_fds(this)->dir_access->change_dir(_vp_fds(this)->root_subfolder);
+	if (_vp_fds(this)->root_subfolder.is_empty()) {
+		_vp_fds(this)->root_prefix = "";
 	}
 	else {
-		_ensure_file_dialog_state()->root_prefix = _ensure_file_dialog_state()->dir_access->get_current_dir();
+		_vp_fds(this)->root_prefix = _vp_fds(this)->dir_access->get_current_dir();
 	}
 	invalidate();
 	_update_drives();
 	update_dir();
 }
 
-String Viewport::get_root_subfolder() const { return _ensure_file_dialog_state()->root_subfolder; }
+String Viewport::get_root_subfolder() const { return _vp_fds(this)->root_subfolder; }
 
-void Viewport::set_mode_overrides_title(bool p_override) { _ensure_file_dialog_state()->mode_overrides_title = p_override; }
+void Viewport::set_mode_overrides_title(bool p_override) { _vp_fds(this)->mode_overrides_title = p_override; }
 
-bool Viewport::is_mode_overriding_title() const { return _ensure_file_dialog_state()->mode_overrides_title; }
+bool Viewport::is_mode_overriding_title() const { return _vp_fds(this)->mode_overrides_title; }
 
-Viewport::FileMode Viewport::get_file_mode() const { return _ensure_file_dialog_state()->mode; }
+Viewport::FileMode Viewport::get_file_mode() const { return _vp_fds(this)->mode; }
 
 void Viewport::set_file_mode(FileMode p_mode) {}
 
-Viewport::DisplayMode Viewport::get_display_mode() const { return _ensure_file_dialog_state()->display_mode; }
+Viewport::DisplayMode Viewport::get_display_mode() const { return _vp_fds(this)->display_mode; }
 
 void Viewport::set_favorite_list(const PackedStringArray& p_favorites)
 {
@@ -3520,31 +3518,31 @@ PackedStringArray Viewport::get_recent_list()
 bool Viewport::is_customization_flag_enabled(Customization p_flag) const
 {
 	ERR_FAIL_INDEX_V(p_flag, CUSTOMIZATION_MAX, false);
-	return _ensure_file_dialog_state()->customization_flags[p_flag];
+	return _vp_fds(this)->customization_flags[p_flag];
 }
 
 void Viewport::set_access(Access p_access)
 {
 	ERR_FAIL_INDEX(p_access, 3);
-	if (_ensure_file_dialog_state()->access == p_access) {
+	if (_vp_fds(this)->access == p_access) {
 		return;
 	}
-	_ensure_file_dialog_state()->access = p_access;
-	_ensure_file_dialog_state()->root_prefix = "";
-	_ensure_file_dialog_state()->root_subfolder = "";
+	_vp_fds(this)->access = p_access;
+	_vp_fds(this)->root_prefix = "";
+	_vp_fds(this)->root_subfolder = "";
 
 	switch (p_access) {
 	case ACCESS_FILESYSTEM: {
-		_ensure_file_dialog_state()->dir_access = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		_vp_fds(this)->dir_access = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 #ifdef ANDROID_ENABLED
 		set_current_dir(OS::get_system_dir(OS::SYSTEM_DIR_DESKTOP));
 #endif
 	} break;
 	case ACCESS_RESOURCES: {
-		_ensure_file_dialog_state()->dir_access = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		_vp_fds(this)->dir_access = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	} break;
 	case ACCESS_USERDATA: {
-		_ensure_file_dialog_state()->dir_access = DirAccess::create(DirAccess::ACCESS_USERDATA);
+		_vp_fds(this)->dir_access = DirAccess::create(DirAccess::ACCESS_USERDATA);
 	} break;
 	}
 	_update_drives();
@@ -3557,50 +3555,50 @@ void Viewport::set_access(Access p_access)
 
 void Viewport::_invalidate()
 {
-	if (!_ensure_file_dialog_state()->is_invalidating) {
+	if (!_vp_fds(this)->is_invalidating) {
 		return;
 	}
 
 	update_file_list();
 
-	if (_ensure_file_dialog_state()->ensure_visible_after_invalidating) {
-		_ensure_file_dialog_state()->file_list->ensure_current_is_visible();
-		_ensure_file_dialog_state()->ensure_visible_after_invalidating = false;
+	if (_vp_fds(this)->ensure_visible_after_invalidating) {
+		_vp_fds(this)->file_list->ensure_current_is_visible();
+		_vp_fds(this)->ensure_visible_after_invalidating = false;
 	}
-	_ensure_file_dialog_state()->is_invalidating = false;
+	_vp_fds(this)->is_invalidating = false;
 }
 
-Viewport::Access Viewport::get_access() const { return _ensure_file_dialog_state()->access; }
+Viewport::Access Viewport::get_access() const { return _vp_fds(this)->access; }
 
 void Viewport::_make_dir_confirm()
 {
-	Error err = _ensure_file_dialog_state()->dir_access->make_dir(_ensure_file_dialog_state()->new_dir_name->get_text().strip_edges());
+	Error err = _vp_fds(this)->dir_access->make_dir(_vp_fds(this)->new_dir_name->get_text().strip_edges());
 	if (err == OK) {
 		_dir_contents_changed();
-		_change_dir(_ensure_file_dialog_state()->new_dir_name->get_text().strip_edges());
+		_change_dir(_vp_fds(this)->new_dir_name->get_text().strip_edges());
 		update_filters();
 		_push_history();
 	}
-	_ensure_file_dialog_state()->new_dir_name->set_text("");
+	_vp_fds(this)->new_dir_name->set_text("");
 }
 
 void Viewport::_change_dir(const String& p_new_dir)
 {
-	if (_ensure_file_dialog_state()->access == ACCESS_RESOURCES && p_new_dir.begins_with("user://")) {
+	if (_vp_fds(this)->access == ACCESS_RESOURCES && p_new_dir.begins_with("user://")) {
 		ERR_FAIL_MSG("Can't change to userdata folder when using ACCESS_RESOURCES.");
 	}
-	else if (_ensure_file_dialog_state()->access == ACCESS_USERDATA && p_new_dir.begins_with("res://")) {
+	else if (_vp_fds(this)->access == ACCESS_USERDATA && p_new_dir.begins_with("res://")) {
 		ERR_FAIL_MSG("Can't change to resources folder when using ACCESS_USERDATA.");
 	}
 
-	if (_ensure_file_dialog_state()->root_prefix.is_empty()) {
-		_ensure_file_dialog_state()->dir_access->change_dir(p_new_dir);
+	if (_vp_fds(this)->root_prefix.is_empty()) {
+		_vp_fds(this)->dir_access->change_dir(p_new_dir);
 	}
 	else {
-		String old_dir = _ensure_file_dialog_state()->dir_access->get_current_dir();
-		_ensure_file_dialog_state()->dir_access->change_dir(p_new_dir);
-		if (!_ensure_file_dialog_state()->dir_access->get_current_dir().begins_with(_ensure_file_dialog_state()->root_prefix)) {
-			_ensure_file_dialog_state()->dir_access->change_dir(old_dir);
+		String old_dir = _vp_fds(this)->dir_access->get_current_dir();
+		_vp_fds(this)->dir_access->change_dir(p_new_dir);
+		if (!_vp_fds(this)->dir_access->get_current_dir().begins_with(_vp_fds(this)->root_prefix)) {
+			_vp_fds(this)->dir_access->change_dir(old_dir);
 			return;
 		}
 	}
@@ -3634,7 +3632,7 @@ void Viewport::_favorite_pressed()
 	else {
 		global_favorites.push_back(directory);
 	}
-	_ensure_file_dialog_state()->favorites_changed = true;
+	_vp_fds(this)->favorites_changed = true;
 	_update_favorite_list();
 }
 
@@ -3661,7 +3659,7 @@ void Viewport::_save_to_recent()
 		}
 	}
 	global_recents.insert(0, directory);
-	_ensure_file_dialog_state()->recents_changed = true;
+	_vp_fds(this)->recents_changed = true;
 
 	_update_recent_list();
 }
@@ -3670,10 +3668,10 @@ bool Viewport::_path_matches_access(const String& p_path) const
 {
 	bool is_res = p_path.begins_with("res://");
 	bool is_user = p_path.begins_with("user://");
-	if (_ensure_file_dialog_state()->access == ACCESS_RESOURCES) {
+	if (_vp_fds(this)->access == ACCESS_RESOURCES) {
 		return is_res;
 	}
-	else if (_ensure_file_dialog_state()->access == ACCESS_USERDATA) {
+	else if (_vp_fds(this)->access == ACCESS_USERDATA) {
 		return is_user;
 	}
 	return !is_res && !is_user;
@@ -3681,20 +3679,20 @@ bool Viewport::_path_matches_access(const String& p_path) const
 
 String Viewport::get_option_name(int p_option) const
 {
-	ERR_FAIL_INDEX_V(p_option, _ensure_file_dialog_state()->options.size(), String());
-	return _ensure_file_dialog_state()->options[p_option].first;
+	ERR_FAIL_INDEX_V(p_option, _vp_fds(this)->options.size(), String());
+	return _vp_fds(this)->options[p_option].first;
 }
 
 Vector<String> Viewport::get_option_values(int p_option) const
 {
-	ERR_FAIL_INDEX_V(p_option, _ensure_file_dialog_state()->options.size(), Vector<String>());
-	return _ensure_file_dialog_state()->options[p_option].second.first;
+	ERR_FAIL_INDEX_V(p_option, _vp_fds(this)->options.size(), Vector<String>());
+	return _vp_fds(this)->options[p_option].second.first;
 }
 
 int Viewport::get_option_default(int p_option) const
 {
-	ERR_FAIL_INDEX_V(p_option, _ensure_file_dialog_state()->options.size(), -1);
-	return _ensure_file_dialog_state()->options[p_option].second.second;
+	ERR_FAIL_INDEX_V(p_option, _vp_fds(this)->options.size(), -1);
+	return _vp_fds(this)->options[p_option].second.second;
 }
 
 void Viewport::set_option_name(int p_option, const String& p_name)
@@ -3702,9 +3700,9 @@ void Viewport::set_option_name(int p_option, const String& p_name)
 	if (p_option < 0) {
 		p_option += get_option_count();
 	}
-	ERR_FAIL_INDEX(p_option, _ensure_file_dialog_state()->options.size());
-	_ensure_file_dialog_state()->options.write[p_option].first = p_name;
-	_ensure_file_dialog_state()->options_dirty = true;
+	ERR_FAIL_INDEX(p_option, _vp_fds(this)->options.size());
+	_vp_fds(this)->options.write[p_option].first = p_name;
+	_vp_fds(this)->options_dirty = true;
 	if (is_visible()) {
 		_update_option_controls();
 	}
@@ -3715,16 +3713,16 @@ void Viewport::set_option_values(int p_option, const Vector<String>& p_values)
 	if (p_option < 0) {
 		p_option += get_option_count();
 	}
-	ERR_FAIL_INDEX(p_option, _ensure_file_dialog_state()->options.size());
-	_ensure_file_dialog_state()->options.write[p_option].second.first = p_values;
+	ERR_FAIL_INDEX(p_option, _vp_fds(this)->options.size());
+	_vp_fds(this)->options.write[p_option].second.first = p_values;
 	if (p_values.is_empty()) {
-		_ensure_file_dialog_state()->options.write[p_option].second.second = CLAMP(_ensure_file_dialog_state()->options[p_option].second.second, 0, 1);
+		_vp_fds(this)->options.write[p_option].second.second = CLAMP(_vp_fds(this)->options[p_option].second.second, 0, 1);
 	}
 	else {
-		_ensure_file_dialog_state()->options.write[p_option].second.second =
-			CLAMP(_ensure_file_dialog_state()->options[p_option].second.second, 0, _ensure_file_dialog_state()->options[p_option].second.first.size() - 1);
+		_vp_fds(this)->options.write[p_option].second.second =
+			CLAMP(_vp_fds(this)->options[p_option].second.second, 0, _vp_fds(this)->options[p_option].second.first.size() - 1);
 	}
-	_ensure_file_dialog_state()->options_dirty = true;
+	_vp_fds(this)->options_dirty = true;
 	if (is_visible()) {
 		_update_option_controls();
 	}
@@ -3735,15 +3733,15 @@ void Viewport::set_option_default(int p_option, int p_index)
 	if (p_option < 0) {
 		p_option += get_option_count();
 	}
-	ERR_FAIL_INDEX(p_option, _ensure_file_dialog_state()->options.size());
-	if (_ensure_file_dialog_state()->options[p_option].second.first.is_empty()) {
-		_ensure_file_dialog_state()->options.write[p_option].second.second = CLAMP(p_index, 0, 1);
+	ERR_FAIL_INDEX(p_option, _vp_fds(this)->options.size());
+	if (_vp_fds(this)->options[p_option].second.first.is_empty()) {
+		_vp_fds(this)->options.write[p_option].second.second = CLAMP(p_index, 0, 1);
 	}
 	else {
-		_ensure_file_dialog_state()->options.write[p_option].second.second =
-			CLAMP(p_index, 0, _ensure_file_dialog_state()->options[p_option].second.first.size() - 1);
+		_vp_fds(this)->options.write[p_option].second.second =
+			CLAMP(p_index, 0, _vp_fds(this)->options[p_option].second.first.size() - 1);
 	}
-	_ensure_file_dialog_state()->options_dirty = true;
+	_vp_fds(this)->options_dirty = true;
 	if (is_visible()) {
 		_update_option_controls();
 	}
@@ -3760,18 +3758,18 @@ void Viewport::add_option(const String& p_name, const Vector<String>& p_values, 
 	else {
 		opt.second.second = CLAMP(p_index, 0, opt.second.first.size() - 1);
 	}
-	_ensure_file_dialog_state()->options.push_back(opt);
-	_ensure_file_dialog_state()->options_dirty = true;
+	_vp_fds(this)->options.push_back(opt);
+	_vp_fds(this)->options_dirty = true;
 	if (is_visible()) {
 		_update_option_controls();
 	}
 }
 
-int Viewport::get_option_count() const { return _ensure_file_dialog_state()->options.size(); }
+int Viewport::get_option_count() const { return _vp_fds(this)->options.size(); }
 
-bool Viewport::get_show_filename_filter() const { return _ensure_file_dialog_state()->show_filename_filter; }
+bool Viewport::get_show_filename_filter() const { return _vp_fds(this)->show_filename_filter; }
 
-bool Viewport::is_showing_hidden_files() const { return _ensure_file_dialog_state()->show_hidden_files; }
+bool Viewport::is_showing_hidden_files() const { return _vp_fds(this)->show_hidden_files; }
 
 void Viewport::set_default_show_hidden_files(bool p_show) { default_show_hidden_files = p_show; }
 
@@ -3779,7 +3777,7 @@ void Viewport::set_default_display_mode(DisplayMode p_mode) { default_display_mo
 
 void Viewport::set_use_native_dialog(bool p_native)
 {
-	_ensure_file_dialog_state()->use_native_dialog = p_native;
+	_vp_fds(this)->use_native_dialog = p_native;
 
 #ifdef TOOLS_ENABLED
 	if (is_part_of_edited_scene()) {
@@ -3794,7 +3792,7 @@ void Viewport::set_use_native_dialog(bool p_native)
 	}
 }
 
-bool Viewport::get_use_native_dialog() const { return _ensure_file_dialog_state()->use_native_dialog; }
+bool Viewport::get_use_native_dialog() const { return _vp_fds(this)->use_native_dialog; }
 
 void Viewport::invalidate() {}
 
@@ -3982,12 +3980,12 @@ void Viewport::_input_from_window(const InputEvent& p_event)
 {
 	switch (vp_kind) {
 	case VIEWPORT_DIALOG: {
-		if (dlg_chrome_handle_escape_input(_ensure_dialog_state()->chrome, p_event)) {
+		if (dlg_chrome_handle_escape_input(_vp_dlg(this)->chrome, p_event)) {
 			_dialog_cancel_pressed();
 		}
 	} break;
 	case VIEWPORT_FILE_DIALOG: {
-		if (dlg_chrome_handle_escape_input(_ensure_file_dialog_state()->chrome, p_event)) {
+		if (dlg_chrome_handle_escape_input(_vp_fds(this)->chrome, p_event)) {
 			_file_dialog_cancel_pressed();
 		}
 	} break;
@@ -4022,7 +4020,7 @@ void Viewport::_input_from_window(const InputEvent& p_event)
 		}
 	} break;
 	case VIEWPORT_POPUP_MENU: {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		if (p_event.is_valid()) {
 			_input_from_window_internal(p_event);
 		}
@@ -4043,12 +4041,12 @@ void Viewport::_parent_focused()
 {
 	switch (vp_kind) {
 	case VIEWPORT_DIALOG: {
-		if (dlg_chrome_should_cancel_on_parent_focus(_ensure_dialog_state()->chrome, this)) {
+		if (dlg_chrome_should_cancel_on_parent_focus(_vp_dlg(this)->chrome, this)) {
 			_dialog_cancel_pressed();
 		}
 	} break;
 	case VIEWPORT_FILE_DIALOG: {
-		if (dlg_chrome_should_cancel_on_parent_focus(_ensure_file_dialog_state()->chrome, this)) {
+		if (dlg_chrome_should_cancel_on_parent_focus(_vp_fds(this)->chrome, this)) {
 			_file_dialog_cancel_pressed();
 		}
 	} break;
@@ -4058,7 +4056,7 @@ void Viewport::_parent_focused()
 		}
 	} break;
 	case VIEWPORT_POPUP_MENU: {
-		if (PopupTracker::handle_parent_focused(_ensure_popup_menu_state()->tracker, this)) {
+		if (PopupTracker::handle_parent_focused(_vp_pms(this)->tracker, this)) {
 			_close_pressed();
 		}
 	} break;
@@ -4092,7 +4090,7 @@ Rect2i Viewport::_popup_adjust_rect() const
 		return current;
 	}
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		Rect2i current = PopupTracker::adjust_popup_rect(this);
 		if (current == Rect2i()) {
 			return current;
@@ -4120,7 +4118,7 @@ void Viewport::_update_shadow_offsets() const
 	Panel* pnl = nullptr;
 	Ref<StyleBox> sb;
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		pnl = pms->panel;
 		sb = pms->tc_panel_style;
 	}
@@ -4163,7 +4161,7 @@ void Viewport::_popup_update_child_rects() const {}
 void Viewport::_close_pressed()
 {
 	if (vp_kind == VIEWPORT_POPUP_MENU) {
-		PopupMenuState* pms = _ensure_popup_menu_state();
+		PopupMenuState* pms = _vp_pms(this);
 		if (pms->this_submenu_index != -1 && pms->active_submenu_index != -1) {
 			ERR_FAIL_INDEX_MSG(pms->active_submenu_index, pms->items.size(),
 				vformat("Invalid active_submenu_index index %d in _close_pressed.", pms->active_submenu_index));
@@ -4190,15 +4188,15 @@ bool Viewport::_set_item_accelerator(int p_index, const InputEvent& p_ie)
 	}
 	if (p_ie.key.physical_keycode == Key::NONE && p_ie.key.keycode == Key::NONE &&
 		p_ie.key.key_label != Key::NONE) {
-		NativeMenu::set_item_accelerator(_ensure_popup_menu_state()->global_menu, p_index, p_ie.get_key_label_with_modifiers());
+		NativeMenu::set_item_accelerator(_vp_pms(this)->global_menu, p_index, p_ie.get_key_label_with_modifiers());
 		return true;
 	}
 	else if (p_ie.key.keycode != Key::NONE) {
-		NativeMenu::set_item_accelerator(_ensure_popup_menu_state()->global_menu, p_index, p_ie.get_keycode_with_modifiers());
+		NativeMenu::set_item_accelerator(_vp_pms(this)->global_menu, p_index, p_ie.get_keycode_with_modifiers());
 		return true;
 	}
 	else if (p_ie.key.physical_keycode != Key::NONE) {
-		NativeMenu::set_item_accelerator(_ensure_popup_menu_state()->global_menu, p_index,
+		NativeMenu::set_item_accelerator(_vp_pms(this)->global_menu, p_index,
 			DisplayServer::keyboard_get_keycode_from_physical(
 				p_ie.get_physical_keycode_with_modifiers()));
 		return true;
@@ -4210,41 +4208,41 @@ void Viewport::_set_item_checkable_type(int p_index, int p_checkable_type) {}
 
 int Viewport::_get_item_checkable_type(int p_index) const
 {
-	ERR_FAIL_INDEX_V(p_index, _ensure_popup_menu_state()->items.size(), Item::CHECKABLE_TYPE_NONE);
-	return _ensure_popup_menu_state()->items[p_index].checkable_type;
+	ERR_FAIL_INDEX_V(p_index, _vp_pms(this)->items.size(), Item::CHECKABLE_TYPE_NONE);
+	return _vp_pms(this)->items[p_index].checkable_type;
 }
 
 void Viewport::unbind_global_menu()
 {
-	if (_ensure_popup_menu_state()->global_menu.is_null()) {
+	if (_vp_pms(this)->global_menu.is_null()) {
 		return;
 	}
 
-	if (_ensure_popup_menu_state()->global_menu == _ensure_popup_menu_state()->system_menu && system_menus[_ensure_popup_menu_state()->system_menu_id] == this) {
-		system_menus.erase(_ensure_popup_menu_state()->system_menu_id);
+	if (_vp_pms(this)->global_menu == _vp_pms(this)->system_menu && system_menus[_vp_pms(this)->system_menu_id] == this) {
+		system_menus.erase(_vp_pms(this)->system_menu_id);
 	}
 
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
-		Item& item = _ensure_popup_menu_state()->items.write[i];
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
+		Item& item = _vp_pms(this)->items.write[i];
 		if (item.submenu) {
 			item.submenu->unbind_global_menu();
 			item.submenu_bound = false;
 		}
 	}
-	if (_ensure_popup_menu_state()->system_menu != _ensure_popup_menu_state()->global_menu) {
-		NativeMenu::free_menu(_ensure_popup_menu_state()->global_menu);
+	if (_vp_pms(this)->system_menu != _vp_pms(this)->global_menu) {
+		NativeMenu::free_menu(_vp_pms(this)->global_menu);
 	}
 	else {
-		NativeMenu::clear(_ensure_popup_menu_state()->global_menu);
+		NativeMenu::clear(_vp_pms(this)->global_menu);
 	}
 
-	_ensure_popup_menu_state()->system_menu = RID();
-	_ensure_popup_menu_state()->global_menu = RID();
+	_vp_pms(this)->system_menu = RID();
+	_vp_pms(this)->global_menu = RID();
 }
 
 bool Viewport::is_system_menu() const
 {
-	return (_ensure_popup_menu_state()->global_menu == _ensure_popup_menu_state()->system_menu) && (_ensure_popup_menu_state()->system_menu_id != NativeMenu::INVALID_MENU_ID);
+	return (_vp_pms(this)->global_menu == _vp_pms(this)->system_menu) && (_vp_pms(this)->system_menu_id != NativeMenu::INVALID_MENU_ID);
 }
 
 void Viewport::add_icon_item(
@@ -4256,10 +4254,10 @@ void Viewport::add_item(const String& p_label, int p_id, Key p_accel) {}
 
 void Viewport::set_system_menu(NativeMenu::SystemMenus p_system_menu_id)
 {
-	if (is_inside_tree() && _ensure_popup_menu_state()->system_menu_id != NativeMenu::INVALID_MENU_ID) {
+	if (is_inside_tree() && _vp_pms(this)->system_menu_id != NativeMenu::INVALID_MENU_ID) {
 		unbind_global_menu();
 	}
-	_ensure_popup_menu_state()->system_menu_id = p_system_menu_id;
+	_vp_pms(this)->system_menu_id = p_system_menu_id;
 }
 
 void Viewport::add_shortcut(
@@ -4267,7 +4265,7 @@ void Viewport::add_shortcut(
 {
 }
 
-NativeMenu::SystemMenus Viewport::get_system_menu() const { return _ensure_popup_menu_state()->system_menu_id; }
+NativeMenu::SystemMenus Viewport::get_system_menu() const { return _vp_pms(this)->system_menu_id; }
 
 String Viewport::_get_accel_text(const Item& p_item) const
 {
@@ -4282,12 +4280,12 @@ String Viewport::_get_accel_text(const Item& p_item) const
 
 Size2 Viewport::_get_item_icon_size(int p_idx) const
 {
-	const Viewport::Item& item = _ensure_popup_menu_state()->items[p_idx];
+	const Viewport::Item& item = _vp_pms(this)->items[p_idx];
 	Size2 icon_size = item.get_icon_size();
 
 	int max_width = 0;
-	if (_ensure_popup_menu_state()->tc_icon_max_width > 0) {
-		max_width = _ensure_popup_menu_state()->tc_icon_max_width;
+	if (_vp_pms(this)->tc_icon_max_width > 0) {
+		max_width = _vp_pms(this)->tc_icon_max_width;
 	}
 	if (item.icon_max_width > 0 && (max_width == 0 || item.icon_max_width < max_width)) {
 		max_width = item.icon_max_width;
@@ -4306,66 +4304,66 @@ Size2 Viewport::_get_contents_minimum_size() const
 	if (vp_kind != VIEWPORT_POPUP_MENU) {
 		return Size2();
 	}
-	Size2 minsize = _ensure_popup_menu_state()->tc_panel_style->get_minimum_size();
-	minsize.width += _ensure_popup_menu_state()->scroll_container->get_v_scroll_bar()->get_size().width;
+	Size2 minsize = _vp_pms(this)->tc_panel_style->get_minimum_size();
+	minsize.width += _vp_pms(this)->scroll_container->get_v_scroll_bar()->get_size().width;
 	// Take shadows into account.
-	minsize.width += _ensure_popup_menu_state()->panel->get_offset(SIDE_LEFT) - _ensure_popup_menu_state()->panel->get_offset(SIDE_RIGHT);
-	minsize.height += _ensure_popup_menu_state()->panel->get_offset(SIDE_TOP) - _ensure_popup_menu_state()->panel->get_offset(SIDE_BOTTOM);
+	minsize.width += _vp_pms(this)->panel->get_offset(SIDE_LEFT) - _vp_pms(this)->panel->get_offset(SIDE_RIGHT);
+	minsize.height += _vp_pms(this)->panel->get_offset(SIDE_TOP) - _vp_pms(this)->panel->get_offset(SIDE_BOTTOM);
 
 	real_t body_max_w = 0.0; // Indentation, text, and submenu arrow.
 	real_t icon_max_w = 0.0;
 	real_t accel_max_w = 0.0;
 	bool has_check_gutter = false;
-	bool gutter_compact = _ensure_popup_menu_state()->tc_gutter_compact;
+	bool gutter_compact = _vp_pms(this)->tc_gutter_compact;
 
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
 		_shape_item(i);
 
 		icon_max_w = MAX(_get_item_icon_size(i).width, icon_max_w);
 
-		if (_ensure_popup_menu_state()->items[i].checkable_type && !_ensure_popup_menu_state()->items[i].separator) {
+		if (_vp_pms(this)->items[i].checkable_type && !_vp_pms(this)->items[i].separator) {
 			has_check_gutter = true;
-			if (_ensure_popup_menu_state()->items[i].icon.is_valid()) {
+			if (_vp_pms(this)->items[i].icon.is_valid()) {
 				gutter_compact = false;
 			}
 		}
 
-		if (_ensure_popup_menu_state()->items[i].accel != Key::NONE ||
-			(_ensure_popup_menu_state()->items[i].shortcut.is_valid() && _ensure_popup_menu_state()->items[i].shortcut->has_valid_event())) {
-			real_t accel_w = _ensure_popup_menu_state()->tc_h_separation * 2 + _ensure_popup_menu_state()->items[i].accel_text_buf->get_size().x;
+		if (_vp_pms(this)->items[i].accel != Key::NONE ||
+			(_vp_pms(this)->items[i].shortcut.is_valid() && _vp_pms(this)->items[i].shortcut->has_valid_event())) {
+			real_t accel_w = _vp_pms(this)->tc_h_separation * 2 + _vp_pms(this)->items[i].accel_text_buf->get_size().x;
 			accel_max_w = MAX(accel_w, accel_max_w);
 		}
 
-		real_t body_w = _ensure_popup_menu_state()->items[i].indent * _ensure_popup_menu_state()->tc_indent + _ensure_popup_menu_state()->items[i].text_buf->get_size().x;
-		if (_ensure_popup_menu_state()->items[i].submenu) {
-			body_w += _ensure_popup_menu_state()->tc_submenu->get_width();
+		real_t body_w = _vp_pms(this)->items[i].indent * _vp_pms(this)->tc_indent + _vp_pms(this)->items[i].text_buf->get_size().x;
+		if (_vp_pms(this)->items[i].submenu) {
+			body_w += _vp_pms(this)->tc_submenu->get_width();
 		}
 		body_max_w = MAX(body_max_w, body_w);
 
-		minsize.height += _get_item_height(i) + _ensure_popup_menu_state()->tc_v_separation;
+		minsize.height += _get_item_height(i) + _vp_pms(this)->tc_v_separation;
 	}
 
 	body_max_w =
-		_ensure_popup_menu_state()->tc_item_start_padding + body_max_w + accel_max_w + _ensure_popup_menu_state()->tc_item_end_padding;
+		_vp_pms(this)->tc_item_start_padding + body_max_w + accel_max_w + _vp_pms(this)->tc_item_end_padding;
 
 	const int check_w =
-		MAX(_ensure_popup_menu_state()->tc_checked->get_width(), _ensure_popup_menu_state()->tc_radio_checked->get_width());
+		MAX(_vp_pms(this)->tc_checked->get_width(), _vp_pms(this)->tc_radio_checked->get_width());
 	if (gutter_compact) {
-		body_max_w += MAX(icon_max_w, check_w) + _ensure_popup_menu_state()->tc_h_separation;
+		body_max_w += MAX(icon_max_w, check_w) + _vp_pms(this)->tc_h_separation;
 	}
 	else {
 		if (icon_max_w > 0) {
-			body_max_w += icon_max_w + _ensure_popup_menu_state()->tc_h_separation;
+			body_max_w += icon_max_w + _vp_pms(this)->tc_h_separation;
 		}
 		if (has_check_gutter) {
-			body_max_w += check_w + _ensure_popup_menu_state()->tc_h_separation;
+			body_max_w += check_w + _vp_pms(this)->tc_h_separation;
 		}
 	}
 
-	if (_ensure_popup_menu_state()->search_bar->is_visible()) {
-		Size2 sb_min_size = _ensure_popup_menu_state()->search_bar->get_minimum_size();
+	if (_vp_pms(this)->search_bar->is_visible()) {
+		Size2 sb_min_size = _vp_pms(this)->search_bar->get_minimum_size();
 		minsize.width += MAX(body_max_w, sb_min_size.width);
-		minsize.height += sb_min_size.height + _ensure_popup_menu_state()->tc_search_bar_separation;
+		minsize.height += sb_min_size.height + _vp_pms(this)->tc_search_bar_separation;
 	}
 	else {
 		minsize.width += body_max_w;
@@ -4385,25 +4383,25 @@ Size2 Viewport::_get_contents_minimum_size() const
 
 int Viewport::_get_item_height(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), 0);
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), 0);
 
 	Size2 icon_size = _get_item_icon_size(p_idx);
 	int icon_height = icon_size.height;
-	if (_ensure_popup_menu_state()->items[p_idx].checkable_type && !_ensure_popup_menu_state()->items[p_idx].separator) {
+	if (_vp_pms(this)->items[p_idx].checkable_type && !_vp_pms(this)->items[p_idx].separator) {
 		icon_height = MAX(icon_height,
-			MAX(_ensure_popup_menu_state()->tc_checked->get_height(), _ensure_popup_menu_state()->tc_radio_checked->get_height()));
+			MAX(_vp_pms(this)->tc_checked->get_height(), _vp_pms(this)->tc_radio_checked->get_height()));
 	}
 
-	int text_height = _ensure_popup_menu_state()->items[p_idx].text_buf->get_size().height;
-	if (text_height == 0 && !_ensure_popup_menu_state()->items[p_idx].separator) {
-		text_height = _ensure_popup_menu_state()->tc_font->get_height(_ensure_popup_menu_state()->tc_font_size);
+	int text_height = _vp_pms(this)->items[p_idx].text_buf->get_size().height;
+	if (text_height == 0 && !_vp_pms(this)->items[p_idx].separator) {
+		text_height = _vp_pms(this)->tc_font->get_height(_vp_pms(this)->tc_font_size);
 	}
 
 	int separator_height = 0;
-	if (_ensure_popup_menu_state()->items[p_idx].separator) {
-		separator_height = MAX(_ensure_popup_menu_state()->tc_separator_style->get_minimum_size().height,
-			MAX(_ensure_popup_menu_state()->tc_labeled_separator_left->get_minimum_size().height,
-				_ensure_popup_menu_state()->tc_labeled_separator_right->get_minimum_size().height));
+	if (_vp_pms(this)->items[p_idx].separator) {
+		separator_height = MAX(_vp_pms(this)->tc_separator_style->get_minimum_size().height,
+			MAX(_vp_pms(this)->tc_labeled_separator_left->get_minimum_size().height,
+				_vp_pms(this)->tc_labeled_separator_right->get_minimum_size().height));
 	}
 
 	return MAX(separator_height, MAX(text_height, icon_height));
@@ -4413,11 +4411,11 @@ int Viewport::_get_items_total_height() const
 {
 	// Get total height of all items by taking max of icon height and font height
 	int items_total_height = 0;
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
-		if (!_ensure_popup_menu_state()->items[i].visible) {
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
+		if (!_vp_pms(this)->items[i].visible) {
 			continue;
 		}
-		items_total_height += _get_item_height(i) + _ensure_popup_menu_state()->tc_v_separation;
+		items_total_height += _get_item_height(i) + _vp_pms(this)->tc_v_separation;
 	}
 
 	return items_total_height;
@@ -4427,8 +4425,8 @@ int Viewport::_get_mouse_over(const Point2& p_over) const { return -1; }
 
 void Viewport::_submenu_timeout()
 {
-	if (_ensure_popup_menu_state()->mouse_over == _ensure_popup_menu_state()->submenu_over) {
-		_activate_submenu(_ensure_popup_menu_state()->mouse_over);
+	if (_vp_pms(this)->mouse_over == _vp_pms(this)->submenu_over) {
+		_activate_submenu(_vp_pms(this)->mouse_over);
 	}
 }
 
@@ -4454,31 +4452,31 @@ void Viewport::_draw_items() {}
 
 void Viewport::_update_search_bar_visibility()
 {
-	if (_ensure_popup_menu_state()->search_bar) {
-		if (_ensure_popup_menu_state()->search_bar_enabled) {
+	if (_vp_pms(this)->search_bar) {
+		if (_vp_pms(this)->search_bar_enabled) {
 			int item_count = 0;
-			for (const Item& item : _ensure_popup_menu_state()->items) {
+			for (const Item& item : _vp_pms(this)->items) {
 				if (!item.separator) {
 					item_count++;
 				}
 			}
-			_ensure_popup_menu_state()->search_bar->set_visible(item_count >= _ensure_popup_menu_state()->search_bar_min_item_count);
+			_vp_pms(this)->search_bar->set_visible(item_count >= _vp_pms(this)->search_bar_min_item_count);
 		}
 		else {
-			_ensure_popup_menu_state()->search_bar->hide();
+			_vp_pms(this)->search_bar->hide();
 		}
 	}
 }
 
 void Viewport::_filter_items(const String& p_query)
 {
-	for (Viewport::Item& item : _ensure_popup_menu_state()->items) {
+	for (Viewport::Item& item : _vp_pms(this)->items) {
 		if (item.submenu) {
 			item.submenu->_filter_items(p_query);
 		}
 	}
 
-	for (Viewport::Item& item : _ensure_popup_menu_state()->items) {
+	for (Viewport::Item& item : _vp_pms(this)->items) {
 		item.visible = true;
 	}
 
@@ -4487,17 +4485,17 @@ void Viewport::_filter_items(const String& p_query)
 	}
 
 	PackedStringArray search_candidates;
-	search_candidates.reserve(_ensure_popup_menu_state()->items.size());
+	search_candidates.reserve(_vp_pms(this)->items.size());
 
 	Vector<int> search_candidate_to_item;
-	search_candidate_to_item.reserve(_ensure_popup_menu_state()->items.size());
+	search_candidate_to_item.reserve(_vp_pms(this)->items.size());
 
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
-		Item& item = _ensure_popup_menu_state()->items.write[i];
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
+		Item& item = _vp_pms(this)->items.write[i];
 		item.visible = false;
 
 		if (item.submenu) {
-			for (const Viewport::Item& submenu_item : item.submenu->_ensure_popup_menu_state()->items) {
+			for (const Viewport::Item& submenu_item : _vp_pms(item.submenu)->items) {
 				if (submenu_item.visible) {
 					item.visible = true;
 					break;
@@ -4513,14 +4511,14 @@ void Viewport::_filter_items(const String& p_query)
 
 	FuzzySearch fuzzy;
 	fuzzy.set_max_results(search_candidates.size());
-	fuzzy.set_max_misses(_ensure_popup_menu_state()->search_bar_fuzzy_search_max_misses);
-	fuzzy.set_use_exact_tokens(!_ensure_popup_menu_state()->search_bar_fuzzy_search_enabled);
+	fuzzy.set_max_misses(_vp_pms(this)->search_bar_fuzzy_search_max_misses);
+	fuzzy.set_use_exact_tokens(!_vp_pms(this)->search_bar_fuzzy_search_enabled);
 
 	for (const Ref<FuzzySearchMatch>& result : fuzzy.search_all(p_query, search_candidates)) {
-		Viewport::Item& item = _ensure_popup_menu_state()->items.write[search_candidate_to_item[result->get_original_index()]];
+		Viewport::Item& item = _vp_pms(this)->items.write[search_candidate_to_item[result->get_original_index()]];
 		item.visible = true;
 		if (item.submenu) {
-			for (Viewport::Item& submenu_item : item.submenu->_ensure_popup_menu_state()->items) {
+			for (Viewport::Item& submenu_item : _vp_pms(item.submenu)->items) {
 				submenu_item.visible = true;
 			}
 		}
@@ -4530,7 +4528,7 @@ void Viewport::_filter_items(const String& p_query)
 #define ITEM_SETUP_WITH_ACCEL(p_label, p_id, p_accel)                                              \
 	item.text = p_label;                                                                           \
 	item.xl_text = atr(p_label);                                                                   \
-	item.id = p_id == -1 ? _ensure_popup_menu_state()->items.size() : p_id;                                                    \
+	item.id = p_id == -1 ? _vp_pms(this)->items.size() : p_id;                                                    \
 	item.accel = p_accel;
 
 #define ITEM_SETUP_WITH_SHORTCUT(p_shortcut, p_id, p_global, p_allow_echo)                         \
@@ -4538,7 +4536,7 @@ void Viewport::_filter_items(const String& p_query)
 	_ref_shortcut(p_shortcut);                                                                     \
 	item.text = p_shortcut->get_name();                                                            \
 	item.xl_text = atr(item.text);                                                                 \
-	item.id = p_id == -1 ? _ensure_popup_menu_state()->items.size() : p_id;                                                    \
+	item.id = p_id == -1 ? _vp_pms(this)->items.size() : p_id;                                                    \
 	item.shortcut = p_shortcut;                                                                    \
 	item.shortcut_is_global = p_global;                                                            \
 	item.allow_echo = p_allow_echo;
@@ -4548,17 +4546,17 @@ void Viewport::_filter_items(const String& p_query)
 
 void Viewport::_close_suspended_timeout()
 {
-	if (_ensure_popup_menu_state()->submenu_over != -1 && is_embedded()) {
-		ERR_FAIL_INDEX_MSG(_ensure_popup_menu_state()->submenu_over, _ensure_popup_menu_state()->items.size(),
-			vformat("Invalid submenu index %d in _close_suspended_timeout.", _ensure_popup_menu_state()->submenu_over));
-		if (_ensure_popup_menu_state()->items[_ensure_popup_menu_state()->submenu_over].submenu->is_visible()) {
-			_ensure_popup_menu_state()->items[_ensure_popup_menu_state()->submenu_over].submenu->_close_or_suspend();
+	if (_vp_pms(this)->submenu_over != -1 && is_embedded()) {
+		ERR_FAIL_INDEX_MSG(_vp_pms(this)->submenu_over, _vp_pms(this)->items.size(),
+			vformat("Invalid submenu index %d in _close_suspended_timeout.", _vp_pms(this)->submenu_over));
+		if (_vp_pms(this)->items[_vp_pms(this)->submenu_over].submenu->is_visible()) {
+			_vp_pms(this)->items[_vp_pms(this)->submenu_over].submenu->_close_or_suspend();
 		}
 	}
-	if (_ensure_popup_menu_state()->active_submenu_index != -1 && _ensure_popup_menu_state()->items[_ensure_popup_menu_state()->active_submenu_index].submenu->is_visible()) {
+	if (_vp_pms(this)->active_submenu_index != -1 && _vp_pms(this)->items[_vp_pms(this)->active_submenu_index].submenu->is_visible()) {
 		// Closes the submenu if the mouse is moved off the parent item toward the submenu,
 		// but comes to a stop before reaching the submenu and the timeout is reached.
-		_ensure_popup_menu_state()->items[_ensure_popup_menu_state()->active_submenu_index].submenu->_close_pressed();
+		_vp_pms(this)->items[_vp_pms(this)->active_submenu_index].submenu->_close_pressed();
 	}
 }
 
@@ -4568,38 +4566,38 @@ void Viewport::set_item_disabled(int p_idx, bool p_disabled) {}
 
 String Viewport::get_item_text(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), "");
-	return _ensure_popup_menu_state()->items[p_idx].text;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), "");
+	return _vp_pms(this)->items[p_idx].text;
 }
 
 String Viewport::get_item_xl_text(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), "");
-	return _ensure_popup_menu_state()->items[p_idx].xl_text;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), "");
+	return _vp_pms(this)->items[p_idx].xl_text;
 }
 
 Control::TextDirection Viewport::get_item_text_direction(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), Control::TEXT_DIRECTION_INHERITED);
-	return _ensure_popup_menu_state()->items[p_idx].text_direction;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), Control::TEXT_DIRECTION_INHERITED);
+	return _vp_pms(this)->items[p_idx].text_direction;
 }
 
 String Viewport::get_item_language(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), "");
-	return _ensure_popup_menu_state()->items[p_idx].language;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), "");
+	return _vp_pms(this)->items[p_idx].language;
 }
 
 Node::AutoTranslateMode Viewport::get_item_auto_translate_mode(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), AUTO_TRANSLATE_MODE_INHERIT);
-	return _ensure_popup_menu_state()->items[p_idx].auto_translate_mode;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), AUTO_TRANSLATE_MODE_INHERIT);
+	return _vp_pms(this)->items[p_idx].auto_translate_mode;
 }
 
 int Viewport::get_item_idx_from_text(const String& text) const
 {
-	for (int idx = 0; idx < _ensure_popup_menu_state()->items.size(); idx++) {
-		if (_ensure_popup_menu_state()->items[idx].text == text) {
+	for (int idx = 0; idx < _vp_pms(this)->items.size(); idx++) {
+		if (_vp_pms(this)->items[idx].text == text) {
 			return idx;
 		}
 	}
@@ -4609,56 +4607,56 @@ int Viewport::get_item_idx_from_text(const String& text) const
 
 Ref<Texture2D> Viewport::get_item_icon(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), Ref<Texture2D>());
-	return _ensure_popup_menu_state()->items[p_idx].icon;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), Ref<Texture2D>());
+	return _vp_pms(this)->items[p_idx].icon;
 }
 
 int Viewport::get_item_icon_max_width(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), 0);
-	return _ensure_popup_menu_state()->items[p_idx].icon_max_width;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), 0);
+	return _vp_pms(this)->items[p_idx].icon_max_width;
 }
 
 Color Viewport::get_item_icon_modulate(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), Color());
-	return _ensure_popup_menu_state()->items[p_idx].icon_modulate;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), Color());
+	return _vp_pms(this)->items[p_idx].icon_modulate;
 }
 
 Key Viewport::get_item_accelerator(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), Key::NONE);
-	return _ensure_popup_menu_state()->items[p_idx].accel;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), Key::NONE);
+	return _vp_pms(this)->items[p_idx].accel;
 }
 
 bool Viewport::is_item_disabled(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].disabled;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].disabled;
 }
 
 bool Viewport::is_item_checked(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].checked;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].checked;
 }
 
 bool Viewport::is_item_indeterminate(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].indeterminate;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].indeterminate;
 }
 
 int Viewport::get_item_id(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), 0);
-	return _ensure_popup_menu_state()->items[p_idx].id;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), 0);
+	return _vp_pms(this)->items[p_idx].id;
 }
 
 int Viewport::get_item_index(int p_id) const
 {
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
-		if (_ensure_popup_menu_state()->items[i].id == p_id) {
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
+		if (_vp_pms(this)->items[i].id == p_id) {
 			return i;
 		}
 	}
@@ -4668,107 +4666,107 @@ int Viewport::get_item_index(int p_id) const
 
 String Viewport::get_item_submenu(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), "");
-	return _ensure_popup_menu_state()->items[p_idx].submenu_name;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), "");
+	return _vp_pms(this)->items[p_idx].submenu_name;
 }
 
 PopupMenu* Viewport::get_item_submenu_node(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), nullptr);
-	return _ensure_popup_menu_state()->items[p_idx].submenu;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), nullptr);
+	return _vp_pms(this)->items[p_idx].submenu;
 }
 
 String Viewport::get_item_tooltip(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), "");
-	return _ensure_popup_menu_state()->items[p_idx].tooltip;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), "");
+	return _vp_pms(this)->items[p_idx].tooltip;
 }
 
 Ref<Shortcut> Viewport::get_item_shortcut(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), Ref<Shortcut>());
-	return _ensure_popup_menu_state()->items[p_idx].shortcut;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), Ref<Shortcut>());
+	return _vp_pms(this)->items[p_idx].shortcut;
 }
 
 int Viewport::get_item_indent(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), 0);
-	return _ensure_popup_menu_state()->items[p_idx].indent;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), 0);
+	return _vp_pms(this)->items[p_idx].indent;
 }
 
 int Viewport::get_item_max_states(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), -1);
-	return _ensure_popup_menu_state()->items[p_idx].max_states;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), -1);
+	return _vp_pms(this)->items[p_idx].max_states;
 }
 
 int Viewport::get_item_state(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), -1);
-	return _ensure_popup_menu_state()->items[p_idx].state;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), -1);
+	return _vp_pms(this)->items[p_idx].state;
 }
 
 bool Viewport::is_item_separator(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].separator;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].separator;
 }
 
 bool Viewport::is_item_checkable(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].checkable_type;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].checkable_type;
 }
 
 bool Viewport::is_item_radio_checkable(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].checkable_type == Item::CHECKABLE_TYPE_RADIO_BUTTON;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].checkable_type == Item::CHECKABLE_TYPE_RADIO_BUTTON;
 }
 
 bool Viewport::is_item_shortcut_global(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].shortcut_is_global;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].shortcut_is_global;
 }
 
 bool Viewport::is_item_shortcut_disabled(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, _ensure_popup_menu_state()->items.size(), false);
-	return _ensure_popup_menu_state()->items[p_idx].shortcut_is_disabled;
+	ERR_FAIL_INDEX_V(p_idx, _vp_pms(this)->items.size(), false);
+	return _vp_pms(this)->items[p_idx].shortcut_is_disabled;
 }
 
-int Viewport::get_focused_item() const { return _ensure_popup_menu_state()->mouse_over; }
+int Viewport::get_focused_item() const { return _vp_pms(this)->mouse_over; }
 
-int Viewport::get_item_count() const { return _ensure_popup_menu_state()->items.size(); }
+int Viewport::get_item_count() const { return _vp_pms(this)->items.size(); }
 
 void Viewport::scroll_to_item(int p_idx)
 {
-	ERR_FAIL_INDEX(p_idx, _ensure_popup_menu_state()->items.size());
+	ERR_FAIL_INDEX(p_idx, _vp_pms(this)->items.size());
 
 	// Calculate the position of the item relative to the visible area.
-	int item_y = _ensure_popup_menu_state()->items[p_idx]._ofs_cache;
-	int visible_height = _ensure_popup_menu_state()->scroll_container->get_size().height;
-	int relative_y = item_y - _ensure_popup_menu_state()->scroll_container->get_v_scroll();
+	int item_y = _vp_pms(this)->items[p_idx]._ofs_cache;
+	int visible_height = _vp_pms(this)->scroll_container->get_size().height;
+	int relative_y = item_y - _vp_pms(this)->scroll_container->get_v_scroll();
 
 	// If item is not fully visible, adjust scroll.
 	if (relative_y < 0) {
-		_ensure_popup_menu_state()->scroll_container->set_v_scroll(item_y);
+		_vp_pms(this)->scroll_container->set_v_scroll(item_y);
 	}
-	else if (relative_y + _ensure_popup_menu_state()->items[p_idx]._height_cache > visible_height) {
-		_ensure_popup_menu_state()->scroll_container->set_v_scroll(item_y + _ensure_popup_menu_state()->items[p_idx]._height_cache - visible_height);
+	else if (relative_y + _vp_pms(this)->items[p_idx]._height_cache > visible_height) {
+		_vp_pms(this)->scroll_container->set_v_scroll(item_y + _vp_pms(this)->items[p_idx]._height_cache - visible_height);
 	}
 }
 
 void Viewport::set_prefer_native_menu(bool p_enabled)
 {
-	if (_ensure_popup_menu_state()->prefer_native != p_enabled) {
-		_ensure_popup_menu_state()->prefer_native = p_enabled;
+	if (_vp_pms(this)->prefer_native != p_enabled) {
+		_vp_pms(this)->prefer_native = p_enabled;
 		unbind_global_menu();
 	}
 }
 
-bool Viewport::is_prefer_native_menu() const { return _ensure_popup_menu_state()->prefer_native; }
+bool Viewport::is_prefer_native_menu() const { return _vp_pms(this)->prefer_native; }
 
 bool Viewport::is_native_menu() const
 {
@@ -4778,7 +4776,7 @@ bool Viewport::is_native_menu() const
 	}
 #endif
 
-	return _ensure_popup_menu_state()->global_menu.is_valid();
+	return _vp_pms(this)->global_menu.is_valid();
 }
 
 void Viewport::add_separator(const String& p_text, int p_id) {}
@@ -4807,23 +4805,23 @@ bool Viewport::activate_item_by_event(const InputEvent& p_event, bool p_for_glob
 		}
 	}
 
-	for (int i = 0; i < _ensure_popup_menu_state()->items.size(); i++) {
-		if (is_item_disabled(i) || _ensure_popup_menu_state()->items[i].shortcut_is_disabled ||
-			(!_ensure_popup_menu_state()->items[i].allow_echo && p_event.is_echo())) {
+	for (int i = 0; i < _vp_pms(this)->items.size(); i++) {
+		if (is_item_disabled(i) || _vp_pms(this)->items[i].shortcut_is_disabled ||
+			(!_vp_pms(this)->items[i].allow_echo && p_event.is_echo())) {
 			continue;
 		}
 
-		if (_ensure_popup_menu_state()->items[i].shortcut.is_valid() && _ensure_popup_menu_state()->items[i].shortcut->matches_event(p_event) &&
-			(_ensure_popup_menu_state()->items[i].shortcut_is_global || !p_for_global_only)) {
+		if (_vp_pms(this)->items[i].shortcut.is_valid() && _vp_pms(this)->items[i].shortcut->matches_event(p_event) &&
+			(_vp_pms(this)->items[i].shortcut_is_global || !p_for_global_only)) {
 			return true;
 		}
 
-		if (code != Key::NONE && _ensure_popup_menu_state()->items[i].accel == code) {
+		if (code != Key::NONE && _vp_pms(this)->items[i].accel == code) {
 			return true;
 		}
 
-		if (_ensure_popup_menu_state()->items[i].submenu) {
-			if (_ensure_popup_menu_state()->items[i].submenu->activate_item_by_event(p_event, p_for_global_only)) {
+		if (_vp_pms(this)->items[i].submenu) {
+			if (_vp_pms(this)->items[i].submenu->activate_item_by_event(p_event, p_for_global_only)) {
 				return true;
 			}
 		}
@@ -4831,66 +4829,66 @@ bool Viewport::activate_item_by_event(const InputEvent& p_event, bool p_for_glob
 	return false;
 }
 
-void Viewport::set_hide_on_item_selection(bool p_enabled) { _ensure_popup_menu_state()->hide_on_item_selection = p_enabled; }
+void Viewport::set_hide_on_item_selection(bool p_enabled) { _vp_pms(this)->hide_on_item_selection = p_enabled; }
 
-bool Viewport::is_hide_on_item_selection() const { return _ensure_popup_menu_state()->hide_on_item_selection; }
+bool Viewport::is_hide_on_item_selection() const { return _vp_pms(this)->hide_on_item_selection; }
 
 void Viewport::set_hide_on_checkable_item_selection(bool p_enabled)
 {
-	_ensure_popup_menu_state()->hide_on_checkable_item_selection = p_enabled;
+	_vp_pms(this)->hide_on_checkable_item_selection = p_enabled;
 }
 
 bool Viewport::is_hide_on_checkable_item_selection() const
 {
-	return _ensure_popup_menu_state()->hide_on_checkable_item_selection;
+	return _vp_pms(this)->hide_on_checkable_item_selection;
 }
 
 void Viewport::set_hide_on_multistate_item_selection(bool p_enabled)
 {
-	_ensure_popup_menu_state()->hide_on_multistate_item_selection = p_enabled;
+	_vp_pms(this)->hide_on_multistate_item_selection = p_enabled;
 }
 
 bool Viewport::is_hide_on_multistate_item_selection() const
 {
-	return _ensure_popup_menu_state()->hide_on_multistate_item_selection;
+	return _vp_pms(this)->hide_on_multistate_item_selection;
 }
 
-float Viewport::get_submenu_popup_delay() const { return _ensure_popup_menu_state()->submenu_timer->get_wait_time(); }
+float Viewport::get_submenu_popup_delay() const { return _vp_pms(this)->submenu_timer->get_wait_time(); }
 
-void Viewport::set_allow_search(bool p_allow) { _ensure_popup_menu_state()->allow_search = p_allow; }
+void Viewport::set_allow_search(bool p_allow) { _vp_pms(this)->allow_search = p_allow; }
 
-bool Viewport::get_allow_search() const { return _ensure_popup_menu_state()->allow_search; }
+bool Viewport::get_allow_search() const { return _vp_pms(this)->allow_search; }
 
-bool Viewport::is_search_bar_enabled() const { return _ensure_popup_menu_state()->search_bar_enabled; }
+bool Viewport::is_search_bar_enabled() const { return _vp_pms(this)->search_bar_enabled; }
 
-int Viewport::get_search_bar_min_item_count() const { return _ensure_popup_menu_state()->search_bar_min_item_count; }
+int Viewport::get_search_bar_min_item_count() const { return _vp_pms(this)->search_bar_min_item_count; }
 
 void Viewport::set_search_bar_fuzzy_search_enabled(bool p_enabled)
 {
-	_ensure_popup_menu_state()->search_bar_fuzzy_search_enabled = p_enabled;
+	_vp_pms(this)->search_bar_fuzzy_search_enabled = p_enabled;
 }
 
 bool Viewport::is_search_bar_fuzzy_search_enabled() const
 {
-	return _ensure_popup_menu_state()->search_bar_fuzzy_search_enabled;
+	return _vp_pms(this)->search_bar_fuzzy_search_enabled;
 }
 
 void Viewport::set_search_bar_fuzzy_search_max_misses(int p_max_misses)
 {
 	ERR_FAIL_COND(p_max_misses < 0);
-	_ensure_popup_menu_state()->search_bar_fuzzy_search_max_misses = p_max_misses;
+	_vp_pms(this)->search_bar_fuzzy_search_max_misses = p_max_misses;
 }
 
 int Viewport::get_search_bar_fuzzy_search_max_misses() const
 {
-	return _ensure_popup_menu_state()->search_bar_fuzzy_search_max_misses;
+	return _vp_pms(this)->search_bar_fuzzy_search_max_misses;
 }
 
 void Viewport::clear(bool p_free_submenus) {}
 
-void Viewport::add_autohide_area(const Rect2& p_area) { _ensure_popup_menu_state()->autohide_areas.push_back(p_area); }
+void Viewport::add_autohide_area(const Rect2& p_area) { _vp_pms(this)->autohide_areas.push_back(p_area); }
 
-void Viewport::clear_autohide_areas() { _ensure_popup_menu_state()->autohide_areas.clear(); }
+void Viewport::clear_autohide_areas() { _vp_pms(this)->autohide_areas.clear(); }
 
 void Viewport::_native_popup(const Rect2i& p_rect)
 {
@@ -4906,17 +4904,17 @@ void Viewport::_native_popup(const Rect2i& p_rect)
 		popup_pos += DisplayServer::window_get_position(wid);
 	}
 	float win_scale = get_parent_visible_window()->get_content_scale_factor();
-	NativeMenu::set_minimum_width(_ensure_popup_menu_state()->global_menu, p_rect.size.x * win_scale);
-	NativeMenu::popup(_ensure_popup_menu_state()->global_menu, popup_pos);
+	NativeMenu::set_minimum_width(_vp_pms(this)->global_menu, p_rect.size.x * win_scale);
+	NativeMenu::popup(_vp_pms(this)->global_menu, popup_pos);
 }
 
-void Viewport::set_shrink_height(bool p_shrink) { _ensure_popup_menu_state()->shrink_height = p_shrink; }
+void Viewport::set_shrink_height(bool p_shrink) { _vp_pms(this)->shrink_height = p_shrink; }
 
-bool Viewport::get_shrink_height() const { return _ensure_popup_menu_state()->shrink_height; }
+bool Viewport::get_shrink_height() const { return _vp_pms(this)->shrink_height; }
 
-void Viewport::set_shrink_width(bool p_shrink) { _ensure_popup_menu_state()->shrink_width = p_shrink; }
+void Viewport::set_shrink_width(bool p_shrink) { _vp_pms(this)->shrink_width = p_shrink; }
 
-bool Viewport::get_shrink_width() const { return _ensure_popup_menu_state()->shrink_width; }
+bool Viewport::get_shrink_width() const { return _vp_pms(this)->shrink_width; }
 
 void Viewport::set_item_icon(int p_idx, const Ref<Texture2D>& p_icon) {}
 
@@ -8870,3 +8868,5 @@ Separator::Separator(Orientation p_orientation) : orientation(p_orientation) {}
 
 Separator::~Separator() {}
 
+
+namespace { struct _FontFallbackBinder { _FontFallbackBinder() { Font::get_fallback_font_func = &ThemeDB::get_fallback_font; } } _s_font_fallback_binder; }

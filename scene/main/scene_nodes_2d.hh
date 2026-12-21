@@ -33,7 +33,9 @@
 #ifndef SCENE_MAIN_SCENE_NODES_2D_HH
 #define SCENE_MAIN_SCENE_NODES_2D_HH
 
-#include "scene/main/scene_viewport_control_base.hh"
+#include "scene/main/scene_node_core.hh"
+
+struct CollisionState2D;
 
 
 struct Node2DState
@@ -312,12 +314,6 @@ public:
 
 	AudioListener2D();
 };
-
-struct AudioFrame;
-class AudioStream;
-class AudioStreamPlayback;
-class AudioStreamPlayerInternal;
-
 class AudioStreamPlayer2D : public Node2D
 {
 private:
@@ -440,9 +436,6 @@ public:
 	CanvasGroup();
 	~CanvasGroup();
 };
-
-class Viewport;
-
 class VisibleOnScreenNotifier2D : public Node2D
 {
 public:
@@ -1190,10 +1183,6 @@ public:
 
 inline Sprite2D* node_as_sprite_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRITE_2D)) ? static_cast<Sprite2D*>(p_node) : nullptr; }
 inline const Sprite2D* node_as_sprite_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRITE_2D)) ? static_cast<const Sprite2D*>(p_node) : nullptr; }
-
-class NavigationPolygon;
-class NavigationMeshSourceGeometryData2D;
-
 class Polygon2D : public Node2D
 {
 	Vector<Vector2> polygon;
@@ -1323,6 +1312,10 @@ public:
 class Skeleton2D;
 
 
+
+class SkeletonModificationStack2D;
+class SkeletonModification2D;
+
 class Bone2D : public Node2D
 {
 	friend class Skeleton2D;
@@ -1436,6 +1429,1135 @@ public:
 	Skeleton2D();
 	~Skeleton2D();
 };
+
+
+class SkeletonModification2D;
+class SkeletonModificationStack2D : public Resource
+{
+	friend class Skeleton2D;
+	friend class SkeletonModification2D;
+
+protected:
+
+public:
+	Skeleton2D* skeleton = nullptr;
+	bool is_setup = false;
+	bool enabled = false;
+	float strength = 1.0;
+
+	enum EXECUTION_MODE
+	{
+		execution_mode_process,
+		execution_mode_physics_process
+	};
+
+	Vector<Ref<SkeletonModification2D>> modifications;
+
+	void setup();
+	void execute(float p_delta, int p_execution_mode);
+
+	bool editor_gizmo_dirty = false;
+	void draw_editor_gizmos();
+	void set_editor_gizmos_dirty(bool p_dirty);
+
+	void enable_all_modifications(bool p_enable);
+	Ref<SkeletonModification2D> get_modification(int p_mod_idx) const;
+	void add_modification(Ref<SkeletonModification2D> p_mod);
+	void delete_modification(int p_mod_idx);
+	void set_modification(int p_mod_idx, Ref<SkeletonModification2D> p_mod);
+
+	void set_modification_count(int p_count);
+	int get_modification_count() const;
+
+	void set_skeleton(Skeleton2D* p_skeleton);
+	Skeleton2D* get_skeleton() const;
+
+	bool get_is_setup() const;
+
+	void set_enabled(bool p_enabled);
+	bool get_enabled() const;
+
+	void set_strength(float p_strength);
+	float get_strength() const;
+
+	SkeletonModificationStack2D();
+};
+class SkeletonModification2D final : public Resource {
+	friend class Skeleton2D;
+	friend class Bone2D;
+
+public:
+	enum Type {
+		MODIFICATION_NONE,
+		MODIFICATION_LOOKAT,
+		MODIFICATION_CCDIK,
+		MODIFICATION_FABRIK,
+		MODIFICATION_JIGGLE,
+		MODIFICATION_TWOBONEIK,
+		MODIFICATION_PHYSICALBONES,
+		MODIFICATION_STACKHOLDER,
+	};
+
+	using JointData = FlatTuple<int, NodePath, NodePath, bool, bool, float, float, bool, bool, bool, Vector2, bool, bool, float, float, float, bool, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, bool>;
+	static inline JointData make_joint_data() {
+		return JointData(-1, NodePath(), NodePath(), false, false, 0.0f, float(Math::TAU), false, true, true, Vector2(), false, false, 3.0f, 0.75f, 0.75f, false, Vector2(0, 6.0f), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), false);
+	}
+
+private:
+	Type modification_type = MODIFICATION_NONE;
+
+	SkeletonModificationStack2D *stack = nullptr;
+	int execution_mode = 0; // 0 = process
+	NodePath target_node;
+
+	bool enabled = true;
+	bool is_setup = false;
+
+	int bone_idx = -1;
+	NodePath bone2d_node;
+	float additional_rotation = 0.0f;
+	bool enable_constraint = false;
+	float constraint_angle_min = 0.0f;
+	float constraint_angle_max = float(Math::TAU);
+	bool constraint_angle_invert = false;
+	bool constraint_in_localspace = true;
+	Vector<JointData> chain;
+	NodePath tip_node;
+	Vector<Transform2D> transform_chain;
+	float chain_tolerance = 0.01f;
+	int chain_max_iterations = 10;
+	Transform2D target_global_pose;
+	Transform2D origin_global_pose;
+	float stiffness = 3.0f;
+	float mass = 0.75f;
+	float damping = 0.75f;
+	bool use_gravity = false;
+	Vector2 gravity = Vector2(0, 6.0f);
+	bool use_colliders = false;
+	uint32_t collision_mask = 1;
+	float target_minimum_distance = 0.0f;
+	float target_maximum_distance = 0.0f;
+	bool flip_bend_direction = false;
+	NodePath joint_one_bone2d_node;
+	int joint_one_bone_idx = -1;
+	NodePath joint_two_bone2d_node;
+	int joint_two_bone_idx = -1;
+#ifdef TOOLS_ENABLED
+	bool editor_draw_min_max = false;
+#endif // TOOLS_ENABLED
+	bool simulation_active = false;
+	Ref<SkeletonModificationStack2D> held_modification_stack;
+
+	void _alloc_mode_data(Type p_type);
+	void _free_mode_data();
+	void _ensure_mode(Type p_expected);
+
+	SkeletonModification2D *_get_lookat() { return modification_type == MODIFICATION_LOOKAT ? this : nullptr; }
+	const SkeletonModification2D *_get_lookat() const { return modification_type == MODIFICATION_LOOKAT ? this : nullptr; }
+	SkeletonModification2D *_get_ccdik() { return modification_type == MODIFICATION_CCDIK ? this : nullptr; }
+	const SkeletonModification2D *_get_ccdik() const { return modification_type == MODIFICATION_CCDIK ? this : nullptr; }
+	SkeletonModification2D *_get_fabrik() { return modification_type == MODIFICATION_FABRIK ? this : nullptr; }
+	const SkeletonModification2D *_get_fabrik() const { return modification_type == MODIFICATION_FABRIK ? this : nullptr; }
+	SkeletonModification2D *_get_jiggle() { return modification_type == MODIFICATION_JIGGLE ? this : nullptr; }
+	const SkeletonModification2D *_get_jiggle() const { return modification_type == MODIFICATION_JIGGLE ? this : nullptr; }
+	SkeletonModification2D *_get_twoboneik() { return modification_type == MODIFICATION_TWOBONEIK ? this : nullptr; }
+	const SkeletonModification2D *_get_twoboneik() const { return modification_type == MODIFICATION_TWOBONEIK ? this : nullptr; }
+	SkeletonModification2D *_get_physicalbones() { return modification_type == MODIFICATION_PHYSICALBONES ? this : nullptr; }
+	const SkeletonModification2D *_get_physicalbones() const { return modification_type == MODIFICATION_PHYSICALBONES ? this : nullptr; }
+	SkeletonModification2D *_get_stackholder() { return modification_type == MODIFICATION_STACKHOLDER ? this : nullptr; }
+	const SkeletonModification2D *_get_stackholder() const { return modification_type == MODIFICATION_STACKHOLDER ? this : nullptr; }
+
+	Node2D *_resolve_node_2d(const NodePath &p_path) const;
+	Bone2D *_resolve_bone_2d(const NodePath &p_path, int &r_bone_idx) const;
+
+	void _execute_lookat(float p_delta);
+	void _execute_ccdik(float p_delta);
+	void _execute_ccdik_joint(int p_joint_idx, Node2D *p_target, Node2D *p_tip);
+	void _execute_fabrik(float p_delta);
+	void _fabrik_chain_backwards();
+	void _fabrik_chain_forwards();
+	void _execute_jiggle(float p_delta);
+	void _execute_jiggle_joint(int p_joint_idx, Node2D *p_target, float p_delta);
+	void _update_jiggle_joint_data();
+	void _execute_twoboneik(float p_delta);
+	void _execute_physicalbones(float p_delta);
+	void _execute_stackholder(float p_delta);
+
+	bool _print_execution_error(bool p_condition, const String &p_message);
+
+	virtual void reset_state() override;
+
+public:
+	bool editor_draw_gizmo = false;
+
+	SkeletonModification2D(Type p_type = MODIFICATION_NONE);
+	~SkeletonModification2D();
+
+	void set_modification_type(Type p_type);
+	Type get_modification_type() const { return modification_type; }
+
+	void _execute(float p_delta);
+	void _setup_modification(SkeletonModificationStack2D *p_stack);
+	void _draw_editor_gizmo();
+
+	void set_editor_draw_gizmo(bool p_draw_gizmo);
+	bool get_editor_draw_gizmo() const;
+
+	void set_enabled(bool p_enabled);
+	bool get_enabled() const;
+
+	Ref<SkeletonModificationStack2D> get_modification_stack();
+	void set_is_setup(bool p_setup);
+	bool get_is_setup() const;
+
+	void set_execution_mode(int p_mode);
+	int get_execution_mode() const;
+
+	float clamp_angle(float p_angle, float p_min_bound, float p_max_bound, bool p_invert_clamp = false);
+	void editor_draw_angle_constraints(Bone2D *p_operation_bone, float p_min_bound, float p_max_bound, bool p_constraint_enabled, bool p_constraint_in_localspace, bool p_constraint_inverted);
+
+	// Shared target node (LookAt, CCDIK, FABRIK, Jiggle, TwoBoneIK).
+	void set_target_node(const NodePath &p_target_node);
+	NodePath get_target_node() const;
+
+	// LookAt accessors.
+	void set_bone2d_node(const NodePath &p_target_node);
+	NodePath get_bone2d_node() const;
+	void set_bone_index(int p_idx);
+	int get_bone_index() const;
+	void set_additional_rotation(float p_rotation);
+	float get_additional_rotation() const;
+	void set_enable_constraint(bool p_constraint);
+	bool get_enable_constraint() const;
+	void set_constraint_angle_min(float p_angle_min);
+	float get_constraint_angle_min() const;
+	void set_constraint_angle_max(float p_angle_max);
+	float get_constraint_angle_max() const;
+	void set_constraint_angle_invert(bool p_invert);
+	bool get_constraint_angle_invert() const;
+	void set_constraint_in_localspace(bool p_constraint_in_localspace);
+	bool get_constraint_in_localspace() const;
+
+	// CCDIK accessors.
+	void set_tip_node(const NodePath &p_tip_node);
+	NodePath get_tip_node() const;
+	int get_ccdik_data_chain_length() const;
+	void set_ccdik_data_chain_length(int p_new_length);
+	void set_ccdik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
+	NodePath get_ccdik_joint_bone2d_node(int p_joint_idx) const;
+	void set_ccdik_joint_bone_index(int p_joint_idx, int p_bone_idx);
+	int get_ccdik_joint_bone_index(int p_joint_idx) const;
+	void set_ccdik_joint_rotate_from_joint(int p_joint_idx, bool p_rotate_from_joint);
+	bool get_ccdik_joint_rotate_from_joint(int p_joint_idx) const;
+	void set_ccdik_joint_enable_constraint(int p_joint_idx, bool p_constraint);
+	bool get_ccdik_joint_enable_constraint(int p_joint_idx) const;
+	void set_ccdik_joint_constraint_angle_min(int p_joint_idx, float p_angle_min);
+	float get_ccdik_joint_constraint_angle_min(int p_joint_idx) const;
+	void set_ccdik_joint_constraint_angle_max(int p_joint_idx, float p_angle_max);
+	float get_ccdik_joint_constraint_angle_max(int p_joint_idx) const;
+	void set_ccdik_joint_constraint_angle_invert(int p_joint_idx, bool p_invert);
+	bool get_ccdik_joint_constraint_angle_invert(int p_joint_idx) const;
+	void set_ccdik_joint_constraint_in_localspace(int p_joint_idx, bool p_constraint_in_localspace);
+	bool get_ccdik_joint_constraint_in_localspace(int p_joint_idx) const;
+	void set_ccdik_joint_editor_draw_gizmo(int p_joint_idx, bool p_draw_gizmo);
+	bool get_ccdik_joint_editor_draw_gizmo(int p_joint_idx) const;
+
+	// FABRIK accessors.
+	int get_fabrik_data_chain_length() const;
+	void set_fabrik_data_chain_length(int p_new_length);
+	void set_fabrik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
+	NodePath get_fabrik_joint_bone2d_node(int p_joint_idx) const;
+	void set_fabrik_joint_bone_index(int p_joint_idx, int p_bone_idx);
+	int get_fabrik_joint_bone_index(int p_joint_idx) const;
+	void set_fabrik_joint_magnet_position(int p_joint_idx, Vector2 p_magnet_position);
+	Vector2 get_fabrik_joint_magnet_position(int p_joint_idx) const;
+	void set_fabrik_joint_use_target_rotation(int p_joint_idx, bool p_use_target_rotation);
+	bool get_fabrik_joint_use_target_rotation(int p_joint_idx) const;
+	void set_chain_tolerance(float p_tolerance);
+	float get_chain_tolerance() const;
+	void set_chain_max_iterations(int p_iterations);
+	int get_chain_max_iterations() const;
+
+	// Jiggle accessors.
+	void reset();
+	void set_stiffness(float p_stiffness);
+	float get_stiffness() const;
+	void set_mass(float p_mass);
+	float get_mass() const;
+	void set_damping(float p_damping);
+	float get_damping() const;
+	void set_use_gravity(bool p_use_gravity);
+	bool get_use_gravity() const;
+	void set_gravity(Vector2 p_gravity);
+	Vector2 get_gravity() const;
+	void set_use_colliders(bool p_use_colliders);
+	bool get_use_colliders() const;
+	void set_collision_mask(int p_mask);
+	int get_collision_mask() const;
+	int get_jiggle_data_chain_length() const;
+	void set_jiggle_data_chain_length(int p_new_length);
+	void set_jiggle_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
+	NodePath get_jiggle_joint_bone2d_node(int p_joint_idx) const;
+	void set_jiggle_joint_bone_index(int p_joint_idx, int p_bone_idx);
+	int get_jiggle_joint_bone_index(int p_joint_idx) const;
+	void set_jiggle_joint_override(int p_joint_idx, bool p_override);
+	bool get_jiggle_joint_override(int p_joint_idx) const;
+	void set_jiggle_joint_stiffness(int p_joint_idx, float p_stiffness);
+	float get_jiggle_joint_stiffness(int p_joint_idx) const;
+	void set_jiggle_joint_mass(int p_joint_idx, float p_mass);
+	float get_jiggle_joint_mass(int p_joint_idx) const;
+	void set_jiggle_joint_damping(int p_joint_idx, float p_damping);
+	float get_jiggle_joint_damping(int p_joint_idx) const;
+	void set_jiggle_joint_use_gravity(int p_joint_idx, bool p_use_gravity);
+	bool get_jiggle_joint_use_gravity(int p_joint_idx) const;
+	void set_jiggle_joint_gravity(int p_joint_idx, Vector2 p_gravity);
+	Vector2 get_jiggle_joint_gravity(int p_joint_idx) const;
+
+	// TwoBoneIK accessors.
+	void set_target_minimum_distance(float p_minimum_distance);
+	float get_target_minimum_distance() const;
+	void set_target_maximum_distance(float p_maximum_distance);
+	float get_target_maximum_distance() const;
+	void set_flip_bend_direction(bool p_flip_direction);
+	bool get_flip_bend_direction() const;
+	void set_joint_one_bone2d_node(const NodePath &p_node);
+	NodePath get_joint_one_bone2d_node() const;
+	void set_joint_one_bone_idx(int p_bone_idx);
+	int get_joint_one_bone_idx() const;
+	void set_joint_two_bone2d_node(const NodePath &p_node);
+	NodePath get_joint_two_bone2d_node() const;
+	void set_joint_two_bone_idx(int p_bone_idx);
+	int get_joint_two_bone_idx() const;
+#ifdef TOOLS_ENABLED
+	void set_editor_draw_min_max(bool p_draw);
+	bool get_editor_draw_min_max() const;
+#endif // TOOLS_ENABLED
+
+	// PhysicalBones accessors.
+	int get_physical_bone_chain_length() const;
+	void set_physical_bone_chain_length(int p_new_length);
+	void set_physical_bone_node(int p_joint_idx, const NodePath &p_path);
+	NodePath get_physical_bone_node(int p_joint_idx) const;
+	void fetch_physical_bones();
+	void start_simulation(const Vector<String> &p_bones = Vector<String>());
+	void stop_simulation(const Vector<String> &p_bones = Vector<String>());
+
+	// StackHolder accessors.
+	void set_held_modification_stack(Ref<SkeletonModificationStack2D> p_held_stack);
+	Ref<SkeletonModificationStack2D> get_held_modification_stack() const;
+};
+
+class TileMap;
+class TileSetSource;
+class TileData;
+
+union TileMapCell
+{
+	int16_t _i16[4];
+	uint64_t _u64t;
+
+	static uint32_t hash(const TileMapCell& p_hash) { return hash_one_uint64(p_hash._u64t); }
+
+	TileMapCell(int p_source_id = -1, Vector2i p_atlas_coords = Vector2i(-1, -1),
+		int p_alternative_tile = -1)
+	{ // default are INVALID_SOURCE, INVALID_ATLAS_COORDS, INVALID_TILE_ALTERNATIVE
+		_i16[0] = p_source_id;
+		set_atlas_coords(p_atlas_coords);
+		_i16[3] = p_alternative_tile;
+	}
+
+	Vector2i get_atlas_coords() const { return Vector2i(_i16[1], _i16[2]); }
+
+	void set_atlas_coords(const Vector2i& r_coords)
+	{
+		_i16[1] = r_coords.x;
+		_i16[2] = r_coords.y;
+	}
+
+	bool operator<(const TileMapCell& p_other) const
+	{
+		if (_i16[0] == p_other._i16[0]) {
+			if (_i16[1] == p_other._i16[1]) {
+				if (_i16[2] == p_other._i16[2]) {
+					return _i16[3] < p_other._i16[3];
+				}
+				else {
+					return _i16[2] < p_other._i16[2];
+				}
+			}
+			else {
+				return _i16[1] < p_other._i16[1];
+			}
+		}
+		else {
+			return _i16[0] < p_other._i16[0];
+		}
+	}
+
+	bool operator!=(const TileMapCell& p_other) const
+	{
+		return !(_i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
+				 _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3]);
+	}
+
+	bool operator==(const TileMapCell& p_other) const
+	{
+		return _i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
+			   _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3];
+	}
+};
+
+class TileMapPattern : public Resource
+{
+	Size2i size;
+	HashMap<Vector2i, TileMapCell> pattern;
+
+	void _set_tile_data(const Vector<int>& p_data);
+	Vector<int> _get_tile_data() const;
+
+public:
+	void set_cell(const Vector2i& p_coords, int p_source_id, const Vector2i p_atlas_coords,
+		int p_alternative_tile = 0);
+	bool has_cell(const Vector2i& p_coords) const;
+	void remove_cell(const Vector2i& p_coords, bool p_update_size = true);
+	int get_cell_source_id(const Vector2i& p_coords) const;
+	Vector2i get_cell_atlas_coords(const Vector2i& p_coords) const;
+	int get_cell_alternative_tile(const Vector2i& p_coords) const;
+
+	const HashMap<Vector2i, TileMapCell>& get_pattern() const { return pattern; }
+
+	TypedArray<Vector2i> get_used_cells() const;
+
+	Size2i get_size() const;
+	void set_size(const Size2i& p_size);
+	bool is_empty() const;
+
+	void clear();
+};
+
+class TileSet : public Resource
+{
+
+public:
+	static const int INVALID_SOURCE; // -1;
+
+	enum CellNeighbor
+	{
+		CELL_NEIGHBOR_RIGHT_SIDE = 0,
+		CELL_NEIGHBOR_RIGHT_CORNER,
+		CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
+		CELL_NEIGHBOR_BOTTOM_RIGHT_CORNER,
+		CELL_NEIGHBOR_BOTTOM_SIDE,
+		CELL_NEIGHBOR_BOTTOM_CORNER,
+		CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
+		CELL_NEIGHBOR_BOTTOM_LEFT_CORNER,
+		CELL_NEIGHBOR_LEFT_SIDE,
+		CELL_NEIGHBOR_LEFT_CORNER,
+		CELL_NEIGHBOR_TOP_LEFT_SIDE,
+		CELL_NEIGHBOR_TOP_LEFT_CORNER,
+		CELL_NEIGHBOR_TOP_SIDE,
+		CELL_NEIGHBOR_TOP_CORNER,
+		CELL_NEIGHBOR_TOP_RIGHT_SIDE,
+		CELL_NEIGHBOR_TOP_RIGHT_CORNER,
+		CELL_NEIGHBOR_MAX,
+	};
+
+	static const char* CELL_NEIGHBOR_ENUM_TO_TEXT[];
+
+	enum TerrainMode
+	{
+		TERRAIN_MODE_MATCH_CORNERS_AND_SIDES = 0,
+		TERRAIN_MODE_MATCH_CORNERS,
+		TERRAIN_MODE_MATCH_SIDES,
+	};
+
+	enum TileShape
+	{
+		TILE_SHAPE_SQUARE,
+		TILE_SHAPE_ISOMETRIC,
+		TILE_SHAPE_HALF_OFFSET_SQUARE,
+		TILE_SHAPE_HEXAGON,
+	};
+
+	enum TileLayout
+	{
+		TILE_LAYOUT_STACKED,
+		TILE_LAYOUT_STACKED_OFFSET,
+		TILE_LAYOUT_STAIRS_RIGHT,
+		TILE_LAYOUT_STAIRS_DOWN,
+		TILE_LAYOUT_DIAMOND_RIGHT,
+		TILE_LAYOUT_DIAMOND_DOWN,
+	};
+
+	enum TileOffsetAxis
+	{
+		TILE_OFFSET_AXIS_HORIZONTAL,
+		TILE_OFFSET_AXIS_VERTICAL,
+	};
+
+
+	class TerrainsPattern
+	{
+		bool valid = false;
+		int terrain = -1;
+		int bits[TileSet::CELL_NEIGHBOR_MAX] = {};
+		bool is_valid_bit[TileSet::CELL_NEIGHBOR_MAX] = {};
+
+		int not_empty_terrains_count = 0;
+
+	public:
+		bool is_valid() const;
+		bool is_erase_pattern() const;
+
+		bool operator<(const TerrainsPattern& p_terrains_pattern) const;
+		bool operator==(const TerrainsPattern& p_terrains_pattern) const;
+
+		bool operator!=(const TerrainsPattern& p_terrains_pattern) const
+		{
+			return !operator==(p_terrains_pattern);
+		}
+
+		void set_terrain(int p_terrain);
+		int get_terrain() const;
+
+		void set_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit, int p_terrain);
+		int get_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
+
+		TerrainsPattern(const TileSet* p_tile_set, int p_terrain_set);
+
+		TerrainsPattern() {}
+	};
+
+private:
+	// --- TileSet data ---
+	// Basic shape and layout.
+	TileShape tile_shape = TILE_SHAPE_SQUARE;
+	TileLayout tile_layout = TILE_LAYOUT_STACKED;
+	TileOffsetAxis tile_offset_axis = TILE_OFFSET_AXIS_HORIZONTAL;
+	Size2i tile_size = Size2i(16, 16); // Size2(64, 64);
+
+	// Rendering.
+	bool uv_clipping = false;
+
+	using OcclusionLayer = Pair<uint32_t, bool>;
+
+	Vector<OcclusionLayer> occlusion_layers;
+
+	Ref<ArrayMesh> tile_lines_mesh;
+	Ref<ArrayMesh> tile_filled_mesh;
+	mutable bool tile_meshes_dirty = true;
+
+	// Terrains
+	using Terrain = Pair<String, Color>;
+	using TerrainSet = Pair<TerrainMode, Vector<Terrain>>;
+
+	Vector<TerrainSet> terrain_sets;
+
+	HashMap<TerrainMode, Ref<ArrayMesh>> terrain_meshes;
+	HashMap<TerrainMode, HashMap<CellNeighbor, Ref<ArrayMesh>>> terrain_peering_bits_meshes;
+	bool terrain_bits_meshes_dirty = true;
+
+	LocalVector<RBMap<TileSet::TerrainsPattern, RBSet<TileMapCell>>>
+		per_terrain_pattern_tiles; // Cached data.
+	bool terrains_cache_dirty = true;
+	void _update_terrains_cache();
+
+	// Navigation
+	Vector<uint32_t> navigation_layers;
+
+	HashMap<String, int> custom_data_layers_by_name;
+
+	// Per Atlas source data.
+	HashMap<int, Ref<TileSetSource>> sources;
+	Vector<int> source_ids;
+	int next_source_id = 0;
+	// ---------------------
+
+	LocalVector<Ref<TileMapPattern>> patterns;
+
+	void _compute_next_source_id();
+	void _source_changed();
+
+	// Tile proxies
+	RBMap<int, int> source_level_proxies;
+
+	// Helpers
+	Vector<Point2> _get_square_terrain_polygon(Vector2i p_size);
+	Vector<Point2> _get_square_corner_or_side_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_square_corner_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_square_side_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+
+	Vector<Point2> _get_isometric_terrain_polygon(Vector2i p_size);
+	Vector<Point2> _get_isometric_corner_or_side_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_isometric_corner_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_isometric_side_terrain_peering_bit_polygon(
+		Vector2i p_size, TileSet::CellNeighbor p_bit);
+
+	Vector<Point2> _get_half_offset_terrain_polygon(
+		Vector2i p_size, float p_overlap, TileSet::TileOffsetAxis p_offset_axis);
+	Vector<Point2> _get_half_offset_corner_or_side_terrain_peering_bit_polygon(Vector2i p_size,
+		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_half_offset_corner_terrain_peering_bit_polygon(Vector2i p_size,
+		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
+	Vector<Point2> _get_half_offset_side_terrain_peering_bit_polygon(Vector2i p_size,
+		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
+
+protected:
+public:
+	// --- Accessors for TileSet data ---
+
+	// -- Shape and layout --
+	void set_tile_shape(TileShape p_shape);
+	TileShape get_tile_shape() const;
+	void set_tile_layout(TileLayout p_layout);
+	TileLayout get_tile_layout() const;
+	void set_tile_offset_axis(TileOffsetAxis p_alignment);
+	TileOffsetAxis get_tile_offset_axis() const;
+	void set_tile_size(Size2i p_size);
+	Size2i get_tile_size() const;
+
+	// -- Sources management --
+	int get_next_source_id() const;
+	int get_source_count() const;
+	int get_source_id(int p_index) const;
+	int add_source(Ref<TileSetSource> p_tile_set_source, int p_source_id_override = -1);
+	void set_source_id(int p_source_id, int p_new_id);
+	void remove_source(int p_source_id);
+	void remove_source_ptr(TileSetSource* p_tile_set_source); // Not exposed
+	bool has_source(int p_source_id) const;
+	Ref<TileSetSource> get_source(int p_source_id) const;
+
+	// Rendering
+	void set_uv_clipping(bool p_uv_clipping);
+	bool is_uv_clipping() const;
+
+	int get_occlusion_layers_count() const;
+	void add_occlusion_layer(int p_index = -1);
+	void move_occlusion_layer(int p_from_index, int p_to_pos);
+	void remove_occlusion_layer(int p_index);
+	void set_occlusion_layer_light_mask(int p_layer_index, int p_light_mask);
+	int get_occlusion_layer_light_mask(int p_layer_index) const;
+	void set_occlusion_layer_sdf_collision(int p_layer_index, bool p_sdf_collision);
+	bool get_occlusion_layer_sdf_collision(int p_layer_index) const;
+
+#ifndef PHYSICS_2D_DISABLED
+	// Physics
+	int get_physics_layers_count() const;
+	void add_physics_layer(int p_index = -1);
+	void move_physics_layer(int p_from_index, int p_to_pos);
+	void remove_physics_layer(int p_index);
+	void set_physics_layer_collision_layer(int p_layer_index, uint32_t p_layer);
+	uint32_t get_physics_layer_collision_layer(int p_layer_index) const;
+	void set_physics_layer_collision_mask(int p_layer_index, uint32_t p_mask);
+	uint32_t get_physics_layer_collision_mask(int p_layer_index) const;
+	void set_physics_layer_collision_priority(int p_layer_index, real_t p_priority);
+	real_t get_physics_layer_collision_priority(int p_layer_index) const;
+	void set_physics_layer_physics_material(
+		int p_layer_index, Ref<PhysicsMaterial> p_physics_material);
+	Ref<PhysicsMaterial> get_physics_layer_physics_material(int p_layer_index) const;
+#endif // PHYSICS_2D_DISABLED
+
+	// Terrain sets
+	int get_terrain_sets_count() const;
+	void add_terrain_set(int p_index = -1);
+	void move_terrain_set(int p_from_index, int p_to_pos);
+	void remove_terrain_set(int p_index);
+	void set_terrain_set_mode(int p_terrain_set, TerrainMode p_terrain_mode);
+	TerrainMode get_terrain_set_mode(int p_terrain_set) const;
+
+	// Terrains
+	int get_terrains_count(int p_terrain_set) const;
+	void add_terrain(int p_terrain_set, int p_index = -1);
+	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
+	void remove_terrain(int p_terrain_set, int p_index);
+	void clear_terrains(int p_terrain_set);
+	void set_terrain_name(int p_terrain_set, int p_terrain_index, String p_name);
+	String get_terrain_name(int p_terrain_set, int p_terrain_index) const;
+	void set_terrain_color(int p_terrain_set, int p_terrain_index, Color p_color);
+	Color get_terrain_color(int p_terrain_set, int p_terrain_index) const;
+	bool is_valid_terrain_peering_bit_for_mode(
+		TileSet::TerrainMode p_terrain_mode, TileSet::CellNeighbor p_peering_bit) const;
+	bool is_valid_terrain_peering_bit(int p_terrain_set, TileSet::CellNeighbor p_peering_bit) const;
+
+#ifndef NAVIGATION_2D_DISABLED
+	// Navigation
+	int get_navigation_layers_count() const;
+	void add_navigation_layer(int p_index = -1);
+	void move_navigation_layer(int p_from_index, int p_to_pos);
+	void remove_navigation_layer(int p_index);
+	void set_navigation_layer_layers(int p_layer_index, uint32_t p_layers);
+	uint32_t get_navigation_layer_layers(int p_layer_index) const;
+	void set_navigation_layer_layer_value(int p_layer_index, int p_layer_number, bool p_value);
+	bool get_navigation_layer_layer_value(int p_layer_index, int p_layer_number) const;
+#endif // NAVIGATION_2D_DISABLED
+
+	// Custom data
+	int get_custom_data_layers_count() const;
+	void add_custom_data_layer(int p_index = -1);
+	void move_custom_data_layer(int p_from_index, int p_to_pos);
+	void remove_custom_data_layer(int p_index);
+	int get_custom_data_layer_by_name(String p_value) const;
+	void set_custom_data_layer_name(int p_layer_id, String p_value);
+	bool has_custom_data_layer_by_name(const String& p_value) const;
+	String get_custom_data_layer_name(int p_layer_id) const;
+
+	// Tiles proxies.
+	void set_source_level_tile_proxy(int p_source_from, int p_source_to);
+	int get_source_level_tile_proxy(int p_source_from);
+	bool has_source_level_tile_proxy(int p_source_from);
+	void remove_source_level_tile_proxy(int p_source_from);
+
+	void set_coords_level_tile_proxy(
+		int p_source_from, Vector2i p_coords_from, int p_source_to, Vector2i p_coords_to);
+	bool has_coords_level_tile_proxy(int p_source_from, Vector2i p_coords_from);
+	void remove_coords_level_tile_proxy(int p_source_from, Vector2i p_coords_from);
+
+	void set_alternative_level_tile_proxy(int p_source_from, Vector2i p_coords_from,
+		int p_alternative_from, int p_source_to, Vector2i p_coords_to, int p_alternative_to);
+	bool has_alternative_level_tile_proxy(
+		int p_source_from, Vector2i p_coords_from, int p_alternative_from);
+	void remove_alternative_level_tile_proxy(
+		int p_source_from, Vector2i p_coords_from, int p_alternative_from);
+
+	void cleanup_invalid_tile_proxies();
+	void clear_tile_proxies();
+
+	// Patterns.
+	int add_pattern(Ref<TileMapPattern> p_pattern, int p_index = -1);
+	Ref<TileMapPattern> get_pattern(int p_index);
+	void remove_pattern(int p_index);
+	int get_patterns_count();
+
+	// Terrains.
+	RBSet<TerrainsPattern> get_terrains_pattern_set(int p_terrain_set);
+	RBSet<TileMapCell> get_tiles_for_terrains_pattern(
+		int p_terrain_set, TerrainsPattern p_terrain_tile_pattern);
+	TileMapCell get_random_tile_from_terrains_pattern(
+		int p_terrain_set, TerrainsPattern p_terrain_tile_pattern);
+
+	// Helpers
+	Vector<Vector2> get_tile_shape_polygon() const;
+	void draw_tile_shape(CanvasItem* p_canvas_item, Transform2D p_transform, Color p_color,
+		bool p_filled = false, Ref<Texture2D> p_texture = Ref<Texture2D>()) const;
+
+	// Used by TileMap/TileMapLayer
+	Vector2 map_to_local(const Vector2i& p_pos) const;
+	Vector2i local_to_map(const Vector2& p_pos) const;
+	bool is_existing_neighbor(TileSet::CellNeighbor p_cell_neighbor) const;
+	Vector2i get_neighbor_cell(
+		const Vector2i& p_coords, TileSet::CellNeighbor p_cell_neighbor) const;
+	TypedArray<Vector2i> get_surrounding_cells(const Vector2i& p_coords) const;
+	Vector2i map_pattern(const Vector2i& p_position_in_tilemap, const Vector2i& p_coords_in_pattern,
+		Ref<TileMapPattern> p_pattern) const;
+	void draw_cells_outline(CanvasItem* p_canvas_item, const RBSet<Vector2i>& p_cells,
+		Color p_color, Transform2D p_transform = Transform2D()) const;
+
+	Vector<Point2> get_terrain_polygon(int p_terrain_set);
+	Vector<Point2> get_terrain_peering_bit_polygon(int p_terrain_set, TileSet::CellNeighbor p_bit);
+	void draw_terrains(
+		CanvasItem* p_canvas_item, Transform2D p_transform, const TileData* p_tile_data);
+	Vector<Vector<Ref<Texture2D>>> generate_terrains_icons(Size2i p_size);
+
+	// Resource management
+	virtual void reset_state() override;
+
+	// Helpers.
+	static Vector2i transform_coords_layout(const Vector2i& p_coords,
+		TileSet::TileOffsetAxis p_offset_axis, TileSet::TileLayout p_from_layout,
+		TileSet::TileLayout p_to_layout);
+
+	TileSet();
+	~TileSet();
+};
+
+class TileSetSource final : public Resource
+{
+public:
+	enum Kind
+	{
+		KIND_ATLAS = 0,
+		KIND_SCENES_COLLECTION,
+	};
+
+	enum TileAnimationMode
+	{
+		TILE_ANIMATION_MODE_DEFAULT,
+		TILE_ANIMATION_MODE_RANDOM_START_TIMES,
+		TILE_ANIMATION_MODE_MAX,
+	};
+
+	enum TransformBits
+	{
+		TRANSFORM_FLIP_H = 1 << 12,
+		TRANSFORM_FLIP_V = 1 << 13,
+		TRANSFORM_TRANSPOSE = 1 << 14,
+	};
+
+	static const int16_t UNTRANSFORM_MASK =
+		~(TRANSFORM_FLIP_H + TRANSFORM_FLIP_V + TRANSFORM_TRANSPOSE);
+
+	static const Vector2i INVALID_ATLAS_COORDS; // Vector2i(-1, -1);
+	static const int INVALID_TILE_ALTERNATIVE;	// -1;
+
+	// Atlas tile size, animation frames, and alternative TileData entries.
+	struct TileAlternativesData
+	{
+		Vector2i size_in_atlas = Vector2i(1, 1);
+		Vector2i texture_offset;
+		int animation_columns = 0;
+		Vector2i animation_separation;
+		real_t animation_speed = 1.0;
+		TileAnimationMode animation_mode = TILE_ANIMATION_MODE_DEFAULT;
+		LocalVector<real_t> animation_frames_durations;
+		HashMap<int, TileData*> alternatives;
+		Vector<int> alternatives_ids;
+		int next_alternative_id = 1;
+	};
+
+	// Texture-atlas tile source state (KIND_ATLAS).
+	struct AtlasData
+	{
+		Ref<Texture2D> texture;
+		Vector2i margins;
+		Vector2i separation;
+		Size2i texture_region_size = Size2i(16, 16);
+		HashMap<Vector2i, TileAlternativesData> tiles;
+		Vector<Vector2i> tiles_ids;
+		HashMap<Vector2i, Vector2i> coords_mapping_cache;
+		bool use_texture_padding = true;
+		Ref<CanvasTexture> padded_texture;
+		bool padded_texture_needs_update = false;
+	};
+
+	// PackedScene collection tile source state (KIND_SCENES_COLLECTION).
+	struct ScenesCollectionData
+	{
+		struct SceneData
+		{
+			Ref<PackedScene> scene;
+			bool display_placeholder = false;
+		};
+
+		Vector<int> scenes_ids;
+		HashMap<int, SceneData> scenes;
+		int next_scene_id = 1;
+	};
+
+private:
+	Kind kind = KIND_ATLAS;
+	const TileSet* tile_set = nullptr;
+	bool initializing = true;
+	AtlasData* atlas_data = nullptr;
+	ScenesCollectionData* scenes_data = nullptr;
+
+	TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile);
+	const TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile) const;
+	void _compute_next_alternative_id(const Vector2i p_atlas_coords);
+	void _compute_next_scene_alternative_id();
+	void _clear_coords_mapping_cache(Vector2i p_atlas_coords);
+	void _create_coords_mapping_cache(Vector2i p_atlas_coords);
+	void _queue_update_padded_texture();
+	Ref<ImageTexture> _create_padded_image_texture(const Ref<Texture2D>& p_source);
+	void _update_padded_texture();
+	void _try_emit_changed();
+
+public:
+	Kind get_source_kind() const { return kind; }
+
+	// Not exposed.
+	void set_tile_set(const TileSet* p_tile_set);
+	TileSet* get_tile_set() const;
+	void notify_tile_data_properties_should_change();
+	void add_occlusion_layer(int p_index);
+	void move_occlusion_layer(int p_from_index, int p_to_pos);
+	void remove_occlusion_layer(int p_index);
+	void add_physics_layer(int p_index);
+	void move_physics_layer(int p_from_index, int p_to_pos);
+	void remove_physics_layer(int p_index);
+	void add_terrain_set(int p_index);
+	void move_terrain_set(int p_from_index, int p_to_pos);
+	void remove_terrain_set(int p_index);
+	void add_terrain(int p_terrain_set, int p_index);
+	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
+	void remove_terrain(int p_terrain_set, int p_index);
+	void add_navigation_layer(int p_index);
+	void move_navigation_layer(int p_from_index, int p_to_pos);
+	void remove_navigation_layer(int p_index);
+	void add_custom_data_layer(int p_index);
+	void move_custom_data_layer(int p_from_index, int p_to_pos);
+	void remove_custom_data_layer(int p_index);
+	void reset_state() override;
+
+	// Shared tiles & alternative tiles API.
+	int get_tiles_count() const;
+	Vector2i get_tile_id(int p_index) const;
+	bool has_tile(Vector2i p_atlas_coords) const;
+	int get_alternative_tiles_count(const Vector2i p_atlas_coords) const;
+	int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const;
+	bool has_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile) const;
+
+	// KIND_ATLAS API.
+	void set_texture(Ref<Texture2D> p_texture);
+	Ref<Texture2D> get_texture() const;
+	void set_margins(Vector2i p_margins);
+	Vector2i get_margins() const;
+	void set_separation(Vector2i p_separation);
+	Vector2i get_separation() const;
+	void set_texture_region_size(Vector2i p_tile_size);
+	Vector2i get_texture_region_size() const;
+
+	void set_use_texture_padding(bool p_use_padding);
+	bool get_use_texture_padding() const;
+
+	void create_tile(const Vector2i p_atlas_coords, const Vector2i p_size = Vector2i(1, 1));
+	void remove_tile(Vector2i p_atlas_coords);
+	void move_tile_in_atlas(Vector2i p_atlas_coords,
+		Vector2i p_new_atlas_coords = INVALID_ATLAS_COORDS, Vector2i p_new_size = Vector2i(-1, -1));
+	Vector2i get_tile_size_in_atlas(Vector2i p_atlas_coords) const;
+
+	bool has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_size, int p_animation_columns,
+		Vector2i p_animation_separation, int p_frames_count,
+		Vector2i p_ignored_tile = INVALID_ATLAS_COORDS) const;
+	PackedVector2Array get_tiles_to_be_removed_on_change(Ref<Texture2D> p_texture,
+		Vector2i p_margins, Vector2i p_separation, Vector2i p_texture_region_size);
+	Vector2i get_tile_at_coords(Vector2i p_atlas_coords) const;
+
+	bool has_tiles_outside_texture() const;
+	Vector<Vector2i> get_tiles_outside_texture() const;
+	void clear_tiles_outside_texture();
+
+	void set_tile_animation_columns(const Vector2i p_atlas_coords, int p_frame_columns);
+	int get_tile_animation_columns(const Vector2i p_atlas_coords) const;
+	void set_tile_animation_separation(const Vector2i p_atlas_coords, const Vector2i p_separation);
+	Vector2i get_tile_animation_separation(const Vector2i p_atlas_coords) const;
+	void set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed);
+	real_t get_tile_animation_speed(const Vector2i p_atlas_coords) const;
+	void set_tile_animation_mode(const Vector2i p_atlas_coords, const TileAnimationMode p_mode);
+	TileAnimationMode get_tile_animation_mode(const Vector2i p_atlas_coords) const;
+	void set_tile_animation_frames_count(const Vector2i p_atlas_coords, int p_frames_count);
+	int get_tile_animation_frames_count(const Vector2i p_atlas_coords) const;
+	void set_tile_animation_frame_duration(
+		const Vector2i p_atlas_coords, int p_frame_index, real_t p_duration);
+	real_t get_tile_animation_frame_duration(
+		const Vector2i p_atlas_coords, int p_frame_index) const;
+	real_t get_tile_animation_total_duration(const Vector2i p_atlas_coords) const;
+
+	int create_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_id_override = -1);
+	void remove_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile);
+	void set_alternative_tile_id(
+		const Vector2i p_atlas_coords, int p_alternative_tile, int p_new_id);
+	int get_next_alternative_tile_id(const Vector2i p_atlas_coords) const;
+
+	TileData* get_tile_data(const Vector2i p_atlas_coords, int p_alternative_tile) const;
+
+	Vector2i get_atlas_grid_size() const;
+	Rect2i get_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
+	bool is_position_in_tile_texture_region(
+		const Vector2i p_atlas_coords, int p_alternative_tile, Vector2 p_position) const;
+	bool is_rect_in_tile_texture_region(
+		const Vector2i p_atlas_coords, int p_alternative_tile, Rect2 p_rect) const;
+
+	static int alternative_no_transform(int p_alternative_id);
+
+	Ref<Texture2D> get_runtime_texture() const;
+	Rect2i get_runtime_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
+
+	// KIND_SCENES_COLLECTION API.
+	int get_scene_tiles_count() { return get_alternative_tiles_count(Vector2i()); }
+	int get_scene_tile_id(int p_index) { return get_alternative_tile_id(Vector2i(), p_index); }
+	bool has_scene_tile_id(int p_id) { return has_alternative_tile(Vector2i(), p_id); }
+
+	int create_scene_tile(
+		Ref<PackedScene> p_packed_scene = Ref<PackedScene>(), int p_id_override = -1);
+	void set_scene_tile_id(int p_id, int p_new_id);
+	void set_scene_tile_scene(int p_id, Ref<PackedScene> p_packed_scene);
+	Ref<PackedScene> get_scene_tile_scene(int p_id) const;
+	void set_scene_tile_display_placeholder(int p_id, bool p_packed_scene);
+	bool get_scene_tile_display_placeholder(int p_id) const;
+	void remove_scene_tile(int p_id);
+	int get_next_scene_tile_id() const;
+
+	TileSetSource(Kind p_kind = KIND_ATLAS);
+	~TileSetSource();
+};
+
+using TileSetAtlasSource = TileSetSource;
+using TileSetScenesCollectionSource = TileSetSource;
+
+class TileData
+{
+private:
+	const TileSet* tile_set = nullptr;
+	bool allow_transform = true;
+
+	// Rendering
+	bool flip_h = false;
+	bool flip_v = false;
+	bool transpose = false;
+	Vector2i texture_origin;
+	Ref<Material> material;
+	Color modulate = Color(1.0, 1.0, 1.0, 1.0);
+	int z_index = 0;
+	int y_sort_origin = 0;
+
+	using PolygonOccluderTileData = Pair<Ref<OccluderPolygon2D>, HashMap<int, Ref<OccluderPolygon2D>>>;
+	mutable Vector<Vector<PolygonOccluderTileData>> occluders;
+
+#ifndef PHYSICS_2D_DISABLED
+	int physics_layers_count = 0;
+#endif // PHYSICS_2D_DISABLED
+
+	// Terrain
+	int terrain_set = -1;
+	int terrain = -1;
+	int terrain_peering_bits[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+
+#ifndef NAVIGATION_2D_DISABLED
+	// Navigation
+	using NavigationLayerTileData = Pair<Ref<NavigationPolygon>, HashMap<int, Ref<NavigationPolygon>>>;
+	mutable Vector<NavigationLayerTileData> navigation;
+#endif // NAVIGATION_2D_DISABLED
+
+	// Misc
+	double probability = 1.0;
+
+#ifndef DISABLE_DEPRECATED
+#ifndef NAVIGATION_2D_DISABLED
+#endif // NAVIGATION_2D_DISABLED
+
+#endif
+
+public:
+	// Not exposed.
+	void set_tile_set(const TileSet* p_tile_set);
+	void notify_tile_data_properties_should_change();
+	void add_occlusion_layer(int p_index);
+	void move_occlusion_layer(int p_from_index, int p_to_pos);
+	void remove_occlusion_layer(int p_index);
+#ifndef PHYSICS_2D_DISABLED
+	void add_physics_layer(int p_index);
+	void move_physics_layer(int p_from_index, int p_to_pos);
+	void remove_physics_layer(int p_index);
+#endif // PHYSICS_2D_DISABLED
+	void add_terrain_set(int p_index);
+	void move_terrain_set(int p_from_index, int p_to_pos);
+	void remove_terrain_set(int p_index);
+	void add_terrain(int p_terrain_set, int p_index);
+	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
+	void remove_terrain(int p_terrain_set, int p_index);
+	void add_navigation_layer(int p_index);
+	void move_navigation_layer(int p_from_index, int p_to_pos);
+	void remove_navigation_layer(int p_index);
+	void add_custom_data_layer(int p_index);
+	void move_custom_data_layer(int p_from_index, int p_to_pos);
+	void remove_custom_data_layer(int p_index);
+	void set_allow_transform(bool p_allow_transform);
+	bool is_allowing_transform() const;
+
+	// To duplicate a TileData object, needed for runtiume update.
+	TileData* duplicate();
+
+	// Rendering
+	void set_flip_h(bool p_flip_h);
+	bool get_flip_h() const;
+	void set_flip_v(bool p_flip_v);
+	bool get_flip_v() const;
+	void set_transpose(bool p_transpose);
+	bool get_transpose() const;
+
+	void set_texture_origin(Vector2i p_texture_origin);
+	Vector2i get_texture_origin() const;
+	void set_material(Ref<Material> p_material);
+	Ref<Material> get_material() const;
+	void set_modulate(Color p_modulate);
+	Color get_modulate() const;
+	void set_z_index(int p_z_index);
+	int get_z_index() const;
+	void set_y_sort_origin(int p_y_sort_origin);
+	int get_y_sort_origin() const;
+
+#ifndef DISABLE_DEPRECATED
+	void set_occluder(int p_layer_id, Ref<OccluderPolygon2D> p_occluder_polygon);
+	Ref<OccluderPolygon2D> get_occluder(int p_layer_id, bool p_flip_h = false,
+		bool p_flip_v = false, bool p_transpose = false) const;
+#endif // DISABLE_DEPRECATED
+
+	void set_occluder_polygons_count(int p_layer_id, int p_polygons_count);
+	int get_occluder_polygons_count(int p_layer_id) const;
+	void add_occluder_polygon(int p_layer_id);
+	void remove_occluder_polygon(int p_layer_id, int p_polygon_index);
+	void set_occluder_polygon(
+		int p_layer_id, int p_polygon_index, const Ref<OccluderPolygon2D>& p_occluder_polygon);
+	Ref<OccluderPolygon2D> get_occluder_polygon(int p_layer_id, int p_polygon_index,
+		bool p_flip_h = false, bool p_flip_v = false, bool p_transpose = false) const;
+
+#ifndef PHYSICS_2D_DISABLED
+	// Physics
+	void set_constant_linear_velocity(int p_layer_id, const Vector2& p_velocity);
+	Vector2 get_constant_linear_velocity(int p_layer_id) const;
+	void set_constant_angular_velocity(int p_layer_id, real_t p_velocity);
+	real_t get_constant_angular_velocity(int p_layer_id) const;
+	void set_collision_polygons_count(int p_layer_id, int p_shapes_count);
+	int get_collision_polygons_count(int p_layer_id) const;
+	void add_collision_polygon(int p_layer_id);
+	void remove_collision_polygon(int p_layer_id, int p_polygon_index);
+	void set_collision_polygon_points(
+		int p_layer_id, int p_polygon_index, Vector<Vector2> p_polygon);
+	Vector<Vector2> get_collision_polygon_points(int p_layer_id, int p_polygon_index) const;
+	void set_collision_polygon_one_way(int p_layer_id, int p_polygon_index, bool p_one_way);
+	bool is_collision_polygon_one_way(int p_layer_id, int p_polygon_index) const;
+	void set_collision_polygon_one_way_margin(
+		int p_layer_id, int p_polygon_index, float p_one_way_margin);
+	float get_collision_polygon_one_way_margin(int p_layer_id, int p_polygon_index) const;
+	int get_collision_polygon_shapes_count(int p_layer_id, int p_polygon_index) const;
+	Ref<Shape2D> get_collision_polygon_shape(int p_layer_id, int p_polygon_index,
+		int shape_index, bool p_flip_h = false, bool p_flip_v = false,
+		bool p_transpose = false) const;
+#endif // PHYSICS_2D_DISABLED
+
+	// Terrain
+	void set_terrain_set(int p_terrain_id);
+	int get_terrain_set() const;
+	void set_terrain(int p_terrain_id);
+	int get_terrain() const;
+	void set_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit, int p_terrain_id);
+	int get_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
+	bool is_valid_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
+
+	TileSet::TerrainsPattern get_terrains_pattern() const; // Not exposed.
+
+#ifndef NAVIGATION_2D_DISABLED
+	// Navigation
+	void set_navigation_polygon(int p_layer_id, Ref<NavigationPolygon> p_navigation_polygon);
+	Ref<NavigationPolygon> get_navigation_polygon(int p_layer_id, bool p_flip_h = false,
+		bool p_flip_v = false, bool p_transpose = false) const;
+#endif // NAVIGATION_2D_DISABLED
+
+	// Misc
+	void set_probability(float p_probability);
+	float get_probability() const;
+
+	// Custom data.
+	bool has_custom_data(const String& p_layer_name) const;
+
+	// Polygons.
+	static PackedVector2Array get_transformed_vertices(const PackedVector2Array& p_vertices,
+		bool p_flip_h, bool p_flip_v, bool p_transpose, bool p_preserve_winding_order = false);
+};
+
+#ifndef NAVIGATION_2D_DISABLED
+#endif // NAVIGATION_2D_DISABLED
+enum TileMapLayerDataFormat
+{
+	TILE_MAP_LAYER_DATA_FORMAT_0 = 0,
+	TILE_MAP_LAYER_DATA_FORMAT_MAX,
+};
+
 
 class Line2D : public Node2D
 {
@@ -1678,9 +2800,6 @@ public:
 
 inline ParallaxLayer* node_as_parallax_layer(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PARALLAX_LAYER)) ? static_cast<ParallaxLayer*>(p_node) : nullptr; }
 inline const ParallaxLayer* node_as_parallax_layer(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PARALLAX_LAYER)) ? static_cast<const ParallaxLayer*>(p_node) : nullptr; }
-
-class Timer;
-
 class Path2D : public Node2D
 {
 	Ref<Curve2D> curve;
@@ -1752,9 +2871,6 @@ public:
 
 	PackedStringArray get_configuration_warnings() const override;
 };
-
-class NavigationMeshSourceGeometryData2D;
-
 class NavigationAgent2D final : public Node
 {
 	Node2D* agent_parent = nullptr;
@@ -2752,11 +3868,4 @@ public:
 	TileMapLayer();
 	~TileMapLayer();
 };
-
-
-class CameraAttributes;
-class Camera3D;
-class Compositor;
-class VisibleOnScreenNotifier3D;
-
 #endif // SCENE_MAIN_SCENE_NODES_2D_HH

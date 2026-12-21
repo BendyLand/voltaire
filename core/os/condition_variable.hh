@@ -104,14 +104,14 @@ public:
 	template <typename BinaryMutexT>
 	_ALWAYS_INLINE_ void wait(const MutexLock<BinaryMutexT> &p_lock) const {
 #ifdef THREADS_ENABLED
-		pthread_cond_wait(&condition, p_lock.mutex._get_pthread_mutex());
+		pthread_cond_wait(&condition, p_lock._get_mutex()._get_pthread_mutex());
 #endif
 	}
 
 	template <int Tag>
 	_ALWAYS_INLINE_ void wait(const MutexLock<SafeBinaryMutex<Tag>> &p_lock) const {
 #ifdef THREADS_ENABLED
-		pthread_cond_wait(&condition, p_lock.mutex._get_pthread_mutex());
+		pthread_cond_wait(&condition, p_lock._get_mutex()._get_pthread_mutex());
 #endif
 	}
 
@@ -188,7 +188,6 @@ public:
 
 template <int Tag>
 class MutexLock<SafeBinaryMutex<Tag>> {
-	friend class ConditionVariable;
 
 #ifdef THREADS_ENABLED
 	const SafeBinaryMutex<Tag> &mutex;
@@ -209,6 +208,10 @@ public:
 
 	_ALWAYS_INLINE_ void temp_unlock() const {
 		mutex.unlock();
+	}
+
+	_ALWAYS_INLINE_ const SafeBinaryMutex<Tag> &_get_mutex() const {
+		return mutex;
 	}
 #else
 public:
@@ -246,7 +249,7 @@ public:
 	template <int Tag>
 	_ALWAYS_INLINE_ void wait(const MutexLock<SafeBinaryMutex<Tag>> &p_lock) const {
 #ifdef THREADS_ENABLED
-		condition.wait(p_lock.mutex._get_lock());
+		condition.wait(p_lock._get_mutex()._get_lock());
 #endif
 	}
 

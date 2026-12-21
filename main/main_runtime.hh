@@ -35,8 +35,6 @@
 
 #include "core/os/os.hh"
 
-template <typename T>
-class Vector;
 
 // Top-level engine lifecycle & frame loop controller (implemented across main/main.cc and main/main_loop.cc).
 //
@@ -101,3 +99,29 @@ namespace Main
 } // namespace Main
 
 #endif // MAIN_RUNTIME_HH
+
+void register_platform_apis();
+void unregister_platform_apis();
+
+void register_android_api();
+void unregister_android_api();
+
+#if defined(IOS_ENABLED)
+extern void godot_apple_embedded_plugins_initialize();
+extern void godot_apple_embedded_plugins_deinitialize();
+#endif
+
+void register_ios_api();
+void unregister_ios_api();
+
+#if defined(VISIONOS_ENABLED)
+extern void godot_apple_embedded_plugins_initialize();
+extern void godot_apple_embedded_plugins_deinitialize();
+#endif
+
+void register_visionos_api();
+void unregister_visionos_api();
+
+void register_web_api();
+void unregister_web_api();
+

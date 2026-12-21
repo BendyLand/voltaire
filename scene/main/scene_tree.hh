@@ -30,20 +30,473 @@
 /**************************************************************************/
 
 #pragma once
-#ifndef SCENE_TREE_H
-#define SCENE_TREE_H
 
 #include "scene/resources/scene_world_animation_resources.hh"
 #include "scene/main/scene_node_core.hh"
-#include "scene/main/scene_viewport_control_base.hh"
 #include "scene/main/scene_nodes_2d.hh"
 #include "scene/main/scene_nodes_3d.hh"
-#include "scene/main/scene_3d_ik_csg_animation.hh"
 #include "scene/main/scene_gui_widgets.hh"
 #include "scene/main/scene_gui_editors.hh"
+
+#ifdef DEV_ENABLED
+// Uncomment this to verify traversal method results.
+// #define GODOT_SCENE_TREE_FTI_VERIFY
+#endif
+
+namespace SceneTreeFTI
+{
+#ifdef _3D_DISABLED
+	inline void initialize() {}
+	inline void finalize() {}
+	_FORCE_INLINE_ bool is_initialized() { return true; }
+	inline void frame_update(Node* p_root, bool p_frame_start)
+	{
+		(void)p_root;
+		(void)p_frame_start;
+	}
+	inline void tick_update() {}
+	inline void set_enabled(Node* p_root, bool p_enabled)
+	{
+		(void)p_root;
+		(void)p_enabled;
+	}
+	inline bool is_enabled() { return false; }
+	inline void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
+	{
+		(void)r_node;
+		(void)p_transform_changed;
+	}
+	inline void node_3d_notify_delete(Node3D* p_node) { (void)p_node; }
+	inline void node_3d_request_reset(Node3D* p_node) { (void)p_node; }
+#else
+	enum TraversalMode : unsigned
+	{
+		TM_DEFAULT,
+		TM_LEGACY,
+		TM_DEBUG,
+	};
+
+	inline constexpr uint32_t scene_tree_depth_limit = 48;
+	inline LocalVector<Node3D*> tick_xform_list[2];
+	inline LocalVector<Node3D*> frame_xform_list;
+	inline LocalVector<Node3D*> frame_xform_list_forced;
+	inline LocalVector<Node3D*> tick_property_list[2];
+	inline LocalVector<Node3D*> frame_property_list;
+	inline LocalVector<Node3D*> request_reset_list;
+	inline LocalVector<Node3D*> dirty_node_depth_lists[scene_tree_depth_limit];
+	inline uint32_t mirror = 0;
+	inline bool enabled = false;
+	inline bool in_frame = false;
+	inline bool frame_start = true;
+	inline Mutex mutex;
+	inline TraversalMode traversal_mode = TM_DEFAULT;
+	inline bool use_optimized_traversal_method = true;
+	inline bool periodic_debug_log = false;
+	inline uint32_t debug_node_count = 0;
+	inline uint32_t debug_nodes_processed = 0;
+	inline bool _initialized = false;
+
+	void _update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
+		float p_interpolation_fraction, bool p_active,
+		const Transform3D* p_parent_global_xform = nullptr, int p_depth = 0);
+	void _update_request_resets();
+	void _reset_flags(Node* p_node);
+	void _reset_node3d_flags(Node3D& r_node);
+	void _node_3d_notify_set_xform(Node3D& r_node);
+	void _node_3d_notify_set_property(Node3D& r_node);
+	void _node_add_to_frame_list(Node3D& r_node, bool p_forced);
+	void _node_remove_from_frame_list(Node3D& r_node, bool p_forced);
+	void _create_depth_lists();
+	void _clear_depth_lists();
+
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return _initialized; }
+
+	inline void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
+	{
+		if (!_initialized || !enabled) {
+			return;
+		}
+		MutexLock lock(mutex);
+
+		if (p_transform_changed) {
+			_node_3d_notify_set_xform(r_node);
+		}
+		else {
+			_node_3d_notify_set_property(r_node);
+		}
+	}
+
+	void node_3d_request_reset(Node3D* p_node);
+	void node_3d_notify_delete(Node3D* p_node);
+	void frame_update(Node* p_root, bool p_frame_start);
+	void tick_update();
+	void set_enabled(Node* p_root, bool p_enabled);
+	inline bool is_enabled() { return _initialized ? enabled : false; }
+
+	inline void set_debug_next_frame()
+	{
+		if (_initialized) {
+			periodic_debug_log = true;
+		}
+	}
+#endif // ndef _3D_DISABLED
+} // namespace SceneTreeFTI
+using PhysicalBoneSimulator3D = SkeletonModifier3D;
+
+#ifndef _3D_DISABLED
+#endif
+
+
+
+class SceneTree final
+{
+	static inline Mutex _thread_safe_;
+
+public:
+	typedef void (*IdleCallback)();
+
+	using ProcessGroup = Pair<Pair<Vector<Node*>, Vector<Node*>>, Pair<FixedArray<bool, 3>, Pair<Node*, uint64_t>>>;
+
+
+
+
+
+	struct Data
+	{
+		PagedAllocator<ProcessGroup, true> group_allocator;
+		LocalVector<ProcessGroup*> process_groups;
+		bool process_groups_dirty = true;
+		LocalVector<ProcessGroup*> local_process_group_cache;
+		uint64_t process_last_pass = 1;
+
+		ProcessGroup default_process_group = {{{}, {}}, {{true, true, false}, {nullptr, 0}}};
+
+		bool node_threading_disabled = false;
+
+#ifndef _3D_DISABLED
+		SelfList<Node3D>::List _client_physics_interpolation_list;
+#endif
+
+		Window* root = nullptr;
+
+		double physics_process_time = 0.0;
+		double process_time = 0.0;
+		bool accept_quit = true;
+		bool quit_on_go_back = true;
+
+#ifdef DEBUG_ENABLED
+		bool debug_collisions_hint = false;
+		bool debug_paths_hint = false;
+		bool debug_navigation_hint = false;
+#endif
+		bool paused = false;
+		bool suspended = false;
+
+		HashMap<String, SceneTreeGroup> group_map;
+		bool _quit = false;
+
+		String tree_changed_name = "tree_changed";
+		String node_added_name = "node_added";
+		String node_removed_name = "node_removed";
+		String node_renamed_name = "node_renamed";
+
+		int64_t current_frame = 0;
+		int nodes_in_tree_count = 0;
+
+#ifdef TOOLS_ENABLED
+		Node* edited_scene_root = nullptr;
+#endif
+
+		int nodes_removed_on_group_call_lock = 0;
+		HashSet<Node*> nodes_removed_on_group_call;
+
+		uint64_t accessibility_upd_per_sec = 0;
+		bool accessibility_force_update = true;
+		uint64_t accessibility_last_update = 0;
+
+		bool ugc_locked = false;
+
+		Node* current_scene = nullptr;
+
+		Color debug_collisions_color;
+		Color debug_collision_contact_color;
+		Color debug_paths_color;
+		float debug_paths_width = 1.0f;
+		Ref<Mesh> debug_contact_mesh;
+		Ref<Material> debug_paths_material;
+		Ref<Material> collision_material;
+		int collision_debug_contacts = 0;
+
+		List<Ref<SceneTreeTimer>> timers;
+		List<Ref<Tween>> tweens;
+
+		Ref<MultiplayerAPI> multiplayer;
+		HashMap<NodePath, Ref<MultiplayerAPI>> custom_multiplayers;
+		bool multiplayer_poll = true;
+
+		SelfList<Node>::List xform_change_list;
+		List<Node*> delete_queue;
+		Node* pending_new_scene = nullptr;
+	};
+
+	static inline Data* data = nullptr;
+
+private:
+	// Static so we can get directly instead of via SceneTree::data.
+	static bool _physics_interpolation_enabled;
+	static bool _physics_interpolation_enabled_in_project;
+
+	static void _flush_ugc();
+	_FORCE_INLINE_ static void _update_group_order(SceneTreeGroup& g);
+	static void _flush_scene_change();
+
+	friend class Node;
+	friend class Node3D;
+	friend class Viewport;
+#ifdef DEBUG_ENABLED
+	friend class LiveEditor;
+#endif
+
+	static void tree_changed();
+	static void node_added(Node* p_node);
+	static void node_removed(Node* p_node);
+	static void node_renamed(Node* p_node);
+	static void process_timers(double p_delta, bool p_physics_frame);
+	static void process_tweens(double p_delta, bool p_physics_frame);
+
+	static SceneTreeGroup* add_to_group(const String& p_group, Node* p_node);
+	static void remove_from_group(const String& p_group, Node* p_node);
+
+	static void _process_group(ProcessGroup* p_group, bool p_physics);
+	static void _process_groups_thread(uint32_t p_index, bool p_physics);
+	static void _process(bool p_physics);
+
+	static void _remove_process_group(Node* p_node);
+	static void _add_process_group(Node* p_node);
+	static void _remove_node_from_process_group(Node* p_node, Node* p_owner);
+	static void _add_node_to_process_group(Node* p_node, Node* p_owner);
+
+	static void _flush_delete_queue();
+
+	enum
+	{
+		MAX_IDLE_CALLBACKS = 256
+	};
+
+	static IdleCallback idle_callbacks[MAX_IDLE_CALLBACKS];
+	static int idle_callback_count;
+	static void _call_idle_callbacks();
+
+	static void _main_window_focus_in();
+	static void _main_window_close();
+	static void _main_window_go_back();
+
+	enum CallInputType
+	{
+		CALL_INPUT_TYPE_INPUT,
+		CALL_INPUT_TYPE_SHORTCUT_INPUT,
+		CALL_INPUT_TYPE_UNHANDLED_INPUT,
+		CALL_INPUT_TYPE_UNHANDLED_KEY_INPUT,
+	};
+
+	static void _call_input_pause(const String& p_group, CallInputType p_call_type,
+		const InputEvent& p_input, Viewport* p_viewport);
+
+public:
+#ifndef _3D_DISABLED
+	static void _client_physics_interpolation_process();
+#endif
+	SceneTree() = delete;
+
+	enum
+	{
+		// Keep in sync with CanvasItem, Node3D, and MainLoop.
+		NOTIFICATION_TRANSFORM_CHANGED = 2000,
+		NOTIFICATION_OS_MEMORY_WARNING = MainLoop::NOTIFICATION_OS_MEMORY_WARNING,
+		NOTIFICATION_TRANSLATION_CHANGED = MainLoop::NOTIFICATION_TRANSLATION_CHANGED,
+		NOTIFICATION_WM_ABOUT = MainLoop::NOTIFICATION_WM_ABOUT,
+		NOTIFICATION_CRASH = MainLoop::NOTIFICATION_CRASH,
+		NOTIFICATION_OS_IME_UPDATE = MainLoop::NOTIFICATION_OS_IME_UPDATE,
+		NOTIFICATION_APPLICATION_RESUMED = MainLoop::NOTIFICATION_APPLICATION_RESUMED,
+		NOTIFICATION_APPLICATION_PAUSED = MainLoop::NOTIFICATION_APPLICATION_PAUSED,
+		NOTIFICATION_APPLICATION_FOCUS_IN = MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN,
+		NOTIFICATION_APPLICATION_FOCUS_OUT = MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT,
+		NOTIFICATION_TEXT_SERVER_CHANGED = MainLoop::NOTIFICATION_TEXT_SERVER_CHANGED,
+		NOTIFICATION_APPLICATION_PIP_MODE_ENTERED =
+			MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED,
+		NOTIFICATION_APPLICATION_PIP_MODE_EXITED =
+			MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_EXITED,
+	};
+
+	enum GroupCallFlags
+	{
+		GROUP_CALL_DEFAULT = 0,
+		GROUP_CALL_REVERSE = 1,
+		GROUP_CALL_DEFERRED = 2,
+		GROUP_CALL_UNIQUE = 4,
+	};
+
+	static void initialize();
+	static void finalize();
+	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+
+	static void initialize_tree();
+	static void finalize_tree();
+	static void notification(int p_notification);
+	static void _dispatch_input_event(const InputEvent& p_event);
+
+	static Window* get_root();
+
+	static void notify_group_flags(
+		uint32_t p_call_flags, const String& p_group, int p_notification);
+	static void notify_group(const String& p_group, int p_notification);
+
+	static void flush_transform_notifications();
+
+	static bool is_accessibility_enabled();
+	static bool is_accessibility_supported();
+	static void _accessibility_force_update();
+	static void _accessibility_notify_change(const Node* p_node, bool p_remove = false);
+	static void _flush_accessibility_changes();
+	static void _process_accessibility_changes(int p_window_id);
+
+	static void iteration_prepare();
+	static bool physics_process(double p_time);
+	static void iteration_end();
+	static bool process(double p_time);
+
+	static bool is_auto_accept_quit();
+	static void set_auto_accept_quit(bool p_enable);
+
+	static bool is_quit_on_go_back();
+	static void set_quit_on_go_back(bool p_enable);
+
+	static void quit(int p_exit_code = EXIT_SUCCESS);
+
+	_FORCE_INLINE_ static double get_physics_process_time()
+	{
+		return data ? data->physics_process_time : 0.0;
+	}
+
+	_FORCE_INLINE_ static double get_process_time() { return data ? data->process_time : 0.0; }
+
+	static void set_pause(bool p_enabled);
+	static bool is_paused();
+	static void set_suspend(bool p_enabled);
+	static bool is_suspended();
+
+#ifdef DEBUG_ENABLED
+	static void set_debug_collisions_hint(bool p_enabled);
+	static bool is_debugging_collisions_hint();
+
+	static void set_debug_paths_hint(bool p_enabled);
+	static bool is_debugging_paths_hint();
+
+	static void set_debug_navigation_hint(bool p_enabled);
+	static bool is_debugging_navigation_hint();
+#else
+	static void set_debug_collisions_hint(bool p_enabled) { (void)p_enabled; }
+	static bool is_debugging_collisions_hint() { return false; }
+
+	static void set_debug_paths_hint(bool p_enabled) { (void)p_enabled; }
+	static bool is_debugging_paths_hint() { return false; }
+
+	static void set_debug_navigation_hint(bool p_enabled) { (void)p_enabled; }
+	static bool is_debugging_navigation_hint() { return false; }
+#endif
+
+	static void set_debug_collisions_color(const Color& p_color);
+	static Color get_debug_collisions_color();
+
+	static void set_debug_collision_contact_color(const Color& p_color);
+	static Color get_debug_collision_contact_color();
+
+	static void set_debug_paths_color(const Color& p_color);
+	static Color get_debug_paths_color();
+
+	static void set_debug_paths_width(float p_width);
+	static float get_debug_paths_width();
+
+	static Ref<Material> get_debug_paths_material();
+	static Ref<Material> get_debug_collision_material();
+	static Ref<Mesh> get_debug_contact_mesh();
+
+	static int get_collision_debug_contact_count()
+	{
+		return data ? data->collision_debug_contacts : 0;
+	}
+
+	static int64_t get_frame();
+
+	static int get_node_count();
+
+	static Vector<Node*> get_nodes_in_group(const String& p_group);
+	static Node* get_first_node_in_group(const String& p_group);
+	static bool has_group(const String& p_identifier);
+	static int get_node_count_in_group(const String& p_group);
+
+	static void set_edited_scene_root(Node* p_node);
+	static Node* get_edited_scene_root();
+
+	static void set_current_scene(Node* p_scene);
+	static Node* get_current_scene();
+	static Error change_scene_to_file(const String& p_path);
+	static Error change_scene_to_packed(PackedScene* rp_scene);
+	static Error change_scene_to_node(Node* rp_node);
+	static Error reload_current_scene();
+	static void unload_current_scene();
+
+	static SceneTreeTimer* create_timer(double p_delay_sec, bool p_process_always = true,
+		bool p_process_in_physics = false, bool p_ignore_time_scale = false);
+	static Tween* create_tween();
+	static void remove_tween(const Ref<Tween>& p_tween);
+
+	// used by Main::start and Main::iteration
+	static void add_current_scene(Node* p_current);
+	static void begin_process_frame(double p_time);
+	static bool end_process_frame(double p_time);
+	static bool is_quit_requested();
+	static void clear_quit_request();
+	static void clear_runtime_children();
+	static void set_clear_runtime_hook(void (*p_hook)());
+	static int load_vscn_scene(const String& p_scene_path, Node* p_parent = nullptr);
+#ifndef VOLTAIRE_GAME_MODULE
+	static void set_editor_preview(bool p_enabled);
+	static bool is_editor_preview();
+#endif
+
+#ifdef TOOLS_ENABLED
+	static void get_argument_options(
+		const String& p_function, int p_idx, List<String>* r_options);
+#endif
+
+	// network API
+	static MultiplayerAPI* get_multiplayer(const NodePath& p_for_path = NodePath());
+	static void set_multiplayer(
+		Ref<MultiplayerAPI> p_multiplayer, const NodePath& p_root_path = NodePath());
+	static void set_multiplayer_poll_enabled(bool p_enabled);
+	static bool is_multiplayer_poll_enabled();
+
+	static void add_idle_callback(IdleCallback p_callback);
+
+	static void set_disable_node_threading(bool p_disable);
+
+	static void set_physics_interpolation_enabled(bool p_enabled);
+	static bool is_physics_interpolation_enabled() { return _physics_interpolation_enabled; }
+
+	// Different name to disambiguate fast static versions from the user bound versions.
+	static bool is_fti_enabled() { return _physics_interpolation_enabled; }
+	static bool is_fti_enabled_in_project() { return _physics_interpolation_enabled_in_project; }
+
+#ifndef _3D_DISABLED
+	static void client_physics_interpolation_add_node_3d(SelfList<Node3D>* p_elem);
+	static void client_physics_interpolation_remove_node_3d(SelfList<Node3D>* p_elem);
+#endif
+};
+
 
 void register_scene_types();
 void unregister_scene_types();
 void register_scene_singletons();
-
-#endif // SCENE_TREE_H

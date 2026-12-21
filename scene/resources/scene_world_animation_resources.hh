@@ -35,26 +35,363 @@
 
 #include "servers/display/display_server.hh"
 
-#define ANIM_MIN_LENGTH 0.001
+// ---------------------------------------------------------------------------
+// Scene-Only Geometry, Mesh & Theme Resources (Curve2D, Curve3D, ImporterMesh, MeshLibrary, StyleBox, Theme)
+// ---------------------------------------------------------------------------
 
-class Node;
-class PackedScene;
-class Camera3D;
-class Viewport;
-class TextEdit;
-class Control;
-class Button;
-class FoldableContainer;
-class Skeleton2D;
-class Bone2D;
+class Curve2D : public Resource
+{
+	using Point = Pair<Pair<Vector2, Vector2>, Vector2>;
 
-#define ANIM_MIN_LENGTH 0.001
+	static inline PropertyListHelper base_property_helper;
+	PropertyListHelper property_helper;
 
-class Node;
-class PackedScene;
-class Camera3D;
-class Viewport;
-class MultiplayerSynchronizer;
+	LocalVector<Point> points;
+
+
+	mutable bool baked_cache_dirty = false;
+	mutable PackedVector2Array baked_point_cache;
+	mutable PackedVector2Array baked_forward_vector_cache;
+	mutable Vector<real_t> baked_dist_cache;
+	mutable real_t baked_max_ofs = 0.0;
+
+	void mark_dirty();
+
+	static Vector2 _calculate_tangent(const Vector2& p_begin, const Vector2& p_control_1,
+		const Vector2& p_control_2, const Vector2& p_end, const real_t p_t);
+	void _bake() const;
+
+	real_t bake_interval = 5.0;
+
+	using Interval = Pair<int, real_t>;
+
+	Interval _find_interval(real_t p_offset) const;
+	Vector2 _sample_baked(Interval p_interval, bool p_cubic) const;
+	Transform2D _sample_posture(Interval p_interval) const;
+
+	void _bake_segment2d(RBMap<real_t, Vector2>& r_bake, real_t p_begin, real_t p_end,
+		const Vector2& p_a, const Vector2& p_out, const Vector2& p_b, const Vector2& p_in,
+		int p_depth, int p_max_depth, real_t p_tol) const;
+	void _bake_segment2d_even_length(RBMap<real_t, Vector2>& r_bake, real_t p_begin, real_t p_end,
+		const Vector2& p_a, const Vector2& p_out, const Vector2& p_b, const Vector2& p_in,
+		int p_depth, int p_max_depth, real_t p_length) const;
+
+	void _add_point(const Vector2& p_position, const Vector2& p_in = Vector2(),
+		const Vector2& p_out = Vector2(), int p_atpos = -1);
+	void _remove_point(int p_index);
+
+	Vector<RBMap<real_t, Vector2>> _tessellate_even_length(
+		int p_max_stages = 5, real_t p_length = 0.2) const;
+	bool _filter_property(const String& p_name, int p_index) const;
+
+protected:
+	bool _property_can_revert(const String& p_name) const
+	{
+		return property_helper.property_can_revert(p_name);
+	}
+
+public:
+	int get_point_count() const;
+	void set_point_count(int p_count);
+	void add_point(const Vector2& p_position, const Vector2& p_in = Vector2(),
+		const Vector2& p_out = Vector2(), int p_atpos = -1);
+	void set_point_position(int p_index, const Vector2& p_position);
+	Vector2 get_point_position(int p_index) const;
+	void set_point_in(int p_index, const Vector2& p_in);
+	Vector2 get_point_in(int p_index) const;
+	void set_point_out(int p_index, const Vector2& p_out);
+	Vector2 get_point_out(int p_index) const;
+	void remove_point(int p_index);
+	void clear_points();
+
+	Vector2 sample(int p_index, real_t p_offset) const;
+	Vector2 samplef(real_t p_findex) const;
+
+	void set_bake_interval(real_t p_tolerance);
+	real_t get_bake_interval() const;
+
+	real_t get_baked_length() const;
+	Vector2 sample_baked(real_t p_offset, bool p_cubic = false) const;
+	Transform2D sample_baked_with_rotation(real_t p_offset, bool p_cubic = false) const;
+	PackedVector2Array get_points() const;
+	PackedVector2Array get_baked_points() const; // useful for going through
+	Vector2 get_closest_point(const Vector2& p_to_point) const;
+	real_t get_closest_offset(const Vector2& p_to_point) const;
+
+	PackedVector2Array tessellate(
+		int p_max_stages = 5, real_t p_tolerance = 4) const; // useful for display
+	PackedVector2Array tessellate_even_length(
+		int p_max_stages = 5, real_t p_length = 20.0) const; // Useful for baking.
+
+	Curve2D();
+};
+
+class Curve3D : public Resource
+{
+	using Point = FlatTuple<Vector3, Vector3, Vector3, real_t>;
+
+	static inline PropertyListHelper base_property_helper;
+	PropertyListHelper property_helper;
+
+	LocalVector<Point> points;
+#ifdef TOOLS_ENABLED
+	// For Path3DGizmo.
+	mutable Vector<size_t> points_in_cache;
+#endif
+
+	bool closed = false;
+
+	mutable bool baked_cache_dirty = false;
+	mutable PackedVector3Array baked_point_cache;
+	mutable Vector<real_t> baked_tilt_cache;
+	mutable PackedVector3Array baked_up_vector_cache;
+	mutable PackedVector3Array baked_forward_vector_cache;
+	mutable Vector<real_t> baked_dist_cache;
+	mutable real_t baked_max_ofs = 0.0;
+
+	void mark_dirty();
+
+	static Vector3 _calculate_tangent(const Vector3& p_begin, const Vector3& p_control_1,
+		const Vector3& p_control_2, const Vector3& p_end, const real_t p_t);
+	void _bake() const;
+
+	using Interval = Pair<int, real_t>;
+
+	Interval _find_interval(real_t p_offset) const;
+	Vector3 _sample_baked(Interval p_interval, bool p_cubic) const;
+	real_t _sample_baked_tilt(Interval p_interval) const;
+	Basis _sample_posture(Interval p_interval, bool p_apply_tilt = false) const;
+	Basis _compose_posture(int p_index) const;
+
+	real_t bake_interval = 0.2;
+	bool up_vector_enabled = true;
+
+	void _bake_segment3d(RBMap<real_t, Vector3>& r_bake, real_t p_begin, real_t p_end,
+		const Vector3& p_a, const Vector3& p_out, const Vector3& p_b, const Vector3& p_in,
+		int p_depth, int p_max_depth, real_t p_tol) const;
+	void _bake_segment3d_even_length(RBMap<real_t, Vector3>& r_bake, real_t p_begin, real_t p_end,
+		const Vector3& p_a, const Vector3& p_out, const Vector3& p_b, const Vector3& p_in,
+		int p_depth, int p_max_depth, real_t p_length) const;
+
+	void _add_point(const Vector3& p_position, const Vector3& p_in = Vector3(),
+		const Vector3& p_out = Vector3(), int p_atpos = -1);
+	void _remove_point(int p_index);
+
+	Vector<RBMap<real_t, Vector3>> _tessellate_even_length(
+		int p_max_stages = 5, real_t p_length = 0.2) const;
+	bool _filter_property(const String& p_name, int p_index) const;
+
+protected:
+	bool _property_can_revert(const String& p_name) const
+	{
+		return property_helper.property_can_revert(p_name);
+	}
+
+public:
+#ifdef TOOLS_ENABLED
+	// For Path3DGizmo.
+	Basis get_point_baked_posture(int p_index, bool p_apply_tilt = false) const;
+#endif
+
+	int get_point_count() const;
+	void set_point_count(int p_count);
+	void add_point(const Vector3& p_position, const Vector3& p_in = Vector3(),
+		const Vector3& p_out = Vector3(), int p_atpos = -1);
+	void set_point_position(int p_index, const Vector3& p_position);
+	Vector3 get_point_position(int p_index) const;
+	void set_point_tilt(int p_index, real_t p_tilt);
+	real_t get_point_tilt(int p_index) const;
+	void set_point_in(int p_index, const Vector3& p_in);
+	Vector3 get_point_in(int p_index) const;
+	void set_point_out(int p_index, const Vector3& p_out);
+	Vector3 get_point_out(int p_index) const;
+	void remove_point(int p_index);
+	void clear_points();
+
+	Vector3 sample(int p_index, real_t p_offset) const;
+	Vector3 samplef(real_t p_findex) const;
+
+	void set_closed(bool p_closed);
+	bool is_closed() const;
+	void set_bake_interval(real_t p_tolerance);
+	real_t get_bake_interval() const;
+	void set_up_vector_enabled(bool p_enable);
+	bool is_up_vector_enabled() const;
+
+	real_t get_baked_length() const;
+	Vector3 sample_baked(real_t p_offset, bool p_cubic = false) const;
+	Transform3D sample_baked_with_rotation(
+		real_t p_offset, bool p_cubic = false, bool p_apply_tilt = false) const;
+	real_t sample_baked_tilt(real_t p_offset) const;
+	Vector3 sample_baked_up_vector(real_t p_offset, bool p_apply_tilt = false) const;
+	PackedVector3Array get_baked_points() const; // Useful for going through.
+	Vector<real_t> get_baked_tilts() const;		 // useful for going through
+	PackedVector3Array get_baked_up_vectors() const;
+	Vector<real_t> get_baked_dist_cache() const;
+	Vector3 get_closest_point(const Vector3& p_to_point) const;
+	real_t get_closest_offset(const Vector3& p_to_point) const;
+	PackedVector3Array get_points() const;
+
+	PackedVector3Array tessellate(
+		int p_max_stages = 5, real_t p_tolerance = 4) const; // Useful for display.
+	PackedVector3Array tessellate_even_length(
+		int p_max_stages = 5, real_t p_length = 0.2) const; // Useful for baking.
+
+	Curve3D();
+};
+
+
+using BlendShape = Pair<uint32_t, uint32_t>;
+
+class ImporterMesh : public Resource
+{
+	using SurfaceLOD = Pair<Vector<int>, float>;
+	using Surface = FlatTuple<Mesh::PrimitiveType, Vector<BlendShape>, Vector<SurfaceLOD>, Ref<Material>, String, uint64_t>;
+
+	Vector<Surface> surfaces;
+	Vector<String> blend_shapes;
+	Mesh::BlendShapeMode blend_shape_mode = Mesh::BLEND_SHAPE_MODE_NORMALIZED;
+
+	Ref<ArrayMesh> mesh;
+
+	Ref<ImporterMesh> shadow_mesh;
+
+	Size2i lightmap_size_hint;
+
+protected:
+
+public:
+	void add_blend_shape(const String& p_name);
+	int get_blend_shape_count() const;
+	String get_blend_shape_name(int p_blend_shape) const;
+
+	static String validate_blend_shape_name(const String& p_name);
+
+	int get_surface_count() const;
+
+	void set_blend_shape_mode(Mesh::BlendShapeMode p_blend_shape_mode);
+	Mesh::BlendShapeMode get_blend_shape_mode() const;
+
+	Mesh::PrimitiveType get_surface_primitive_type(int p_surface);
+	String get_surface_name(int p_surface) const;
+	void set_surface_name(int p_surface, const String& p_name);
+	int get_surface_lod_count(int p_surface) const;
+	Vector<int> get_surface_lod_indices(int p_surface, int p_lod) const;
+	float get_surface_lod_size(int p_surface, int p_lod) const;
+	Ref<Material> get_surface_material(int p_surface) const;
+	uint64_t get_surface_format(int p_surface) const;
+
+	void set_surface_material(int p_surface, const Ref<Material>& p_material);
+
+	void optimize_indices();
+
+	void create_shadow_mesh();
+	Ref<ImporterMesh> get_shadow_mesh() const;
+
+	Vector<Face3> get_faces() const;
+#ifndef PHYSICS_3D_DISABLED
+	Vector<Ref<Shape3D>> convex_decompose(
+		const Ref<MeshConvexDecompositionSettings>& p_settings) const;
+	Ref<Shape3D> create_convex_shape(
+		bool p_clean = true, bool p_simplify = false) const;
+	Ref<Shape3D> create_trimesh_shape() const;
+#endif // PHYSICS_3D_DISABLED
+	Ref<NavigationMesh> create_navigation_mesh();
+	Error lightmap_unwrap_cached(const Transform3D& p_base_transform, float p_texel_size,
+		const Vector<uint8_t>& p_src_cache, Vector<uint8_t>& r_dst_cache);
+
+	void set_lightmap_size_hint(const Size2i& p_size);
+	Size2i get_lightmap_size_hint() const;
+
+	bool has_mesh() const;
+	Ref<ArrayMesh> get_mesh(const Ref<ArrayMesh>& p_base = Ref<ArrayMesh>());
+	static Ref<ImporterMesh> from_mesh(const Ref<Mesh>& p_mesh);
+	void clear();
+};
+
+
+#ifndef PHYSICS_3D_DISABLED
+
+#endif // PHYSICS_3D_DISABLED
+
+class MeshLibrary : public Resource
+{
+	static inline PropertyListHelper base_property_helper;
+	PropertyListHelper property_helper;
+	bool init_property = false;
+
+	bool _validate_index(int p_idx);
+
+public:
+#ifndef PHYSICS_3D_DISABLED
+	using ShapeData = Pair<Ref<Shape3D>, Transform3D>;
+#endif // PHYSICS_3D_DISABLED
+
+	using Item = FlatTuple<String, String, Ref<Mesh>, Transform3D, RSE::ShadowCastingSetting, Vector<ShapeData>, Ref<Texture2D>, Ref<NavigationMesh>, Transform3D, uint32_t>;
+	static inline Item make_item()
+	{
+		return Item(String(), String(), Ref<Mesh>(), Transform3D(), RSE::SHADOW_CASTING_SETTING_ON, Vector<ShapeData>(), Ref<Texture2D>(), Ref<NavigationMesh>(), Transform3D(), 1);
+	}
+
+private:
+	RBMap<int, Item> item_map;
+
+protected:
+	bool _property_can_revert(const String& p_name) const
+	{
+		return property_helper.property_can_revert(p_name);
+	}
+
+	virtual void reset_state() override;
+
+public:
+	void create_item(int p_item);
+	void set_item_name(int p_item, const String& p_name);
+	void set_item_category(int p_item, const String& p_category);
+	void set_item_mesh(int p_item, const Ref<Mesh>& p_mesh);
+	void set_item_mesh_transform(int p_item, const Transform3D& p_transform);
+	void set_item_mesh_cast_shadow(int p_item, RSE::ShadowCastingSetting p_shadow_casting_setting);
+#ifndef NAVIGATION_3D_DISABLED
+	void set_item_navigation_mesh(int p_item, const Ref<NavigationMesh>& p_navigation_mesh);
+	void set_item_navigation_mesh_transform(int p_item, const Transform3D& p_transform);
+	void set_item_navigation_layers(int p_item, uint32_t p_navigation_layers);
+#endif // NAVIGATION_3D_DISABLED
+
+#ifndef PHYSICS_3D_DISABLED
+	void set_item_shapes(int p_item, const Vector<ShapeData>& p_shapes);
+#endif // PHYSICS_3D_DISABLED
+	void set_item_preview(int p_item, const Ref<Texture2D>& p_preview);
+
+	String get_item_name(int p_item) const;
+	String get_item_category(int p_item) const;
+	Ref<Mesh> get_item_mesh(int p_item) const;
+	Transform3D get_item_mesh_transform(int p_item) const;
+	RSE::ShadowCastingSetting get_item_mesh_cast_shadow(int p_item) const;
+	Ref<NavigationMesh> get_item_navigation_mesh(int p_item) const;
+	Transform3D get_item_navigation_mesh_transform(int p_item) const;
+	uint32_t get_item_navigation_layers(int p_item) const;
+#ifndef PHYSICS_3D_DISABLED
+	Vector<ShapeData> get_item_shapes(int p_item) const;
+#endif // PHYSICS_3D_DISABLED
+	Ref<Texture2D> get_item_preview(int p_item) const;
+
+	void remove_item(int p_item);
+	bool has_item(int p_item) const;
+
+	void clear();
+
+	int find_item_by_name(const String& p_name) const;
+
+	Vector<int> get_item_list() const;
+
+	int get_item_count() const { return item_map.size(); }
+
+	int get_last_unused_item_id() const;
+
+	MeshLibrary();
+};
+
+
 
 class SceneReplicationConfig final : public Resource
 {
@@ -708,332 +1045,6 @@ public:
 
 	AnimationLibrary();
 };
-
-
-class SkeletonModification2D;
-class Bone2D;
-
-class SkeletonModificationStack2D : public Resource
-{
-	friend class Skeleton2D;
-	friend class SkeletonModification2D;
-
-protected:
-
-public:
-	Skeleton2D* skeleton = nullptr;
-	bool is_setup = false;
-	bool enabled = false;
-	float strength = 1.0;
-
-	enum EXECUTION_MODE
-	{
-		execution_mode_process,
-		execution_mode_physics_process
-	};
-
-	Vector<Ref<SkeletonModification2D>> modifications;
-
-	void setup();
-	void execute(float p_delta, int p_execution_mode);
-
-	bool editor_gizmo_dirty = false;
-	void draw_editor_gizmos();
-	void set_editor_gizmos_dirty(bool p_dirty);
-
-	void enable_all_modifications(bool p_enable);
-	Ref<SkeletonModification2D> get_modification(int p_mod_idx) const;
-	void add_modification(Ref<SkeletonModification2D> p_mod);
-	void delete_modification(int p_mod_idx);
-	void set_modification(int p_mod_idx, Ref<SkeletonModification2D> p_mod);
-
-	void set_modification_count(int p_count);
-	int get_modification_count() const;
-
-	void set_skeleton(Skeleton2D* p_skeleton);
-	Skeleton2D* get_skeleton() const;
-
-	bool get_is_setup() const;
-
-	void set_enabled(bool p_enabled);
-	bool get_enabled() const;
-
-	void set_strength(float p_strength);
-	float get_strength() const;
-
-	SkeletonModificationStack2D();
-};
-
-class Bone2D;
-class Node2D;
-
-class SkeletonModification2D final : public Resource {
-	friend class Skeleton2D;
-	friend class Bone2D;
-
-public:
-	enum Type {
-		MODIFICATION_NONE,
-		MODIFICATION_LOOKAT,
-		MODIFICATION_CCDIK,
-		MODIFICATION_FABRIK,
-		MODIFICATION_JIGGLE,
-		MODIFICATION_TWOBONEIK,
-		MODIFICATION_PHYSICALBONES,
-		MODIFICATION_STACKHOLDER,
-	};
-
-	using JointData = FlatTuple<int, NodePath, NodePath, bool, bool, float, float, bool, bool, bool, Vector2, bool, bool, float, float, float, bool, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, bool>;
-	static inline JointData make_joint_data() {
-		return JointData(-1, NodePath(), NodePath(), false, false, 0.0f, float(Math::TAU), false, true, true, Vector2(), false, false, 3.0f, 0.75f, 0.75f, false, Vector2(0, 6.0f), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), false);
-	}
-
-private:
-	Type modification_type = MODIFICATION_NONE;
-
-	SkeletonModificationStack2D *stack = nullptr;
-	int execution_mode = 0; // 0 = process
-	NodePath target_node;
-
-	bool enabled = true;
-	bool is_setup = false;
-
-	int bone_idx = -1;
-	NodePath bone2d_node;
-	float additional_rotation = 0.0f;
-	bool enable_constraint = false;
-	float constraint_angle_min = 0.0f;
-	float constraint_angle_max = float(Math::TAU);
-	bool constraint_angle_invert = false;
-	bool constraint_in_localspace = true;
-	Vector<JointData> chain;
-	NodePath tip_node;
-	Vector<Transform2D> transform_chain;
-	float chain_tolerance = 0.01f;
-	int chain_max_iterations = 10;
-	Transform2D target_global_pose;
-	Transform2D origin_global_pose;
-	float stiffness = 3.0f;
-	float mass = 0.75f;
-	float damping = 0.75f;
-	bool use_gravity = false;
-	Vector2 gravity = Vector2(0, 6.0f);
-	bool use_colliders = false;
-	uint32_t collision_mask = 1;
-	float target_minimum_distance = 0.0f;
-	float target_maximum_distance = 0.0f;
-	bool flip_bend_direction = false;
-	NodePath joint_one_bone2d_node;
-	int joint_one_bone_idx = -1;
-	NodePath joint_two_bone2d_node;
-	int joint_two_bone_idx = -1;
-#ifdef TOOLS_ENABLED
-	bool editor_draw_min_max = false;
-#endif // TOOLS_ENABLED
-	bool simulation_active = false;
-	Ref<SkeletonModificationStack2D> held_modification_stack;
-
-	void _alloc_mode_data(Type p_type);
-	void _free_mode_data();
-	void _ensure_mode(Type p_expected);
-
-	SkeletonModification2D *_get_lookat() { return modification_type == MODIFICATION_LOOKAT ? this : nullptr; }
-	const SkeletonModification2D *_get_lookat() const { return modification_type == MODIFICATION_LOOKAT ? this : nullptr; }
-	SkeletonModification2D *_get_ccdik() { return modification_type == MODIFICATION_CCDIK ? this : nullptr; }
-	const SkeletonModification2D *_get_ccdik() const { return modification_type == MODIFICATION_CCDIK ? this : nullptr; }
-	SkeletonModification2D *_get_fabrik() { return modification_type == MODIFICATION_FABRIK ? this : nullptr; }
-	const SkeletonModification2D *_get_fabrik() const { return modification_type == MODIFICATION_FABRIK ? this : nullptr; }
-	SkeletonModification2D *_get_jiggle() { return modification_type == MODIFICATION_JIGGLE ? this : nullptr; }
-	const SkeletonModification2D *_get_jiggle() const { return modification_type == MODIFICATION_JIGGLE ? this : nullptr; }
-	SkeletonModification2D *_get_twoboneik() { return modification_type == MODIFICATION_TWOBONEIK ? this : nullptr; }
-	const SkeletonModification2D *_get_twoboneik() const { return modification_type == MODIFICATION_TWOBONEIK ? this : nullptr; }
-	SkeletonModification2D *_get_physicalbones() { return modification_type == MODIFICATION_PHYSICALBONES ? this : nullptr; }
-	const SkeletonModification2D *_get_physicalbones() const { return modification_type == MODIFICATION_PHYSICALBONES ? this : nullptr; }
-	SkeletonModification2D *_get_stackholder() { return modification_type == MODIFICATION_STACKHOLDER ? this : nullptr; }
-	const SkeletonModification2D *_get_stackholder() const { return modification_type == MODIFICATION_STACKHOLDER ? this : nullptr; }
-
-	Node2D *_resolve_node_2d(const NodePath &p_path) const;
-	Bone2D *_resolve_bone_2d(const NodePath &p_path, int &r_bone_idx) const;
-
-	void _execute_lookat(float p_delta);
-	void _execute_ccdik(float p_delta);
-	void _execute_ccdik_joint(int p_joint_idx, Node2D *p_target, Node2D *p_tip);
-	void _execute_fabrik(float p_delta);
-	void _fabrik_chain_backwards();
-	void _fabrik_chain_forwards();
-	void _execute_jiggle(float p_delta);
-	void _execute_jiggle_joint(int p_joint_idx, Node2D *p_target, float p_delta);
-	void _update_jiggle_joint_data();
-	void _execute_twoboneik(float p_delta);
-	void _execute_physicalbones(float p_delta);
-	void _execute_stackholder(float p_delta);
-
-	bool _print_execution_error(bool p_condition, const String &p_message);
-
-	virtual void reset_state() override;
-
-public:
-	bool editor_draw_gizmo = false;
-
-	SkeletonModification2D(Type p_type = MODIFICATION_NONE);
-	~SkeletonModification2D();
-
-	void set_modification_type(Type p_type);
-	Type get_modification_type() const { return modification_type; }
-
-	void _execute(float p_delta);
-	void _setup_modification(SkeletonModificationStack2D *p_stack);
-	void _draw_editor_gizmo();
-
-	void set_editor_draw_gizmo(bool p_draw_gizmo);
-	bool get_editor_draw_gizmo() const;
-
-	void set_enabled(bool p_enabled);
-	bool get_enabled() const;
-
-	Ref<SkeletonModificationStack2D> get_modification_stack();
-	void set_is_setup(bool p_setup);
-	bool get_is_setup() const;
-
-	void set_execution_mode(int p_mode);
-	int get_execution_mode() const;
-
-	float clamp_angle(float p_angle, float p_min_bound, float p_max_bound, bool p_invert_clamp = false);
-	void editor_draw_angle_constraints(Bone2D *p_operation_bone, float p_min_bound, float p_max_bound, bool p_constraint_enabled, bool p_constraint_in_localspace, bool p_constraint_inverted);
-
-	// Shared target node (LookAt, CCDIK, FABRIK, Jiggle, TwoBoneIK).
-	void set_target_node(const NodePath &p_target_node);
-	NodePath get_target_node() const;
-
-	// LookAt accessors.
-	void set_bone2d_node(const NodePath &p_target_node);
-	NodePath get_bone2d_node() const;
-	void set_bone_index(int p_idx);
-	int get_bone_index() const;
-	void set_additional_rotation(float p_rotation);
-	float get_additional_rotation() const;
-	void set_enable_constraint(bool p_constraint);
-	bool get_enable_constraint() const;
-	void set_constraint_angle_min(float p_angle_min);
-	float get_constraint_angle_min() const;
-	void set_constraint_angle_max(float p_angle_max);
-	float get_constraint_angle_max() const;
-	void set_constraint_angle_invert(bool p_invert);
-	bool get_constraint_angle_invert() const;
-	void set_constraint_in_localspace(bool p_constraint_in_localspace);
-	bool get_constraint_in_localspace() const;
-
-	// CCDIK accessors.
-	void set_tip_node(const NodePath &p_tip_node);
-	NodePath get_tip_node() const;
-	int get_ccdik_data_chain_length() const;
-	void set_ccdik_data_chain_length(int p_new_length);
-	void set_ccdik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
-	NodePath get_ccdik_joint_bone2d_node(int p_joint_idx) const;
-	void set_ccdik_joint_bone_index(int p_joint_idx, int p_bone_idx);
-	int get_ccdik_joint_bone_index(int p_joint_idx) const;
-	void set_ccdik_joint_rotate_from_joint(int p_joint_idx, bool p_rotate_from_joint);
-	bool get_ccdik_joint_rotate_from_joint(int p_joint_idx) const;
-	void set_ccdik_joint_enable_constraint(int p_joint_idx, bool p_constraint);
-	bool get_ccdik_joint_enable_constraint(int p_joint_idx) const;
-	void set_ccdik_joint_constraint_angle_min(int p_joint_idx, float p_angle_min);
-	float get_ccdik_joint_constraint_angle_min(int p_joint_idx) const;
-	void set_ccdik_joint_constraint_angle_max(int p_joint_idx, float p_angle_max);
-	float get_ccdik_joint_constraint_angle_max(int p_joint_idx) const;
-	void set_ccdik_joint_constraint_angle_invert(int p_joint_idx, bool p_invert);
-	bool get_ccdik_joint_constraint_angle_invert(int p_joint_idx) const;
-	void set_ccdik_joint_constraint_in_localspace(int p_joint_idx, bool p_constraint_in_localspace);
-	bool get_ccdik_joint_constraint_in_localspace(int p_joint_idx) const;
-	void set_ccdik_joint_editor_draw_gizmo(int p_joint_idx, bool p_draw_gizmo);
-	bool get_ccdik_joint_editor_draw_gizmo(int p_joint_idx) const;
-
-	// FABRIK accessors.
-	int get_fabrik_data_chain_length() const;
-	void set_fabrik_data_chain_length(int p_new_length);
-	void set_fabrik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
-	NodePath get_fabrik_joint_bone2d_node(int p_joint_idx) const;
-	void set_fabrik_joint_bone_index(int p_joint_idx, int p_bone_idx);
-	int get_fabrik_joint_bone_index(int p_joint_idx) const;
-	void set_fabrik_joint_magnet_position(int p_joint_idx, Vector2 p_magnet_position);
-	Vector2 get_fabrik_joint_magnet_position(int p_joint_idx) const;
-	void set_fabrik_joint_use_target_rotation(int p_joint_idx, bool p_use_target_rotation);
-	bool get_fabrik_joint_use_target_rotation(int p_joint_idx) const;
-	void set_chain_tolerance(float p_tolerance);
-	float get_chain_tolerance() const;
-	void set_chain_max_iterations(int p_iterations);
-	int get_chain_max_iterations() const;
-
-	// Jiggle accessors.
-	void reset();
-	void set_stiffness(float p_stiffness);
-	float get_stiffness() const;
-	void set_mass(float p_mass);
-	float get_mass() const;
-	void set_damping(float p_damping);
-	float get_damping() const;
-	void set_use_gravity(bool p_use_gravity);
-	bool get_use_gravity() const;
-	void set_gravity(Vector2 p_gravity);
-	Vector2 get_gravity() const;
-	void set_use_colliders(bool p_use_colliders);
-	bool get_use_colliders() const;
-	void set_collision_mask(int p_mask);
-	int get_collision_mask() const;
-	int get_jiggle_data_chain_length() const;
-	void set_jiggle_data_chain_length(int p_new_length);
-	void set_jiggle_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node);
-	NodePath get_jiggle_joint_bone2d_node(int p_joint_idx) const;
-	void set_jiggle_joint_bone_index(int p_joint_idx, int p_bone_idx);
-	int get_jiggle_joint_bone_index(int p_joint_idx) const;
-	void set_jiggle_joint_override(int p_joint_idx, bool p_override);
-	bool get_jiggle_joint_override(int p_joint_idx) const;
-	void set_jiggle_joint_stiffness(int p_joint_idx, float p_stiffness);
-	float get_jiggle_joint_stiffness(int p_joint_idx) const;
-	void set_jiggle_joint_mass(int p_joint_idx, float p_mass);
-	float get_jiggle_joint_mass(int p_joint_idx) const;
-	void set_jiggle_joint_damping(int p_joint_idx, float p_damping);
-	float get_jiggle_joint_damping(int p_joint_idx) const;
-	void set_jiggle_joint_use_gravity(int p_joint_idx, bool p_use_gravity);
-	bool get_jiggle_joint_use_gravity(int p_joint_idx) const;
-	void set_jiggle_joint_gravity(int p_joint_idx, Vector2 p_gravity);
-	Vector2 get_jiggle_joint_gravity(int p_joint_idx) const;
-
-	// TwoBoneIK accessors.
-	void set_target_minimum_distance(float p_minimum_distance);
-	float get_target_minimum_distance() const;
-	void set_target_maximum_distance(float p_maximum_distance);
-	float get_target_maximum_distance() const;
-	void set_flip_bend_direction(bool p_flip_direction);
-	bool get_flip_bend_direction() const;
-	void set_joint_one_bone2d_node(const NodePath &p_node);
-	NodePath get_joint_one_bone2d_node() const;
-	void set_joint_one_bone_idx(int p_bone_idx);
-	int get_joint_one_bone_idx() const;
-	void set_joint_two_bone2d_node(const NodePath &p_node);
-	NodePath get_joint_two_bone2d_node() const;
-	void set_joint_two_bone_idx(int p_bone_idx);
-	int get_joint_two_bone_idx() const;
-#ifdef TOOLS_ENABLED
-	void set_editor_draw_min_max(bool p_draw);
-	bool get_editor_draw_min_max() const;
-#endif // TOOLS_ENABLED
-
-	// PhysicalBones accessors.
-	int get_physical_bone_chain_length() const;
-	void set_physical_bone_chain_length(int p_new_length);
-	void set_physical_bone_node(int p_joint_idx, const NodePath &p_path);
-	NodePath get_physical_bone_node(int p_joint_idx) const;
-	void fetch_physical_bones();
-	void start_simulation(const Vector<String> &p_bones = Vector<String>());
-	void stop_simulation(const Vector<String> &p_bones = Vector<String>());
-
-	// StackHolder accessors.
-	void set_held_modification_stack(Ref<SkeletonModificationStack2D> p_held_stack);
-	Ref<SkeletonModificationStack2D> get_held_modification_stack() const;
-};
-
-class Skeleton2D;
-
 class OccluderPolygon2D : public Resource
 {
 public:
@@ -1073,823 +1084,6 @@ public:
 	OccluderPolygon2D();
 	~OccluderPolygon2D();
 };
-
-class TileMap;
-class TileSetSource;
-class TileData;
-
-union TileMapCell
-{
-	int16_t _i16[4];
-	uint64_t _u64t;
-
-	static uint32_t hash(const TileMapCell& p_hash) { return hash_one_uint64(p_hash._u64t); }
-
-	TileMapCell(int p_source_id = -1, Vector2i p_atlas_coords = Vector2i(-1, -1),
-		int p_alternative_tile = -1)
-	{ // default are INVALID_SOURCE, INVALID_ATLAS_COORDS, INVALID_TILE_ALTERNATIVE
-		_i16[0] = p_source_id;
-		set_atlas_coords(p_atlas_coords);
-		_i16[3] = p_alternative_tile;
-	}
-
-	Vector2i get_atlas_coords() const { return Vector2i(_i16[1], _i16[2]); }
-
-	void set_atlas_coords(const Vector2i& r_coords)
-	{
-		_i16[1] = r_coords.x;
-		_i16[2] = r_coords.y;
-	}
-
-	bool operator<(const TileMapCell& p_other) const
-	{
-		if (_i16[0] == p_other._i16[0]) {
-			if (_i16[1] == p_other._i16[1]) {
-				if (_i16[2] == p_other._i16[2]) {
-					return _i16[3] < p_other._i16[3];
-				}
-				else {
-					return _i16[2] < p_other._i16[2];
-				}
-			}
-			else {
-				return _i16[1] < p_other._i16[1];
-			}
-		}
-		else {
-			return _i16[0] < p_other._i16[0];
-		}
-	}
-
-	bool operator!=(const TileMapCell& p_other) const
-	{
-		return !(_i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
-				 _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3]);
-	}
-
-	bool operator==(const TileMapCell& p_other) const
-	{
-		return _i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
-			   _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3];
-	}
-};
-
-class TileMapPattern : public Resource
-{
-	Size2i size;
-	HashMap<Vector2i, TileMapCell> pattern;
-
-	void _set_tile_data(const Vector<int>& p_data);
-	Vector<int> _get_tile_data() const;
-
-public:
-	void set_cell(const Vector2i& p_coords, int p_source_id, const Vector2i p_atlas_coords,
-		int p_alternative_tile = 0);
-	bool has_cell(const Vector2i& p_coords) const;
-	void remove_cell(const Vector2i& p_coords, bool p_update_size = true);
-	int get_cell_source_id(const Vector2i& p_coords) const;
-	Vector2i get_cell_atlas_coords(const Vector2i& p_coords) const;
-	int get_cell_alternative_tile(const Vector2i& p_coords) const;
-
-	const HashMap<Vector2i, TileMapCell>& get_pattern() const { return pattern; }
-
-	TypedArray<Vector2i> get_used_cells() const;
-
-	Size2i get_size() const;
-	void set_size(const Size2i& p_size);
-	bool is_empty() const;
-
-	void clear();
-};
-
-class TileSet : public Resource
-{
-
-public:
-	static const int INVALID_SOURCE; // -1;
-
-	enum CellNeighbor
-	{
-		CELL_NEIGHBOR_RIGHT_SIDE = 0,
-		CELL_NEIGHBOR_RIGHT_CORNER,
-		CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
-		CELL_NEIGHBOR_BOTTOM_RIGHT_CORNER,
-		CELL_NEIGHBOR_BOTTOM_SIDE,
-		CELL_NEIGHBOR_BOTTOM_CORNER,
-		CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
-		CELL_NEIGHBOR_BOTTOM_LEFT_CORNER,
-		CELL_NEIGHBOR_LEFT_SIDE,
-		CELL_NEIGHBOR_LEFT_CORNER,
-		CELL_NEIGHBOR_TOP_LEFT_SIDE,
-		CELL_NEIGHBOR_TOP_LEFT_CORNER,
-		CELL_NEIGHBOR_TOP_SIDE,
-		CELL_NEIGHBOR_TOP_CORNER,
-		CELL_NEIGHBOR_TOP_RIGHT_SIDE,
-		CELL_NEIGHBOR_TOP_RIGHT_CORNER,
-		CELL_NEIGHBOR_MAX,
-	};
-
-	static const char* CELL_NEIGHBOR_ENUM_TO_TEXT[];
-
-	enum TerrainMode
-	{
-		TERRAIN_MODE_MATCH_CORNERS_AND_SIDES = 0,
-		TERRAIN_MODE_MATCH_CORNERS,
-		TERRAIN_MODE_MATCH_SIDES,
-	};
-
-	enum TileShape
-	{
-		TILE_SHAPE_SQUARE,
-		TILE_SHAPE_ISOMETRIC,
-		TILE_SHAPE_HALF_OFFSET_SQUARE,
-		TILE_SHAPE_HEXAGON,
-	};
-
-	enum TileLayout
-	{
-		TILE_LAYOUT_STACKED,
-		TILE_LAYOUT_STACKED_OFFSET,
-		TILE_LAYOUT_STAIRS_RIGHT,
-		TILE_LAYOUT_STAIRS_DOWN,
-		TILE_LAYOUT_DIAMOND_RIGHT,
-		TILE_LAYOUT_DIAMOND_DOWN,
-	};
-
-	enum TileOffsetAxis
-	{
-		TILE_OFFSET_AXIS_HORIZONTAL,
-		TILE_OFFSET_AXIS_VERTICAL,
-	};
-
-
-	class TerrainsPattern
-	{
-		bool valid = false;
-		int terrain = -1;
-		int bits[TileSet::CELL_NEIGHBOR_MAX] = {};
-		bool is_valid_bit[TileSet::CELL_NEIGHBOR_MAX] = {};
-
-		int not_empty_terrains_count = 0;
-
-	public:
-		bool is_valid() const;
-		bool is_erase_pattern() const;
-
-		bool operator<(const TerrainsPattern& p_terrains_pattern) const;
-		bool operator==(const TerrainsPattern& p_terrains_pattern) const;
-
-		bool operator!=(const TerrainsPattern& p_terrains_pattern) const
-		{
-			return !operator==(p_terrains_pattern);
-		}
-
-		void set_terrain(int p_terrain);
-		int get_terrain() const;
-
-		void set_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit, int p_terrain);
-		int get_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
-
-		TerrainsPattern(const TileSet* p_tile_set, int p_terrain_set);
-
-		TerrainsPattern() {}
-	};
-
-private:
-	// --- TileSet data ---
-	// Basic shape and layout.
-	TileShape tile_shape = TILE_SHAPE_SQUARE;
-	TileLayout tile_layout = TILE_LAYOUT_STACKED;
-	TileOffsetAxis tile_offset_axis = TILE_OFFSET_AXIS_HORIZONTAL;
-	Size2i tile_size = Size2i(16, 16); // Size2(64, 64);
-
-	// Rendering.
-	bool uv_clipping = false;
-
-	using OcclusionLayer = Pair<uint32_t, bool>;
-
-	Vector<OcclusionLayer> occlusion_layers;
-
-	Ref<ArrayMesh> tile_lines_mesh;
-	Ref<ArrayMesh> tile_filled_mesh;
-	mutable bool tile_meshes_dirty = true;
-
-	// Terrains
-	using Terrain = Pair<String, Color>;
-	using TerrainSet = Pair<TerrainMode, Vector<Terrain>>;
-
-	Vector<TerrainSet> terrain_sets;
-
-	HashMap<TerrainMode, Ref<ArrayMesh>> terrain_meshes;
-	HashMap<TerrainMode, HashMap<CellNeighbor, Ref<ArrayMesh>>> terrain_peering_bits_meshes;
-	bool terrain_bits_meshes_dirty = true;
-
-	LocalVector<RBMap<TileSet::TerrainsPattern, RBSet<TileMapCell>>>
-		per_terrain_pattern_tiles; // Cached data.
-	bool terrains_cache_dirty = true;
-	void _update_terrains_cache();
-
-	// Navigation
-	Vector<uint32_t> navigation_layers;
-
-	HashMap<String, int> custom_data_layers_by_name;
-
-	// Per Atlas source data.
-	HashMap<int, Ref<TileSetSource>> sources;
-	Vector<int> source_ids;
-	int next_source_id = 0;
-	// ---------------------
-
-	LocalVector<Ref<TileMapPattern>> patterns;
-
-	void _compute_next_source_id();
-	void _source_changed();
-
-	// Tile proxies
-	RBMap<int, int> source_level_proxies;
-
-	// Helpers
-	Vector<Point2> _get_square_terrain_polygon(Vector2i p_size);
-	Vector<Point2> _get_square_corner_or_side_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_square_corner_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_square_side_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-
-	Vector<Point2> _get_isometric_terrain_polygon(Vector2i p_size);
-	Vector<Point2> _get_isometric_corner_or_side_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_isometric_corner_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_isometric_side_terrain_peering_bit_polygon(
-		Vector2i p_size, TileSet::CellNeighbor p_bit);
-
-	Vector<Point2> _get_half_offset_terrain_polygon(
-		Vector2i p_size, float p_overlap, TileSet::TileOffsetAxis p_offset_axis);
-	Vector<Point2> _get_half_offset_corner_or_side_terrain_peering_bit_polygon(Vector2i p_size,
-		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_half_offset_corner_terrain_peering_bit_polygon(Vector2i p_size,
-		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
-	Vector<Point2> _get_half_offset_side_terrain_peering_bit_polygon(Vector2i p_size,
-		float p_overlap, TileSet::TileOffsetAxis p_offset_axis, TileSet::CellNeighbor p_bit);
-
-protected:
-public:
-	// --- Accessors for TileSet data ---
-
-	// -- Shape and layout --
-	void set_tile_shape(TileShape p_shape);
-	TileShape get_tile_shape() const;
-	void set_tile_layout(TileLayout p_layout);
-	TileLayout get_tile_layout() const;
-	void set_tile_offset_axis(TileOffsetAxis p_alignment);
-	TileOffsetAxis get_tile_offset_axis() const;
-	void set_tile_size(Size2i p_size);
-	Size2i get_tile_size() const;
-
-	// -- Sources management --
-	int get_next_source_id() const;
-	int get_source_count() const;
-	int get_source_id(int p_index) const;
-	int add_source(Ref<TileSetSource> p_tile_set_source, int p_source_id_override = -1);
-	void set_source_id(int p_source_id, int p_new_id);
-	void remove_source(int p_source_id);
-	void remove_source_ptr(TileSetSource* p_tile_set_source); // Not exposed
-	bool has_source(int p_source_id) const;
-	Ref<TileSetSource> get_source(int p_source_id) const;
-
-	// Rendering
-	void set_uv_clipping(bool p_uv_clipping);
-	bool is_uv_clipping() const;
-
-	int get_occlusion_layers_count() const;
-	void add_occlusion_layer(int p_index = -1);
-	void move_occlusion_layer(int p_from_index, int p_to_pos);
-	void remove_occlusion_layer(int p_index);
-	void set_occlusion_layer_light_mask(int p_layer_index, int p_light_mask);
-	int get_occlusion_layer_light_mask(int p_layer_index) const;
-	void set_occlusion_layer_sdf_collision(int p_layer_index, bool p_sdf_collision);
-	bool get_occlusion_layer_sdf_collision(int p_layer_index) const;
-
-#ifndef PHYSICS_2D_DISABLED
-	// Physics
-	int get_physics_layers_count() const;
-	void add_physics_layer(int p_index = -1);
-	void move_physics_layer(int p_from_index, int p_to_pos);
-	void remove_physics_layer(int p_index);
-	void set_physics_layer_collision_layer(int p_layer_index, uint32_t p_layer);
-	uint32_t get_physics_layer_collision_layer(int p_layer_index) const;
-	void set_physics_layer_collision_mask(int p_layer_index, uint32_t p_mask);
-	uint32_t get_physics_layer_collision_mask(int p_layer_index) const;
-	void set_physics_layer_collision_priority(int p_layer_index, real_t p_priority);
-	real_t get_physics_layer_collision_priority(int p_layer_index) const;
-	void set_physics_layer_physics_material(
-		int p_layer_index, Ref<PhysicsMaterial> p_physics_material);
-	Ref<PhysicsMaterial> get_physics_layer_physics_material(int p_layer_index) const;
-#endif // PHYSICS_2D_DISABLED
-
-	// Terrain sets
-	int get_terrain_sets_count() const;
-	void add_terrain_set(int p_index = -1);
-	void move_terrain_set(int p_from_index, int p_to_pos);
-	void remove_terrain_set(int p_index);
-	void set_terrain_set_mode(int p_terrain_set, TerrainMode p_terrain_mode);
-	TerrainMode get_terrain_set_mode(int p_terrain_set) const;
-
-	// Terrains
-	int get_terrains_count(int p_terrain_set) const;
-	void add_terrain(int p_terrain_set, int p_index = -1);
-	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
-	void remove_terrain(int p_terrain_set, int p_index);
-	void clear_terrains(int p_terrain_set);
-	void set_terrain_name(int p_terrain_set, int p_terrain_index, String p_name);
-	String get_terrain_name(int p_terrain_set, int p_terrain_index) const;
-	void set_terrain_color(int p_terrain_set, int p_terrain_index, Color p_color);
-	Color get_terrain_color(int p_terrain_set, int p_terrain_index) const;
-	bool is_valid_terrain_peering_bit_for_mode(
-		TileSet::TerrainMode p_terrain_mode, TileSet::CellNeighbor p_peering_bit) const;
-	bool is_valid_terrain_peering_bit(int p_terrain_set, TileSet::CellNeighbor p_peering_bit) const;
-
-#ifndef NAVIGATION_2D_DISABLED
-	// Navigation
-	int get_navigation_layers_count() const;
-	void add_navigation_layer(int p_index = -1);
-	void move_navigation_layer(int p_from_index, int p_to_pos);
-	void remove_navigation_layer(int p_index);
-	void set_navigation_layer_layers(int p_layer_index, uint32_t p_layers);
-	uint32_t get_navigation_layer_layers(int p_layer_index) const;
-	void set_navigation_layer_layer_value(int p_layer_index, int p_layer_number, bool p_value);
-	bool get_navigation_layer_layer_value(int p_layer_index, int p_layer_number) const;
-#endif // NAVIGATION_2D_DISABLED
-
-	// Custom data
-	int get_custom_data_layers_count() const;
-	void add_custom_data_layer(int p_index = -1);
-	void move_custom_data_layer(int p_from_index, int p_to_pos);
-	void remove_custom_data_layer(int p_index);
-	int get_custom_data_layer_by_name(String p_value) const;
-	void set_custom_data_layer_name(int p_layer_id, String p_value);
-	bool has_custom_data_layer_by_name(const String& p_value) const;
-	String get_custom_data_layer_name(int p_layer_id) const;
-
-	// Tiles proxies.
-	void set_source_level_tile_proxy(int p_source_from, int p_source_to);
-	int get_source_level_tile_proxy(int p_source_from);
-	bool has_source_level_tile_proxy(int p_source_from);
-	void remove_source_level_tile_proxy(int p_source_from);
-
-	void set_coords_level_tile_proxy(
-		int p_source_from, Vector2i p_coords_from, int p_source_to, Vector2i p_coords_to);
-	bool has_coords_level_tile_proxy(int p_source_from, Vector2i p_coords_from);
-	void remove_coords_level_tile_proxy(int p_source_from, Vector2i p_coords_from);
-
-	void set_alternative_level_tile_proxy(int p_source_from, Vector2i p_coords_from,
-		int p_alternative_from, int p_source_to, Vector2i p_coords_to, int p_alternative_to);
-	bool has_alternative_level_tile_proxy(
-		int p_source_from, Vector2i p_coords_from, int p_alternative_from);
-	void remove_alternative_level_tile_proxy(
-		int p_source_from, Vector2i p_coords_from, int p_alternative_from);
-
-	void cleanup_invalid_tile_proxies();
-	void clear_tile_proxies();
-
-	// Patterns.
-	int add_pattern(Ref<TileMapPattern> p_pattern, int p_index = -1);
-	Ref<TileMapPattern> get_pattern(int p_index);
-	void remove_pattern(int p_index);
-	int get_patterns_count();
-
-	// Terrains.
-	RBSet<TerrainsPattern> get_terrains_pattern_set(int p_terrain_set);
-	RBSet<TileMapCell> get_tiles_for_terrains_pattern(
-		int p_terrain_set, TerrainsPattern p_terrain_tile_pattern);
-	TileMapCell get_random_tile_from_terrains_pattern(
-		int p_terrain_set, TerrainsPattern p_terrain_tile_pattern);
-
-	// Helpers
-	Vector<Vector2> get_tile_shape_polygon() const;
-	void draw_tile_shape(CanvasItem* p_canvas_item, Transform2D p_transform, Color p_color,
-		bool p_filled = false, Ref<Texture2D> p_texture = Ref<Texture2D>()) const;
-
-	// Used by TileMap/TileMapLayer
-	Vector2 map_to_local(const Vector2i& p_pos) const;
-	Vector2i local_to_map(const Vector2& p_pos) const;
-	bool is_existing_neighbor(TileSet::CellNeighbor p_cell_neighbor) const;
-	Vector2i get_neighbor_cell(
-		const Vector2i& p_coords, TileSet::CellNeighbor p_cell_neighbor) const;
-	TypedArray<Vector2i> get_surrounding_cells(const Vector2i& p_coords) const;
-	Vector2i map_pattern(const Vector2i& p_position_in_tilemap, const Vector2i& p_coords_in_pattern,
-		Ref<TileMapPattern> p_pattern) const;
-	void draw_cells_outline(CanvasItem* p_canvas_item, const RBSet<Vector2i>& p_cells,
-		Color p_color, Transform2D p_transform = Transform2D()) const;
-
-	Vector<Point2> get_terrain_polygon(int p_terrain_set);
-	Vector<Point2> get_terrain_peering_bit_polygon(int p_terrain_set, TileSet::CellNeighbor p_bit);
-	void draw_terrains(
-		CanvasItem* p_canvas_item, Transform2D p_transform, const TileData* p_tile_data);
-	Vector<Vector<Ref<Texture2D>>> generate_terrains_icons(Size2i p_size);
-
-	// Resource management
-	virtual void reset_state() override;
-
-	// Helpers.
-	static Vector2i transform_coords_layout(const Vector2i& p_coords,
-		TileSet::TileOffsetAxis p_offset_axis, TileSet::TileLayout p_from_layout,
-		TileSet::TileLayout p_to_layout);
-
-	TileSet();
-	~TileSet();
-};
-
-class TileSetSource final : public Resource
-{
-public:
-	enum Kind
-	{
-		KIND_ATLAS = 0,
-		KIND_SCENES_COLLECTION,
-	};
-
-	enum TileAnimationMode
-	{
-		TILE_ANIMATION_MODE_DEFAULT,
-		TILE_ANIMATION_MODE_RANDOM_START_TIMES,
-		TILE_ANIMATION_MODE_MAX,
-	};
-
-	enum TransformBits
-	{
-		TRANSFORM_FLIP_H = 1 << 12,
-		TRANSFORM_FLIP_V = 1 << 13,
-		TRANSFORM_TRANSPOSE = 1 << 14,
-	};
-
-	static const int16_t UNTRANSFORM_MASK =
-		~(TRANSFORM_FLIP_H + TRANSFORM_FLIP_V + TRANSFORM_TRANSPOSE);
-
-	static const Vector2i INVALID_ATLAS_COORDS; // Vector2i(-1, -1);
-	static const int INVALID_TILE_ALTERNATIVE;	// -1;
-
-	// Atlas tile size, animation frames, and alternative TileData entries.
-	struct TileAlternativesData
-	{
-		Vector2i size_in_atlas = Vector2i(1, 1);
-		Vector2i texture_offset;
-		int animation_columns = 0;
-		Vector2i animation_separation;
-		real_t animation_speed = 1.0;
-		TileAnimationMode animation_mode = TILE_ANIMATION_MODE_DEFAULT;
-		LocalVector<real_t> animation_frames_durations;
-		HashMap<int, TileData*> alternatives;
-		Vector<int> alternatives_ids;
-		int next_alternative_id = 1;
-	};
-
-	// Texture-atlas tile source state (KIND_ATLAS).
-	struct AtlasData
-	{
-		Ref<Texture2D> texture;
-		Vector2i margins;
-		Vector2i separation;
-		Size2i texture_region_size = Size2i(16, 16);
-		HashMap<Vector2i, TileAlternativesData> tiles;
-		Vector<Vector2i> tiles_ids;
-		HashMap<Vector2i, Vector2i> coords_mapping_cache;
-		bool use_texture_padding = true;
-		Ref<CanvasTexture> padded_texture;
-		bool padded_texture_needs_update = false;
-	};
-
-	// PackedScene collection tile source state (KIND_SCENES_COLLECTION).
-	struct ScenesCollectionData
-	{
-		struct SceneData
-		{
-			Ref<PackedScene> scene;
-			bool display_placeholder = false;
-		};
-
-		Vector<int> scenes_ids;
-		HashMap<int, SceneData> scenes;
-		int next_scene_id = 1;
-	};
-
-private:
-	Kind kind = KIND_ATLAS;
-	const TileSet* tile_set = nullptr;
-	bool initializing = true;
-	AtlasData* atlas_data = nullptr;
-	ScenesCollectionData* scenes_data = nullptr;
-
-	TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile);
-	const TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile) const;
-	void _compute_next_alternative_id(const Vector2i p_atlas_coords);
-	void _compute_next_scene_alternative_id();
-	void _clear_coords_mapping_cache(Vector2i p_atlas_coords);
-	void _create_coords_mapping_cache(Vector2i p_atlas_coords);
-	void _queue_update_padded_texture();
-	Ref<ImageTexture> _create_padded_image_texture(const Ref<Texture2D>& p_source);
-	void _update_padded_texture();
-	void _try_emit_changed();
-
-public:
-	Kind get_source_kind() const { return kind; }
-
-	// Not exposed.
-	void set_tile_set(const TileSet* p_tile_set);
-	TileSet* get_tile_set() const;
-	void notify_tile_data_properties_should_change();
-	void add_occlusion_layer(int p_index);
-	void move_occlusion_layer(int p_from_index, int p_to_pos);
-	void remove_occlusion_layer(int p_index);
-	void add_physics_layer(int p_index);
-	void move_physics_layer(int p_from_index, int p_to_pos);
-	void remove_physics_layer(int p_index);
-	void add_terrain_set(int p_index);
-	void move_terrain_set(int p_from_index, int p_to_pos);
-	void remove_terrain_set(int p_index);
-	void add_terrain(int p_terrain_set, int p_index);
-	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
-	void remove_terrain(int p_terrain_set, int p_index);
-	void add_navigation_layer(int p_index);
-	void move_navigation_layer(int p_from_index, int p_to_pos);
-	void remove_navigation_layer(int p_index);
-	void add_custom_data_layer(int p_index);
-	void move_custom_data_layer(int p_from_index, int p_to_pos);
-	void remove_custom_data_layer(int p_index);
-	void reset_state() override;
-
-	// Shared tiles & alternative tiles API.
-	int get_tiles_count() const;
-	Vector2i get_tile_id(int p_index) const;
-	bool has_tile(Vector2i p_atlas_coords) const;
-	int get_alternative_tiles_count(const Vector2i p_atlas_coords) const;
-	int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const;
-	bool has_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile) const;
-
-	// KIND_ATLAS API.
-	void set_texture(Ref<Texture2D> p_texture);
-	Ref<Texture2D> get_texture() const;
-	void set_margins(Vector2i p_margins);
-	Vector2i get_margins() const;
-	void set_separation(Vector2i p_separation);
-	Vector2i get_separation() const;
-	void set_texture_region_size(Vector2i p_tile_size);
-	Vector2i get_texture_region_size() const;
-
-	void set_use_texture_padding(bool p_use_padding);
-	bool get_use_texture_padding() const;
-
-	void create_tile(const Vector2i p_atlas_coords, const Vector2i p_size = Vector2i(1, 1));
-	void remove_tile(Vector2i p_atlas_coords);
-	void move_tile_in_atlas(Vector2i p_atlas_coords,
-		Vector2i p_new_atlas_coords = INVALID_ATLAS_COORDS, Vector2i p_new_size = Vector2i(-1, -1));
-	Vector2i get_tile_size_in_atlas(Vector2i p_atlas_coords) const;
-
-	bool has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_size, int p_animation_columns,
-		Vector2i p_animation_separation, int p_frames_count,
-		Vector2i p_ignored_tile = INVALID_ATLAS_COORDS) const;
-	PackedVector2Array get_tiles_to_be_removed_on_change(Ref<Texture2D> p_texture,
-		Vector2i p_margins, Vector2i p_separation, Vector2i p_texture_region_size);
-	Vector2i get_tile_at_coords(Vector2i p_atlas_coords) const;
-
-	bool has_tiles_outside_texture() const;
-	Vector<Vector2i> get_tiles_outside_texture() const;
-	void clear_tiles_outside_texture();
-
-	void set_tile_animation_columns(const Vector2i p_atlas_coords, int p_frame_columns);
-	int get_tile_animation_columns(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_separation(const Vector2i p_atlas_coords, const Vector2i p_separation);
-	Vector2i get_tile_animation_separation(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed);
-	real_t get_tile_animation_speed(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_mode(const Vector2i p_atlas_coords, const TileAnimationMode p_mode);
-	TileAnimationMode get_tile_animation_mode(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_frames_count(const Vector2i p_atlas_coords, int p_frames_count);
-	int get_tile_animation_frames_count(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_frame_duration(
-		const Vector2i p_atlas_coords, int p_frame_index, real_t p_duration);
-	real_t get_tile_animation_frame_duration(
-		const Vector2i p_atlas_coords, int p_frame_index) const;
-	real_t get_tile_animation_total_duration(const Vector2i p_atlas_coords) const;
-
-	int create_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_id_override = -1);
-	void remove_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile);
-	void set_alternative_tile_id(
-		const Vector2i p_atlas_coords, int p_alternative_tile, int p_new_id);
-	int get_next_alternative_tile_id(const Vector2i p_atlas_coords) const;
-
-	TileData* get_tile_data(const Vector2i p_atlas_coords, int p_alternative_tile) const;
-
-	Vector2i get_atlas_grid_size() const;
-	Rect2i get_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
-	bool is_position_in_tile_texture_region(
-		const Vector2i p_atlas_coords, int p_alternative_tile, Vector2 p_position) const;
-	bool is_rect_in_tile_texture_region(
-		const Vector2i p_atlas_coords, int p_alternative_tile, Rect2 p_rect) const;
-
-	static int alternative_no_transform(int p_alternative_id);
-
-	Ref<Texture2D> get_runtime_texture() const;
-	Rect2i get_runtime_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
-
-	// KIND_SCENES_COLLECTION API.
-	int get_scene_tiles_count() { return get_alternative_tiles_count(Vector2i()); }
-	int get_scene_tile_id(int p_index) { return get_alternative_tile_id(Vector2i(), p_index); }
-	bool has_scene_tile_id(int p_id) { return has_alternative_tile(Vector2i(), p_id); }
-
-	int create_scene_tile(
-		Ref<PackedScene> p_packed_scene = Ref<PackedScene>(), int p_id_override = -1);
-	void set_scene_tile_id(int p_id, int p_new_id);
-	void set_scene_tile_scene(int p_id, Ref<PackedScene> p_packed_scene);
-	Ref<PackedScene> get_scene_tile_scene(int p_id) const;
-	void set_scene_tile_display_placeholder(int p_id, bool p_packed_scene);
-	bool get_scene_tile_display_placeholder(int p_id) const;
-	void remove_scene_tile(int p_id);
-	int get_next_scene_tile_id() const;
-
-	TileSetSource(Kind p_kind = KIND_ATLAS);
-	~TileSetSource();
-};
-
-using TileSetAtlasSource = TileSetSource;
-using TileSetScenesCollectionSource = TileSetSource;
-
-class TileData
-{
-private:
-	const TileSet* tile_set = nullptr;
-	bool allow_transform = true;
-
-	// Rendering
-	bool flip_h = false;
-	bool flip_v = false;
-	bool transpose = false;
-	Vector2i texture_origin;
-	Ref<Material> material;
-	Color modulate = Color(1.0, 1.0, 1.0, 1.0);
-	int z_index = 0;
-	int y_sort_origin = 0;
-
-	using PolygonOccluderTileData = Pair<Ref<OccluderPolygon2D>, HashMap<int, Ref<OccluderPolygon2D>>>;
-	mutable Vector<Vector<PolygonOccluderTileData>> occluders;
-
-#ifndef PHYSICS_2D_DISABLED
-	int physics_layers_count = 0;
-#endif // PHYSICS_2D_DISABLED
-
-	// Terrain
-	int terrain_set = -1;
-	int terrain = -1;
-	int terrain_peering_bits[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
-
-#ifndef NAVIGATION_2D_DISABLED
-	// Navigation
-	using NavigationLayerTileData = Pair<Ref<NavigationPolygon>, HashMap<int, Ref<NavigationPolygon>>>;
-	mutable Vector<NavigationLayerTileData> navigation;
-#endif // NAVIGATION_2D_DISABLED
-
-	// Misc
-	double probability = 1.0;
-
-#ifndef DISABLE_DEPRECATED
-#ifndef NAVIGATION_2D_DISABLED
-#endif // NAVIGATION_2D_DISABLED
-
-#endif
-
-public:
-	// Not exposed.
-	void set_tile_set(const TileSet* p_tile_set);
-	void notify_tile_data_properties_should_change();
-	void add_occlusion_layer(int p_index);
-	void move_occlusion_layer(int p_from_index, int p_to_pos);
-	void remove_occlusion_layer(int p_index);
-#ifndef PHYSICS_2D_DISABLED
-	void add_physics_layer(int p_index);
-	void move_physics_layer(int p_from_index, int p_to_pos);
-	void remove_physics_layer(int p_index);
-#endif // PHYSICS_2D_DISABLED
-	void add_terrain_set(int p_index);
-	void move_terrain_set(int p_from_index, int p_to_pos);
-	void remove_terrain_set(int p_index);
-	void add_terrain(int p_terrain_set, int p_index);
-	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
-	void remove_terrain(int p_terrain_set, int p_index);
-	void add_navigation_layer(int p_index);
-	void move_navigation_layer(int p_from_index, int p_to_pos);
-	void remove_navigation_layer(int p_index);
-	void add_custom_data_layer(int p_index);
-	void move_custom_data_layer(int p_from_index, int p_to_pos);
-	void remove_custom_data_layer(int p_index);
-	void set_allow_transform(bool p_allow_transform);
-	bool is_allowing_transform() const;
-
-	// To duplicate a TileData object, needed for runtiume update.
-	TileData* duplicate();
-
-	// Rendering
-	void set_flip_h(bool p_flip_h);
-	bool get_flip_h() const;
-	void set_flip_v(bool p_flip_v);
-	bool get_flip_v() const;
-	void set_transpose(bool p_transpose);
-	bool get_transpose() const;
-
-	void set_texture_origin(Vector2i p_texture_origin);
-	Vector2i get_texture_origin() const;
-	void set_material(Ref<Material> p_material);
-	Ref<Material> get_material() const;
-	void set_modulate(Color p_modulate);
-	Color get_modulate() const;
-	void set_z_index(int p_z_index);
-	int get_z_index() const;
-	void set_y_sort_origin(int p_y_sort_origin);
-	int get_y_sort_origin() const;
-
-#ifndef DISABLE_DEPRECATED
-	void set_occluder(int p_layer_id, Ref<OccluderPolygon2D> p_occluder_polygon);
-	Ref<OccluderPolygon2D> get_occluder(int p_layer_id, bool p_flip_h = false,
-		bool p_flip_v = false, bool p_transpose = false) const;
-#endif // DISABLE_DEPRECATED
-
-	void set_occluder_polygons_count(int p_layer_id, int p_polygons_count);
-	int get_occluder_polygons_count(int p_layer_id) const;
-	void add_occluder_polygon(int p_layer_id);
-	void remove_occluder_polygon(int p_layer_id, int p_polygon_index);
-	void set_occluder_polygon(
-		int p_layer_id, int p_polygon_index, const Ref<OccluderPolygon2D>& p_occluder_polygon);
-	Ref<OccluderPolygon2D> get_occluder_polygon(int p_layer_id, int p_polygon_index,
-		bool p_flip_h = false, bool p_flip_v = false, bool p_transpose = false) const;
-
-#ifndef PHYSICS_2D_DISABLED
-	// Physics
-	void set_constant_linear_velocity(int p_layer_id, const Vector2& p_velocity);
-	Vector2 get_constant_linear_velocity(int p_layer_id) const;
-	void set_constant_angular_velocity(int p_layer_id, real_t p_velocity);
-	real_t get_constant_angular_velocity(int p_layer_id) const;
-	void set_collision_polygons_count(int p_layer_id, int p_shapes_count);
-	int get_collision_polygons_count(int p_layer_id) const;
-	void add_collision_polygon(int p_layer_id);
-	void remove_collision_polygon(int p_layer_id, int p_polygon_index);
-	void set_collision_polygon_points(
-		int p_layer_id, int p_polygon_index, Vector<Vector2> p_polygon);
-	Vector<Vector2> get_collision_polygon_points(int p_layer_id, int p_polygon_index) const;
-	void set_collision_polygon_one_way(int p_layer_id, int p_polygon_index, bool p_one_way);
-	bool is_collision_polygon_one_way(int p_layer_id, int p_polygon_index) const;
-	void set_collision_polygon_one_way_margin(
-		int p_layer_id, int p_polygon_index, float p_one_way_margin);
-	float get_collision_polygon_one_way_margin(int p_layer_id, int p_polygon_index) const;
-	int get_collision_polygon_shapes_count(int p_layer_id, int p_polygon_index) const;
-	Ref<Shape2D> get_collision_polygon_shape(int p_layer_id, int p_polygon_index,
-		int shape_index, bool p_flip_h = false, bool p_flip_v = false,
-		bool p_transpose = false) const;
-#endif // PHYSICS_2D_DISABLED
-
-	// Terrain
-	void set_terrain_set(int p_terrain_id);
-	int get_terrain_set() const;
-	void set_terrain(int p_terrain_id);
-	int get_terrain() const;
-	void set_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit, int p_terrain_id);
-	int get_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
-	bool is_valid_terrain_peering_bit(TileSet::CellNeighbor p_peering_bit) const;
-
-	TileSet::TerrainsPattern get_terrains_pattern() const; // Not exposed.
-
-#ifndef NAVIGATION_2D_DISABLED
-	// Navigation
-	void set_navigation_polygon(int p_layer_id, Ref<NavigationPolygon> p_navigation_polygon);
-	Ref<NavigationPolygon> get_navigation_polygon(int p_layer_id, bool p_flip_h = false,
-		bool p_flip_v = false, bool p_transpose = false) const;
-#endif // NAVIGATION_2D_DISABLED
-
-	// Misc
-	void set_probability(float p_probability);
-	float get_probability() const;
-
-	// Custom data.
-	bool has_custom_data(const String& p_layer_name) const;
-
-	// Polygons.
-	static PackedVector2Array get_transformed_vertices(const PackedVector2Array& p_vertices,
-		bool p_flip_h, bool p_flip_v, bool p_transpose, bool p_preserve_winding_order = false);
-};
-
-#ifndef NAVIGATION_2D_DISABLED
-class NavigationMeshSourceGeometryData2D;
-#endif // NAVIGATION_2D_DISABLED
-class TileMap;
-
-enum TileMapLayerDataFormat
-{
-	TILE_MAP_LAYER_DATA_FORMAT_0 = 0,
-	TILE_MAP_LAYER_DATA_FORMAT_MAX,
-};
-
-struct SpatialIndexer;
-
 class World3D : public Resource
 {
 private:
@@ -1904,14 +1098,14 @@ private:
 	Ref<CameraAttributes> camera_attributes;
 	Ref<Compositor> compositor;
 
-	HashSet<Camera3D*> cameras;
+	HashSet<void*> cameras;
 
 protected:
 
 	friend class Camera3D;
 
-	void _register_camera(Camera3D* p_camera);
-	void _remove_camera(Camera3D* p_camera);
+	void _register_camera(void* p_camera);
+	void _remove_camera(void* p_camera);
 
 public:
 	RID get_space() const;
@@ -1932,7 +1126,7 @@ public:
 	void set_compositor(const Ref<Compositor>& p_compositor);
 	Ref<Compositor> get_compositor() const;
 
-	_FORCE_INLINE_ const HashSet<Camera3D*>& get_cameras() const { return cameras; }
+	_FORCE_INLINE_ const HashSet<void*>& get_cameras() const { return cameras; }
 
 #ifndef PHYSICS_3D_DISABLED
 	PhysicsDirectSpaceState3D* get_direct_space_state();
@@ -1941,10 +1135,6 @@ public:
 	World3D();
 	~World3D();
 };
-
-struct CollisionState3D;
-class Node3D;
-
 class Occluder3D : public Resource
 {
 public:
@@ -2308,8 +1498,6 @@ public:
 };
 
 #ifndef NAVIGATION_3D_DISABLED
-class NavigationMesh;
-class NavigationMeshSourceGeometryData3D;
 #endif // NAVIGATION_3D_DISABLED
 
 
@@ -2363,91 +1551,6 @@ public:
 
 typedef int BoneId;
 
-class Skeleton3D;
-
-class SkinReference
-{
-	VOLTAIRE_REFCOUNT_BODY(SkinReference)
-private:
-	friend class Skeleton3D;
-
-	Skeleton3D* skeleton_node = nullptr;
-	RID skeleton;
-	Ref<Skin> skin;
-	uint32_t bind_count = 0;
-	uint64_t skeleton_version = 0;
-	Vector<uint32_t> skin_bone_indices;
-	uint32_t* skin_bone_indices_ptrs = nullptr;
-
-protected:
-
-public:
-	// Public for use as signal callback.
-	void _skin_changed();
-
-	RID get_skeleton() const;
-	Ref<Skin> get_skin() const;
-	~SkinReference();
-};
-
-struct SpatialIndexer2D;
-
-class World2D : public Resource
-{
-	RID canvas;
-#ifndef NAVIGATION_2D_DISABLED
-	mutable RID navigation_map;
-#endif // NAVIGATION_2D_DISABLED
-#ifndef PHYSICS_2D_DISABLED
-	mutable RID space;
-#endif // PHYSICS_2D_DISABLED
-
-	HashSet<Viewport*> viewports;
-
-protected:
-	friend class Viewport;
-
-public:
-	RID get_canvas() const;
-#ifndef NAVIGATION_2D_DISABLED
-	RID get_navigation_map() const;
-#endif // NAVIGATION_2D_DISABLED
-
-#ifndef PHYSICS_2D_DISABLED
-	RID get_space() const;
-	PhysicsDirectSpaceState2D* get_direct_space_state();
-#endif // PHYSICS_2D_DISABLED
-
-	void register_viewport(Viewport* p_viewport);
-	void remove_viewport(Viewport* p_viewport);
-
-	_FORCE_INLINE_ const HashSet<Viewport*>& get_viewports() { return viewports; }
-
-	World2D();
-	~World2D();
-};
-
-
-
-
-class Button;
-class ButtonGroup;
-
-class ButtonGroup : public Resource
-{
-	friend class Button;
-	HashSet<Button*> buttons;
-	bool allow_unpress = false;
-
-public:
-	Button* get_pressed_button();
-	void get_buttons(List<Button*>* r_buttons);
-	void set_allow_unpress(bool p_enabled) { allow_unpress = p_enabled; }
-	bool is_allow_unpress() const { return allow_unpress; }
-	ButtonGroup();
-};
-
-
 
 
 using NumericRange = FlatTuple<double, double, double, double, double, bool, bool, bool, bool>;
@@ -2465,27 +1568,6 @@ bool num_range_set_page(NumericRange& r_r, double p_page);
 bool num_range_set_as_ratio(NumericRange& r_r, double p_ratio);
 double num_range_get_as_ratio(const NumericRange& r_r);
 void num_range_append_configuration_warnings(const NumericRange& r_r, PackedStringArray& r_warnings);
-
-class FoldableGroup : public Resource
-{
-	friend class FoldableContainer;
-
-	HashSet<FoldableContainer*> containers;
-	bool allow_folding_all = false;
-	bool updating_group = false;
-
-protected:
-
-public:
-	FoldableContainer* get_expanded_container() const;
-
-	void get_containers(List<FoldableContainer*>* r_containers) const;
-
-	void set_allow_folding_all(bool p_enabled);
-	bool is_allow_folding_all() const;
-
-	FoldableGroup();
-};
 
 
 class LabelSettings : public Resource
@@ -2586,71 +1668,5 @@ public:
 	LabelSettings() {}
 };
 
-
-class TextEdit;
-
-class CodeHighlighter : public Resource
-{
-private:
-	TextEdit* text_edit = nullptr;
-
-	Vector<String> color_regions;
-	HashMap<int, int> color_region_cache;
-
-	Color font_color;
-	Color member_color;
-	Color function_color;
-	Color symbol_color;
-	Color number_color;
-
-	bool uint_suffix_enabled = false;
-
-	void _lines_edited_from(int p_from_line, int p_to_line);
-
-public:
-	void clear_highlighting_cache();
-	void _clear_highlighting_cache();
-
-	void update_cache();
-	void _update_cache();
-
-	void set_text_edit(TextEdit* p_text_edit);
-	TextEdit* get_text_edit() const;
-
-	void add_keyword_color(const String& p_keyword, const Color& p_color);
-	void remove_keyword_color(const String& p_keyword);
-	bool has_keyword_color(const String& p_keyword) const;
-	Color get_keyword_color(const String& p_keyword) const;
-
-	void clear_keyword_colors();
-
-	void add_member_keyword_color(const String& p_member_keyword, const Color& p_color);
-	void remove_member_keyword_color(const String& p_member_keyword);
-	bool has_member_keyword_color(const String& p_member_keyword) const;
-	Color get_member_keyword_color(const String& p_member_keyword) const;
-
-	void clear_member_keyword_colors();
-
-	void add_color_region(const String& p_start_key, const String& p_end_key, const Color& p_color,
-		bool p_line_only = false);
-	void remove_color_region(const String& p_start_key);
-	bool has_color_region(const String& p_start_key) const;
-
-	void clear_color_regions();
-
-	void set_number_color(Color p_color);
-	Color get_number_color() const;
-
-	void set_symbol_color(Color p_color);
-	Color get_symbol_color() const;
-
-	void set_function_color(Color p_color);
-	Color get_function_color() const;
-
-	void set_member_variable_color(Color p_color);
-	Color get_member_variable_color() const;
-
-	void set_uint_suffix_enabled(bool p_enabled);
-};
 
 #endif // SCENE_RESOURCES_WORLD_ANIMATION_RESOURCES_HH

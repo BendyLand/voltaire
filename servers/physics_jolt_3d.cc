@@ -29,7 +29,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "servers/physics_jolt_3d.hh"
+#include "servers/physics_3d.hh"
 
 #ifndef PHYSICS_3D_DISABLED
 #if defined(MODULE_JOLT_PHYSICS_ENABLED)
